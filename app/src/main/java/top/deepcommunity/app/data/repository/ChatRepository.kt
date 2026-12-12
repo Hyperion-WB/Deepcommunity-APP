@@ -12,6 +12,10 @@ import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.ErrorResponse
+import top.deepcommunity.app.data.model.FeihuaAnswerRequest
+import top.deepcommunity.app.data.model.FeihuaAnswerResponse
+import top.deepcommunity.app.data.model.FeihuaStartRequest
+import top.deepcommunity.app.data.model.FeihuaStateDto
 import top.deepcommunity.app.data.model.FortuneResultDto
 import top.deepcommunity.app.data.model.FortuneStatusDto
 import top.deepcommunity.app.data.model.GroupApplyRequestDto
@@ -519,6 +523,63 @@ class ChatRepository @Inject constructor(
                 emit(Resource.Success(response.body()?.message ?: "接龙已结束"))
             } else {
                 emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "结束接龙失败"))
+            }
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    // 飞花令 Feihua
+    fun getFeihuaState(roomId: String): Flow<Resource<FeihuaStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val response = chatApi.getFeihuaState(roomId)
+            if (response.isSuccessful && response.body() != null) {
+                emit(Resource.Success(response.body()!!))
+            } else {
+                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "获取飞花令状态失败"))
+            }
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun startFeihua(roomId: String, flag: String? = null, durationMinutes: Int? = null): Flow<Resource<FeihuaStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val response = chatApi.startFeihua(roomId, FeihuaStartRequest(flag = flag?.ifBlank { null }, durationMinutes = durationMinutes))
+            if (response.isSuccessful && response.body() != null) {
+                emit(Resource.Success(response.body()!!))
+            } else {
+                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "飞花令开局失败"))
+            }
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun answerFeihua(roomId: String, verse: String, gameId: String? = null): Flow<Resource<FeihuaAnswerResponse>> = flow {
+        emit(Resource.Loading)
+        try {
+            val response = chatApi.answerFeihua(roomId, FeihuaAnswerRequest(verse = verse, gameId = gameId))
+            if (response.isSuccessful && response.body() != null) {
+                emit(Resource.Success(response.body()!!))
+            } else {
+                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "诗句提交失败"))
+            }
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun endFeihua(roomId: String): Flow<Resource<String>> = flow {
+        emit(Resource.Loading)
+        try {
+            val response = chatApi.endFeihua(roomId)
+            if (response.isSuccessful) {
+                emit(Resource.Success(response.body()?.message ?: "飞花令已结束"))
+            } else {
+                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "结束飞花令失败"))
             }
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))

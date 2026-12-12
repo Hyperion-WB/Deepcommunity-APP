@@ -11,6 +11,10 @@ import retrofit2.http.PUT
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
+import top.deepcommunity.app.data.model.FeihuaAnswerRequest
+import top.deepcommunity.app.data.model.FeihuaAnswerResponse
+import top.deepcommunity.app.data.model.FeihuaStartRequest
+import top.deepcommunity.app.data.model.FeihuaStateDto
 import top.deepcommunity.app.data.model.FortuneResultDto
 import top.deepcommunity.app.data.model.FortuneStatusDto
 import top.deepcommunity.app.data.model.GroupApplyRequestDto
@@ -187,6 +191,25 @@ interface ChatApi {
 
     @POST("api/chat/groups/{room_id}/idiom-chain/end")
     suspend fun endIdiomChain(@Path("room_id") roomId: String): Response<MessageResponse>
+
+    // 群互动活动：飞花令
+    @GET("api/chat/groups/{room_id}/feihua/state")
+    suspend fun getFeihuaState(@Path("room_id") roomId: String): Response<FeihuaStateDto>
+
+    @POST("api/chat/groups/{room_id}/feihua/start")
+    suspend fun startFeihua(
+        @Path("room_id") roomId: String,
+        @Body req: FeihuaStartRequest = FeihuaStartRequest()
+    ): Response<FeihuaStateDto>
+
+    @POST("api/chat/groups/{room_id}/feihua/answer")
+    suspend fun answerFeihua(
+        @Path("room_id") roomId: String,
+        @Body req: FeihuaAnswerRequest
+    ): Response<FeihuaAnswerResponse>
+
+    @POST("api/chat/groups/{room_id}/feihua/end")
+    suspend fun endFeihua(@Path("room_id") roomId: String): Response<MessageResponse>
 
     // 群投票 Group Polls
     @GET("api/chat/groups/{room_id}/polls")

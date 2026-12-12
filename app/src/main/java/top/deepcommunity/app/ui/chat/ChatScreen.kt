@@ -40,6 +40,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import top.deepcommunity.app.core.common.ThemeManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +83,7 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.HistoryEdu
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.Translate
@@ -160,6 +164,7 @@ private val DEFAULT_EMOJIS = listOf(
 @Composable
 fun ChatScreen(
     onBackClick: () -> Unit,
+    onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -177,8 +182,8 @@ fun ChatScreen(
     var selectedChatUsername by remember { mutableStateOf<String?>(null) }
     var showDailyFortuneDialog by remember { mutableStateOf(false) }
     var showIdiomChainSheet by remember { mutableStateOf(false) }
+    var showFeihuaSheet by remember { mutableStateOf(false) }
     var showGroupPollSheet by remember { mutableStateOf(false) }
-    var showBattleSheet by remember { mutableStateOf(false) }
 
     // 相册选图发送
     val imagePickerLauncher = rememberLauncherForActivityResult(
@@ -312,16 +317,6 @@ fun ChatScreen(
                             onDismissRequest = { showPrivateMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("发起极客对战 ⚔️") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.SportsEsports, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                },
-                                onClick = {
-                                    showPrivateMenu = false
-                                    showBattleSheet = true
-                                }
-                            )
-                            DropdownMenuItem(
                                 text = { Text("加入黑名单 / 屏蔽消息", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = {
                                     Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error)
@@ -412,11 +407,12 @@ fun ChatScreen(
                     }
                 }
 
-                // 群互动快捷胶囊条 (群聊专属轻量高频互动，无幼稚emoji)
+                // 群互动快捷胶囊条 (支持横向平滑滑动，避免窄屏按钮挤压截断)
                 if (uiState.isGroupChat) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 14.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -438,14 +434,24 @@ fun ChatScreen(
                             onClick = { showIdiomChainSheet = true }
                         )
                         GroupActionChip(
+                            icon = Icons.Outlined.HistoryEdu,
+                            label = "飞花令",
+                            onClick = { showFeihuaSheet = true }
+                        )
+                        GroupActionChip(
                             icon = Icons.Default.Poll,
                             label = "群投票",
                             onClick = { showGroupPollSheet = true }
                         )
                         GroupActionChip(
                             icon = Icons.Default.SportsEsports,
-                            label = "极客对战",
-                            onClick = { showBattleSheet = true }
+                            label = "更多群游戏",
+                            onClick = {
+                                onOpenWebPage(
+                                    "${top.deepcommunity.app.core.common.Constants.BASE_URL}?tab=chat&group=${viewModel.convId}",
+                                    "${uiState.chatTitle} · 群游戏"
+                                )
+                            }
                         )
                     }
                 }
@@ -515,9 +521,20 @@ fun ChatScreen(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
+                        val canSend = !uiState.isSending && uiState.inputText.isNotBlank()
+                        val sendScale by animateFloatAsState(
+                            targetValue = if (canSend) 1f else 0.86f,
+                            animationSpec = DeepMotion.bouncy(),
+                            label = "send_btn_scale"
+                        )
+                        val sendHaptic = LocalHapticFeedback.current
                         IconButton(
-                            onClick = viewModel::sendMessage,
-                            enabled = !uiState.isSending && uiState.inputText.isNotBlank()
+                            onClick = {
+                                ThemeManager.hapticIfEnabled(sendHaptic)
+                                viewModel.sendMessage()
+                            },
+                            enabled = canSend,
+                            modifier = Modifier.scale(sendScale)
                         ) {
                             if (uiState.isSending) {
                                 CircularProgressIndicator(
@@ -653,6 +670,7 @@ fun ChatScreen(
                         onImageClick = { previewChatImageUrl = it },
                         onCollectSticker = viewModel::collectSticker,
                         onChainClick = { showIdiomChainSheet = true },
+                        onFeihuaClick = { showFeihuaSheet = true },
                         onFortuneClick = { showDailyFortuneDialog = true },
                         onPollClick = { showGroupPollSheet = true },
                         onUserClick = { uName, uId ->
@@ -894,22 +912,21 @@ fun ChatScreen(
             )
         }
 
+        // 群内飞花令抽屉
+        if (showFeihuaSheet) {
+            FeihuaBottomSheet(
+                roomId = viewModel.convId,
+                chatRepository = viewModel.chatRepo,
+                onDismissRequest = { showFeihuaSheet = false }
+            )
+        }
+
         // 社群群投票抽屉
         if (showGroupPollSheet) {
             GroupPollBottomSheet(
                 roomId = viewModel.convId,
                 chatRepository = viewModel.chatRepo,
                 onDismissRequest = { showGroupPollSheet = false }
-            )
-        }
-
-        // 极客棋类对战抽屉
-        if (showBattleSheet) {
-            BattleGameBottomSheet(
-                battleRepository = viewModel.battleRepo,
-                currentUserId = uiState.currentUserId,
-                targetUserId = if (!uiState.isGroupChat) viewModel.convId else null,
-                onDismissRequest = { showBattleSheet = false }
             )
         }
     }
@@ -922,12 +939,30 @@ private fun GroupActionChip(
     loading: Boolean = false,
     onClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && !loading) 0.92f else 1f,
+        animationSpec = DeepMotion.bouncy(),
+        label = "group_chip_scale"
+    )
+
     Row(
         modifier = Modifier
+            .scale(scale)
             .clip(RoundedCornerShape(12.dp))
             .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.85f))
             .border(1.dp, DeepTheme.extended.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-            .clickable(enabled = !loading, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = !loading,
+                onClick = {
+                    ThemeManager.hapticIfEnabled(haptic)
+                    onClick()
+                }
+            )
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1112,6 +1147,7 @@ private fun ChatMessageBubble(
     onImageClick: (String) -> Unit = {},
     onCollectSticker: (String) -> Unit = {},
     onChainClick: () -> Unit = {},
+    onFeihuaClick: () -> Unit = {},
     onFortuneClick: () -> Unit = {},
     onPollClick: () -> Unit = {},
     onUserClick: (username: String?, userId: String?) -> Unit = { _, _ -> }
@@ -1413,6 +1449,50 @@ private fun ChatMessageBubble(
                             ) {
                                 Text(
                                     text = "点击去抽签 ›",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isMe) Color.White else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    } else if (parsed.isFeihua) {
+                        // 飞花令卡片（点击直接打开飞花令弹窗）
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onFeihuaClick() }
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(text = "🎋", fontSize = 16.sp)
+                                Text(
+                                    text = "诗词飞花令 · 互动机器人",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = parsed.pureText,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isMe) Color.White.copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "点击去对诗 ›",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (isMe) Color.White else MaterialTheme.colorScheme.primary

@@ -1,7 +1,10 @@
 package top.deepcommunity.app.ui.chat
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalHapticFeedback
+import top.deepcommunity.app.core.common.ThemeManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -154,6 +157,7 @@ private fun SegmentedCapsuleSwitcher(
     modifier: Modifier = Modifier
 ) {
     val tabs = listOf("私聊会话", "社区群聊")
+    val haptic = LocalHapticFeedback.current
 
     GlassBox(
         shape = RoundedCornerShape(22.dp),
@@ -169,8 +173,16 @@ private fun SegmentedCapsuleSwitcher(
         ) {
             tabs.forEachIndexed { index, title ->
                 val isSelected = selectedTab == index
-                val bgColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
-                val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "seg_bg"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary,
+                    animationSpec = tween(180),
+                    label = "seg_text"
+                )
                 val badgeCount = if (index == 0) privateUnread else groupUnread
 
                 Box(
@@ -178,7 +190,10 @@ private fun SegmentedCapsuleSwitcher(
                         .weight(1f)
                         .clip(RoundedCornerShape(18.dp))
                         .background(bgColor)
-                        .clickable { onTabSelected(index) }
+                        .clickable {
+                            ThemeManager.hapticIfEnabled(haptic)
+                            onTabSelected(index)
+                        }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {

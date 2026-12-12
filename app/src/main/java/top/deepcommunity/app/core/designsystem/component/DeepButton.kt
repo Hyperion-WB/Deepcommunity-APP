@@ -1,6 +1,11 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,10 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
@@ -38,6 +45,7 @@ fun DeepButton(
     height: Dp = 50.dp,
     isPrimary: Boolean = true
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -75,23 +83,32 @@ fun DeepButton(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled && !isLoading,
-                onClick = onClick
+                onClick = {
+                    ThemeManager.hapticIfEnabled(haptic)
+                    onClick()
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (isLoading) {
-            CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                color = contentColor,
-                modifier = Modifier.scale(0.7f)
-            )
-        } else {
-            Text(
-                text = text,
-                color = contentColor,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+        AnimatedContent(
+            targetState = isLoading,
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+            label = "btn_loading_state"
+        ) { loading ->
+            if (loading) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.dp,
+                    color = contentColor,
+                    modifier = Modifier.scale(0.7f)
+                )
+            } else {
+                Text(
+                    text = text,
+                    color = contentColor,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }

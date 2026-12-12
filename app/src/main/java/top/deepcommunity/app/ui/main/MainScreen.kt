@@ -9,7 +9,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,6 +52,8 @@ fun MainScreen(
     onNavigateToPostDetail: (String) -> Unit,
     onNavigateToCreatePost: () -> Unit,
     onNavigateToChatDetail: (String) -> Unit,
+    onNavigateToDiscover: () -> Unit = {},
+    onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -126,6 +130,14 @@ fun MainScreen(
             CommunitySettingsDrawer(
                 onCloseDrawer = {
                     coroutineScope.launch { drawerState.close() }
+                },
+                onOpenDiscover = {
+                    coroutineScope.launch { drawerState.close() }
+                    onNavigateToDiscover()
+                },
+                onOpenWebPage = { url, title ->
+                    coroutineScope.launch { drawerState.close() }
+                    onOpenWebPage(url, title)
                 }
             )
         }
@@ -136,11 +148,14 @@ fun MainScreen(
                 .statusBarsPadding()
                 .nestedScroll(nestedScrollConnection)
         ) {
-            // 主内容区域切换，带有柔和弹性的淡入淡出过渡动效
+            // 主内容区域切换，带有柔和弹性的缩放淡入过渡动效
             AnimatedContent(
                 targetState = currentTab,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(120))
+                    (fadeIn(animationSpec = tween(200)) + scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = DeepMotion.snappy()
+                    )) togetherWith fadeOut(animationSpec = tween(140))
                 },
                 label = "tab_transition"
             ) { targetTab ->
@@ -150,6 +165,7 @@ fun MainScreen(
                         onOpenDrawer = {
                             coroutineScope.launch { drawerState.open() }
                         },
+                        onOpenDiscover = onNavigateToDiscover,
                         refreshTrigger = homeRefreshTrigger
                     )
                     MainTab.CHAT -> ConversationListScreen(

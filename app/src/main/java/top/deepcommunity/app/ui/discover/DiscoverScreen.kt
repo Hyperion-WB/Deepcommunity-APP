@@ -2,6 +2,7 @@ package top.deepcommunity.app.ui.discover
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,16 +17,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Feedback
+import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Topic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -38,48 +51,104 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import top.deepcommunity.app.core.common.Constants
+import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.CategoryDto
+import top.deepcommunity.app.data.model.PostItemDto
+
+private data class ToolboxEntry(
+    val title: String,
+    val subtitle: String,
+    val tab: String,
+    val icon: ImageVector
+)
+
+private val COMMUNITY_TOOLBOX_ITEMS = listOf(
+    ToolboxEntry("习惯打卡", "每日自律追踪", "habit", Icons.Outlined.FactCheck),
+    ToolboxEntry("社区菜园", "种菜偷菜互动", "farm", Icons.Outlined.Eco),
+    ToolboxEntry("社区书架", "精选技术藏书", "books", Icons.Outlined.AutoStories),
+    ToolboxEntry("每日签到", "签到领积分", "checkin", Icons.Outlined.CalendarMonth),
+    ToolboxEntry("友链导航", "极客站点推荐", "links", Icons.Outlined.Link),
+    ToolboxEntry("反馈建议", "问题与优化", "feedback", Icons.Outlined.Feedback),
+    ToolboxEntry("帮助中心", "使用指南 FAQ", "help", Icons.Outlined.HelpOutline),
+    ToolboxEntry("社区规范", "公约与准则", "rules", Icons.Outlined.Gavel)
+)
 
 @Composable
 fun DiscoverScreen(
+    onBackClick: (() -> Unit)? = null,
+    onPostClick: (String) -> Unit = {},
+    onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     viewModel: DiscoverViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val isFiltering = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 20.dp)
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp)
     ) {
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        Text(
-            text = "发现与探索",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
-        )
+        // 顶部标题栏
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBackClick != null) {
+                IconButton(onClick = onBackClick) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Text(
+                text = "发现与百宝箱",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // 极客搜索框
         OutlinedTextField(
             value = uiState.searchQuery,
             onValueChange = viewModel::onSearchQueryChange,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("搜索技术话题、文章或作者…", fontSize = 13.sp, color = DeepTheme.extended.textTertiary) },
+            placeholder = { Text("搜索技术话题、文章或关键词…", fontSize = 13.sp, color = DeepTheme.extended.textTertiary) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = null,
                     tint = DeepTheme.extended.textTertiary
                 )
+            },
+            trailingIcon = {
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "清空",
+                            tint = DeepTheme.extended.textTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
@@ -91,31 +160,147 @@ fun DiscoverScreen(
             )
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        Text(
-            text = "技术分区",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (isFiltering) {
+                // 筛选状态栏
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val filterDesc = buildString {
+                            uiState.selectedCategory?.let { append("分区：${it.name}") }
+                            if (uiState.searchQuery.isNotBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append("搜索「${uiState.searchQuery.trim()}」")
+                            }
+                        }
+                        Text(
+                            text = filterDesc,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "返回全部",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.clearFilter() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
 
-        Spacer(modifier = Modifier.height(10.dp))
+                if (uiState.isPostsLoading) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                } else if (uiState.posts.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = uiState.errorMessage ?: "暂无匹配的文章内容",
+                                fontSize = 13.sp,
+                                color = DeepTheme.extended.textTertiary
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.posts, key = { it.id }) { post ->
+                        DiscoverPostItemCard(post = post, onClick = { onPostClick(post.id) })
+                    }
+                }
+            } else {
+                // 社区百宝箱（网页融合能力）
+                item {
+                    Text(
+                        text = "社区百宝箱",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
 
-        if (uiState.isLoading && uiState.categories.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(bottom = 100.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(uiState.categories, key = { it.id }) { cat ->
-                    CategoryGridCard(category = cat, onClick = {})
+                items(COMMUNITY_TOOLBOX_ITEMS.chunked(2)) { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowItems.forEach { entry ->
+                            ToolboxGridCard(
+                                entry = entry,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenWebPage("${Constants.BASE_URL}?tab=${entry.tab}", entry.title)
+                                }
+                            )
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "技术分区",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
+                if (uiState.isLoading && uiState.categories.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                } else {
+                    items(uiState.categories.chunked(2)) { rowCats ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowCats.forEach { cat ->
+                                CategoryGridCard(
+                                    category = cat,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { viewModel.selectCategory(cat) }
+                                )
+                            }
+                            if (rowCats.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -123,7 +308,132 @@ fun DiscoverScreen(
 }
 
 @Composable
-private fun CategoryGridCard(category: CategoryDto, onClick: () -> Unit) {
+private fun ToolboxGridCard(
+    entry: ToolboxEntry,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.96f else 1f,
+        animationSpec = DeepMotion.bouncy(),
+        label = "toolbox_card_scale"
+    )
+
+    GlassBox(
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .scale(scale)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(DeepTheme.extended.surfaceElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = entry.icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = entry.title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = entry.subtitle,
+                    fontSize = 11.sp,
+                    color = DeepTheme.extended.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverPostItemCard(
+    post: PostItemDto,
+    onClick: () -> Unit
+) {
+    val snippet = remember(post.contentMd, post.contentHtml) {
+        val raw = post.contentMd ?: post.contentHtml ?: ""
+        raw.replace(Regex("<[^>]*>"), "").replace("\n", " ").trim()
+    }
+    GlassBox(
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = post.title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (snippet.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = snippet,
+                    fontSize = 12.sp,
+                    color = DeepTheme.extended.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = post.authorNickname ?: post.author?.nickname ?: post.authorUsername ?: post.author?.username ?: "极客用户",
+                    fontSize = 11.sp,
+                    color = DeepTheme.extended.textTertiary
+                )
+                Text(
+                    text = "❤ ${post.likeCount} · 💬 ${post.commentCount}",
+                    fontSize = 11.sp,
+                    color = DeepTheme.extended.textTertiary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryGridCard(
+    category: CategoryDto,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -134,11 +444,11 @@ private fun CategoryGridCard(category: CategoryDto, onClick: () -> Unit) {
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
-            .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface)
+            .border(0.6.dp, DeepTheme.extended.border, RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -151,26 +461,25 @@ private fun CategoryGridCard(category: CategoryDto, onClick: () -> Unit) {
                 imageVector = Icons.Outlined.Topic,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             )
-
             Spacer(modifier = Modifier.height(10.dp))
-
             Text(
                 text = category.name,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-
             if (!category.description.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = category.description,
                     fontSize = 11.sp,
-                    lineHeight = 15.sp,
                     color = DeepTheme.extended.textTertiary,
-                    maxLines = 2
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

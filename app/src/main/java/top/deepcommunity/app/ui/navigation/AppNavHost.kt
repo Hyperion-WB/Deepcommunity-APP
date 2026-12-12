@@ -1,8 +1,12 @@
 package top.deepcommunity.app.ui.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -10,6 +14,8 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import top.deepcommunity.app.ui.auth.LoginScreen
 import top.deepcommunity.app.ui.chat.ChatScreen
+import top.deepcommunity.app.ui.common.WebViewScreen
+import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.main.MainScreen
 import top.deepcommunity.app.ui.post.CreatePostScreen
 import top.deepcommunity.app.ui.post.PostDetailScreen
@@ -19,32 +25,36 @@ fun AppNavHost(
     navController: NavHostController,
     startDestination: String
 ) {
+    val slideSpring = spring<IntOffset>(dampingRatio = 0.88f, stiffness = 360f)
+
     NavHost(
         navController = navController,
         startDestination = startDestination,
         enterTransition = {
             slideIntoContainer(
                 AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = tween(300)
-            )
+                animationSpec = slideSpring
+            ) + fadeIn(animationSpec = tween(220))
         },
         exitTransition = {
             slideOutOfContainer(
                 AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = tween(300)
-            )
+                animationSpec = slideSpring,
+                targetOffset = { it / 4 }
+            ) + fadeOut(animationSpec = tween(180))
         },
         popEnterTransition = {
             slideIntoContainer(
                 AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = tween(300)
-            )
+                animationSpec = slideSpring,
+                initialOffset = { it / 4 }
+            ) + fadeIn(animationSpec = tween(220))
         },
         popExitTransition = {
             slideOutOfContainer(
                 AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = tween(300)
-            )
+                animationSpec = slideSpring
+            ) + fadeOut(animationSpec = tween(200))
         }
     ) {
         // 登录页面
@@ -70,6 +80,12 @@ fun AppNavHost(
                 onNavigateToChatDetail = { convId ->
                     navController.navigate(Screen.ChatDetail.createRoute(convId))
                 },
+                onNavigateToDiscover = {
+                    navController.navigate(Screen.Discover.route)
+                },
+                onOpenWebPage = { url, title ->
+                    navController.navigate(Screen.WebView.createRoute(url, title))
+                },
                 onLogoutSuccess = {
                     navController.navigate(Screen.Login.route) {
                         popUpTo(Screen.Main.route) { inclusive = true }
@@ -88,11 +104,44 @@ fun AppNavHost(
             )
         }
 
-        // 发帖页面
-        composable(Screen.CreatePost.route) {
+        // 发帖页面：采用底部上滑模态弹出与向下收起动效
+        composable(
+            route = Screen.CreatePost.route,
+            enterTransition = {
+                slideIntoContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Up,
+                    animationSpec = slideSpring
+                ) + fadeIn(animationSpec = tween(220))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(160))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(180))
+            },
+            popExitTransition = {
+                slideOutOfContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Down,
+                    animationSpec = slideSpring
+                ) + fadeOut(animationSpec = tween(200))
+            }
+        ) {
             CreatePostScreen(
                 onBackClick = { navController.popBackStack() },
                 onPostSuccess = { navController.popBackStack() }
+            )
+        }
+
+        // 发现与百宝箱页面
+        composable(Screen.Discover.route) {
+            DiscoverScreen(
+                onBackClick = { navController.popBackStack() },
+                onPostClick = { postId ->
+                    navController.navigate(Screen.PostDetail.createRoute(postId))
+                },
+                onOpenWebPage = { url, title ->
+                    navController.navigate(Screen.WebView.createRoute(url, title))
+                }
             )
         }
 
@@ -102,6 +151,27 @@ fun AppNavHost(
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
         ) {
             ChatScreen(
+                onBackClick = { navController.popBackStack() },
+                onOpenWebPage = { url, title ->
+                    navController.navigate(Screen.WebView.createRoute(url, title))
+                }
+            )
+        }
+
+        // 内置认证同步网页容器
+        composable(
+            route = Screen.WebView.route,
+            arguments = listOf(
+                navArgument("url") { type = NavType.StringType; defaultValue = "" },
+                navArgument("title") { type = NavType.StringType; defaultValue = "社区网页" }
+            )
+        ) { backStackEntry ->
+            val url = android.net.Uri.decode(backStackEntry.arguments?.getString("url").orEmpty())
+            val title = android.net.Uri.decode(backStackEntry.arguments?.getString("title").orEmpty())
+                .ifBlank { "社区网页" }
+            WebViewScreen(
+                url = url,
+                title = title,
                 onBackClick = { navController.popBackStack() }
             )
         }

@@ -17,12 +17,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Feedback
+import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Vibration
@@ -48,12 +58,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.AppThemeMode
+import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
 @Composable
 fun CommunitySettingsDrawer(
     onCloseDrawer: () -> Unit,
+    onOpenDiscover: () -> Unit = {},
+    onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -68,6 +81,7 @@ fun CommunitySettingsDrawer(
             .width(310.dp)
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         // 顶部品牌区
@@ -250,7 +264,68 @@ fun CommunitySettingsDrawer(
             )
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // 社区功能百宝箱
+        Text(
+            text = "社区百宝箱",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = DeepTheme.extended.textSecondary
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(DeepTheme.extended.surfaceElevated)
+        ) {
+            DrawerActionItem(
+                icon = Icons.Outlined.Explore,
+                title = "发现与全站百宝箱",
+                onClick = onOpenDiscover
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.FactCheck,
+                title = "习惯打卡",
+                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=habit", "习惯打卡") }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.Eco,
+                title = "社区菜园",
+                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=farm", "社区菜园") }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.AutoStories,
+                title = "社区书架",
+                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=books", "社区书架") }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.Feedback,
+                title = "反馈与建议",
+                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=feedback", "反馈与建议") }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.HelpOutline,
+                title = "帮助中心",
+                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=help", "帮助中心") }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.Gavel,
+                title = "社区规范与免责声明",
+                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=rules", "社区规范") }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         // 底部关于
         Row(
@@ -266,12 +341,54 @@ fun CommunitySettingsDrawer(
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
+            val versionName = remember(context) {
+                runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.6"
+                }.getOrDefault("1.0.6")
+            }
             Text(
-                text = "深度社区 Android v1.0.0 Pro",
+                text = "深度社区 Android v$versionName Pro",
                 fontSize = 11.sp,
                 color = DeepTheme.extended.textTertiary
             )
         }
+    }
+}
+
+@Composable
+private fun DrawerActionItem(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = DeepTheme.extended.textTertiary,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

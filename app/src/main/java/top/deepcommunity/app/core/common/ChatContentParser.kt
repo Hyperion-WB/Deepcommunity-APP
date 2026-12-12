@@ -11,7 +11,8 @@ data class ParsedChatContent(
     val isCheckin: Boolean,
     val isChain: Boolean = false,
     val isFortune: Boolean = false,
-    val isPoll: Boolean = false
+    val isPoll: Boolean = false,
+    val isFeihua: Boolean = false
 )
 
 object ChatContentParser {
@@ -55,13 +56,14 @@ object ChatContentParser {
             )
         }
 
-        // 成语接龙 / 每日求签 / 投票或群事件机器人的结构化 JSON 消息
-        if (msgType in listOf("chain", "fortune", "poll") || (trimmed.startsWith("{") && trimmed.contains("\"text\""))) {
+        // 成语接龙 / 飞花令 / 每日求签 / 投票或群事件机器人的结构化 JSON 消息
+        if (msgType in listOf("chain", "feihua", "fortune", "poll") || (trimmed.startsWith("{") && trimmed.contains("\"text\""))) {
             val textMatcher = JSON_TEXT_REGEX.matcher(trimmed)
             if (textMatcher.find()) {
                 val extracted = textMatcher.group(1)?.replace("\\\"", "\"")?.replace("\\n", "\n") ?: ""
                 if (extracted.isNotBlank()) {
-                    val isChain = msgType == "chain" || extracted.contains("成语接龙") || extracted.contains("接龙")
+                    val isFeihua = msgType == "feihua" || extracted.contains("飞花令")
+                    val isChain = !isFeihua && (msgType == "chain" || extracted.contains("成语接龙") || extracted.contains("接龙"))
                     val isFortune = msgType == "fortune" || extracted.contains("签文") || extracted.contains("求签")
                     val isPoll = msgType == "poll" || extracted.contains("投票")
                     return ParsedChatContent(
@@ -73,7 +75,8 @@ object ChatContentParser {
                         isCheckin = false,
                         isChain = isChain,
                         isFortune = isFortune,
-                        isPoll = isPoll
+                        isPoll = isPoll,
+                        isFeihua = isFeihua
                     )
                 }
             }

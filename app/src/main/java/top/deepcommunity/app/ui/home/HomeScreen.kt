@@ -1,11 +1,16 @@
 package top.deepcommunity.app.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import top.deepcommunity.app.core.common.ThemeManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Leaderboard
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Visibility
@@ -107,6 +113,7 @@ import top.deepcommunity.app.data.model.PostItemDto
 fun HomeScreen(
     onPostClick: (String) -> Unit,
     onOpenDrawer: () -> Unit = {},
+    onOpenDiscover: () -> Unit = {},
     refreshTrigger: Long = 0L,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
@@ -255,6 +262,27 @@ fun HomeScreen(
                     )
                 }
 
+                // 发现与百宝箱按钮
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(DeepTheme.extended.surfaceElevated)
+                        .border(0.8.dp, DeepTheme.extended.border, CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenDiscover()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Explore,
+                        contentDescription = "发现与百宝箱",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
                 // 搜索按钮
                 Box(
                     modifier = Modifier
@@ -333,12 +361,33 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val isRecommend = uiState.feedType == "recommend"
+                val recBg by animateColorAsState(
+                    targetValue = if (isRecommend) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "rec_bg"
+                )
+                val recText by animateColorAsState(
+                    targetValue = if (isRecommend) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
+                    animationSpec = tween(180),
+                    label = "rec_text"
+                )
+                val folBg by animateColorAsState(
+                    targetValue = if (!isRecommend) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "fol_bg"
+                )
+                val folText by animateColorAsState(
+                    targetValue = if (!isRecommend) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
+                    animationSpec = tween(180),
+                    label = "fol_text"
+                )
+
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(11.dp))
-                        .background(if (isRecommend) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .background(recBg)
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            ThemeManager.hapticIfEnabled(haptic)
                             viewModel.selectFeedType("recommend")
                         }
                         .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -348,15 +397,15 @@ fun HomeScreen(
                         text = "推荐",
                         fontSize = 13.sp,
                         fontWeight = if (isRecommend) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isRecommend) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary
+                        color = recText
                     )
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(11.dp))
-                        .background(if (!isRecommend) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .background(folBg)
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            ThemeManager.hapticIfEnabled(haptic)
                             viewModel.selectFeedType("following")
                         }
                         .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -366,7 +415,7 @@ fun HomeScreen(
                         text = "关注",
                         fontSize = 13.sp,
                         fontWeight = if (!isRecommend) FontWeight.Bold else FontWeight.Medium,
-                        color = if (!isRecommend) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary
+                        color = folText
                     )
                 }
             }
@@ -402,7 +451,11 @@ fun HomeScreen(
         }
 
         // 展开实时搜索输入条与历史/推荐
-        AnimatedVisibility(visible = uiState.isSearchActive) {
+        AnimatedVisibility(
+            visible = uiState.isSearchActive,
+            enter = expandVertically(animationSpec = DeepMotion.gentle()) + fadeIn(tween(180)),
+            exit = shrinkVertically(animationSpec = DeepMotion.gentle()) + fadeOut(tween(140))
+        ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                 OutlinedTextField(
                     value = uiState.searchQuery,
@@ -733,8 +786,16 @@ private fun FilterChipsRow(
     ) {
         items(filters) { (key, label) ->
             val isSelected = selectedFilter == key
-            val bgColor = if (isSelected) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated
-            val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary
+            val bgColor by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated,
+                animationSpec = tween(180),
+                label = "filter_bg"
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary,
+                animationSpec = tween(180),
+                label = "filter_text"
+            )
 
             Box(
                 modifier = Modifier
@@ -864,9 +925,17 @@ fun PostCard(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = DeepMotion.bouncy(),
+        label = "post_card_scale"
+    )
+    val haptic = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
+            .scale(cardScale)
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface)
@@ -1060,7 +1129,10 @@ fun PostCard(
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onLikeClick
+                        onClick = {
+                            ThemeManager.hapticIfEnabled(haptic)
+                            onLikeClick()
+                        }
                     )
                 ) {
                     Icon(

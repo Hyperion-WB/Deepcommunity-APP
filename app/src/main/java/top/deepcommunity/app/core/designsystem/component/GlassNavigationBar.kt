@@ -1,20 +1,28 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -39,18 +47,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.AccentError
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
-import kotlin.math.roundToInt
 
 enum class MainTab {
     HOME, CHAT, CREATE, NOTIFICATION, PROFILE
@@ -59,7 +68,7 @@ enum class MainTab {
 /**
  * 苹果灵动岛 (Dynamic Island) 风格液态玻璃悬浮导航栏
  * 严格 5 项对称布局：[首页] [聊天会话] 【+ 加号居中】 [通知提醒] [我的]
- * 图标上下左右绝对居中，选中时直接变纯黑/纯白变色，支持手势滑动收起与展开
+ * 支持手势滑动收起/展开（纯 GPU graphicsLayer 变换，120Hz 零重绘开销）
  */
 @Composable
 fun GlassFloatingNavigationBar(
@@ -71,21 +80,19 @@ fun GlassFloatingNavigationBar(
     unreadNotificationCount: Int = 0,
     onCreateClick: () -> Unit = {}
 ) {
-    // 隐藏/显示 物理弹簧位移
     val offsetY by animateDpAsState(
         targetValue = if (isVisible) 0.dp else 120.dp,
         animationSpec = spring(
-            dampingRatio = 0.76f,
+            dampingRatio = 0.78f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "island_offset_y"
     )
 
-    // 动态栏展开缩放动效（出现时弹性舒展微扩容）
     val islandScale by animateFloatAsState(
-        targetValue = if (isVisible) 1f else 0.85f,
+        targetValue = if (isVisible) 1f else 0.86f,
         animationSpec = spring(
-            dampingRatio = 0.68f,
+            dampingRatio = 0.70f,
             stiffness = Spring.StiffnessMedium
         ),
         label = "island_scale"
@@ -93,15 +100,18 @@ fun GlassFloatingNavigationBar(
 
     val islandAlpha by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(durationMillis = 180),
         label = "island_alpha"
     )
 
     Box(
         modifier = modifier
-            .offset { IntOffset(x = 0, y = offsetY.toPx().roundToInt()) }
-            .scale(islandScale)
-            .alpha(islandAlpha)
+            .graphicsLayer {
+                translationY = offsetY.toPx()
+                scaleX = islandScale
+                scaleY = islandScale
+                alpha = islandAlpha
+            }
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center
@@ -174,24 +184,25 @@ private fun NavItem(
     onClick: () -> Unit,
     badgeCount: Int = 0
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
         targetValue = when {
-            isPressed -> 0.82f
-            selected -> 1.12f
+            isPressed -> 0.80f
+            selected -> 1.08f
             else -> 1f
         },
         animationSpec = DeepMotion.bouncy(),
         label = "nav_item_scale"
     )
 
-    val iconColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        DeepTheme.extended.textTertiary
-    }
+    val iconColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else DeepTheme.extended.textTertiary,
+        animationSpec = tween(durationMillis = 180),
+        label = "nav_item_color"
+    )
 
     Box(
         modifier = Modifier
@@ -201,32 +212,56 @@ private fun NavItem(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    ThemeManager.hapticIfEnabled(haptic)
+                    onClick()
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
-        BadgedBox(
-            badge = {
-                if (badgeCount > 0) {
-                    Badge(
-                        containerColor = AccentError,
-                        contentColor = Color.White
-                    ) {
-                        Text(
-                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                            fontSize = 9.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            BadgedBox(
+                badge = {
+                    if (badgeCount > 0) {
+                        Badge(
+                            containerColor = AccentError,
+                            contentColor = Color.White
+                        ) {
+                            Text(
+                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                fontSize = 9.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                            )
+                        }
                     }
                 }
+            ) {
+                Icon(
+                    imageVector = if (selected) filledIcon else outlineIcon,
+                    contentDescription = contentDescription,
+                    tint = iconColor,
+                    modifier = Modifier.size(23.dp)
+                )
             }
-        ) {
-            Icon(
-                imageVector = if (selected) filledIcon else outlineIcon,
-                contentDescription = contentDescription,
-                tint = iconColor,
-                modifier = Modifier.size(24.dp)
-            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // 选中状态微小指示圆点
+            AnimatedVisibility(
+                visible = selected,
+                enter = scaleIn(animationSpec = DeepMotion.snappy()) + fadeIn(tween(150)),
+                exit = scaleOut(animationSpec = DeepMotion.snappy()) + fadeOut(tween(120))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
         }
     }
 }
@@ -236,25 +271,39 @@ private fun CenterCreateButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else 1f,
+        targetValue = if (isPressed) 0.84f else 1f,
         animationSpec = DeepMotion.bouncy(),
         label = "create_btn_scale"
+    )
+
+    val rotation by animateFloatAsState(
+        targetValue = if (isPressed) 45f else 0f,
+        animationSpec = DeepMotion.snappy(),
+        label = "create_btn_rotation"
     )
 
     Box(
         modifier = modifier
             .size(48.dp)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                rotationZ = rotation
+            }
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    ThemeManager.hapticIfEnabled(haptic, HapticFeedbackType.LongPress)
+                    onClick()
+                }
             ),
         contentAlignment = Alignment.Center
     ) {

@@ -1,6 +1,8 @@
 package top.deepcommunity.app.core.common
 
 import android.content.Context
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,5 +45,17 @@ object ThemeManager {
             .edit()
             .putBoolean(KEY_HAPTIC_ENABLED, enabled)
             .apply()
+    }
+
+    /**
+     * 尊重用户全局触感开关的统一微震反馈方法
+     */
+    fun hapticIfEnabled(
+        haptic: HapticFeedback,
+        type: HapticFeedbackType = HapticFeedbackType.TextHandleMove
+    ) {
+        if (_hapticEnabled.value) {
+            haptic.performHapticFeedback(type)
+        }
     }
 }
