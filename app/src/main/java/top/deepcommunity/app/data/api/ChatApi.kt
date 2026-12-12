@@ -11,6 +11,13 @@ import retrofit2.http.PUT
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
+import top.deepcommunity.app.data.model.DrawGuessBoardListDto
+import top.deepcommunity.app.data.model.DrawGuessBoardStateDto
+import top.deepcommunity.app.data.model.DrawGuessCanvasRequest
+import top.deepcommunity.app.data.model.DrawGuessCreateBoardRequest
+import top.deepcommunity.app.data.model.DrawGuessInputRequest
+import top.deepcommunity.app.data.model.DrawGuessRoundRequest
+import top.deepcommunity.app.data.model.DrawGuessStrokeRequest
 import top.deepcommunity.app.data.model.FeihuaAnswerRequest
 import top.deepcommunity.app.data.model.FeihuaAnswerResponse
 import top.deepcommunity.app.data.model.FeihuaStartRequest
@@ -29,10 +36,15 @@ import top.deepcommunity.app.data.model.IdiomAnswerResponse
 import top.deepcommunity.app.data.model.IdiomChainStateDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.model.KickMemberRequest
+import top.deepcommunity.app.data.model.LunchDishCreateRequest
+import top.deepcommunity.app.data.model.LunchSpinResponse
+import top.deepcommunity.app.data.model.LunchWheelStateDto
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.MuteMemberRequest
 import top.deepcommunity.app.data.model.SendMessageRequest
 import top.deepcommunity.app.data.model.StickerListResponse
+import top.deepcommunity.app.data.model.UndercoverActionRequest
+import top.deepcommunity.app.data.model.UndercoverStateDto
 import top.deepcommunity.app.data.model.UnreadCountDto
 import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
 import top.deepcommunity.app.data.model.UpdateMemberRoleRequest
@@ -233,4 +245,107 @@ interface ChatApi {
         @Path("poll_id") pollId: String,
         @Body request: GroupPollVoteRequest
     ): Response<GroupPollDto>
+
+    // 午餐转盘
+    @GET("api/food/wheel")
+    suspend fun getLunchWheel(@Query("group_id") groupId: String): Response<LunchWheelStateDto>
+
+    @POST("api/food/wheel/spin")
+    suspend fun spinLunchWheel(@Query("group_id") groupId: String): Response<LunchSpinResponse>
+
+    @POST("api/food/wheel/group/{group_id}/dishes")
+    suspend fun addLunchDish(
+        @Path("group_id") groupId: String,
+        @Body request: LunchDishCreateRequest
+    ): Response<MessageResponse>
+
+    @DELETE("api/food/wheel/group/{group_id}/dishes/{dish_id}")
+    suspend fun removeLunchDish(
+        @Path("group_id") groupId: String,
+        @Path("dish_id") dishId: String
+    ): Response<MessageResponse>
+
+    // 谁是卧底
+    @GET("api/chat/groups/{room_id}/undercover/state")
+    suspend fun getUndercoverState(
+        @Path("room_id") roomId: String,
+        @Query("game_id") gameId: String? = null
+    ): Response<UndercoverStateDto>
+
+    @POST("api/chat/groups/{room_id}/undercover/action")
+    suspend fun undercoverAction(
+        @Path("room_id") roomId: String,
+        @Body request: UndercoverActionRequest
+    ): Response<UndercoverStateDto>
+
+    // 你画我猜
+    @GET("api/chat/groups/{room_id}/draw-guess/boards")
+    suspend fun getDrawGuessBoards(@Path("room_id") roomId: String): Response<DrawGuessBoardListDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards")
+    suspend fun createDrawGuessBoard(
+        @Path("room_id") roomId: String,
+        @Body request: DrawGuessCreateBoardRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @GET("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/state")
+    suspend fun getDrawGuessState(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/join")
+    suspend fun joinDrawGuessBoard(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/stroke")
+    suspend fun sendDrawGuessStroke(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessStrokeRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/clear")
+    suspend fun clearDrawGuessBoard(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessCanvasRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/undo")
+    suspend fun undoDrawGuessBoard(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessCanvasRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/hint-request")
+    suspend fun requestDrawGuessHint(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessRoundRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/hint-reveal")
+    suspend fun revealDrawGuessHint(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessRoundRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/guess")
+    suspend fun submitDrawGuess(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessInputRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/end")
+    suspend fun endDrawGuessBoard(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessRoundRequest
+    ): Response<DrawGuessBoardStateDto>
 }

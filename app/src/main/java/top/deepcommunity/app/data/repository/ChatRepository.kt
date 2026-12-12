@@ -11,6 +11,14 @@ import top.deepcommunity.app.data.api.ChatApi
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
+import top.deepcommunity.app.data.model.DrawGuessBoardStateDto
+import top.deepcommunity.app.data.model.DrawGuessBoardSummaryDto
+import top.deepcommunity.app.data.model.DrawGuessCanvasRequest
+import top.deepcommunity.app.data.model.DrawGuessCreateBoardRequest
+import top.deepcommunity.app.data.model.DrawGuessInputRequest
+import top.deepcommunity.app.data.model.DrawGuessRoundRequest
+import top.deepcommunity.app.data.model.DrawGuessStrokeRequest
+import top.deepcommunity.app.data.model.DrawPointDto
 import top.deepcommunity.app.data.model.ErrorResponse
 import top.deepcommunity.app.data.model.FeihuaAnswerRequest
 import top.deepcommunity.app.data.model.FeihuaAnswerResponse
@@ -30,9 +38,14 @@ import top.deepcommunity.app.data.model.IdiomAnswerRequest
 import top.deepcommunity.app.data.model.IdiomAnswerResponse
 import top.deepcommunity.app.data.model.IdiomChainStateDto
 import top.deepcommunity.app.data.model.KickMemberRequest
+import top.deepcommunity.app.data.model.LunchDishCreateRequest
+import top.deepcommunity.app.data.model.LunchSpinResponse
+import top.deepcommunity.app.data.model.LunchWheelStateDto
 import top.deepcommunity.app.data.model.MuteMemberRequest
 import top.deepcommunity.app.data.model.SendMessageRequest
 import top.deepcommunity.app.data.model.StickerListResponse
+import top.deepcommunity.app.data.model.UndercoverActionRequest
+import top.deepcommunity.app.data.model.UndercoverStateDto
 import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
 import top.deepcommunity.app.data.model.UpdateMemberRoleRequest
 import java.util.UUID
@@ -654,6 +667,208 @@ class ChatRepository @Inject constructor(
             }
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络异常"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    // ---------- 午餐转盘 ----------
+    fun getLunchWheel(groupId: String): Flow<Resource<LunchWheelStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.getLunchWheel(groupId)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun spinLunchWheel(groupId: String): Flow<Resource<LunchSpinResponse>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.spinLunchWheel(groupId)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun addLunchDish(groupId: String, name: String): Flow<Resource<String>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.addLunchDish(groupId, LunchDishCreateRequest(name))
+            if (res.isSuccessful) emit(Resource.Success("已添加「$name」"))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun removeLunchDish(groupId: String, dishId: String): Flow<Resource<String>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.removeLunchDish(groupId, dishId)
+            if (res.isSuccessful) emit(Resource.Success("已移除菜品"))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    // ---------- 谁是卧底 ----------
+    fun getUndercoverState(roomId: String, gameId: String? = null): Flow<Resource<UndercoverStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.getUndercoverState(roomId, gameId)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun undercoverAction(roomId: String, request: UndercoverActionRequest): Flow<Resource<UndercoverStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.undercoverAction(roomId, request)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    // ---------- 你画我猜 ----------
+    fun getDrawGuessBoards(roomId: String): Flow<Resource<List<DrawGuessBoardSummaryDto>>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.getDrawGuessBoards(roomId)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!.boards))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun createDrawGuessBoard(roomId: String, category: String? = null, answer: String? = null): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.createDrawGuessBoard(roomId, DrawGuessCreateBoardRequest(category = category, answer = answer))
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun getDrawGuessState(roomId: String, boardId: String): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.getDrawGuessState(roomId, boardId)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun joinDrawGuessBoard(roomId: String, boardId: String): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.joinDrawGuessBoard(roomId, boardId)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun sendDrawGuessStroke(
+        roomId: String,
+        boardId: String,
+        roundId: String,
+        canvasVersion: Int,
+        color: String,
+        width: Float,
+        points: List<DrawPointDto>
+    ): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.sendDrawGuessStroke(
+                roomId,
+                boardId,
+                DrawGuessStrokeRequest(roundId, canvasVersion, color, width, points)
+            )
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun clearDrawGuessBoard(roomId: String, boardId: String, roundId: String, canvasVersion: Int): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.clearDrawGuessBoard(roomId, boardId, DrawGuessCanvasRequest(roundId, canvasVersion))
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun undoDrawGuessBoard(roomId: String, boardId: String, roundId: String, canvasVersion: Int): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.undoDrawGuessBoard(roomId, boardId, DrawGuessCanvasRequest(roundId, canvasVersion))
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun requestDrawGuessHint(roomId: String, boardId: String, roundId: String): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.requestDrawGuessHint(roomId, boardId, DrawGuessRoundRequest(roundId))
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun revealDrawGuessHint(roomId: String, boardId: String, roundId: String): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.revealDrawGuessHint(roomId, boardId, DrawGuessRoundRequest(roundId))
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun submitDrawGuess(roomId: String, boardId: String, roundId: String, text: String): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.submitDrawGuess(roomId, boardId, DrawGuessInputRequest(roundId, text))
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun endDrawGuessBoard(roomId: String, boardId: String, roundId: String): Flow<Resource<DrawGuessBoardStateDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = chatApi.endDrawGuessBoard(roomId, boardId, DrawGuessRoundRequest(roundId))
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
     }.flowOn(Dispatchers.IO)
 

@@ -53,6 +53,7 @@ fun MainScreen(
     onNavigateToCreatePost: () -> Unit,
     onNavigateToChatDetail: (String) -> Unit,
     onNavigateToDiscover: () -> Unit = {},
+    onNavigateRoute: (String) -> Unit = {},
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     onLogoutSuccess: () -> Unit
 ) {
@@ -134,6 +135,10 @@ fun MainScreen(
                 onOpenDiscover = {
                     coroutineScope.launch { drawerState.close() }
                     onNavigateToDiscover()
+                },
+                onNavigateRoute = { route ->
+                    coroutineScope.launch { drawerState.close() }
+                    onNavigateRoute(route)
                 },
                 onOpenWebPage = { url, title ->
                     coroutineScope.launch { drawerState.close() }

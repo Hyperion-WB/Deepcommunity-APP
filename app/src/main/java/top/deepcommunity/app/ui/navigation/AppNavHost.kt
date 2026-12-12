@@ -19,6 +19,12 @@ import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.main.MainScreen
 import top.deepcommunity.app.ui.post.CreatePostScreen
 import top.deepcommunity.app.ui.post.PostDetailScreen
+import top.deepcommunity.app.ui.toolbox.BookshelfScreen
+import top.deepcommunity.app.ui.toolbox.FeedbackScreen
+import top.deepcommunity.app.ui.toolbox.FriendLinksScreen
+import top.deepcommunity.app.ui.toolbox.HabitCheckinScreen
+import top.deepcommunity.app.ui.toolbox.HelpCenterScreen
+import top.deepcommunity.app.ui.toolbox.RulesScreen
 
 @Composable
 fun AppNavHost(
@@ -83,6 +89,9 @@ fun AppNavHost(
                 onNavigateToDiscover = {
                     navController.navigate(Screen.Discover.route)
                 },
+                onNavigateRoute = { route ->
+                    navController.navigate(route)
+                },
                 onOpenWebPage = { url, title ->
                     navController.navigate(Screen.WebView.createRoute(url, title))
                 },
@@ -139,10 +148,38 @@ fun AppNavHost(
                 onPostClick = { postId ->
                     navController.navigate(Screen.PostDetail.createRoute(postId))
                 },
+                onNavigateRoute = { route ->
+                    navController.navigate(route)
+                },
                 onOpenWebPage = { url, title ->
                     navController.navigate(Screen.WebView.createRoute(url, title))
                 }
             )
+        }
+
+        // 原生社区百宝箱页面
+        composable(Screen.HabitCheckin.route) {
+            HabitCheckinScreen(onBackClick = { navController.popBackStack() })
+        }
+        composable(Screen.Bookshelf.route) {
+            BookshelfScreen(
+                onBackClick = { navController.popBackStack() },
+                onPostClick = { postId ->
+                    navController.navigate(Screen.PostDetail.createRoute(postId))
+                }
+            )
+        }
+        composable(Screen.Feedback.route) {
+            FeedbackScreen(onBackClick = { navController.popBackStack() })
+        }
+        composable(Screen.FriendLinks.route) {
+            FriendLinksScreen(onBackClick = { navController.popBackStack() })
+        }
+        composable(Screen.HelpCenter.route) {
+            HelpCenterScreen(onBackClick = { navController.popBackStack() })
+        }
+        composable(Screen.Rules.route) {
+            RulesScreen(onBackClick = { navController.popBackStack() })
         }
 
         // 私信会话页面
@@ -151,10 +188,7 @@ fun AppNavHost(
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
         ) {
             ChatScreen(
-                onBackClick = { navController.popBackStack() },
-                onOpenWebPage = { url, title ->
-                    navController.navigate(Screen.WebView.createRoute(url, title))
-                }
+                onBackClick = { navController.popBackStack() }
             )
         }
 

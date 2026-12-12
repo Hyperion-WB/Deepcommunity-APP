@@ -118,3 +118,298 @@ data class FeihuaAnswerResponse(
     @SerialName("exp_gained")
     val expGained: Int? = null
 )
+
+// ==============================
+// 午餐转盘 (Lunch Wheel)
+// ==============================
+@Serializable
+data class LunchDishDto(
+    val id: String = "",
+    val name: String = "",
+    val mine: Boolean = false
+)
+
+@Serializable
+data class LunchGroupPoolDto(
+    @SerialName("pool_id")
+    val poolId: String = "",
+    val status: String = "open",
+    @SerialName("freeze_time")
+    val freezeTime: String = "11:30",
+    val cap: Int = 24,
+    val dishes: List<LunchDishDto> = emptyList(),
+    @SerialName("my_count")
+    val myCount: Int = 0,
+    @SerialName("spin_used")
+    val spinUsed: Int = 0,
+    @SerialName("spin_left")
+    val spinLeft: Int = 10,
+    @SerialName("can_manage")
+    val canManage: Boolean = false
+)
+
+@Serializable
+data class LunchPersonalPresetDto(
+    val options: List<String> = emptyList(),
+    val limit: Int = 20
+)
+
+@Serializable
+data class LunchWheelStateDto(
+    val personal: LunchPersonalPresetDto = LunchPersonalPresetDto(),
+    val group: LunchGroupPoolDto? = null
+)
+
+@Serializable
+data class LunchDishCreateRequest(
+    val name: String
+)
+
+@Serializable
+data class LunchSpinResponse(
+    val ok: Boolean = false,
+    val dish: String = "",
+    val index: Int = 0,
+    val options: List<String> = emptyList(),
+    val message: String = "",
+    val intro: String = "",
+    @SerialName("spin_left")
+    val spinLeft: Int = 0
+)
+
+// ==============================
+// 谁是卧底 (Undercover)
+// ==============================
+@Serializable
+data class UndercoverPlayerDto(
+    val id: String = "",
+    val name: String = "",
+    val alive: Boolean = true
+)
+
+@Serializable
+data class UndercoverSpeechDto(
+    val id: String = "",
+    val text: String = ""
+)
+
+@Serializable
+data class UndercoverSolutionDto(
+    val civilian: String = "",
+    @SerialName("undercover_word")
+    val undercoverWord: String = "",
+    @SerialName("undercover_ids")
+    val undercoverIds: List<String> = emptyList()
+)
+
+@Serializable
+data class UndercoverActiveSessionDto(
+    val id: String = "",
+    val phase: String = "lobby",
+    val players: Int = 0,
+    val round: Int = 0,
+    val mode: String = "free",
+    val joined: Boolean = false,
+    val host: String = ""
+)
+
+@Serializable
+data class UndercoverStateDto(
+    val id: String? = null,
+    val phase: String = "idle",
+    val round: Int = 0,
+    @SerialName("viewer_id")
+    val viewerId: String = "",
+    @SerialName("min_players")
+    val minPlayers: Int = 3,
+    @SerialName("max_players")
+    val maxPlayers: Int = 10,
+    @SerialName("server_time")
+    val serverTime: Long = 0,
+    val deadline: Long? = null,
+    val mode: String = "free",
+    val turn: String? = null,
+    @SerialName("can_speak")
+    val canSpeak: Boolean = false,
+    @SerialName("vote_targets")
+    val voteTargets: List<String> = emptyList(),
+    @SerialName("current_speaker")
+    val currentSpeaker: String? = null,
+    val players: List<UndercoverPlayerDto> = emptyList(),
+    val joined: Boolean = false,
+    @SerialName("is_host")
+    val isHost: Boolean = false,
+    @SerialName("can_manage")
+    val canManage: Boolean = false,
+    val alive: Boolean = false,
+    @SerialName("my_word")
+    val myWord: String? = null,
+    @SerialName("my_vote")
+    val myVote: String? = null,
+    val spoke: Boolean = false,
+    @SerialName("vote_count")
+    val voteCount: Int = 0,
+    val speeches: List<UndercoverSpeechDto> = emptyList(),
+    @SerialName("public_votes")
+    val publicVotes: Map<String, String> = emptyMap(),
+    val winner: String? = null,
+    val reason: String? = null,
+    val solution: UndercoverSolutionDto? = null,
+    @SerialName("active_games")
+    val activeGames: List<UndercoverActiveSessionDto> = emptyList()
+)
+
+@Serializable
+data class UndercoverActionRequest(
+    val action: String,
+    val mode: String = "free",
+    val turn: String? = null,
+    @SerialName("game_id")
+    val gameId: String? = null,
+    val round: Int? = null,
+    val text: String = "",
+    val target: String? = null
+)
+
+// ==============================
+// 你画我猜 (Draw & Guess)
+// ==============================
+@Serializable
+data class DrawGuessBoardSummaryDto(
+    @SerialName("board_id")
+    val boardId: String = "",
+    @SerialName("drawer_name")
+    val drawerName: String = "",
+    val status: String = "drawing",
+    @SerialName("participant_count")
+    val participantCount: Int = 0,
+    @SerialName("ends_at")
+    val endsAt: Long = 0
+)
+
+@Serializable
+data class DrawGuessBoardListDto(
+    val boards: List<DrawGuessBoardSummaryDto> = emptyList()
+)
+
+@Serializable
+data class DrawPointDto(
+    val x: Float = 0f,
+    val y: Float = 0f
+)
+
+@Serializable
+data class DrawStrokeDto(
+    val color: String = "#000000",
+    val width: Float = 6f,
+    val points: List<DrawPointDto> = emptyList()
+)
+
+@Serializable
+data class DrawGuessGuessItemDto(
+    @SerialName("user_id")
+    val userId: String? = null,
+    val name: String = "",
+    val text: String = "",
+    val correct: Boolean = false
+)
+
+@Serializable
+data class DrawGuessScoreDto(
+    @SerialName("user_id")
+    val userId: String = "",
+    val score: Int = 0,
+    val name: String = ""
+)
+
+@Serializable
+data class DrawGuessBoardStateDto(
+    @SerialName("board_id")
+    val boardId: String = "",
+    @SerialName("round_id")
+    val roundId: String = "",
+    @SerialName("participant_count")
+    val participantCount: Int = 0,
+    @SerialName("round_no")
+    val roundNo: Int = 1,
+    val status: String = "drawing",
+    @SerialName("drawer_id")
+    val drawerId: String = "",
+    @SerialName("drawer_name")
+    val drawerName: String = "",
+    @SerialName("is_drawer")
+    val isDrawer: Boolean = false,
+    val answer: String? = null,
+    @SerialName("answer_mask")
+    val answerMask: String = "",
+    @SerialName("answer_length")
+    val answerLength: Int = 0,
+    val hint: String = "",
+    @SerialName("hint_revealed")
+    val hintRevealed: Int = 0,
+    @SerialName("can_request_hint")
+    val canRequestHint: Boolean = false,
+    @SerialName("can_reveal_hint")
+    val canRevealHint: Boolean = false,
+    @SerialName("guessed_names")
+    val guessedNames: List<String> = emptyList(),
+    @SerialName("my_guessed")
+    val myGuessed: Boolean = false,
+    @SerialName("ends_at")
+    val endsAt: Long = 0,
+    @SerialName("server_time")
+    val serverTime: Long = 0,
+    @SerialName("ended_reason")
+    val endedReason: String? = null,
+    @SerialName("canvas_version")
+    val canvasVersion: Int = 0,
+    val strokes: List<DrawStrokeDto> = emptyList(),
+    @SerialName("winner_name")
+    val winnerName: String? = null,
+    val joined: Boolean = false,
+    @SerialName("can_end")
+    val canEnd: Boolean = false,
+    val guesses: List<DrawGuessGuessItemDto> = emptyList(),
+    val scores: List<DrawGuessScoreDto> = emptyList()
+)
+
+@Serializable
+data class DrawGuessCreateBoardRequest(
+    @SerialName("duration_seconds")
+    val durationSeconds: Int = 120,
+    val category: String? = null,
+    val answer: String? = null,
+    val hint: String? = null
+)
+
+@Serializable
+data class DrawGuessRoundRequest(
+    @SerialName("round_id")
+    val roundId: String
+)
+
+@Serializable
+data class DrawGuessCanvasRequest(
+    @SerialName("round_id")
+    val roundId: String,
+    @SerialName("canvas_version")
+    val canvasVersion: Int
+)
+
+@Serializable
+data class DrawGuessStrokeRequest(
+    @SerialName("round_id")
+    val roundId: String,
+    @SerialName("canvas_version")
+    val canvasVersion: Int,
+    val color: String,
+    val width: Float,
+    val points: List<DrawPointDto>
+)
+
+@Serializable
+data class DrawGuessInputRequest(
+    @SerialName("round_id")
+    val roundId: String,
+    val text: String
+)

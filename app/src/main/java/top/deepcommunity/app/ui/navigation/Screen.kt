@@ -9,6 +9,12 @@ sealed class Screen(val route: String) {
     }
     data object CreatePost : Screen("create_post")
     data object Discover : Screen("discover")
+    data object HabitCheckin : Screen("habit_checkin")
+    data object Bookshelf : Screen("bookshelf")
+    data object Feedback : Screen("feedback")
+    data object FriendLinks : Screen("friend_links")
+    data object HelpCenter : Screen("help_center")
+    data object Rules : Screen("rules")
     data object ChatDetail : Screen("chat_detail/{convId}") {
         fun createRoute(convId: String) = "chat_detail/$convId"
     }

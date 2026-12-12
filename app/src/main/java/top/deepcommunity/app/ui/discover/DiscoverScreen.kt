@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.discover
 
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,43 +53,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.core.common.Constants
+import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.PostItemDto
+import top.deepcommunity.app.ui.navigation.Screen
+
+private sealed interface ToolboxTarget {
+    data class NativeRoute(val route: String) : ToolboxTarget
+    data class WebTab(val tab: String) : ToolboxTarget
+    data object NativeCheckIn : ToolboxTarget
+}
 
 private data class ToolboxEntry(
     val title: String,
     val subtitle: String,
-    val tab: String,
+    val target: ToolboxTarget,
     val icon: ImageVector
 )
 
 private val COMMUNITY_TOOLBOX_ITEMS = listOf(
-    ToolboxEntry("习惯打卡", "每日自律追踪", "habit", Icons.Outlined.FactCheck),
-    ToolboxEntry("社区菜园", "种菜偷菜互动", "farm", Icons.Outlined.Eco),
-    ToolboxEntry("社区书架", "精选技术藏书", "books", Icons.Outlined.AutoStories),
-    ToolboxEntry("每日签到", "签到领积分", "checkin", Icons.Outlined.CalendarMonth),
-    ToolboxEntry("友链导航", "极客站点推荐", "links", Icons.Outlined.Link),
-    ToolboxEntry("反馈建议", "问题与优化", "feedback", Icons.Outlined.Feedback),
-    ToolboxEntry("帮助中心", "使用指南 FAQ", "help", Icons.Outlined.HelpOutline),
-    ToolboxEntry("社区规范", "公约与准则", "rules", Icons.Outlined.Gavel)
+    ToolboxEntry("习惯打卡", "每日自律追踪", ToolboxTarget.NativeRoute(Screen.HabitCheckin.route), Icons.Outlined.FactCheck),
+    ToolboxEntry("社区书架", "精选技术藏书", ToolboxTarget.NativeRoute(Screen.Bookshelf.route), Icons.Outlined.AutoStories),
+    ToolboxEntry("每日签到", "原生一键签到", ToolboxTarget.NativeCheckIn, Icons.Outlined.CalendarMonth),
+    ToolboxEntry("友链导航", "极客站点推荐", ToolboxTarget.NativeRoute(Screen.FriendLinks.route), Icons.Outlined.Link),
+    ToolboxEntry("反馈建议", "问题与优化", ToolboxTarget.NativeRoute(Screen.Feedback.route), Icons.Outlined.Feedback),
+    ToolboxEntry("帮助中心", "使用指南 FAQ", ToolboxTarget.NativeRoute(Screen.HelpCenter.route), Icons.Outlined.HelpOutline),
+    ToolboxEntry("社区规范", "公约与免责", ToolboxTarget.NativeRoute(Screen.Rules.route), Icons.Outlined.Gavel),
+    ToolboxEntry("社区菜园", "种菜偷菜互动", ToolboxTarget.WebTab("farm"), Icons.Outlined.Eco)
 )
 
 @Composable
 fun DiscoverScreen(
     onBackClick: (() -> Unit)? = null,
     onPostClick: (String) -> Unit = {},
+    onNavigateRoute: (String) -> Unit = {},
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     viewModel: DiscoverViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val uiState by viewModel.uiState.collectAsState()
     val isFiltering = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null
 
@@ -252,7 +266,16 @@ fun DiscoverScreen(
                                 entry = entry,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
-                                    onOpenWebPage("${Constants.BASE_URL}?tab=${entry.tab}", entry.title)
+                                    ThemeManager.hapticIfEnabled(haptic)
+                                    when (val target = entry.target) {
+                                        is ToolboxTarget.NativeRoute -> onNavigateRoute(target.route)
+                                        is ToolboxTarget.WebTab -> onOpenWebPage("${Constants.BASE_URL}?tab=${target.tab}", entry.title)
+                                        ToolboxTarget.NativeCheckIn -> {
+                                            viewModel.checkIn { _, msg ->
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
                                 }
                             )
                         }

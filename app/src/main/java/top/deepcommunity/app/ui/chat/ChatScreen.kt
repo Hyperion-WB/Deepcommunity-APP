@@ -79,14 +79,16 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Poll
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.HistoryEdu
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.deepcommunity.app.ui.chat.component.DiceCube
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
@@ -164,7 +166,6 @@ private val DEFAULT_EMOJIS = listOf(
 @Composable
 fun ChatScreen(
     onBackClick: () -> Unit,
-    onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -183,6 +184,9 @@ fun ChatScreen(
     var showDailyFortuneDialog by remember { mutableStateOf(false) }
     var showIdiomChainSheet by remember { mutableStateOf(false) }
     var showFeihuaSheet by remember { mutableStateOf(false) }
+    var showDrawGuessSheet by remember { mutableStateOf(false) }
+    var showUndercoverSheet by remember { mutableStateOf(false) }
+    var showLunchWheelSheet by remember { mutableStateOf(false) }
     var showGroupPollSheet by remember { mutableStateOf(false) }
 
     // 相册选图发送
@@ -439,19 +443,24 @@ fun ChatScreen(
                             onClick = { showFeihuaSheet = true }
                         )
                         GroupActionChip(
+                            icon = Icons.Outlined.Brush,
+                            label = "你画我猜",
+                            onClick = { showDrawGuessSheet = true }
+                        )
+                        GroupActionChip(
+                            icon = Icons.Outlined.Visibility,
+                            label = "谁是卧底",
+                            onClick = { showUndercoverSheet = true }
+                        )
+                        GroupActionChip(
+                            icon = Icons.Outlined.Restaurant,
+                            label = "午餐转盘",
+                            onClick = { showLunchWheelSheet = true }
+                        )
+                        GroupActionChip(
                             icon = Icons.Default.Poll,
                             label = "群投票",
                             onClick = { showGroupPollSheet = true }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Default.SportsEsports,
-                            label = "更多群游戏",
-                            onClick = {
-                                onOpenWebPage(
-                                    "${top.deepcommunity.app.core.common.Constants.BASE_URL}?tab=chat&group=${viewModel.convId}",
-                                    "${uiState.chatTitle} · 群游戏"
-                                )
-                            }
                         )
                     }
                 }
@@ -918,6 +927,34 @@ fun ChatScreen(
                 roomId = viewModel.convId,
                 chatRepository = viewModel.chatRepo,
                 onDismissRequest = { showFeihuaSheet = false }
+            )
+        }
+
+        // 群内你画我猜抽屉
+        if (showDrawGuessSheet) {
+            DrawGuessBottomSheet(
+                roomId = viewModel.convId,
+                chatRepository = viewModel.chatRepo,
+                onDismissRequest = { showDrawGuessSheet = false }
+            )
+        }
+
+        // 群内谁是卧底抽屉
+        if (showUndercoverSheet) {
+            UndercoverBottomSheet(
+                roomId = viewModel.convId,
+                chatRepository = viewModel.chatRepo,
+                onDismissRequest = { showUndercoverSheet = false }
+            )
+        }
+
+        // 群内午餐转盘抽屉
+        if (showLunchWheelSheet) {
+            LunchWheelBottomSheet(
+                roomId = viewModel.convId,
+                chatRepository = viewModel.chatRepo,
+                onSendResultToGroup = { msg -> viewModel.sendPlainText(msg) },
+                onDismissRequest = { showLunchWheelSheet = false }
             )
         }
 

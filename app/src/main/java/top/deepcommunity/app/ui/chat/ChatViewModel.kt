@@ -609,6 +609,12 @@ class ChatViewModel @Inject constructor(
         doSend(content)
     }
 
+    fun sendPlainText(text: String) {
+        val content = text.trim()
+        if (content.isBlank()) return
+        doSend(content)
+    }
+
     private fun doSend(content: String) {
         val replyId = _uiState.value.replyingToMessage?.id
         _uiState.update { it.copy(replyingToMessage = null) }

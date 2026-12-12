@@ -61,11 +61,13 @@ import top.deepcommunity.app.core.common.AppThemeMode
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.ui.navigation.Screen
 
 @Composable
 fun CommunitySettingsDrawer(
     onCloseDrawer: () -> Unit,
     onOpenDiscover: () -> Unit = {},
+    onNavigateRoute: (String) -> Unit = {},
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
@@ -291,37 +293,37 @@ fun CommunitySettingsDrawer(
             DrawerActionItem(
                 icon = Icons.Outlined.FactCheck,
                 title = "习惯打卡",
-                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=habit", "习惯打卡") }
+                onClick = { onNavigateRoute(Screen.HabitCheckin.route) }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.AutoStories,
+                title = "社区书架",
+                onClick = { onNavigateRoute(Screen.Bookshelf.route) }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.Feedback,
+                title = "反馈与建议",
+                onClick = { onNavigateRoute(Screen.Feedback.route) }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.HelpOutline,
+                title = "帮助中心",
+                onClick = { onNavigateRoute(Screen.HelpCenter.route) }
+            )
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(
+                icon = Icons.Outlined.Gavel,
+                title = "社区规范与免责声明",
+                onClick = { onNavigateRoute(Screen.Rules.route) }
             )
             HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
             DrawerActionItem(
                 icon = Icons.Outlined.Eco,
                 title = "社区菜园",
                 onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=farm", "社区菜园") }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.AutoStories,
-                title = "社区书架",
-                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=books", "社区书架") }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.Feedback,
-                title = "反馈与建议",
-                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=feedback", "反馈与建议") }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.HelpOutline,
-                title = "帮助中心",
-                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=help", "帮助中心") }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.Gavel,
-                title = "社区规范与免责声明",
-                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=rules", "社区规范") }
             )
         }
 
