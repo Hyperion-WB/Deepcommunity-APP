@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web" ]
+    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.0.1" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -34,17 +34,17 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.1'"
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Copy debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.1'"
         run: |
           mkdir -p output_apk
           cp app/build/outputs/apk/debug/app-debug.apk output_apk/DeepCommunity-debug.apk
 
       - name: Upload debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.1'"
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-APK
@@ -66,7 +66,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.0.1'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -79,6 +79,10 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Missing Android release version"; exit 1; }
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "The APK version and release tag must match."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/heads/release/android-2.0.1 && "$version" != "2.0.1" ]]; then
+            echo "The APK version and one-time release branch must match."
             exit 1
           fi
           : "${DC_ANDROID_KEYSTORE_B64:?Android release keystore is not configured}"
@@ -110,7 +114,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.0.1'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -120,7 +124,7 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.0.1'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -135,23 +139,63 @@ jobs:
         working-directory: release_apk
         run: sha256sum --check --strict ./*.apk.sha256
 
+      - name: Resolve release tag and check for an existing release
+        id: release_meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.0.1 ]]; then
+            tag=v2.0.1
+          else
+            echo "This ref is not authorized to publish."
+            exit 1
+          fi
+          TAG="$tag" node --input-type=module <<'JS'
+          import { appendFileSync } from 'node:fs'
+          const { GITHUB_REPOSITORY, GITHUB_SHA, GH_TOKEN, GITHUB_OUTPUT, TAG } = process.env
+          if (GITHUB_REPOSITORY !== 'Hyperion-WB/Deepcommunity-APP' ||
+              !/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(TAG) ||
+              !/^[a-f0-9]{40}$/.test(GITHUB_SHA)) throw new Error('Unexpected release destination')
+          const base = 'https://api.github.com/repos/' + GITHUB_REPOSITORY
+          const headers = { Authorization: 'Bearer ' + GH_TOKEN, Accept: 'application/vnd.github+json',
+                            'User-Agent': 'DeepCommunity-Android-Release' }
+          const get = path => fetch(base + path, { headers, redirect: 'error', signal: AbortSignal.timeout(12000) })
+          const tag = await get('/git/ref/tags/' + encodeURIComponent(TAG))
+          if (tag.status === 200) {
+            const commit = await get('/commits/' + encodeURIComponent(TAG))
+            if (commit.status !== 200 || (await commit.json()).sha !== GITHUB_SHA) {
+              throw new Error('Existing tag points to a different commit')
+            }
+          } else if (tag.status !== 404) {
+            throw new Error('Cannot check the tag; HTTP ' + tag.status)
+          }
+          const release = await get('/releases/tags/' + encodeURIComponent(TAG))
+          if (release.status !== 404) throw new Error('Release already exists or could not be verified; HTTP ' + release.status)
+          appendFileSync(GITHUB_OUTPUT, 'tag=' + TAG + '\n')
+          JS
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: "DeepCommunity ${{ github.ref_name }}"
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: "DeepCommunity ${{ steps.release_meta.outputs.tag }}"
           files: |
             release_apk/*.apk
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### DeepCommunity 2.0 · Android
-            - 半透明玻璃底栏与切换按钮：按下放大、横拖跟手、松手落位。
-            - 页面切换有轻微过渡；书架、偏好与通知的交互已打磨。
-            - 首页和群内公告支持 Markdown，群聊刷新正常收尾，同类通知可折叠。
-            - 社区、菜园内容本次未重做。
-            
-            在下方 **Assets** 直接下载 **DeepCommunity.apk**。这是正式签名的非调试 APK，适用于 Android 8.0 及以上。
-            如果从旧调试版升级遇到「签名不一致」，请先保留需要的本地内容，再卸载旧版、安装此版。
+            ### 深度社区 · Android
+
+            - APP 支持检查 GitHub 的正式新版；点击后下载安装包，校验签名，再交由 Android 确认安装。
+            - 减少底栏切换时重复绘制，私聊与群聊的切换指示跟随页面；重新设计加载条。
+            - 恢复文章与章节的标题、列表、引用、代码、图文等富文本格式。
+
+            在 **Assets** 下载正式签名的 **DeepCommunity.apk**，不必登录或解压。支持 Android 8.0 及以上。
+            2.0.0 还没有内置更新器，需要先手动安装这版；以后可在应用内检查更新。
           draft: false
           prerelease: false
