@@ -121,7 +121,8 @@ interface PostApi {
     @GET("api/users/me/notifications")
     suspend fun getNotifications(
         @Query("page") page: Int = 1,
-        @Query("size") size: Int = 20
+        @Query("size") size: Int = 20,
+        @Query("category") category: String? = null
     ): Response<List<NotificationDto>>
 
     @GET("api/users/me/notifications/{id}/details")

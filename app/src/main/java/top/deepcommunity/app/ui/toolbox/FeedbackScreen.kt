@@ -102,11 +102,16 @@ fun FeedbackScreen(
     var comments by remember { mutableStateOf<List<FeedbackCommentDto>>(emptyList()) }
     var isLoadingComments by remember { mutableStateOf(false) }
 
+    var listJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun loadFeedbacks() {
-        scope.launch {
-            isLoading = true
-            val typeParam = tabs[selectedTab].first.takeIf { it != "all" }
-            repo.getFeedbacks(type = typeParam, sortBy = sortBy).collect { res ->
+        listJob?.cancel()
+        val target = selectedTab
+        val order = sortBy
+        isLoading = true
+        listJob = scope.launch {
+            val typeParam = tabs[target].first.takeIf { it != "all" }
+            repo.getFeedbacks(type = typeParam, sortBy = order).collect { res ->
+                if (selectedTab != target || sortBy != order) return@collect
                 if (res !is Resource.Loading) isLoading = false
                 if (res is Resource.Success) itemsList = res.data
             }
@@ -156,24 +161,11 @@ fun FeedbackScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                listOf("hot" to "最热支持", "latest" to "最新发布").forEach { (key, label) ->
-                    val active = sortBy == key
-                    Text(
-                        text = label,
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        color = if (active) MaterialTheme.colorScheme.primary else DeepTheme.extended.textTertiary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { sortBy = key }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
+            ToolboxSegmentedTabs(
+                tabs = listOf("最热支持", "最新发布"),
+                selectedIndex = if (sortBy == "hot") 0 else 1,
+                onSelect = { sortBy = if (it == 0) "hot" else "latest" }
+            )
             Spacer(modifier = Modifier.height(6.dp))
 
             if (isLoading) {
@@ -226,27 +218,11 @@ fun FeedbackScreen(
             title = { Text("提交反馈或建议", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("feature" to "功能建议", "bug" to "Bug 反馈").forEach { (key, label) ->
-                            val selected = fbType == key
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
-                                    .clickable { fbType = key }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
+                    ToolboxSegmentedTabs(
+                        tabs = listOf("功能建议", "Bug 反馈"),
+                        selectedIndex = if (fbType == "feature") 0 else 1,
+                        onSelect = { if (!submitting) fbType = if (it == 0) "feature" else "bug" }
+                    )
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },

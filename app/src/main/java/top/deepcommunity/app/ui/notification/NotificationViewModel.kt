@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +38,15 @@ data class NotificationStack(
     }
 }
 
+enum class InboxCategory(val title: String, val wire: String?) {
+    ALL("全部", null), INTERACTION("互动", "interaction"), FOLLOW("关注", "follow"),
+    SYSTEM("系统", "system"), CHAT("聊天", "chat"), FARM("菜园", "farm")
+}
+
 data class NotificationUiState(
+    val category: InboxCategory = InboxCategory.ALL,
+    val requested: InboxCategory? = null,
+    val retryCategory: InboxCategory = InboxCategory.ALL,
     val expanded: NotificationStack? = null,
     val notifications: List<NotificationDto> = emptyList(),
     val isLoading: Boolean = false,
@@ -60,6 +70,7 @@ class NotificationViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(NotificationUiState())
     val uiState: StateFlow<NotificationUiState> = _uiState.asStateFlow()
     private val requests = Mutex()
+    private var listJob: kotlinx.coroutines.Job? = null
     private var detailJob: kotlinx.coroutines.Job? = null
 
     fun toggleStack(anchor: String) {
@@ -110,44 +121,60 @@ class NotificationViewModel @Inject constructor(
         }
     }
 
-    fun loadNotifications(isRefresh: Boolean = false, page: Int = _uiState.value.page) {
-        if (_uiState.value.isLoading || _uiState.value.isRefreshing || _uiState.value.isUpdating) return
-        _uiState.update { it.copy(isLoading = !isRefresh, isRefreshing = isRefresh, errorMessage = null) }
-        viewModelScope.launch {
-            requests.withLock {
-                try {
-                    fetchPage(page)
+    fun selectCategory(category: InboxCategory) {
+        val state = _uiState.value
+        if ((state.requested ?: state.category) != category) loadNotifications(page = 1, category = category)
+    }
+
+    fun loadNotifications(
+        isRefresh: Boolean = false, page: Int = _uiState.value.page,
+        category: InboxCategory = _uiState.value.category
+    ) {
+        val state = _uiState.value
+        if (state.isUpdating || state.requested == category) return
+        // Selection may overtake a previous read. Keep the displayed page (and
+        // its expanded group) until the replacement actually succeeds.
+        listJob?.cancel()
+        _uiState.update { it.copy(requested = category, isLoading = !isRefresh, isRefreshing = isRefresh, errorMessage = null) }
+        listJob = viewModelScope.launch {
+            try {
+                requests.withLock {
+                    fetchPage(page, category)
                     refreshUnread()
-                } finally {
-                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
                 }
+            } finally {
+                if (isActive) _uiState.update { it.copy(requested = null, isLoading = false, isRefreshing = false) }
             }
         }
     }
 
-    private suspend fun fetchPage(page: Int) {
+    private suspend fun fetchPage(page: Int, category: InboxCategory = _uiState.value.category) {
         try {
-            val response = postApi.getNotifications(page, PAGE_SIZE)
+            val response = postApi.getNotifications(page, PAGE_SIZE, category.wire)
+            currentCoroutineContext().ensureActive()
             val notices = response.body()
             if (!response.isSuccessful || notices == null) {
-                _uiState.update { it.copy(errorMessage = "加载通知失败，请重试", retryPage = page) }
+                _uiState.update { it.copy(errorMessage = "加载通知失败，请重试", retryPage = page, retryCategory = category) }
                 return
             }
+            detailJob?.cancel()
             _uiState.update {
                 it.copy(
+                    category = category,
                     expanded = null,
                     notifications = notices.distinctBy { notice -> notice.id },
                     page = page,
                     hasMore = response.headers()["X-Has-More"]?.let { value -> value == "1" }
                         ?: (notices.size == PAGE_SIZE),
-                    hasNew = page != 1 && it.hasNew,
+                    hasNew = (category != InboxCategory.ALL || page != 1) && it.hasNew,
                     errorMessage = null
                 )
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            _uiState.update { it.copy(errorMessage = "无法连接，请重试", retryPage = page) }
+            currentCoroutineContext().ensureActive()
+            _uiState.update { it.copy(errorMessage = "无法连接，请重试", retryPage = page, retryCategory = category) }
         }
     }
 
@@ -178,7 +205,7 @@ class NotificationViewModel @Inject constructor(
     }
 
     private fun updateInbox(operation: Flow<Resource<Unit>>, refreshPage: Boolean = false, onSuccess: (NotificationUiState) -> NotificationUiState) {
-        if (_uiState.value.isUpdating) return
+        if (_uiState.value.isUpdating || _uiState.value.requested != null) return
         _uiState.update { it.copy(isUpdating = true, actionError = null) }
         viewModelScope.launch {
             requests.withLock {
@@ -221,7 +248,7 @@ class NotificationViewModel @Inject constructor(
     }
 
     fun clearAllNotifications() = updateInbox(postRepository.clearAllNotifications()) {
-        NotificationUiState(isUpdating = true)
+        NotificationUiState(category = it.category, isUpdating = true)
     }
 
     private companion object {

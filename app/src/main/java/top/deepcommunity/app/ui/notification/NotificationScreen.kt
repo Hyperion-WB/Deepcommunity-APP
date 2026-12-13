@@ -1,6 +1,14 @@
 package top.deepcommunity.app.ui.notification
 
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
@@ -83,9 +91,11 @@ fun NotificationScreen(
 
     val listState = rememberLazyListState()
     var displayedPage by rememberSaveable { mutableStateOf(uiState.page) }
-    LaunchedEffect(uiState.page) {
-        if (displayedPage != uiState.page) listState.scrollToItem(0)
+    var displayedCategory by rememberSaveable { mutableStateOf(uiState.category.name) }
+    LaunchedEffect(uiState.page, uiState.category) {
+        if (displayedPage != uiState.page || displayedCategory != uiState.category.name) listState.scrollToItem(0)
         displayedPage = uiState.page
+        displayedCategory = uiState.category.name
     }
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
 
@@ -94,7 +104,7 @@ fun NotificationScreen(
         DeepConfirmDialog(
             onDismissRequest = { showMarkAllReadDialog = false },
             title = "全部标记已读",
-            message = "是否确定将所有未读消息标记为已读？",
+            message = "是否将所有分类中的未读消息标记为已读？",
             confirmText = "全部已读",
             dismissText = "取消",
             isDanger = false,
@@ -110,7 +120,7 @@ fun NotificationScreen(
         DeepConfirmDialog(
             onDismissRequest = { showClearAllDialog = false },
             title = "清空全部提醒",
-            message = "是否确定清空全部消息提醒？此操作不可恢复。",
+            message = "是否清空所有分类中的消息提醒？此操作不可恢复。",
             confirmText = "确定清空",
             dismissText = "取消",
             isDanger = true,
@@ -131,13 +141,15 @@ fun NotificationScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "消息提醒",
-                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
 
@@ -150,7 +162,7 @@ fun NotificationScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(enabled = !busy) { showMarkAllReadDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 13.dp)
                     )
                 }
 
@@ -163,28 +175,39 @@ fun NotificationScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(enabled = !busy) { showClearAllDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 13.dp)
                     )
                 }
             }
         }
 
+        GlassTabs(
+            tabs = InboxCategory.entries.map { it.title },
+            selectedIndex = (uiState.requested ?: uiState.category).ordinal,
+            onSelect = { viewModel.selectCategory(InboxCategory.entries[it]) },
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+        Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.Center) {
+            if (busy && uiState.notifications.isNotEmpty()) {
+                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+            }
+        }
         uiState.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
         uiState.errorMessage?.let {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(page = uiState.retryPage) }) { Text("重试") }
+                Text(uiState.retryCategory.title + " · " + it, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(page = uiState.retryPage, category = uiState.retryCategory) }) { Text("重试") }
             }
         }
         if (uiState.hasNew) {
-            TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1) }) { Text("有新通知，查看最新") }
+            TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL) }) { Text("有新通知，查看全部") }
         }
-        if (busy && uiState.notifications.isEmpty()) {
+        if (busy && (uiState.notifications.isEmpty() || (uiState.requested ?: uiState.category) != uiState.category)) {
             ListSkeleton()
         } else if (uiState.notifications.isEmpty() && uiState.page == 1 && uiState.errorMessage == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "暂无消息提醒",
+                    text = if (uiState.category == InboxCategory.ALL) "暂无消息提醒" else "暂无" + uiState.category.title + "提醒",
                     color = DeepTheme.extended.textTertiary,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -200,7 +223,7 @@ fun NotificationScreen(
                     val stack = uiState.expanded?.takeIf { it.anchor == head.id }
                     if (head.isStack) {
                         item(key = "stack:" + head.id, contentType = "stack") {
-                            Column(Modifier.animateItem().animateContentSize(tween(160))) {
+                            Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).animateContentSize(tween(160))) {
                                 NotificationCard(head, stackExpanded = stack != null) { viewModel.toggleStack(head.id) }
                                 if (stack != null && !head.isRead) {
                                     TextButton(enabled = !busy, onClick = { viewModel.markStackRead(head.id) },
@@ -211,7 +234,8 @@ fun NotificationScreen(
                     }
                     val rows = if (head.isStack) stack?.items.orEmpty() else listOf(head)
                     items(rows, key = { head.id + ":" + it.id }, contentType = { "notification" }) { notif ->
-                        Box(Modifier.animateItem().padding(start = if (head.isStack) 14.dp else 0.dp)) {
+                        Box((if (head.isStack) Modifier.animateItem(placementSpec = tween(170)) else
+                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)).padding(start = if (head.isStack) 14.dp else 0.dp)) {
                             SwipeableNotificationCard(
                                 notification = notif,
                                 onClick = {
@@ -407,7 +431,13 @@ private fun NotificationCard(
         modifier = Modifier
             .fillMaxWidth()
             .communityRow()
-            .clickable(onClick = onClick)
+            .semantics {
+                if (stackExpanded != null) stateDescription = if (stackExpanded) "已展开" else "已折叠"
+            }
+            .clickable(
+                onClickLabel = stackExpanded?.let { if (it) "收起通知组" else "展开通知组" },
+                onClick = onClick
+            )
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -456,11 +486,19 @@ private fun NotificationCard(
 
             Text(
                 text = if (stackExpanded == null) notification.createdAt.take(16).replace("T", " ")
-                    else notification.groupTotal.toString() + " 条 · " + notification.groupUnreadCount + " 未读 · " +
-                        if (stackExpanded) "收起 ↑" else "展开 ↓",
+                    else notification.groupTotal.toString() + " 条 · " + notification.groupUnreadCount + " 未读",
                 fontSize = 12.sp,
                 color = DeepTheme.extended.textTertiary
             )
+        }
+
+        if (stackExpanded != null) {
+            val angle by animateFloatAsState(
+                targetValue = if (stackExpanded) 180f else 0f, animationSpec = tween(170), label = "notificationDisclosure"
+            )
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null,
+                tint = DeepTheme.extended.textSecondary,
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = angle })
         }
 
         // 未读蓝点

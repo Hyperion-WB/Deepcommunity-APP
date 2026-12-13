@@ -1,6 +1,14 @@
 package top.deepcommunity.app.ui.toolbox
 
 import android.app.TimePickerDialog
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.semantics.contentDescription
+import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -115,23 +123,44 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp)) {
                 Text("关掉提醒不会删除收件箱里的消息。", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                NoticeSwitch("评论与回复", prefs.replies, !ui.busy) { v -> vm.edit { it.copy(replies = v) } }
-                NoticeSwitch("@ 提及", prefs.mentions, !ui.busy) { v -> vm.edit { it.copy(mentions = v) } }
-                NoticeSwitch("群公告提醒", prefs.announcements, !ui.busy) { v -> vm.edit { it.copy(announcements = v) } }
-                NoticeSwitch("菜园提醒", prefs.farm, !ui.busy) { v -> vm.edit { it.copy(farm = v) } }
-                NoticeSwitch("定时静音（北京时间）", prefs.quiet, !ui.busy) { v -> vm.edit { it.copy(quiet = v) } }
-                if (prefs.quiet) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(enabled = !ui.busy, onClick = { chooseTime(prefs.start) { v -> vm.edit { it.copy(start = v) } } }) { Text("开始 ${prefs.start}") }
-                        OutlinedButton(enabled = !ui.busy, onClick = { chooseTime(prefs.end) { v -> vm.edit { it.copy(end = v) } } }) { Text("结束 ${prefs.end}") }
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        NoticeSwitch("评论与回复", prefs.replies, !ui.busy) { v -> vm.edit { it.copy(replies = v) } }
+                        NoticeSwitch("@ 提及", prefs.mentions, !ui.busy) { v -> vm.edit { it.copy(mentions = v) } }
+                        NoticeSwitch("群公告提醒", prefs.announcements, !ui.busy) { v -> vm.edit { it.copy(announcements = v) } }
+                        NoticeSwitch("菜园提醒", prefs.farm, !ui.busy) { v -> vm.edit { it.copy(farm = v) } }
                     }
-                    Text("可跨午夜，聊天的未读数会保留。", style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(12.dp))
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        NoticeSwitch("定时静音（北京时间）", prefs.quiet, !ui.busy) { v -> vm.edit { it.copy(quiet = v) } }
+                        AnimatedVisibility(
+                            visible = prefs.quiet,
+                            enter = expandVertically(tween(190), expandFrom = Alignment.Top) + fadeIn(tween(140)),
+                            exit = shrinkVertically(tween(150), shrinkTowards = Alignment.Top) + fadeOut(tween(90))
+                        ) {
+                            Column(Modifier.padding(bottom = 12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp),
+                                        enabled = prefs.quiet && !ui.busy,
+                                        onClick = { chooseTime(prefs.start) { v -> vm.edit { it.copy(start = v) } } }
+                                    ) { Text("开始 " + prefs.start) }
+                                    OutlinedButton(modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp),
+                                        enabled = prefs.quiet && !ui.busy,
+                                        onClick = { chooseTime(prefs.end) { v -> vm.edit { it.copy(end = v) } } }
+                                    ) { Text("结束 " + prefs.end) }
+                                }
+                                Text("可跨午夜，聊天的未读数会保留。", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 val message = if (!prefs.canSave()) "开始与结束时间不能相同。" else ui.error ?: ui.message
                 if (message != null) Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (!prefs.canSave() || ui.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                Button(enabled = !ui.busy && prefs.canSave() && prefs != ui.saved, onClick = vm::save) {
+                Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !ui.busy && prefs.canSave() && prefs != ui.saved, onClick = vm::save) {
                     Text(if (ui.busy) "保存中…" else "保存偏好")
                 }
             }
@@ -143,7 +172,8 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
 private fun NoticeSwitch(title: String, value: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = value, enabled = enabled, onCheckedChange = onChange)
+        GlassSwitch(checked = value, enabled = enabled, onCheckedChange = onChange,
+            modifier = Modifier.semantics { contentDescription = title })
     }
     HorizontalDivider()
 }

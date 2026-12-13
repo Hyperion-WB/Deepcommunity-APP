@@ -1,259 +1,135 @@
 package top.deepcommunity.app.ui.profile
 
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.designsystem.component.DeepButton
-import top.deepcommunity.app.core.designsystem.theme.LocalExtendedColors
-import top.deepcommunity.app.data.model.UpdateDndRequest
-import top.deepcommunity.app.data.model.UpdatePrivacyRequest
-import top.deepcommunity.app.data.repository.UserRepository
+import top.deepcommunity.app.core.designsystem.component.GlassSwitch
+import top.deepcommunity.app.data.api.AuthApi
+import top.deepcommunity.app.data.api.UserApi
+import javax.inject.Inject
+
+// Unknown fields stay unavailable. Neither stale defaults nor an unchanged
+// toggle can overwrite a preference the user set from another client.
+internal data class ProfileOptions(val hideFavorites: Boolean?, val dndEnabled: Boolean?) {
+    fun changesFrom(saved: ProfileOptions): Map<String, Boolean> = buildMap {
+        if (saved.hideFavorites != null && hideFavorites != null && hideFavorites != saved.hideFavorites)
+            put("hide_favorites", hideFavorites)
+        if (saved.dndEnabled != null && dndEnabled != null && dndEnabled != saved.dndEnabled)
+            put("dnd_enabled", dndEnabled)
+    }
+}
+
+@HiltViewModel
+class ProfileOptionsViewModel @Inject constructor(private val auth: AuthApi, private val users: UserApi) : ViewModel() {
+    internal suspend fun load(): ProfileOptions {
+        val reply = auth.getCurrentUser()
+        val me = reply.body()?.takeIf { reply.isSuccessful } ?: error("Profile unavailable")
+        check(me.hideFavorites != null || me.dndEnabled != null)
+        return ProfileOptions(me.hideFavorites, me.dndEnabled)
+    }
+
+    internal suspend fun save(changes: Map<String, Boolean>) {
+        check(changes.isNotEmpty())
+        val reply = users.saveProfileOptions(changes)
+        reply.body()?.close()
+        reply.errorBody()?.close()
+        check(reply.isSuccessful)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivacyDndBottomSheet(
-    userRepository: UserRepository,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    viewModel: ProfileOptionsViewModel = hiltViewModel()
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val extColors = LocalExtendedColors.current
-
-    var hidePosts by remember { mutableStateOf(false) }
-    var hideCollections by remember { mutableStateOf(false) }
-    var isDndEnabled by remember { mutableStateOf(false) }
-    var startTime by remember { mutableStateOf("23:00") }
-    var endTime by remember { mutableStateOf("07:00") }
-    var isSaving by remember { mutableStateOf(false) }
-
+    var saved by remember { mutableStateOf<ProfileOptions?>(null) }
+    var draft by remember { mutableStateOf<ProfileOptions?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = null
+        try {
+            val result = viewModel.load()
+            saved = result
+            draft = result
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { error = "未能获取当前设置，请重试。" }
+    }
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
-        tonalElevation = 8.dp,
-        dragHandle = null
+        onDismissRequest = { if (!saving) onDismissRequest() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(extColors.border)
-                )
-            }
-
-            Text(
-                text = "隐私与夜间免打扰",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 隐私设置部分
-            Text(
-                text = "隐私设置",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = extColors.textSecondary
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 隐藏我的主页动态
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "隐藏主页动态",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "开启后其他居民访问您的个人主页时将无法查看您的发帖",
-                        fontSize = 11.sp,
-                        color = extColors.textTertiary
-                    )
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("隐私与免打扰", style = MaterialTheme.typography.titleLarge)
+            val original = saved
+            val options = draft
+            if (original == null || options == null) {
+                if (error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else TextButton(onClick = { attempt++ }) { Text("重新加载") }
+            } else {
+                options.hideFavorites?.let { hidden ->
+                    ProfileSwitch("隐藏个人收藏", "其他人无法查看你的收藏列表。", hidden, !saving) {
+                        draft = options.copy(hideFavorites = it)
+                    }
                 }
-                Switch(
-                    checked = hidePosts,
-                    onCheckedChange = { hidePosts = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-
-            // 隐藏我的个人收藏
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "隐藏个人收藏",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "开启后其他居民将无法获知您的收藏列表",
-                        fontSize = 11.sp,
-                        color = extColors.textTertiary
-                    )
+                options.dndEnabled?.let { quiet ->
+                    ProfileSwitch("免打扰", "定时静音时段可在「通知偏好」中单独设置。", quiet, !saving) {
+                        draft = options.copy(dndEnabled = it)
+                    }
                 }
-                Switch(
-                    checked = hideCollections,
-                    onCheckedChange = { hideCollections = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 免打扰部分
-            Text(
-                text = "夜间免打扰 (DND)",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = extColors.textSecondary
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "定时夜间免打扰",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "免打扰时段内（$startTime ~ $endTime）社区消息不弹出通知响铃",
-                        fontSize = 11.sp,
-                        color = extColors.textTertiary
-                    )
-                }
-                Switch(
-                    checked = isDndEnabled,
-                    onCheckedChange = { isDndEnabled = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            DeepButton(
-                text = if (isSaving) "保存中..." else "保存设置",
-                onClick = {
-                    if (isSaving) return@DeepButton
-                    isSaving = true
-                    scope.launch {
-                        val privacyReq = UpdatePrivacyRequest(
-                            hidePosts = hidePosts,
-                            hideCollections = hideCollections
-                        )
-                        val dndReq = UpdateDndRequest(
-                            dndEnabled = isDndEnabled,
-                            dndStart = startTime,
-                            dndEnd = endTime
-                        )
-
-                        launch { userRepository.updatePrivacy(privacyReq).collect {} }
-                        launch {
-                            userRepository.updateDnd(dndReq).collect { res ->
-                                isSaving = false
-                                when (res) {
-                                    is Resource.Success -> {
-                                        Toast.makeText(context, "隐私与免打扰设置已更新", Toast.LENGTH_SHORT).show()
-                                        onDismissRequest()
-                                    }
-                                    is Resource.Error -> {
-                                        Toast.makeText(context, res.message ?: "保存设置失败", Toast.LENGTH_SHORT).show()
-                                    }
-                                    else -> {}
-                                }
-                            }
+                val changes = options.changesFrom(original)
+                DeepButton(
+                    text = if (saving) "保存中…" else "保存设置",
+                    enabled = !saving && changes.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (saving || changes.isEmpty()) return@DeepButton
+                        saving = true
+                        error = null
+                        scope.launch {
+                            try {
+                                viewModel.save(changes)
+                                Toast.makeText(context, "设置已更新", Toast.LENGTH_SHORT).show()
+                                onDismissRequest()
+                            } catch (cancel: CancellationException) { throw cancel }
+                            catch (_: Exception) { error = "保存失败，改动仍在，请重试。" }
+                            finally { saving = false }
                         }
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isSaving
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
+                )
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
+    }
+}
+
+@Composable
+private fun ProfileSwitch(title: String, hint: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GlassSwitch(checked, change, modifier = Modifier.semantics { contentDescription = title }, enabled = enabled)
     }
 }

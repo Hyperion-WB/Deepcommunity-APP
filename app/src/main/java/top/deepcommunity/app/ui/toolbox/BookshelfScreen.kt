@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.graphics.graphicsLayer
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -73,7 +77,7 @@ import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.common.ThemeManager
-import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.communityRow
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.BookDetailDto
 import top.deepcommunity.app.data.model.BookItemDto
@@ -96,7 +100,7 @@ fun BookshelfScreen(
     val list = rememberLazyListState()
     val chapterList = rememberLazyListState()
 
-    val kinds = listOf("all" to "全部", "short" to "短篇", "long" to "连载", "completed" to "已完结", "following" to "追更")
+    val kinds = remember { listOf("all" to "全部", "short" to "短篇", "long" to "连载", "completed" to "完结", "following" to "追更") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var draft by rememberSaveable { mutableStateOf("") }
     var applied by rememberSaveable { mutableStateOf("") }
@@ -108,7 +112,12 @@ fun BookshelfScreen(
     var isLoading by remember { mutableStateOf(true) }
     var listJob by remember { mutableStateOf<Job?>(null) }
 
-    var selectedBookId by remember { mutableStateOf<String?>(null) }
+    var selectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Only keep navigation coordinates, never chapter text, in saved state.
+    var returnPage by rememberSaveable { mutableIntStateOf(1) }
+    var returnQuery by rememberSaveable { mutableStateOf("") }
+    var returnIndex by rememberSaveable { mutableIntStateOf(0) }
+    var returnOffset by rememberSaveable { mutableIntStateOf(0) }
     var bookDetail by remember { mutableStateOf<BookDetailDto?>(null) }
     var detailJob by remember { mutableStateOf<Job?>(null) }
     var chapterJob by remember { mutableStateOf<Job?>(null) }
@@ -123,8 +132,9 @@ fun BookshelfScreen(
     var chapterMarks by remember { mutableStateOf<Set<String>>(emptySet()) }
     var chapterTotal by remember { mutableIntStateOf(0) }
     var chapterPage by remember { mutableIntStateOf(1) }
-    var chapterDraft by remember { mutableStateOf("") }
+    var chapterDraft by rememberSaveable { mutableStateOf("") }
     var chapterQuery by remember { mutableStateOf("") }
+    var pendingChapterQuery by remember { mutableStateOf("") }
     var retryChapterPage by remember { mutableIntStateOf(1) }
 
     fun loadBooks(page: Int = 1, reset: Boolean = false) {
@@ -161,7 +171,36 @@ fun BookshelfScreen(
         } else loadBooks()
     }
 
-    fun loadDetail(id: String) {
+    fun loadChapters(id: String, page: Int, query: String, restoring: Boolean = false) {
+        chapterJob?.cancel()
+        isCatalogLoading = true
+        pendingChapterQuery = query
+        retryChapterPage = page
+        chapterError = null
+        chapterJob = scope.launch {
+            repo.getBookChapters(id, page, query).collect { result ->
+                if (selectedBookId != id || pendingChapterQuery != query || retryChapterPage != page) return@collect
+                when (result) {
+                    is Resource.Success -> {
+                        chapters = result.data.chapters
+                        chapterMarks = result.data.bookmarkIds.toSet()
+                        chapterPage = result.data.page
+                        chapterQuery = query
+                        returnQuery = query
+                        returnPage = chapterPage
+                        chapterTotal = result.data.total
+                        isCatalogLoading = false
+                        if (restoring) chapterList.scrollToItem(returnIndex.coerceAtMost(chapters.lastIndex.coerceAtLeast(0)), returnOffset)
+                        else chapterList.scrollToItem(0)
+                    }
+                    is Resource.Error -> { chapterError = result.message; isCatalogLoading = false }
+                    is Resource.Loading -> Unit
+                }
+            }
+        }
+    }
+
+    fun loadDetail(id: String, restoring: Boolean = false) {
         detailJob?.cancel()
         chapterJob?.cancel()
         selectedBookId = id
@@ -171,8 +210,15 @@ fun BookshelfScreen(
         bookmarkBusy = false
         detailError = null
         chapterError = null
-        chapterDraft = ""
+        if (!restoring) {
+            chapterDraft = ""
+            returnQuery = ""
+            returnPage = 1
+            returnIndex = 0
+            returnOffset = 0
+        }
         chapterQuery = ""
+        pendingChapterQuery = ""
         chapterPage = 1
         isCatalogLoading = false
         isDetailLoading = true
@@ -187,33 +233,14 @@ fun BookshelfScreen(
                         chapterMarks = detail.bookmarkIds.toSet()
                         chapterTotal = maxOf(detail.chapterCount, detail.chapters.size)
                         isDetailLoading = false
+                        if (restoring && (returnPage > 1 || returnQuery.isNotBlank())) {
+                            chapters = emptyList()
+                            loadChapters(id, returnPage, returnQuery, restoring = true)
+                        } else {
+                            chapterList.scrollToItem(returnIndex.coerceAtMost(chapters.lastIndex.coerceAtLeast(0)), returnOffset)
+                        }
                     }
                     is Resource.Error -> { detailError = result.message; isDetailLoading = false }
-                    is Resource.Loading -> Unit
-                }
-            }
-        }
-    }
-
-    fun loadChapters(id: String, page: Int, query: String) {
-        chapterJob?.cancel()
-        isCatalogLoading = true
-        chapterQuery = query
-        retryChapterPage = page
-        chapterError = null
-        chapterJob = scope.launch {
-            repo.getBookChapters(id, page, query).collect { result ->
-                if (selectedBookId != id || chapterQuery != query) return@collect
-                when (result) {
-                    is Resource.Success -> {
-                        chapters = result.data.chapters
-                        chapterMarks = result.data.bookmarkIds.toSet()
-                        chapterPage = result.data.page
-                        chapterTotal = result.data.total
-                        isCatalogLoading = false
-                        chapterList.scrollToItem(0)
-                    }
-                    is Resource.Error -> { chapterError = result.message; isCatalogLoading = false }
                     is Resource.Loading -> Unit
                 }
             }
@@ -228,6 +255,16 @@ fun BookshelfScreen(
         bookDetail = null
     }
 
+    fun readChapter(postId: String) {
+        focus.clearFocus()
+        returnIndex = chapterList.firstVisibleItemIndex
+        returnOffset = chapterList.firstVisibleItemScrollOffset
+        onPostClick(postId)
+    }
+
+    // The reader is another navigation entry. Reopen this volume on Back,
+    // refreshing permissions, bookmarks and progress from the normal APIs.
+    LaunchedEffect(Unit) { selectedBookId?.let { loadDetail(it, restoring = true) } }
     LaunchedEffect(selectedTab, applied) { loadBooks(reset = true) }
 
     ToolboxPageScaffold(title = "社区书架", subtitle = "收藏留给以后，追更只收新章", onBackClick = onBackClick, onRefreshClick = { loadBooks() }) {
@@ -235,17 +272,29 @@ fun BookshelfScreen(
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft, { draft = it.take(60) }, modifier = Modifier.weight(1f), singleLine = true,
+                    trailingIcon = {
+                        if (draft.isNotEmpty() || applied.isNotEmpty()) IconButton(onClick = {
+                            draft = ""
+                            if (applied.isNotEmpty()) searchBooks()
+                        }) { Icon(Icons.Filled.Close, "清除书架搜索") }
+                    },
                     label = { Text("搜索作品或作者") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { searchBooks() }))
                 TextButton(enabled = !isLoading, onClick = { searchBooks() }) { Text("搜索") }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                kinds.forEachIndexed { index, (_, label) ->
-                    FilterChip(selected = selectedTab == index, onClick = {
-                        if (selectedTab != index) { selectedTab = index; scope.launch { list.scrollToItem(0) } }
-                    }, label = { Text(label) })
-                }
-            }
+            GlassTabs(
+                tabs = kinds.map { it.second },
+                selectedIndex = selectedTab,
+                onSelect = { index ->
+                    if (selectedTab != index) {
+                        focus.clearFocus()
+                        selectedTab = index
+                        scope.launch { list.scrollToItem(0) }
+                    }
+                },
+                modifier = Modifier.padding(vertical = 10.dp)
+            )
+            if (isLoading && books.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (listError != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(listError.orEmpty(), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !isLoading, onClick = { loadBooks(retryBookPage) }) { Text("重试") }
@@ -257,6 +306,7 @@ fun BookshelfScreen(
                 items(books, key = { it.id }, contentType = { "book" }) { book ->
                     BookItemCard(book = book, onClick = {
                         ThemeManager.hapticIfEnabled(haptic)
+                        focus.clearFocus()
                         val id = book.latestPostId
                         if (book.kind == "short" && !id.isNullOrBlank()) onPostClick(id) else loadDetail(book.id)
                     })
@@ -272,15 +322,19 @@ fun BookshelfScreen(
         ModalBottomSheet(onDismissRequest = { closeDetail() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 220.dp, max = 630.dp).padding(horizontal = 20.dp)) {
                 val detail = bookDetail
+                val reveal by animateFloatAsState(if (detail == null) 0f else 1f, tween(170), label = "bookDetail")
                 if (isDetailLoading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                 else if (detail == null) {
                     Text(detailError ?: "作品暂不可用", color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { loadDetail(id) }) { Text("重试") }
-                } else {
-                    Text(detail.title, style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                    TextButton(onClick = { loadDetail(id, restoring = true) }) { Text("重试") }
+                } else Column(Modifier.fillMaxWidth().graphicsLayer {
+                    alpha = reveal
+                    translationY = 8.dp.toPx() * (1f - reveal)
+                }) {
+                    Text(detail.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("作者：${detail.authorNickname ?: detail.authorUsername} · 共 ${maxOf(detail.chapterCount, detail.chapters.size)} 章",
                         style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (detail.kind == "long") FilledTonalButton(enabled = !followBusy, onClick = {
                             followBusy = true
                             scope.launch {
@@ -294,15 +348,21 @@ fun BookshelfScreen(
                                 }
                             }
                         }) { Text(if (detail.following) "已追更" else "追更连载") }
-                        detail.position?.let { saved ->
-                            TextButton(onClick = { closeDetail(); onPostClick(saved.postId) }) {
+                        detail.position?.takeIf { it.postId.isNotBlank() }?.let { saved ->
+                            TextButton(onClick = { readChapter(saved.postId) }) {
                                 Text(saved.number?.let { "续读第 $it 章" } ?: "续读上次章节")
                             }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(chapterDraft, { chapterDraft = it.take(60) }, modifier = Modifier.weight(1f),
-                            singleLine = true, label = { Text("章节名或章号") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            singleLine = true, trailingIcon = {
+                                if (chapterDraft.isNotEmpty() || chapterQuery.isNotEmpty()) IconButton(onClick = {
+                                    chapterDraft = ""
+                                    focus.clearFocus()
+                                    loadChapters(id, 1, "")
+                                }) { Icon(Icons.Filled.Close, "清除章节搜索") }
+                            }, label = { Text("章节名或章号") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); loadChapters(id, 1, chapterDraft.trim()) }))
                         TextButton(enabled = !isCatalogLoading, onClick = { focus.clearFocus(); loadChapters(id, 1, chapterDraft.trim()) }) { Text("查找") }
                     }
@@ -310,18 +370,26 @@ fun BookshelfScreen(
                     chapterError?.let { problem ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(problem, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                            TextButton(onClick = { loadChapters(id, retryChapterPage, chapterQuery) }) { Text("重试") }
+                            TextButton(onClick = { loadChapters(id, retryChapterPage, pendingChapterQuery) }) { Text("重试") }
                         }
+                    }
+                    if (chapterQuery.isNotEmpty() && !isCatalogLoading && chapterError == null) {
+                        Text("「$chapterQuery」 · $chapterTotal 章", style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                     }
                     if (chapters.isEmpty() && !isCatalogLoading && chapterError == null) Text("没有找到匹配章节", Modifier.padding(vertical = 14.dp))
                     LazyColumn(state = chapterList, modifier = Modifier.weight(1f, fill = false),
                         contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(chapters, key = { it.id }, contentType = { "chapter" }) { chapter ->
                             val marked = chapter.id in chapterMarks
-                            Surface(onClick = { closeDetail(); onPostClick(chapter.id) }, shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant) {
+                            val lastRead = chapter.id == detail.position?.postId
+                            Surface(onClick = { readChapter(chapter.id) }, enabled = !isCatalogLoading, shape = RoundedCornerShape(14.dp),
+                                color = if (lastRead) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
                                 Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("第 ${chapter.number} 章  ${chapter.title}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                        if (lastRead) Text("上次读到", style = MaterialTheme.typography.labelSmall)
+                                        Text("第 ${chapter.number} 章  ${chapter.title}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
                                     IconButton(enabled = !bookmarkBusy && !isCatalogLoading, onClick = {
                                         bookmarkBusy = true
                                         scope.launch {
@@ -344,7 +412,7 @@ fun BookshelfScreen(
                         if (chapterPage > 1 || chapterPage * 40 < chapterTotal) item(key = "chapter-pages") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(enabled = !isCatalogLoading && chapterPage > 1, onClick = { loadChapters(id, chapterPage - 1, chapterQuery) }) { Text("上一页") }
-                                Text("第 $chapterPage 页")
+                                Text("$chapterPage / " + ((chapterTotal + 39) / 40).coerceAtLeast(chapterPage))
                                 TextButton(enabled = !isCatalogLoading && chapterPage * 40 < chapterTotal, onClick = { loadChapters(id, chapterPage + 1, chapterQuery) }) { Text("下一页") }
                             }
                         }
@@ -360,12 +428,7 @@ private fun BookItemCard(
     book: BookItemDto,
     onClick: () -> Unit
 ) {
-    GlassBox(
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
+    Box(Modifier.fillMaxWidth().communityRow().clickable(onClick = onClick)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -447,9 +510,14 @@ private fun BookItemCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "${book.authorNickname ?: book.authorUsername} · ${book.chapterCount} 章",
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp,
                     color = DeepTheme.extended.textTertiary
                 )
+                book.latestTitle?.takeIf { book.kind == "long" && it.isNotBlank() }?.let {
+                    Text("最新 · $it", style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
     }

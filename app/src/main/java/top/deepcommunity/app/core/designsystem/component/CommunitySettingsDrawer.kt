@@ -39,8 +39,9 @@ import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -134,13 +135,19 @@ fun CommunitySettingsDrawer(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val modes = listOf(AppThemeMode.FOLLOW_SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK)
+        val modes = AppThemeMode.entries
         GlassTabs(
             tabs = listOf("系统", "浅色", "深色"),
             icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
             selectedIndex = modes.indexOf(currentThemeMode),
-            onSelect = { ThemeManager.setThemeMode(context, modes[it]) }
+            onSelect = { if (modes[it] != currentThemeMode) ThemeManager.setThemeMode(context, modes[it]) }
         )
+        val appearance = when (currentThemeMode) {
+            AppThemeMode.FOLLOW_SYSTEM -> if (isSystemInDarkTheme()) "跟随系统 · 当前深色" else "跟随系统 · 当前浅色"
+            AppThemeMode.LIGHT, AppThemeMode.DARK -> "固定使用" + currentThemeMode.title
+        }
+        Text(appearance, modifier = Modifier.padding(top = 6.dp), color = DeepTheme.extended.textSecondary,
+            style = MaterialTheme.typography.bodySmall)
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -177,17 +184,14 @@ fun CommunitySettingsDrawer(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Switch(
+            GlassSwitch(
                 checked = isHapticEnabled,
                 onCheckedChange = { ThemeManager.setHapticEnabled(context, it) },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                )
+                modifier = Modifier.semantics { contentDescription = "触感反馈" }
             )
         }
 
-        Text("跟随系统的触感设置", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+        Text(if (isHapticEnabled) "已启用，遵循系统的触感设置" else "应用内触感反馈已关闭", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
         Spacer(modifier = Modifier.height(16.dp))
 
         // 缓存管理
@@ -326,8 +330,8 @@ fun CommunitySettingsDrawer(
             Spacer(modifier = Modifier.width(6.dp))
             val versionName = remember(context) {
                 runCatching {
-                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.6"
-                }.getOrDefault("1.0.6")
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.0.0"
+                }.getOrDefault("2.0.0")
             }
             Text(
                 text = "深度社区 Android v$versionName Pro",

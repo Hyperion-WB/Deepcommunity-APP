@@ -7,6 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,7 +59,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
-import top.deepcommunity.app.core.designsystem.component.GlassBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -106,6 +109,8 @@ fun ProfileScreen(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val pagerState = rememberPagerState(initialPage = uiState.selectedTab) { 2 }
+    val postsPosition = rememberLazyListState()
+    val collectionsPosition = rememberLazyListState()
     var followListTab by remember { mutableStateOf<Int?>(null) }
     var showPrivacyDndSheet by remember { mutableStateOf(false) }
     var selectedOtherUserId by remember { mutableStateOf<String?>(null) }
@@ -322,12 +327,23 @@ fun ProfileScreen(
                         // 个人简介 (Bio)
                         val bio = user?.bio?.takeIf { it.isNotBlank() } ?: "这个人很神秘，还没有填写个人简介～"
                         Spacer(modifier = Modifier.height(14.dp))
+                        var expandedBio by rememberSaveable(user?.id, bio) { mutableStateOf(false) }
+                        var longBio by remember(user?.id, bio) { mutableStateOf(false) }
                         Text(
                             text = bio,
+                            modifier = Modifier.fillMaxWidth().animateContentSize(tween(175)),
                             fontSize = 13.sp,
                             color = DeepTheme.extended.textSecondary,
-                            lineHeight = 18.sp
+                            lineHeight = 18.sp,
+                            maxLines = if (expandedBio) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { if (!expandedBio) longBio = it.hasVisualOverflow }
                         )
+                        if (expandedBio || longBio) {
+                            TextButton(onClick = { expandedBio = !expandedBio }) {
+                                Text(if (expandedBio) "收起简介" else "展开完整简介")
+                            }
+                        }
 
                         // 关注、粉丝与隐私设置数据统计栏
                         Spacer(modifier = Modifier.height(14.dp))
@@ -508,6 +524,7 @@ fun ProfileScreen(
                         }
                     } else {
                         LazyColumn(
+                            state = if (page == 0) postsPosition else collectionsPosition,
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 60.dp)
@@ -643,7 +660,6 @@ fun ProfileScreen(
         // 隐私与夜间免打扰抽屉
         if (showPrivacyDndSheet) {
             PrivacyDndBottomSheet(
-                userRepository = viewModel.userRepo,
                 onDismissRequest = { showPrivacyDndSheet = false }
             )
         }
