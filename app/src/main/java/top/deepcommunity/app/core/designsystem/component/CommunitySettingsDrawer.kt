@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +74,7 @@ fun CommunitySettingsDrawer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val currentThemeMode by ThemeManager.themeMode.collectAsState()
     val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
     var cacheSizeText by remember { mutableStateOf(getCacheSize(context)) }
@@ -196,14 +199,17 @@ fun CommunitySettingsDrawer(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "物理机械微震反馈",
+                    text = "触感反馈",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
             Switch(
                 checked = isHapticEnabled,
-                onCheckedChange = { ThemeManager.setHapticEnabled(context, it) },
+                onCheckedChange = {
+                    ThemeManager.setHapticEnabled(context, it)
+                    if (it) ThemeManager.hapticIfEnabled(haptic)
+                },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -211,7 +217,11 @@ fun CommunitySettingsDrawer(
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("跟随系统的触感开关与强度", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(enabled = isHapticEnabled, onClick = { ThemeManager.hapticIfEnabled(haptic) }) { Text("试振") }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
 
         // 缓存管理
         Text(

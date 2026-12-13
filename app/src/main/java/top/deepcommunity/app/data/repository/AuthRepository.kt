@@ -1,11 +1,15 @@
 package top.deepcommunity.app.data.repository
 
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.network.PersistentCookieJar
 import top.deepcommunity.app.core.network.TokenManager
@@ -97,6 +101,13 @@ class AuthRepository @Inject constructor(
         } finally {
             tokenManager.clearAll()
             cookieJar.clearAllCookies()
+            withContext(Dispatchers.Main.immediate) {
+                runCatching {
+                    val cookies = CookieManager.getInstance()
+                    cookies.setCookie(Constants.BASE_URL + "api/auth/", "refresh_token=; Path=/api/auth; Max-Age=0; Secure; HttpOnly")
+                    WebStorage.getInstance().deleteAllData()
+                }
+            }
             emit(Resource.Success(Unit))
         }
     }.flowOn(Dispatchers.IO)
