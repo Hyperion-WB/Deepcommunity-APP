@@ -80,22 +80,24 @@ internal fun GlassFloatingNavigationBar(
     val tint = if (dark) Color(0xFF151515) else Color(0xFFFDFDFD)
     val rim = remember(dark) {
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.72f else 1f),
-            0.24f to Color.White.copy(alpha = if (dark) 0.24f else 0.78f),
-            0.68f to if (dark) Color(0x53FFFFFF) else Color(0x3C424242),
-            1f to Color.White.copy(alpha = if (dark) 0.54f else 0.95f)
+            0f to Color.White.copy(alpha = if (dark) 0.87f else 1f),
+            0.17f to Color.White.copy(alpha = if (dark) 0.34f else 0.84f),
+            0.51f to if (dark) Color(0x32FFFFFF) else Color(0x281C1C1C),
+            0.77f to if (dark) Color(0x61FFFFFF) else Color(0x41363636),
+            1f to Color.White.copy(alpha = if (dark) 0.70f else 0.98f)
         )
     }
     val live = backdrop != null
     val veil = remember(tint, live) {
         // A clear perimeter lets the lens bend the scene. Keep a denser
         // band behind the symbols and labels, even over a black or white photo.
-        val centre = if (!live) 1f else if (dark) 0.72f else 0.62f
-        val edge = if (!live) 1f else if (dark) 0.32f else 0.23f
+        val centre = if (!live) 1f else if (dark) 0.65f else 0.56f
+        val edge = if (!live) 1f else if (dark) 0.17f else 0.11f
         Brush.verticalGradient(
             0f to tint.copy(alpha = edge),
-            0.22f to tint.copy(alpha = centre),
-            0.83f to tint.copy(alpha = centre),
+            0.19f to tint.copy(alpha = centre),
+            0.62f to tint.copy(alpha = if (live) centre - 0.04f else centre),
+            0.80f to tint.copy(alpha = centre),
             1f to tint.copy(alpha = edge)
         )
     }
@@ -106,7 +108,7 @@ internal fun GlassFloatingNavigationBar(
             .padding(horizontal = 12.dp, vertical = DockInset)
             .shadow(8.dp, CircleShape, clip = false, spotColor = Color(0x58000000))
             .clip(CircleShape)
-            .border(1.dp, rim, CircleShape)
+            .border(0.8.dp, rim, CircleShape)
     ) {
         if (backdrop != null) {
             Box(Modifier.matchParentSize().background(tint).dockGlass(backdrop, DockInset))

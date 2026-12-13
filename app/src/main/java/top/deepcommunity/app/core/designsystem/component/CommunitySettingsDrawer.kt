@@ -1,9 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import android.content.Context
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -137,36 +134,13 @@ fun CommunitySettingsDrawer(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(DeepTheme.extended.surfaceElevated)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            ThemeOptionChip(
-                title = "系统",
-                icon = Icons.Outlined.BrightnessAuto,
-                isSelected = currentThemeMode == AppThemeMode.FOLLOW_SYSTEM,
-                modifier = Modifier.weight(1f),
-                onClick = { ThemeManager.setThemeMode(context, AppThemeMode.FOLLOW_SYSTEM) }
-            )
-            ThemeOptionChip(
-                title = "浅色",
-                icon = Icons.Outlined.LightMode,
-                isSelected = currentThemeMode == AppThemeMode.LIGHT,
-                modifier = Modifier.weight(1f),
-                onClick = { ThemeManager.setThemeMode(context, AppThemeMode.LIGHT) }
-            )
-            ThemeOptionChip(
-                title = "深色",
-                icon = Icons.Outlined.DarkMode,
-                isSelected = currentThemeMode == AppThemeMode.DARK,
-                modifier = Modifier.weight(1f),
-                onClick = { ThemeManager.setThemeMode(context, AppThemeMode.DARK) }
-            )
-        }
+        val modes = listOf(AppThemeMode.FOLLOW_SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK)
+        GlassTabs(
+            tabs = listOf("系统", "浅色", "深色"),
+            icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
+            selectedIndex = modes.indexOf(currentThemeMode),
+            onSelect = { ThemeManager.setThemeMode(context, modes[it]) }
+        )
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -397,48 +371,6 @@ private fun DrawerActionItem(
             contentDescription = null,
             tint = DeepTheme.extended.textTertiary,
             modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
-@Composable
-private fun ThemeOptionChip(
-    title: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val bg by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        label = "chip_bg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-        label = "chip_color"
-    )
-
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = contentColor,
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = title,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            color = contentColor
         )
     }
 }

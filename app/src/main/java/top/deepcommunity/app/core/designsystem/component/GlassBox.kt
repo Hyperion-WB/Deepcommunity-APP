@@ -33,16 +33,19 @@ fun GlassBox(
 ) {
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val edge = DeepTheme.extended.glassBorder
+    val glass = if (backgroundColor == DeepTheme.extended.glassBackground) {
+        backgroundColor.copy(alpha = if (dark) 0.75f else 0.68f)
+    } else backgroundColor
     // Pre-composite the lighting into a single fill. Even repeated GlassBoxes
     // in secondary pages never capture a backdrop or animate during scrolling.
-    val fill = remember(dark, backgroundColor) {
+    val fill = remember(dark, glass) {
         val keyLight = Color.White.copy(alpha = if (dark) 0.18f else 0.68f)
         val bounce = if (dark) Color(0x14FFFFFF) else Color(0x0B333333)
         Brush.verticalGradient(
-            0f to keyLight.compositeOver(backgroundColor),
-            0.22f to backgroundColor,
-            0.87f to bounce.compositeOver(backgroundColor),
-            1f to backgroundColor
+            0f to keyLight.compositeOver(glass),
+            0.14f to glass,
+            0.89f to bounce.compositeOver(glass),
+            1f to Color.White.copy(alpha = 0.10f).compositeOver(glass)
         )
     }
     val rim = remember(dark, edge) {

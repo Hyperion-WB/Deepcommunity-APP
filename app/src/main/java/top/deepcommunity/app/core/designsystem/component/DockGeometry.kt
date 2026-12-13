@@ -2,16 +2,14 @@ package top.deepcommunity.app.core.designsystem.component
 
 import kotlin.math.abs
 
-/** Measured in tab slots. Bound the elastic trail even on a mid-flight reversal. */
+/** In logical slots. Contract toward a round lens without moving its centre. */
 internal data class DockTrack(val start: Float, val width: Float)
 
-internal fun dockTrack(head: Float, tail: Float, slots: Int, rtl: Boolean): DockTrack {
+internal fun dockTrack(position: Float, width: Float, slots: Int, rtl: Boolean): DockTrack {
     require(slots >= 2)
-    val lag = (head - tail).coerceIn(-0.28f, 0.28f)
-    val width = 1f + abs(lag)
-    val limit = slots - width
-    val start = (head - lag.coerceAtLeast(0f)).coerceIn(0f, limit)
-    return DockTrack(if (rtl) limit - start else start, width)
+    val span = width.coerceIn(0.01f, 1f)
+    val centre = position.coerceIn(0f, slots - 1f) + 0.5f
+    return DockTrack((if (rtl) slots - centre else centre) - span * 0.5f, span)
 }
 
 /** One physical finger location maps to a logical tab. Ignore the compose
@@ -21,6 +19,48 @@ internal fun scrubSlot(x: Float, width: Int, slots: Int, rtl: Boolean, excluded:
     val physical = (x * slots / width).toInt().coerceIn(0, slots - 1)
     val tab = if (rtl) slots - 1 - physical else physical
     return tab.takeUnless { it == excluded }
+}
+
+/** A dock drag never waits for a timer. Keep small finger jitter as a tap,
+ * lock once an axis wins, and never reinterpret a canceled drag as a click. */
+internal class DockDrag(
+    private val downX: Float,
+    private val downY: Float,
+    private val width: Int,
+    private val height: Int,
+    private val slop: Float,
+    private val slots: Int,
+    private val rtl: Boolean,
+    private val excluded: Int,
+    armed: Boolean = false
+) {
+    enum class Phase { Tap, Drag, Canceled }
+
+    var phase = if (armed) Phase.Drag else Phase.Tap
+        private set
+    var position: Float? = null
+        private set
+    var target: Int? = null
+        private set
+
+    fun move(x: Float, y: Float, interrupted: Boolean = false) {
+        if (phase == Phase.Canceled) return
+        val dx = abs(x - downX)
+        val dy = abs(y - downY)
+        if (interrupted || width <= 0 || y < -2f * slop || y > height + 2f * slop ||
+            (phase == Phase.Tap && dy >= slop && dy >= dx)) {
+            phase = Phase.Canceled
+            target = null
+            return
+        }
+        if (phase == Phase.Tap && dx >= slop * 0.5f && dx > dy) phase = Phase.Drag
+        if (phase != Phase.Drag) return
+        val logical = if (rtl) width - x else x
+        position = (logical * slots / width - 0.5f).coerceIn(0f, slots - 1f)
+        target = scrubSlot(x, width, slots, rtl, excluded)
+    }
+
+    fun release(selected: Int): Int? = target?.takeIf { phase == Phase.Drag && it != selected }
 }
 
 /** Scroll distances are in dp. Only direct user deltas can switch direction;

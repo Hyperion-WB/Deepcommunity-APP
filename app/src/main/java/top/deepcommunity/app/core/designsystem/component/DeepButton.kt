@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -79,11 +80,25 @@ fun DeepButton(
         isPrimary -> palette.primary
         else -> DeepTheme.extended.glassBackground
     }
+    // Tinted glass for primary actions; clear glass for secondary ones.
+    // No backdrop node per button, even inside scrollable sheets.
     val fill = remember(base, contentColor, isPrimary) {
-        val top = lerp(base, contentColor, if (isPrimary) 0.14f else 0.025f)
-        Brush.verticalGradient(0f to top, 0.72f to base, 1f to base)
+        val body = base.copy(alpha = if (isPrimary) 0.94f else 0.74f)
+        Brush.verticalGradient(
+            0f to lerp(base, contentColor, if (isPrimary) 0.24f else 0.05f),
+            0.22f to body,
+            0.82f to body,
+            1f to lerp(body, contentColor, if (isPrimary) 0.10f else 0.035f)
+        )
     }
-    val outline = if (isPrimary) contentColor.copy(alpha = 0.22f) else DeepTheme.extended.border
+    val outline = remember(contentColor) {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.94f),
+            0.32f to contentColor.copy(alpha = 0.11f),
+            0.76f to contentColor.copy(alpha = 0.24f),
+            1f to Color.White.copy(alpha = 0.60f)
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()

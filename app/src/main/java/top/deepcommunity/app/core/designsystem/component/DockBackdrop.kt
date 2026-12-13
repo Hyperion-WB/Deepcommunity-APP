@@ -117,7 +117,7 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier
         val sy = target.height / h
         val left = (w - page.width) / 2f
         val top = h + bottomInset.roundToPx() - page.height
-        val blur = AndroidEffect.createBlurEffect(5.5.dp.toPx() * sx, 5.5.dp.toPx() * sy, Shader.TileMode.CLAMP)
+        val blur = AndroidEffect.createBlurEffect(4.25.dp.toPx() * sx, 4.25.dp.toPx() * sy, Shader.TileMode.CLAMP)
         val soft = blur.asComposeRenderEffect()
         val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
             refractedGlass(target, blur)
@@ -153,19 +153,20 @@ private fun refractedGlass(target: DockSample, blur: AndroidEffect): RenderEffec
             float2 normal = v / max(radius, 0.001);
             float edge = clamp(radius / r, 0.0, 1.0);
             // Roll the last third of the glass inward. Leave the centre undistorted.
-            float bevel = smoothstep(0.63, 1.0, edge);
-            float2 uv = p - normal * (r * 0.31 * bevel);
+            float bevel = smoothstep(0.66, 1.0, edge);
+            float2 uv = p - normal * (r * 0.36 * bevel * bevel);
             half4 pixel = backdrop.eval(uv);
             // A narrow, directional specular lobe and a darker inner seam make
             // the curved edge legible even above an untextured page.
             float facing = dot(normal, float2(-0.6, -0.8));
-            float glint = smoothstep(0.84, 0.985, edge);
+            float glint = smoothstep(0.915, 0.995, edge);
+            float bounce = 1.0 - smoothstep(0.0, 0.065, abs(edge - 0.82));
             float light = max(facing, 0.0) + 0.60 * max(-facing, 0.0);
-            float seam = smoothstep(0.68, 0.9, edge) * (1.0 - glint);
+            float seam = smoothstep(0.81, 0.91, edge) * (1.0 - glint);
             float3 rgb = float3(pixel.rgb);
             float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
             rgb = mix(float3(luma), rgb, 0.42) * (1.0 - 0.12 * seam);
-            rgb = mix(rgb, float3(pixel.a), glint * light * 0.74);
+            rgb = mix(rgb, float3(pixel.a), glint * light * 0.86 + bounce * 0.10);
             return half4(half3(clamp(rgb, float3(0.0), float3(pixel.a))), pixel.a);
         }
         """.trimIndent()
