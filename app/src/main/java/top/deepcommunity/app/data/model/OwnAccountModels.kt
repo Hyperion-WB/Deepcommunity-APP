@@ -3,6 +3,8 @@ package top.deepcommunity.app.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+private val NOTICE_TIME = Regex("^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+
 @Serializable
 data class UserNoticePreferences(
     val replies: Boolean = true,
@@ -13,11 +15,8 @@ data class UserNoticePreferences(
     val start: String = "22:00",
     val end: String = "08:00"
 ) {
-    fun canSave(): Boolean = TIME.matches(start) && TIME.matches(end) && (!quiet || start != end)
+    fun canSave(): Boolean = NOTICE_TIME.matches(start) && NOTICE_TIME.matches(end) && (!quiet || start != end)
 
-    private companion object {
-        val TIME = Regex("^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
-    }
 }
 
 @Serializable
