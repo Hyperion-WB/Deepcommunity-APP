@@ -50,6 +50,25 @@ import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
 import top.deepcommunity.app.data.model.UpdateMemberRoleRequest
 
 interface ChatApi {
+    @GET("api/chat/groups/{conversation}/messages/search")
+    suspend fun searchRoomHistory(
+        @Path("conversation") id: String,
+        @Query("q") text: String,
+        @Query("sender") sender: String,
+        @Query("kind") kind: String,
+        @Query("before_id") before: String?,
+        @Query("around_id") around: String?,
+        @Query("limit") limit: Int
+    ): Response<List<top.deepcommunity.app.data.model.ChatHistoryHit>>
+
+    @GET("api/chat/conversations/{conversation}/messages/search")
+    suspend fun searchDirectHistory(
+        @Path("conversation") id: String,
+        @Query("q") text: String,
+        @Query("around_id") around: String?,
+        @Query("limit") limit: Int
+    ): Response<List<top.deepcommunity.app.data.model.ChatHistoryHit>>
+
 
     @GET("api/chat/unread-count")
     suspend fun getChatUnreadCount(): Response<UnreadCountDto>

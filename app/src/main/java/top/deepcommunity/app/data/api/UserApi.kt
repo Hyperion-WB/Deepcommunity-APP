@@ -23,8 +23,16 @@ import top.deepcommunity.app.data.model.UpdateDndRequest
 import top.deepcommunity.app.data.model.UpdatePrivacyRequest
 import top.deepcommunity.app.data.model.UploadImageResponse
 import top.deepcommunity.app.data.model.UserDto
+import top.deepcommunity.app.data.model.OwnReport
+import top.deepcommunity.app.data.model.UserNoticePreferences
 
 interface UserApi {
+    @PUT("api/users/me/notification-preferences")
+    suspend fun updateNoticePreferences(@Body prefs: UserNoticePreferences): Response<UserNoticePreferences>
+
+    @GET("api/users/me/reports")
+    suspend fun getOwnReports(@Query("page") page: Int, @Query("size") size: Int): Response<List<OwnReport>>
+
 
     @GET("api/users/profile/{username}")
     suspend fun getUserProfile(@Path("username") username: String): Response<UserDto>

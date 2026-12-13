@@ -1,12 +1,12 @@
 package top.deepcommunity.app.ui.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -14,6 +14,7 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import top.deepcommunity.app.ui.auth.LoginScreen
 import top.deepcommunity.app.ui.chat.ChatScreen
+import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.main.MainScreen
@@ -25,42 +26,44 @@ import top.deepcommunity.app.ui.toolbox.FriendLinksScreen
 import top.deepcommunity.app.ui.toolbox.HabitCheckinScreen
 import top.deepcommunity.app.ui.toolbox.HelpCenterScreen
 import top.deepcommunity.app.ui.toolbox.RulesScreen
+import top.deepcommunity.app.ui.toolbox.NoticePreferencesScreen
+import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
 @Composable
 fun AppNavHost(
     navController: NavHostController,
     startDestination: String
 ) {
-    val slideSpring = spring<IntOffset>(dampingRatio = 0.88f, stiffness = 360f)
-
     NavHost(
         navController = navController,
         startDestination = startDestination,
         enterTransition = {
             slideIntoContainer(
                 AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = slideSpring
-            ) + fadeIn(animationSpec = tween(220))
+                animationSpec = tween(190),
+                initialOffset = { it / 14 }
+            ) + fadeIn(animationSpec = tween(150))
         },
         exitTransition = {
             slideOutOfContainer(
                 AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = slideSpring,
-                targetOffset = { it / 4 }
+                animationSpec = tween(145),
+                targetOffset = { it / 20 }
             ) + fadeOut(animationSpec = tween(180))
         },
         popEnterTransition = {
             slideIntoContainer(
                 AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = slideSpring,
-                initialOffset = { it / 4 }
+                animationSpec = tween(170),
+                initialOffset = { it / 16 }
             ) + fadeIn(animationSpec = tween(220))
         },
         popExitTransition = {
             slideOutOfContainer(
                 AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = slideSpring
-            ) + fadeOut(animationSpec = tween(200))
+                animationSpec = tween(150),
+                targetOffset = { it / 14 }
+            ) + fadeOut(animationSpec = tween(130))
         }
     ) {
         // 登录页面
@@ -119,8 +122,9 @@ fun AppNavHost(
             enterTransition = {
                 slideIntoContainer(
                     AnimatedContentTransitionScope.SlideDirection.Up,
-                    animationSpec = slideSpring
-                ) + fadeIn(animationSpec = tween(220))
+                    animationSpec = tween(215),
+                    initialOffset = { it / 9 }
+                ) + fadeIn(animationSpec = tween(155))
             },
             exitTransition = {
                 fadeOut(animationSpec = tween(160))
@@ -131,8 +135,9 @@ fun AppNavHost(
             popExitTransition = {
                 slideOutOfContainer(
                     AnimatedContentTransitionScope.SlideDirection.Down,
-                    animationSpec = slideSpring
-                ) + fadeOut(animationSpec = tween(200))
+                    animationSpec = tween(170),
+                    targetOffset = { it / 10 }
+                ) + fadeOut(animationSpec = tween(135))
             }
         ) {
             CreatePostScreen(
@@ -155,6 +160,13 @@ fun AppNavHost(
                     navController.navigate(Screen.WebView.createRoute(url, title))
                 }
             )
+        }
+
+        composable(Screen.NoticePreferences.route) {
+            NoticePreferencesScreen(onBackClick = { navController.popBackStack() })
+        }
+        composable(Screen.OwnReports.route) {
+            OwnReportsScreen(onBackClick = { navController.popBackStack() }, openPost = { navController.navigate(Screen.PostDetail.createRoute(it)) })
         }
 
         // 原生社区百宝箱页面
@@ -182,19 +194,29 @@ fun AppNavHost(
             RulesScreen(onBackClick = { navController.popBackStack() })
         }
 
+        composable(route = Screen.ChatHistory.route, arguments = listOf(
+            navArgument("conversation") { type = NavType.StringType },
+            navArgument("group") { type = NavType.BoolType }
+        )) { HistorySearchScreen(onBackClick = { navController.popBackStack() }) }
+
         // 私信会话页面
         composable(
             route = Screen.ChatDetail.route,
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
         ) {
             ChatScreen(
-                onBackClick = { navController.popBackStack() }
+                onBackClick = { navController.popBackStack() },
+                onSearch = { id, group -> navController.navigate(Screen.ChatHistory.createRoute(id, group)) }
             )
         }
 
         // 内置认证同步网页容器
         composable(
             route = Screen.WebView.route,
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
             arguments = listOf(
                 navArgument("url") { type = NavType.StringType; defaultValue = "" },
                 navArgument("title") { type = NavType.StringType; defaultValue = "社区网页" }

@@ -14,7 +14,12 @@ sealed class Screen(val route: String) {
     data object Feedback : Screen("feedback")
     data object FriendLinks : Screen("friend_links")
     data object HelpCenter : Screen("help_center")
+    data object NoticePreferences : Screen("notice_preferences")
+    data object OwnReports : Screen("own_reports")
     data object Rules : Screen("rules")
+    data object ChatHistory : Screen("chat_history/{conversation}/{group}") {
+        fun createRoute(conversation: String, group: Boolean) = "chat_history/"+android.net.Uri.encode(conversation)+"/"+group
+    }
     data object ChatDetail : Screen("chat_detail/{convId}") {
         fun createRoute(convId: String) = "chat_detail/$convId"
     }

@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,7 +56,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,7 +74,6 @@ fun CommunitySettingsDrawer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val currentThemeMode by ThemeManager.themeMode.collectAsState()
     val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
     var cacheSizeText by remember { mutableStateOf(getCacheSize(context)) }
@@ -206,10 +205,7 @@ fun CommunitySettingsDrawer(
             }
             Switch(
                 checked = isHapticEnabled,
-                onCheckedChange = {
-                    ThemeManager.setHapticEnabled(context, it)
-                    if (it) ThemeManager.hapticIfEnabled(haptic)
-                },
+                onCheckedChange = { ThemeManager.setHapticEnabled(context, it) },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -217,10 +213,7 @@ fun CommunitySettingsDrawer(
             )
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("跟随系统的触感开关与强度", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(enabled = isHapticEnabled, onClick = { ThemeManager.hapticIfEnabled(haptic) }) { Text("试振") }
-        }
+        Text("跟随系统的触感设置", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
         Spacer(modifier = Modifier.height(16.dp))
 
         // 缓存管理
@@ -294,6 +287,10 @@ fun CommunitySettingsDrawer(
                 .clip(RoundedCornerShape(14.dp))
                 .background(DeepTheme.extended.surfaceElevated)
         ) {
+            DrawerActionItem(icon = Icons.Outlined.NotificationsNone, title = "通知偏好", onClick = { onNavigateRoute(Screen.NoticePreferences.route) })
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(icon = Icons.Outlined.Flag, title = "我的举报", onClick = { onNavigateRoute(Screen.OwnReports.route) })
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
             DrawerActionItem(
                 icon = Icons.Outlined.Explore,
                 title = "发现与全站百宝箱",

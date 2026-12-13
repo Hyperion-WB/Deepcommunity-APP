@@ -81,6 +81,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Poll
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Brush
@@ -168,6 +169,7 @@ private val DEFAULT_EMOJIS = listOf(
 @Composable
 fun ChatScreen(
     onBackClick: () -> Unit,
+    onSearch: (String, Boolean) -> Unit = { _, _ -> },
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -301,6 +303,9 @@ fun ChatScreen(
                     )
                 }
 
+                IconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
+                    Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
+                }
                 if (uiState.isGroupChat) {
                     IconButton(onClick = { viewModel.toggleGroupInfoSheet(true) }) {
                         Icon(
