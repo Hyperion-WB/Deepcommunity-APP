@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,7 +15,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,10 +28,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,63 +60,86 @@ fun DeepButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading) 0.96f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "btn_scale"
+    val interactive = enabled && !isLoading
+    val down = interactive && isPressed
+    val pressure by animateFloatAsState(
+        targetValue = if (down) 1f else 0f,
+        animationSpec = DeepMotion.press(down),
+        label = "button-pressure"
     )
-
-    val shape = RoundedCornerShape(14.dp)
-    val bgColor = if (isPrimary) {
-        if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-    } else {
-        Color.Transparent
+    val shape = RoundedCornerShape(18.dp)
+    val palette = MaterialTheme.colorScheme
+    val contentColor = when {
+        !enabled && !isLoading -> palette.onSurfaceVariant
+        isPrimary -> palette.onPrimary
+        else -> palette.primary
     }
-    val contentColor = if (isPrimary) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.primary
+    val base = when {
+        !enabled && !isLoading -> palette.surfaceVariant
+        isPrimary -> palette.primary
+        else -> DeepTheme.extended.glassBackground
     }
-
+    val fill = remember(base, contentColor, isPrimary) {
+        val top = lerp(base, contentColor, if (isPrimary) 0.14f else 0.025f)
+        Brush.verticalGradient(0f to top, 0.72f to base, 1f to base)
+    }
+    val outline = if (isPrimary) contentColor.copy(alpha = 0.22f) else DeepTheme.extended.border
     Box(
         modifier = modifier
-            .scale(scale)
             .fillMaxWidth()
-            .height(height)
-            .clip(shape)
-            .background(bgColor)
-            .then(
-                if (!isPrimary) {
-                    Modifier.border(1.dp, DeepTheme.extended.border, shape)
-                } else Modifier
-            )
+            .heightIn(min = height)
+            .semantics {
+                if (isLoading) {
+                    contentDescription = text
+                    stateDescription = "处理中"
+                }
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                enabled = enabled && !isLoading,
+                enabled = interactive,
+                role = Role.Button,
                 onClick = {
                     ThemeManager.hapticIfEnabled(haptic)
                     onClick()
                 }
-            ),
+            )
+            // Keep semantics and the hit rectangle outside the moving face.
+            .graphicsLayer {
+                scaleX = 1f - 0.028f * pressure
+                scaleY = 1f - 0.052f * pressure
+                translationY = 1.dp.toPx() * pressure
+            }
+            .clip(shape)
+            .background(fill)
+            .border(0.8.dp, outline, shape)
+            .drawBehind {
+                if (pressure > 0f) drawRect(contentColor, alpha = 0.08f * pressure)
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
             targetState = isLoading,
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+            contentAlignment = Alignment.Center,
+            transitionSpec = {
+                (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.88f)) togetherWith
+                    (fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.94f))
+            },
             label = "btn_loading_state"
         ) { loading ->
             if (loading) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
                     color = contentColor,
-                    modifier = Modifier.scale(0.7f)
+                    modifier = Modifier.size(21.dp)
                 )
             } else {
                 Text(
                     text = text,
                     color = contentColor,
                     fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
                     fontWeight = FontWeight.SemiBold
                 )
             }

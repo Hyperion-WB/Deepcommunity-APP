@@ -1,6 +1,14 @@
 package top.deepcommunity.app.ui.main
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.navigationBarsPadding
 import top.deepcommunity.app.core.designsystem.component.dockSource
 import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
@@ -62,6 +70,18 @@ fun MainScreen(
     val notificationViewModel: NotificationViewModel = hiltViewModel()
     val conversationViewModel: ConversationListViewModel = hiltViewModel()
     val tabState = rememberSaveableStateHolder()
+    // No outgoing screen tree or alpha layer. The incoming page settles from
+    // its leading edge; the dock and its touch targets stay fixed.
+    val tabEntry = remember { Animatable(0f) }
+    var previousTab by remember { mutableStateOf(currentTab) }
+    LaunchedEffect(currentTab) {
+        val old = previousTab
+        previousTab = currentTab
+        if (old != currentTab) {
+            tabEntry.snapTo(if (currentTab.ordinal > old.ordinal) 1f else -1f)
+            tabEntry.animateTo(0f, tween(190, easing = FastOutSlowInEasing))
+        }
+    }
     val notificationCount by remember(notificationViewModel) {
         notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
     }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
@@ -118,7 +138,21 @@ fun MainScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            Box(Modifier.fillMaxSize().dockSource(backdrop)) {
+            Box(
+                Modifier.fillMaxSize().dockSource(backdrop).drawWithContent {
+                    val fraction = tabEntry.value
+                    if (fraction == 0f) {
+                        drawContent()
+                    } else {
+                        val leading = (fraction > 0f) == (layoutDirection == LayoutDirection.Ltr)
+                        val pivot = Offset(if (leading) 0f else size.width, size.height * 0.42f)
+                        val zoom = 1f + 0.022f * kotlin.math.abs(fraction)
+                        clipRect {
+                            scale(zoom, pivot) { this@drawWithContent.drawContent() }
+                        }
+                    }
+                }
+            ) {
                 tabState.SaveableStateProvider(currentTab.name) {
                     when (currentTab) {
                         MainTab.HOME -> HomeScreen(
