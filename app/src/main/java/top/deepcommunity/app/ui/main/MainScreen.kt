@@ -1,10 +1,9 @@
 package top.deepcommunity.app.ui.main
 
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
-import top.deepcommunity.app.core.common.ScrollPolicy
+import top.deepcommunity.app.core.designsystem.component.dockSource
+import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.Manifest
@@ -25,10 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.DrawerValue
@@ -61,7 +56,7 @@ fun MainScreen(
     val coroutineScope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
-    var isBarVisible by remember { mutableStateOf(true) }
+    val backdrop = rememberDockBackdrop()
     var homeRefreshTrigger by remember { mutableStateOf(0L) }
 
     val notificationViewModel: NotificationViewModel = hiltViewModel()
@@ -75,19 +70,10 @@ fun MainScreen(
     }.collectAsState(initial = conversationViewModel.uiState.value.effectiveTotalUnread)
 
     LaunchedEffect(currentTab) {
-        isBarVisible = true
         when (currentTab) {
             MainTab.NOTIFICATION -> notificationViewModel.loadNotifications(isRefresh = true)
             MainTab.CHAT -> conversationViewModel.refreshAll()
             else -> Unit
-        }
-    }
-
-    LaunchedEffect(currentTab, notificationViewModel) {
-        if (currentTab == MainTab.NOTIFICATION) {
-            notificationViewModel.uiState.map { it.notifications.size }.distinctUntilChanged().collect {
-                isBarVisible = true
-            }
         }
     }
 
@@ -100,18 +86,6 @@ fun MainScreen(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-
-    val threshold = with(LocalDensity.current) { 36.dp.toPx() }
-    val nestedScrollConnection = remember(threshold, currentTab) {
-        object : NestedScrollConnection {
-            private val policy = ScrollPolicy(threshold)
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                val next = policy.afterScroll(consumed.y, available.y, isBarVisible)
-                if (isBarVisible != next) isBarVisible = next
-                return Offset.Zero
             }
         }
     }
@@ -143,50 +117,48 @@ fun MainScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .nestedScroll(nestedScrollConnection)
         ) {
-            // Keep scroll positions, not two fully composed screens or two drawing layers.
-            tabState.SaveableStateProvider(currentTab.name) {
-                when (currentTab) {
-                    MainTab.HOME -> HomeScreen(
-                        onPostClick = onNavigateToPostDetail,
-                        onOpenDrawer = {
-                            coroutineScope.launch { drawerState.open() }
-                        },
-                        onOpenDiscover = onNavigateToDiscover,
-                        refreshTrigger = homeRefreshTrigger
-                    )
-                    MainTab.CHAT -> ConversationListScreen(
-                        onConversationClick = onNavigateToChatDetail,
-                        viewModel = conversationViewModel
-                    )
-                    MainTab.CREATE -> {} // 浮动发帖按钮
-                    MainTab.NOTIFICATION -> NotificationScreen(
-                        viewModel = notificationViewModel,
-                        onNotificationClick = { notif ->
-                            val targetId = notif.targetId
-                            if (!targetId.isNullOrBlank()) {
-                                when (notif.actionType) {
-                                    "chat_message", "group_apply", "group_apply_approved", "group_invite",
-                                    "group_owner_transferred" -> onNavigateToChatDetail(targetId)
-                                    "comment", "reply", "like_post", "like_comment", "accepted_solution",
-                                    "essence_post", "mention", "book_chapter" -> onNavigateToPostDetail(targetId)
-                                    else -> Unit // Not every target id is a post or conversation.
+            Box(Modifier.fillMaxSize().dockSource(backdrop)) {
+                tabState.SaveableStateProvider(currentTab.name) {
+                    when (currentTab) {
+                        MainTab.HOME -> HomeScreen(
+                            onPostClick = onNavigateToPostDetail,
+                            onOpenDrawer = {
+                                coroutineScope.launch { drawerState.open() }
+                            },
+                            onOpenDiscover = onNavigateToDiscover,
+                            refreshTrigger = homeRefreshTrigger
+                        )
+                        MainTab.CHAT -> ConversationListScreen(
+                            onConversationClick = onNavigateToChatDetail,
+                            viewModel = conversationViewModel
+                        )
+                        MainTab.CREATE -> {} // 浮动发帖按钮
+                        MainTab.NOTIFICATION -> NotificationScreen(
+                            viewModel = notificationViewModel,
+                            onNotificationClick = { notif ->
+                                val targetId = notif.targetId
+                                if (!targetId.isNullOrBlank()) {
+                                    when (notif.actionType) {
+                                        "chat_message", "group_apply", "group_apply_approved", "group_invite",
+                                        "group_owner_transferred" -> onNavigateToChatDetail(targetId)
+                                        "comment", "reply", "like_post", "like_comment", "accepted_solution",
+                                        "essence_post", "mention", "book_chapter" -> onNavigateToPostDetail(targetId)
+                                        else -> Unit // Not every target id is a post or conversation.
+                                    }
                                 }
                             }
-                        }
-                    )
-                    MainTab.PROFILE -> ProfileScreen(
-                        onLogoutSuccess = onLogoutSuccess,
-                        onPostClick = onNavigateToPostDetail
-                    )
+                        )
+                        MainTab.PROFILE -> ProfileScreen(
+                            onLogoutSuccess = onLogoutSuccess,
+                            onPostClick = onNavigateToPostDetail
+                        )
+                    }
                 }
             }
-
-            // 苹果灵动岛 (Dynamic Island) 风格液态玻璃浮动状态栏（严格 5 项，加号正居中）
             GlassFloatingNavigationBar(
                 currentTab = currentTab,
-                isVisible = isBarVisible,
+                backdrop = backdrop,
                 unreadMessageCount = conversationCount,
                 unreadNotificationCount = notificationCount,
                 onTabSelected = { tab ->
@@ -197,7 +169,6 @@ fun MainScreen(
                         }
                         currentTab = tab
                     }
-                    isBarVisible = true
                 },
                 onCreateClick = onNavigateToCreatePost,
                 modifier = Modifier.align(Alignment.BottomCenter)

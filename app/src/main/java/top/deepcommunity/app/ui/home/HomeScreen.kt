@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.home
 
+import androidx.compose.ui.platform.LocalDensity
+import coil.request.ImageRequest
+import coil.size.Precision
+import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
@@ -414,7 +418,7 @@ fun HomeScreen(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (uiState.isLoading) {
+                if (uiState.isRefreshing) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(13.dp),
@@ -602,16 +606,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             if (uiState.isLoading && uiState.posts.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
+                ListSkeleton(feed = true)
             } else {
                 LazyColumn(
                     state = listState,
@@ -1073,7 +1068,7 @@ fun PostCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 val fullUrl = if (singleImg.startsWith("http")) singleImg else Constants.BASE_URL.removeSuffix("/") + if (singleImg.startsWith("/")) singleImg else "/$singleImg"
                 AsyncImage(
-                    model = fullUrl,
+                    model = feedThumbnail(fullUrl, 1),
                     contentDescription = "封面图",
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1163,6 +1158,24 @@ fun PostCard(
     }
 }
 
+/** Only constrain grid decodes, never the independent full-size viewer. */
+@Composable
+private fun feedThumbnail(url: String, columns: Int): ImageRequest {
+    val context = LocalContext.current
+    val screen = LocalConfiguration.current.screenWidthDp
+    val density = LocalDensity.current.density
+    return remember(context, url, columns, screen, density) {
+        val width = ((screen - 64).coerceAtLeast(100) * density / columns).toInt()
+            .coerceIn(96, 960 / columns)
+        ImageRequest.Builder(context)
+            .data(url)
+            .size(width, if (columns == 1) width * 5 / 8 else width)
+            .precision(Precision.INEXACT)
+            .crossfade(false)
+            .build()
+    }
+}
+
 @Composable
 private fun PostImageGrid(
     images: List<String>,
@@ -1185,8 +1198,8 @@ private fun PostImageGrid(
                     val fullUrl = if (imgUrl.startsWith("http://") || imgUrl.startsWith("https://")) imgUrl
                         else Constants.BASE_URL.trimEnd('/') + "/" + imgUrl.trimStart('/')
                     AsyncImage(
-                        model = fullUrl,
-                        contentDescription = null,
+                        model = feedThumbnail(fullUrl, columns),
+                        contentDescription = "帖子配图",
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(if (columns == 1) 1.6f else 1f)

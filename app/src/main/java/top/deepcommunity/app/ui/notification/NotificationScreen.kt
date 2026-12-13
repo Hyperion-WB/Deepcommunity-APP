@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.notification
 
+import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableFloatStateOf
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -177,9 +177,7 @@ fun NotificationScreen(
             TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1) }) { Text("有新通知，查看最新") }
         }
         if (busy && uiState.notifications.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-            }
+            ListSkeleton()
         } else if (uiState.notifications.isEmpty() && uiState.page == 1 && uiState.errorMessage == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(

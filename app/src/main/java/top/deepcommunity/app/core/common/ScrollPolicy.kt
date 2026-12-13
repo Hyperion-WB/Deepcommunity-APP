@@ -1,24 +1,21 @@
 package top.deepcommunity.app.core.common
 
-/** Distance, not the number of pixels in a single frame, drives the floating bar. */
-internal class ScrollPolicy(private val threshold: Float) {
-    private var distance = 0f
-
-    fun afterScroll(consumedY: Float, unconsumedY: Float, visible: Boolean): Boolean {
-        if (unconsumedY != 0f) {
-            distance = 0f
-            return true
-        }
-        if (consumedY == 0f) return visible
-        if (distance * consumedY < 0f) distance = 0f
-        distance = (distance + consumedY).coerceIn(-threshold, threshold)
-        return when {
-            distance <= -threshold -> false
-            distance >= threshold / 2 -> true
-            else -> visible
+/** Upper bound the sampled texture even on tablets and xxxhdpi screens. */
+internal data class DockSample(val width: Int, val height: Int) {
+    companion object {
+        fun fit(width: Int, height: Int): DockSample {
+            require(width > 0 && height > 0)
+            val scale = minOf(0.5f, 440f / width, 100f / height)
+            return DockSample(
+                (width * scale).toInt().coerceIn(1, 440),
+                (height * scale).toInt().coerceIn(1, 100)
+            )
         }
     }
 }
+
+internal fun supportsBackdrop(sdk: Int, accelerated: Boolean, lowRam: Boolean, batterySaver: Boolean) =
+    sdk >= 31 && accelerated && !lowRam && !batterySaver
 
 /** Pagination can overlap when new content arrives between page requests. */
 internal fun <T> mergeUnique(

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.animation.animateColorAsState
@@ -31,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -119,7 +119,7 @@ fun ConversationListScreen(
 
         // 集成现代下拉手势刷新，双向支持手势滑动切换私聊/群聊
         PullToRefreshBox(
-            isRefreshing = uiState.isLoading,
+            isRefreshing = uiState.isLoading && (uiState.conversations.isNotEmpty() || uiState.groups.isNotEmpty()),
             onRefresh = viewModel::refreshAll,
             modifier = Modifier.fillMaxSize()
         ) {
@@ -237,9 +237,7 @@ private fun PrivateChatList(
     onConversationClick: (String) -> Unit
 ) {
     if (isLoading && conversations.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-        }
+        ListSkeleton()
     } else if (conversations.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -271,9 +269,7 @@ private fun GroupChatList(
     onGroupClick: (String) -> Unit
 ) {
     if (isLoading && groups.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-        }
+        ListSkeleton()
     } else if (groups.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(

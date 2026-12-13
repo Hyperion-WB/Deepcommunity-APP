@@ -1,16 +1,11 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -18,13 +13,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubble
@@ -46,259 +42,164 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.AccentError
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
-import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
-enum class MainTab {
-    HOME, CHAT, CREATE, NOTIFICATION, PROFILE
-}
+enum class MainTab { HOME, CHAT, CREATE, NOTIFICATION, PROFILE }
+
+private val DockInset = 10.dp
 
 /**
- * 苹果灵动岛 (Dynamic Island) 风格液态玻璃悬浮导航栏
- * 严格 5 项对称布局：[首页] [聊天会话] 【+ 加号居中】 [通知提醒] [我的]
- * 只在绘制阶段读取位移、透明度及按压动画。
+ * A stationary, labelled dock. The selection moves, not the hit targets.
+ * Keep the background and visual effects behind the interactive content.
  */
 @Composable
-fun GlassFloatingNavigationBar(
+internal fun GlassFloatingNavigationBar(
     currentTab: MainTab,
     onTabSelected: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
-    isVisible: Boolean = true,
+    backdrop: DockBackdrop? = null,
     unreadMessageCount: Int = 0,
     unreadNotificationCount: Int = 0,
     onCreateClick: () -> Unit = {}
 ) {
-    val offsetY by animateDpAsState(
-        targetValue = if (isVisible) 0.dp else 120.dp,
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "island_offset_y"
+    val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val accent = if (dark) Color(0xFFACD6FF) else Color(0xFF004FAD)
+    val tint = if (dark) Color(0xFF101D2E) else Color(0xFFF8FBFF)
+    val rim = remember(dark) {
+        Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = if (dark) 0.45f else 0.98f),
+            Color.White.copy(alpha = if (dark) 0.09f else 0.55f),
+            if (dark) Color(0x364D78AC) else Color(0x4D9BAFC8)
+        ))
+    }
+    val position by animateFloatAsState(
+        targetValue = currentTab.ordinal.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 540f),
+        label = "selected-dock-position"
     )
-
-    val islandScale by animateFloatAsState(
-        targetValue = if (isVisible) 1f else 0.86f,
-        animationSpec = spring(
-            dampingRatio = 0.70f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "island_scale"
-    )
-
-    val islandAlpha by animateFloatAsState(
-        targetValue = if (isVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
-        label = "island_alpha"
-    )
-
     Box(
         modifier = modifier
-            .graphicsLayer {
-                translationY = offsetY.toPx()
-                scaleX = islandScale
-                scaleY = islandScale
-                alpha = islandAlpha
-            }
-            .widthIn(max = 540.dp)
+            .widthIn(max = 490.dp)
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 12.dp, vertical = DockInset)
+            .shadow(8.dp, CircleShape, clip = false, spotColor = Color(0x600D253D))
+            .clip(CircleShape)
+            .border(1.dp, rim, CircleShape)
     ) {
-        GlassBox(
-            shape = RoundedCornerShape(36.dp),
-            elevation = 12.dp,
-            modifier = Modifier.height(68.dp)
+        Box(
+            Modifier.matchParentSize()
+                .background(tint)
+                .dockGlass(backdrop, DockInset)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tint.copy(alpha = if (backdrop == null) 1f else if (dark) 0.68f else 0.61f))
+                .padding(5.dp)
+                .drawBehind {
+                    val slot = size.width / 5
+                    val x = if (layoutDirection == LayoutDirection.Rtl) 4f - position else position
+                    val radius = CornerRadius(size.height / 2f)
+                    drawRoundRect(
+                        color = accent.copy(alpha = if (dark) 0.18f else 0.11f),
+                        topLeft = Offset(x.coerceIn(0f, 4f) * slot, 0f),
+                        size = Size(slot, size.height),
+                        cornerRadius = radius
+                    )
+                }
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .padding(horizontal = 8.dp)
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 1. 首页
-                NavItem(
-                    selected = currentTab == MainTab.HOME,
-                    outlineIcon = Icons.Outlined.Home,
-                    filledIcon = Icons.Filled.Home,
-                    contentDescription = "首页",
-                    onClick = { onTabSelected(MainTab.HOME) }
-                )
-
-                // 2. 聊天会话（私聊与群聊大厅）
-                NavItem(
-                    selected = currentTab == MainTab.CHAT,
-                    outlineIcon = Icons.Outlined.ChatBubbleOutline,
-                    filledIcon = Icons.Filled.ChatBubble,
-                    badgeCount = unreadMessageCount,
-                    contentDescription = "会话",
-                    onClick = { onTabSelected(MainTab.CHAT) }
-                )
-
-                // 3. 【正中间】苹果质感悬浮加号发帖键
-                CenterCreateButton(onClick = onCreateClick)
-
-                // 4. 通知提醒
-                NavItem(
-                    selected = currentTab == MainTab.NOTIFICATION,
-                    outlineIcon = Icons.Outlined.Notifications,
-                    filledIcon = Icons.Filled.Notifications,
-                    badgeCount = unreadNotificationCount,
-                    contentDescription = "提醒",
-                    onClick = { onTabSelected(MainTab.NOTIFICATION) }
-                )
-
-                // 5. 我的主页
-                NavItem(
-                    selected = currentTab == MainTab.PROFILE,
-                    outlineIcon = Icons.Outlined.Person,
-                    filledIcon = Icons.Filled.Person,
-                    contentDescription = "我的",
-                    onClick = { onTabSelected(MainTab.PROFILE) }
-                )
-            }
+            DockAction(Modifier.weight(1f), "首页", Icons.Outlined.Home, Icons.Filled.Home,
+                currentTab == MainTab.HOME, accent) { onTabSelected(MainTab.HOME) }
+            DockAction(Modifier.weight(1f), "会话", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble,
+                currentTab == MainTab.CHAT, accent, unreadMessageCount) { onTabSelected(MainTab.CHAT) }
+            DockAction(Modifier.weight(1f), "发布", Icons.Filled.Add, Icons.Filled.Add,
+                false, accent, compose = true, onClick = onCreateClick)
+            DockAction(Modifier.weight(1f), "通知", Icons.Outlined.Notifications, Icons.Filled.Notifications,
+                currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount) { onTabSelected(MainTab.NOTIFICATION) }
+            DockAction(Modifier.weight(1f), "我的", Icons.Outlined.Person, Icons.Filled.Person,
+                currentTab == MainTab.PROFILE, accent) { onTabSelected(MainTab.PROFILE) }
         }
     }
 }
 
 @Composable
-private fun NavItem(
+private fun DockAction(
+    modifier: Modifier,
+    label: String,
+    outline: ImageVector,
+    filled: ImageVector,
     selected: Boolean,
-    outlineIcon: ImageVector,
-    filledIcon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    badgeCount: Int = 0
+    accent: Color,
+    count: Int = 0,
+    compose: Boolean = false,
+    onClick: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
+    val feedback = LocalHapticFeedback.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = when {
-            isPressed -> 0.91f
-            selected -> 1.03f
+            pressed -> 0.91f
+            selected -> 1.06f
             else -> 1f
         },
-        animationSpec = DeepMotion.bouncy(),
-        label = "nav_item_scale"
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 720f),
+        label = "dock-icon-scale"
     )
-
-    val iconColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else DeepTheme.extended.textTertiary,
-        animationSpec = tween(durationMillis = 180),
-        label = "nav_item_color"
+    val color by animateColorAsState(
+        if (selected) accent else MaterialTheme.colorScheme.onSurface,
+        tween(150), label = "dock-tint"
     )
-
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CircleShape)
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
-            .selectable(
-                selected = selected,
-                role = Role.Tab,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    ThemeManager.hapticIfEnabled(haptic)
-                    onClick()
-                }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            BadgedBox(
-                badge = {
-                    if (badgeCount > 0) {
-                        Badge(
-                            containerColor = AccentError,
-                            contentColor = Color.White
-                        ) {
-                            Text(
-                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                fontSize = 9.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            ) {
-                Icon(
-                    imageVector = if (selected) filledIcon else outlineIcon,
-                    contentDescription = contentDescription,
-                    tint = iconColor,
-                    modifier = Modifier.size(23.dp)
-                )
-            }
-
-        }
+    val click = {
+        ThemeManager.hapticIfEnabled(feedback)
+        onClick()
     }
-}
-
-@Composable
-private fun CenterCreateButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "create_btn_scale"
-    )
-
-    val rotation by animateFloatAsState(
-        targetValue = if (isPressed) 12f else 0f,
-        animationSpec = DeepMotion.snappy(),
-        label = "create_btn_rotation"
-    )
-
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                rotationZ = rotation
-            }
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    ThemeManager.hapticIfEnabled(haptic, HapticFeedbackType.LongPress)
-                    onClick()
-                }
-            ),
-        contentAlignment = Alignment.Center
+    val action = if (compose) {
+        Modifier.clickable(source, indication = null, role = Role.Button, onClick = click)
+    } else {
+        Modifier.selectable(selected, source, indication = null, role = Role.Tab, onClick = click)
+    }
+    Column(
+        modifier = modifier.heightIn(min = 54.dp).then(action).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
-        Icon(
-            imageVector = Icons.Default.Add,
-            contentDescription = "发布动态",
-            tint = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(26.dp)
+        BadgedBox(badge = {
+            if (count > 0) Badge(containerColor = AccentError, contentColor = Color.White) {
+                Text(if (count > 99) "99+" else count.toString(), fontSize = 9.sp, maxLines = 1)
+            }
+        }) {
+            Icon(
+                imageVector = if (selected) filled else outline,
+                contentDescription = null,
+                tint = if (compose) MaterialTheme.colorScheme.onPrimary else color,
+                modifier = Modifier.size(24.dp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .then(if (compose) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .padding(2.dp) else Modifier)
+            )
+        }
+        Text(
+            text = label, color = color, maxLines = 1, fontSize = 11.sp, lineHeight = 14.sp,
+            fontWeight = if (selected || compose) FontWeight.Bold else FontWeight.Medium
         )
     }
 }
