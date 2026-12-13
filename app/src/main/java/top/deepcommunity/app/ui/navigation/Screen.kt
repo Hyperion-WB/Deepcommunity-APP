@@ -9,6 +9,7 @@ sealed class Screen(val route: String) {
     }
     data object CreatePost : Screen("create_post")
     data object Discover : Screen("discover")
+    data object NativeFarm : Screen("native_farm")
     data object HabitCheckin : Screen("habit_checkin")
     data object Bookshelf : Screen("bookshelf")
     data object Feedback : Screen("feedback")

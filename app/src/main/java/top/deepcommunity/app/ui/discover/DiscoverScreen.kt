@@ -89,7 +89,7 @@ private val COMMUNITY_TOOLBOX_ITEMS = listOf(
     ToolboxEntry("反馈建议", "问题与优化", ToolboxTarget.NativeRoute(Screen.Feedback.route), Icons.Outlined.Feedback),
     ToolboxEntry("帮助中心", "使用指南 FAQ", ToolboxTarget.NativeRoute(Screen.HelpCenter.route), Icons.Outlined.HelpOutline),
     ToolboxEntry("社区规范", "公约与免责", ToolboxTarget.NativeRoute(Screen.Rules.route), Icons.Outlined.Gavel),
-    ToolboxEntry("社区菜园", "种菜偷菜互动", ToolboxTarget.WebTab("farm"), Icons.Outlined.Eco)
+    ToolboxEntry("社区菜园", "种植、照料与收获", ToolboxTarget.NativeRoute(Screen.NativeFarm.route), Icons.Outlined.Eco)
 )
 
 @Composable

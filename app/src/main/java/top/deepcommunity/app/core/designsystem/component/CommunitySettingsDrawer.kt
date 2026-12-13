@@ -330,7 +330,7 @@ fun CommunitySettingsDrawer(
             DrawerActionItem(
                 icon = Icons.Outlined.Eco,
                 title = "社区菜园",
-                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=farm", "社区菜园") }
+                onClick = { onNavigateRoute(Screen.NativeFarm.route) }
             )
         }
 

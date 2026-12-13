@@ -17,6 +17,8 @@ import top.deepcommunity.app.ui.chat.ChatScreen
 import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
+import top.deepcommunity.app.ui.farm.NativeFarmScreen
+import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.ui.main.MainScreen
 import top.deepcommunity.app.ui.post.CreatePostScreen
 import top.deepcommunity.app.ui.post.PostDetailScreen
@@ -37,34 +39,10 @@ fun AppNavHost(
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        enterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = tween(190),
-                initialOffset = { it / 14 }
-            ) + fadeIn(animationSpec = tween(150))
-        },
-        exitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = tween(145),
-                targetOffset = { it / 20 }
-            ) + fadeOut(animationSpec = tween(180))
-        },
-        popEnterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = tween(170),
-                initialOffset = { it / 16 }
-            ) + fadeIn(animationSpec = tween(220))
-        },
-        popExitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = tween(150),
-                targetOffset = { it / 14 }
-            ) + fadeOut(animationSpec = tween(130))
-        }
+        enterTransition = { pageEnter() },
+        exitTransition = { pageExit() },
+        popEnterTransition = { pageEnter(back = true) },
+        popExitTransition = { pageExit(back = true) }
     ) {
         // 登录页面
         composable(Screen.Login.route) {
@@ -167,6 +145,12 @@ fun AppNavHost(
         }
         composable(Screen.OwnReports.route) {
             OwnReportsScreen(onBackClick = { navController.popBackStack() }, openPost = { navController.navigate(Screen.PostDetail.createRoute(it)) })
+        }
+
+        composable(Screen.NativeFarm.route) {
+            NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
+                navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
+            })
         }
 
         // 原生社区百宝箱页面

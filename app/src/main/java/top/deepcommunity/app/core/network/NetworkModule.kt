@@ -14,6 +14,7 @@ import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.data.api.AuthApi
 import top.deepcommunity.app.data.api.ChatApi
 import top.deepcommunity.app.data.api.CommunityApi
+import top.deepcommunity.app.data.api.FarmApi
 import top.deepcommunity.app.data.api.PostApi
 import top.deepcommunity.app.data.api.UserApi
 import java.util.concurrent.TimeUnit
@@ -87,4 +88,8 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideCommunityApi(retrofit: Retrofit): CommunityApi = retrofit.create(CommunityApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideFarmApi(retrofit: Retrofit): FarmApi = retrofit.create(FarmApi::class.java)
 }
