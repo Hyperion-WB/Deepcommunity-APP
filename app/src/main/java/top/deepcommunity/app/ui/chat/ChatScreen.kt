@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -72,7 +73,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -88,8 +88,6 @@ import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.HistoryEdu
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
@@ -108,8 +106,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -145,7 +141,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.ChatContentParser
 import top.deepcommunity.app.core.common.Constants
-import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.GlassComposer
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.theme.AccentLike
@@ -181,6 +177,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState()
+    val composerHaptic = LocalHapticFeedback.current
     var showPrivateMenu by remember { mutableStateOf(false) }
     var showBlockConfirmDialog by remember { mutableStateOf(false) }
     var highlightedMsgId by remember { mutableStateOf<String?>(null) }
@@ -372,6 +369,7 @@ fun ChatScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .imePadding()
             ) {
                 // 引用回复预览横条（智能折叠图片路径，绝不裸露原始地址）
@@ -392,9 +390,9 @@ fun ChatScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(DeepTheme.extended.surfaceElevated)
-                                .border(1.dp, DeepTheme.extended.border)
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp)
+                                .background(DeepTheme.extended.surfaceElevated, RoundedCornerShape(20.dp))
+                                .padding(start = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -431,7 +429,7 @@ fun ChatScreen(
                             }
                             IconButton(
                                 onClick = { viewModel.setReplyMessage(null) },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -498,102 +496,21 @@ fun ChatScreen(
                     }
                 }
 
-                // 输入框工具栏
-                GlassBox(
-                    shape = RoundedCornerShape(26.dp),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // 发送图片按钮
-                        IconButton(
-                            onClick = {
-                                imagePickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            enabled = !uiState.isUploadingImage,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            if (uiState.isUploadingImage) {
-                                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.Image,
-                                    contentDescription = "发送图片",
-                                    tint = DeepTheme.extended.textSecondary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-
-                        // 表情面板切换按钮
-                        IconButton(
-                            onClick = { viewModel.toggleStickerPanel() },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Mood,
-                                contentDescription = "表情面板",
-                                tint = if (uiState.showStickerPanel) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        OutlinedTextField(
-                            value = uiState.inputText,
-                            onValueChange = viewModel::onInputTextChange,
-                            modifier = Modifier.weight(1f),
-                            placeholder = { Text("发送消息…", fontSize = 13.sp, color = DeepTheme.extended.textTertiary) },
-                            shape = RoundedCornerShape(20.dp),
-                            maxLines = 3,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = DeepTheme.extended.border,
-                                focusedTextColor = MaterialTheme.colorScheme.onBackground,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onBackground
-                            )
+                GlassComposer(
+                    text = uiState.inputText,
+                    onTextChange = viewModel::onInputTextChange,
+                    hint = "发送消息…",
+                    panelOpen = uiState.showStickerPanel,
+                    onPanelChange = { viewModel.toggleStickerPanel(it) },
+                    onAttach = {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        val canSend = !uiState.isSending && uiState.inputText.isNotBlank()
-                        val sendScale by animateFloatAsState(
-                            targetValue = if (canSend) 1f else 0.86f,
-                            animationSpec = DeepMotion.bouncy(),
-                            label = "send_btn_scale"
-                        )
-                        val sendHaptic = LocalHapticFeedback.current
-                        IconButton(
-                            onClick = {
-                                ThemeManager.hapticIfEnabled(sendHaptic)
-                                viewModel.sendMessage()
-                            },
-                            enabled = canSend,
-                            modifier = Modifier.scale(sendScale)
-                        ) {
-                            if (uiState.isSending) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "发送",
-                                    tint = if (uiState.inputText.isNotBlank()) MaterialTheme.colorScheme.primary else DeepTheme.extended.textTertiary
-                                )
-                            }
-                        }
-                    }
-                }
+                    },
+                    uploading = uiState.isUploadingImage,
+                    sending = uiState.isSending,
+                    onSend = viewModel::sendMessage
+                )
 
                 // 表情面板（Emoji + 自定义表情双 Tab）
                 AnimatedVisibility(
@@ -604,14 +521,20 @@ fun ChatScreen(
                     EnhancedStickerDrawer(
                         selectedTab = uiState.stickerTab,
                         onTabChange = viewModel::setStickerTab,
-                        onEmojiClick = { emoji -> viewModel.appendText(emoji) },
+                        onEmojiClick = { emoji ->
+                            composerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.appendText(emoji)
+                        },
                         stickers = uiState.stickers,
                         isLoadingStickers = uiState.isLoadingStickers,
                         official = uiState.officialStickers,
                         officialLoading = uiState.loadingOfficial,
                         officialError = uiState.officialError,
                         retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
-                        onStickerClick = viewModel::sendSticker,
+                        onStickerClick = {
+                            composerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.sendSticker(it)
+                        },
                         onStickerDelete = viewModel::deleteSticker
                     )
                 }
@@ -1152,7 +1075,7 @@ private fun EnhancedStickerDrawer(
         if (selectedTab == 0) {
             // Emoji 网格
             LazyVerticalGrid(
-                columns = GridCells.Fixed(8),
+                columns = GridCells.Adaptive(44.dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(4.dp)
             ) {

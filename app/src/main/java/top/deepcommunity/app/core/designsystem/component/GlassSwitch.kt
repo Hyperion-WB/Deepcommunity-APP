@@ -23,7 +23,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import top.deepcommunity.app.core.common.ThemeManager
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
 
 /** A 48dp-high hit target around a small two-position lens. Keep the native
  * switch role, checked state and disabled semantics; only paint the track. */
@@ -43,8 +44,12 @@ internal fun GlassSwitch(
     )
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val source = remember { MutableInteractionSource() }
+    val toggle: (Boolean) -> Unit = { next ->
+        feedback.givePulse(if (next) Pulse.ToggleOn else Pulse.ToggleOff)
+        onCheckedChange(next)
+    }
     val gesture = if (enabled) Modifier.glassGesture(
-        selected, 2, scrub, onSelect = { onCheckedChange(it == 1) }
+        selected, 2, scrub, onSelect = { toggle(it == 1) }
     ) else Modifier
     Box(modifier.size(width = 54.dp, height = 48.dp)
         .then(gesture)
@@ -54,10 +59,7 @@ internal fun GlassSwitch(
             indication = null,
             enabled = enabled,
             role = Role.Switch,
-            onValueChange = {
-                ThemeManager.hapticIfEnabled(feedback)
-                onCheckedChange(it)
-            }
+            onValueChange = toggle
         )
         .drawWithCache {
             val h = minOf(size.height, 32.dp.toPx())

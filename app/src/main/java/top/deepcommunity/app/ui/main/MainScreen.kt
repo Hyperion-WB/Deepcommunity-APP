@@ -1,5 +1,10 @@
 package top.deepcommunity.app.ui.main
 
+import android.os.SystemClock
+import androidx.compose.runtime.mutableLongStateOf
+import top.deepcommunity.app.core.common.entryRefreshDue
+import top.deepcommunity.app.core.common.duringMotion
+import top.deepcommunity.app.core.common.LocalFrameVotes
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
@@ -77,16 +82,35 @@ fun MainScreen(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var entryDirection by remember { mutableStateOf(0f) }
     val tabEntry = remember(currentTab) { Animatable(entryDirection) }
+    val frames = LocalFrameVotes.current
+    val lastChat = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val lastInbox = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(tabEntry) {
         if (tabEntry.value != 0f) {
-            tabEntry.animateTo(0f, tween(215, easing = CubicBezierEasing(0.24f, 0.7f, 0.24f, 1f)))
+            frames.duringMotion {
+                tabEntry.animateTo(0f, tween(155, easing = CubicBezierEasing(0.2f, 0.68f, 0.24f, 1f)))
+            }
             backdrop?.transitioning = false
         }
-    }
-    LaunchedEffect(currentTab) {
+        // Fast switches cancel this effect before it can enqueue a refresh.
+        // Don't replace an open notification group or interrupt a filter change.
+        val now = SystemClock.elapsedRealtime()
         when (currentTab) {
-            MainTab.NOTIFICATION -> notificationViewModel.loadNotifications(isRefresh = true)
-            MainTab.CHAT -> conversationViewModel.refreshAll()
+            MainTab.NOTIFICATION -> {
+                val inbox = notificationViewModel.uiState.value
+                val busy = inbox.requested != null || inbox.isUpdating || inbox.expanded != null
+                if (entryRefreshDue(now, lastInbox.longValue, busy)) {
+                    lastInbox.longValue = now
+                    notificationViewModel.loadNotifications(isRefresh = true)
+                }
+            }
+            MainTab.CHAT -> {
+                val chat = conversationViewModel.uiState.value
+                if (entryRefreshDue(now, lastChat.longValue, chat.isLoading || chat.isRefreshing)) {
+                    lastChat.longValue = now
+                    conversationViewModel.refreshAll()
+                }
+            }
             else -> Unit
         }
     }
@@ -134,10 +158,10 @@ fun MainScreen(
             Box(
                 // Only transform the retained drawing commands. Reading the animation
                 // inside drawWithContent would re-record the full dock source on each tick.
-                Modifier.fillMaxSize().nestedScroll(dock).dockSource(backdrop).graphicsLayer {
-                    val shift = minOf(20.dp.toPx(), size.width * 0.055f)
+                Modifier.fillMaxSize().nestedScroll(dock).graphicsLayer {
+                    val shift = minOf(14.dp.toPx(), size.width * 0.04f)
                     translationX = (if (rtl) -shift else shift) * tabEntry.value
-                }
+                }.dockSource(backdrop)
             ) {
                 tabState.SaveableStateProvider(currentTab.name) {
                     when (currentTab) {

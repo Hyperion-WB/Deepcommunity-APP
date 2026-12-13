@@ -1,6 +1,20 @@
 package top.deepcommunity.app.ui.post
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import top.deepcommunity.app.core.common.keepCommentVisible
+import top.deepcommunity.app.core.designsystem.component.DockVisibility
+import top.deepcommunity.app.core.designsystem.component.DockVisibilityFrame
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -27,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,7 +52,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -45,8 +59,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.ui.graphics.Color
 import top.deepcommunity.app.data.model.StickerItemDto
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -66,8 +78,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -92,7 +102,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import top.deepcommunity.app.core.common.Constants
-import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.GlassComposer
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
 import top.deepcommunity.app.core.designsystem.component.ArticleBlockView
 import top.deepcommunity.app.core.designsystem.component.ArticleParser
@@ -106,7 +116,7 @@ import top.deepcommunity.app.data.model.CommentDto
 import top.deepcommunity.app.data.model.PollDetailDto
 import top.deepcommunity.app.data.model.ReactionSummaryDto
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PostDetailScreen(
     onBackClick: () -> Unit,
@@ -121,6 +131,21 @@ fun PostDetailScreen(
     var reportCommentTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // id to content
     var selectedUserId by remember { mutableStateOf<String?>(null) }
     var selectedUsername by remember { mutableStateOf<String?>(null) }
+
+    val comments = rememberLazyListState()
+    val atEdge by remember(comments) { derivedStateOf { !comments.canScrollBackward || !comments.canScrollForward } }
+    val density = LocalDensity.current.density
+    val context = LocalContext.current
+    // Keep one nested-scroll connection across IME/attachment changes so child focus is not lost.
+    val composer = remember(density, context) {
+        DockVisibility(density, context.getSystemService(AccessibilityManager::class.java), imeVisible = false)
+    }
+    val pinned = keepCommentVisible(
+        atEdge, WindowInsets.isImeVisible, uiState.commentInput, uiState.replyingToCommentId != null,
+        uiState.attachedImageUrl != null, uiState.showStickerPanel, uiState.isUploadingCommentImage,
+        uiState.isSendingComment
+    )
+    SideEffect { composer.touch(pinned) }
 
     // 评论区相册选图上传
     val commentImagePickerLauncher = rememberLauncherForActivityResult(
@@ -198,14 +223,8 @@ fun PostDetailScreen(
             }
         },
         bottomBar = {
-            // 底部液态玻璃评论输入条
-            GlassBox(
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imePadding()
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+            if (uiState.post != null) DockVisibilityFrame(composer, Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
                     // 回复指示提示条
                     AnimatedVisibility(
                         visible = uiState.replyingToAuthorName != null,
@@ -215,20 +234,24 @@ fun PostDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                                .padding(start = 16.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "正在回复 @${uiState.replyingToAuthorName}",
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             IconButton(
                                 onClick = viewModel::cancelReply,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -246,7 +269,7 @@ fun PostDetailScreen(
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
-                        Box(modifier = Modifier.padding(start = 16.dp, top = 6.dp)) {
+                        Row(Modifier.padding(start = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (uiState.isUploadingCommentImage) {
                                 Box(
                                     modifier = Modifier
@@ -270,99 +293,35 @@ fun PostDetailScreen(
                                         .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(8.dp)),
                                     contentScale = ContentScale.Crop
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.6f))
-                                        .clickable(onClick = viewModel::removeAttachedImage),
-                                    contentAlignment = Alignment.Center
+                                IconButton(
+                                    modifier = Modifier.size(48.dp),
+                                    onClick = viewModel::removeAttachedImage,
+                                    enabled = !uiState.isSendingComment
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "移除", tint = Color.White, modifier = Modifier.size(12.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "移除评论配图", tint = Color.White,
+                                        modifier = Modifier.size(24.dp).background(Color.Black.copy(alpha = .62f), CircleShape)
+                                            .padding(4.dp))
                                 }
                             }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // 表情包按钮
-                        IconButton(
-                            onClick = { viewModel.toggleStickerPanel() },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Mood,
-                                contentDescription = "表情",
-                                tint = if (uiState.showStickerPanel) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
+                    GlassComposer(
+                        text = uiState.commentInput,
+                        onTextChange = viewModel::onCommentInputChange,
+                        hint = if (uiState.replyingToAuthorName != null) "写回复…" else "写评论…",
+                        panelOpen = uiState.showStickerPanel,
+                        onPanelChange = { viewModel.toggleStickerPanel(it) },
+                        onAttach = {
+                            commentImagePickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
-                        }
-
-                        // 相册选图按钮
-                        IconButton(
-                            onClick = {
-                                commentImagePickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Image,
-                                contentDescription = "发图",
-                                tint = DeepTheme.extended.textSecondary
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        OutlinedTextField(
-                            value = uiState.commentInput,
-                            onValueChange = viewModel::onCommentInputChange,
-                            modifier = Modifier.weight(1f),
-                            placeholder = {
-                                Text(
-                                    text = if (uiState.replyingToAuthorName != null) "写下对 @${uiState.replyingToAuthorName} 的回复…" else "撰写你的高见…",
-                                    fontSize = 13.sp,
-                                    color = DeepTheme.extended.textTertiary
-                                )
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            maxLines = 3,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = DeepTheme.extended.border,
-                                focusedTextColor = MaterialTheme.colorScheme.onBackground,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onBackground
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        IconButton(
-                            onClick = viewModel::sendComment,
-                            enabled = !uiState.isSendingComment && (uiState.commentInput.isNotBlank() || uiState.attachedImageUrl != null)
-                        ) {
-                            if (uiState.isSendingComment) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "发送",
-                                    tint = if (uiState.commentInput.isNotBlank() || uiState.attachedImageUrl != null) MaterialTheme.colorScheme.primary else DeepTheme.extended.textTertiary
-                                )
-                            }
-                        }
-                    }
+                        },
+                        attached = uiState.attachedImageUrl != null,
+                        uploading = uiState.isUploadingCommentImage,
+                        sending = uiState.isSendingComment,
+                        onSend = viewModel::sendComment
+                    )
 
                     // 评论表情包展开面板
                     AnimatedVisibility(
@@ -373,9 +332,17 @@ fun PostDetailScreen(
                         CommentStickerDrawer(
                             selectedTab = uiState.stickerTab,
                             onTabChange = viewModel::setStickerTab,
-                            onEmojiClick = viewModel::appendEmoji,
+                            onEmojiClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.appendEmoji(it)
+                            },
                             stickers = uiState.stickers,
-                            onStickerClick = viewModel::attachSticker
+                            onStickerClick = {
+                                if (!uiState.isUploadingCommentImage && !uiState.isSendingComment) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.attachSticker(it)
+                                }
+                            }
                         )
                     }
                 }
@@ -389,11 +356,13 @@ fun PostDetailScreen(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
+            // Move only the overlay while reading. Reserve its measured space at the tail,
+            // not below every viewport, so the last reply / retry action stays reachable.
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentPadding = PaddingValues(bottom = 20.dp)
+                state = comments,
+                modifier = Modifier.fillMaxSize().padding(top = paddingValues.calculateTopPadding())
+                    .nestedScroll(composer),
+                contentPadding = PaddingValues(bottom = paddingValues.calculateBottomPadding() + 16.dp)
             ) {
                 if (post != null) {
                     item {
@@ -716,6 +685,14 @@ fun PostDetailScreen(
                                     retry -> "评论加载失败，点此重试"
                                     else -> "加载更多评论"
                                 })
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.TextButton(onClick = viewModel::loadPostDetail) {
+                                Text("正文加载失败，点此重试")
                             }
                         }
                     }
@@ -1501,7 +1478,7 @@ private fun CommentStickerDrawer(
         if (selectedTab == 0) {
             // Emoji 列表
             LazyVerticalGrid(
-                columns = GridCells.Fixed(8),
+                columns = GridCells.Adaptive(44.dp),
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)

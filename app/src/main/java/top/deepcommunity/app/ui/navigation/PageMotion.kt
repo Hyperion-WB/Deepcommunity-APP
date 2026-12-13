@@ -16,9 +16,9 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.foreground(back: B
     (if (back) initialState else targetState).destination.route
 
 private fun duration(route: String?, back: Boolean) = when (route) {
-    Screen.WebView.route -> 225
-    Screen.CreatePost.route -> if (back) 270 else 320
-    else -> if (back) 265 else 295
+    Screen.WebView.route -> 210
+    Screen.CreatePost.route -> if (back) 245 else 285
+    else -> if (back) 235 else 265
 }
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(

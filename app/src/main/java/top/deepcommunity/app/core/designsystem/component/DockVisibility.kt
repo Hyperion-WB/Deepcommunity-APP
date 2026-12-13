@@ -2,7 +2,8 @@ package top.deepcommunity.app.core.designsystem.component
 
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -89,7 +90,8 @@ internal fun DockVisibilityFrame(
     val hidden = state.hidden
     val shift by animateFloatAsState(
         if (hidden) 1f else 0f,
-        animationSpec = tween(if (hidden) 195 else 235, easing = FastOutSlowInEasing),
+        animationSpec = if (hidden) tween(145, easing = FastOutLinearInEasing)
+            else tween(185, easing = LinearOutSlowInEasing),
         label = "dock-visibility"
     )
     if (hidden) {

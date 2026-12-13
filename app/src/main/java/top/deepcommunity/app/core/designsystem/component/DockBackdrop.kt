@@ -1,5 +1,11 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.common.dockTextureAlpha
+import top.deepcommunity.app.core.common.LocalRouteMoving
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.snapshotFlow
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
@@ -49,11 +55,14 @@ import android.graphics.RenderEffect as AndroidEffect
  * The page and the dock are siblings. Record the page once as GPU drawing commands,
  * not a bitmap or an offscreen texture. Only the small dock sample gets a filter.
  */
-internal class DockBackdrop(val source: GraphicsLayer) : NestedScrollConnection {
+internal class DockBackdrop(
+    val source: GraphicsLayer, private val routeMoving: State<Boolean>
+) : NestedScrollConnection {
+    val texture = Animatable(0f)
     var sourceSize by mutableStateOf(IntSize.Zero)
     var moving by mutableStateOf(false)
     var transitioning by mutableStateOf(false)
-    val paused get() = moving || transitioning
+    val paused get() = moving || transitioning || routeMoving.value
     var lastScroll = 0L
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -84,7 +93,14 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
     }
     if (!supportsBackdrop(Build.VERSION.SDK_INT, accelerated, lowRam, saving)) return null
     val source = rememberGraphicsLayer()
-    val state = remember(source) { DockBackdrop(source) }
+    val routeMoving = LocalRouteMoving.current
+    val state = remember(source, routeMoving) { DockBackdrop(source, routeMoving) }
+    // Reverse smoothly from the current amount, never change the shell.
+    LaunchedEffect(state) {
+        snapshotFlow { state.paused }.collectLatest { paused ->
+            state.texture.animateTo(if (paused) 0f else 1f, tween(if (paused) 75 else 145))
+        }
+    }
     // A gesture only invalidates drawing. Don't recompose MainScreen on
     // first scroll and again when a fling settles.
     LaunchedEffect(state) {
@@ -131,21 +147,30 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier
             val sy = target.height / h
             val left = (w - page.width) / 2f
             val top = h + bottomInset.roundToPx() - page.height
-            val blur = AndroidEffect.createBlurEffect(4.dp.toPx() * sx, 4.dp.toPx() * sy, Shader.TileMode.CLAMP)
-            val soft = blur.asComposeRenderEffect()
+            // One small effect: soft focus and refraction use the same pass.
             val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
-                refractedGlass(target, blur)
-            }.getOrDefault(soft) else soft
+                refractedGlass(target)
+            }.getOrNull() else null
+            sample.clip = true
+            sample.renderEffect = lens ?: AndroidEffect.createBlurEffect(
+                4.dp.toPx() * sx, 4.dp.toPx() * sy, Shader.TileMode.CLAMP
+            ).asComposeRenderEffect()
+            var linked = false
             onDrawBehind {
-                // Never replay the list or apply even the soft blur during motion.
-                if (state.paused) return@onDrawBehind
-                sample.clip = true
-                sample.renderEffect = lens
-                sample.record(this, layoutDirection, bounds) {
-                    scale(sx, sy, pivot = Offset.Zero) {
-                        translate(left, top) { drawLayer(state.source) }
+                val alpha = dockTextureAlpha(state.texture.value)
+                if (alpha <= 0f) return@onDrawBehind
+                // Retain a reference to the same source layer. Changing the
+                // blend never re-records the page or the sample commands.
+                if (!linked) {
+                    if (state.paused) return@onDrawBehind
+                    sample.record(this, layoutDirection, bounds) {
+                        scale(sx, sy, pivot = Offset.Zero) {
+                            translate(left, top) { drawLayer(state.source) }
+                        }
                     }
+                    linked = true
                 }
+                sample.alpha = alpha
                 scale(1f / sx, 1f / sy, pivot = Offset.Zero) { drawLayer(sample) }
             }
         }
@@ -154,9 +179,9 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier
 }
 
 @RequiresApi(33)
-private fun refractedGlass(target: DockSample, blur: AndroidEffect): RenderEffect {
+private fun refractedGlass(target: DockSample): RenderEffect {
     // A capsule's normal comes from the nearest point on its centre line. Bend
-    // only the rim: one texture lookup, no colour-channel or multi-pass dispersion.
+    // only the rim. A symmetric four-tap filter needs no intermediate blur layer.
     val shader = RuntimeShader(
         """
         uniform shader backdrop;
@@ -172,7 +197,10 @@ private fun refractedGlass(target: DockSample, blur: AndroidEffect): RenderEffec
             // Roll the last third of the glass inward. Leave the centre undistorted.
             float bevel = smoothstep(0.66, 1.0, edge);
             float2 uv = p - normal * (r * 0.36 * bevel * bevel);
-            half4 pixel = backdrop.eval(uv);
+            float2 d = float2(1.2, 0.65);
+            half4 pixel = (backdrop.eval(uv + d) + backdrop.eval(uv - d)
+                         + backdrop.eval(uv + float2(-d.y, d.x))
+                         + backdrop.eval(uv + float2(d.y, -d.x))) * 0.25;
             // A narrow, directional specular lobe and a darker inner seam make
             // the curved edge legible even above an untextured page.
             float facing = dot(normal, float2(-0.6, -0.8));
@@ -189,6 +217,5 @@ private fun refractedGlass(target: DockSample, blur: AndroidEffect): RenderEffec
         """.trimIndent()
     )
     shader.setFloatUniform("extent", target.width.toFloat(), target.height.toFloat())
-    val lens = AndroidEffect.createRuntimeShaderEffect(shader, "backdrop")
-    return AndroidEffect.createChainEffect(lens, blur).asComposeRenderEffect()
+    return AndroidEffect.createRuntimeShaderEffect(shader, "backdrop").asComposeRenderEffect()
 }

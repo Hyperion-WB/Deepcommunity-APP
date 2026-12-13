@@ -32,3 +32,6 @@ internal fun messageIndex(index: Int, hasHistory: Boolean): Int =
 
 internal fun networkFraction(value: Float?): Float? =
     value?.takeIf { it.isFinite() && it >= 0f }?.coerceAtMost(1f)
+
+/** Only the optical detail fades. Even a black/white image can't replace the shell. */
+internal fun dockTextureAlpha(progress: Float): Float = progress.coerceIn(0f, 1f) * 0.32f

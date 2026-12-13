@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.navigation
 
+import top.deepcommunity.app.core.common.InteractionFrames
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -30,6 +31,13 @@ fun AppNavHost(
     navController: NavHostController,
     startDestination: String
 ) {
+    InteractionFrames(navController) {
+        CommunityGraph(navController, startDestination)
+    }
+}
+
+@Composable
+private fun CommunityGraph(navController: NavHostController, startDestination: String) {
     NavHost(
         navController = navController,
         startDestination = startDestination,

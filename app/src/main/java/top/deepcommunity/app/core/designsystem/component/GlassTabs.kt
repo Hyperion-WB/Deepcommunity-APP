@@ -1,5 +1,11 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.runtime.derivedStateOf
+import top.deepcommunity.app.core.common.watchMotion
+import top.deepcommunity.app.core.common.duringMotion
+import top.deepcommunity.app.core.common.LocalFrameVotes
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.common.Pulse
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -57,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.AccentError
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
@@ -84,14 +89,16 @@ internal fun Modifier.glassGesture(
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptic = LocalHapticFeedback.current
+    val frames = LocalFrameVotes.current
     val commit by rememberUpdatedState(onSelect)
     val latestSelected by rememberUpdatedState(selected)
-    return pointerInput(count, rtl, excluded, visibility) {
+    return pointerInput(count, rtl, excluded, visibility, frames) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             visibility?.touch(true)
             val initial = latestSelected
             var release = initial
+            var tracking = false
             try {
                 val start = scrubSlot(down.position.x, size.width, count, rtl, excluded)
                 scrub.preview = start
@@ -108,9 +115,13 @@ internal fun Modifier.glassGesture(
                         DockDrag.Phase.Tap -> Unit
                         DockDrag.Phase.Drag -> {
                             change.consume()
+                            if (!tracking) {
+                                frames?.begin()
+                                tracking = true
+                            }
                             val target = drag.target
-                            if (target != null && target != (scrub.preview ?: initial)) {
-                                ThemeManager.hapticIfEnabled(haptic)
+                            if (target != null && target != scrub.preview) {
+                                haptic.givePulse(Pulse.Tick)
                             }
                             scrub.held = true
                             scrub.preview = target
@@ -120,6 +131,10 @@ internal fun Modifier.glassGesture(
                             // Vertical motion must still reach an enclosing settings list.
                             // Never let a canceled drag turn into a click on release.
                             if (!change.pressed || scrub.finger != null) change.consume()
+                            if (tracking) {
+                                frames?.end()
+                                tracking = false
+                            }
                             scrub.held = false
                             scrub.preview = null
                         }
@@ -137,6 +152,7 @@ internal fun Modifier.glassGesture(
                 scrub.held = false
                 scrub.finger = null
                 scrub.preview = null
+                if (tracking) frames?.end()
                 visibility?.touch(false)
             }
         }
@@ -172,10 +188,17 @@ internal fun rememberGlassPosition(
     }
     // Non-pager tabs, switches and a scrub cancelled over its original page.
     val settled = remember(landing) { Animatable(landing?.from ?: selected.toFloat()) }
-    val target = if (followPress && scrub.held) scrub.preview ?: selected else selected
-    LaunchedEffect(landing, target) {
+    val frames = LocalFrameVotes.current
+    val dragging by remember(scrub) { derivedStateOf { scrub.finger != null } }
+    val target = if (followPress && scrub.held && !dragging) scrub.preview ?: selected else selected
+    LaunchedEffect(landing, target, dragging) {
+        // The finger already drives drawing. Never start a hidden animation
+        // on every crossing; the only handoff is the exact release point.
+        if (dragging) return@LaunchedEffect
         if (settled.value != target.toFloat()) {
-            settled.animateTo(target.toFloat(), tween(if (scrub.held) 125 else 195, easing = glide))
+            frames.duringMotion {
+                settled.animateTo(target.toFloat(), tween(if (scrub.held) 110 else 155, easing = glide))
+            }
         }
         if (landing != null && pagerState != null && scrub.landing === landing) scrub.landing = null
     }
@@ -194,12 +217,16 @@ internal fun GlassPagerTabs(
     badges: List<Int> = emptyList()
 ) {
     val scope = rememberCoroutineScope()
+    val frames = LocalFrameVotes.current
+    LaunchedEffect(pagerState, frames) {
+        frames?.watchMotion(snapshotFlow { pagerState.isScrollInProgress })
+    }
     GlassTabs(
         tabs = tabs,
         selectedIndex = pagerState.currentPage,
         onSelect = { index ->
             if (index != pagerState.targetPage || (!pagerState.isScrollInProgress && index != pagerState.currentPage)) {
-                scope.launch { pagerState.animateScrollToPage(index, animationSpec = tween(230, easing = glide)) }
+                scope.launch { pagerState.animateScrollToPage(index, animationSpec = tween(190, easing = glide)) }
             }
         },
         modifier = modifier,
@@ -222,10 +249,14 @@ internal fun Modifier.glassSelection(
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val lift by animateFloatAsState(
         if (scrub.held) 1f else 0f,
-        tween(if (scrub.held) 120 else 235, easing = glide), label = "glass-lift"
+        tween(if (scrub.held) 95 else 165, easing = glide), label = "glass-lift"
     )
     val position = rememberGlassPosition(scrub, selected, pagerState)
-    return selectableGroup().glassGesture(selected, count, scrub, onSelect, excluded, visibility).drawWithCache {
+    val feedback = LocalHapticFeedback.current
+    return selectableGroup().glassGesture(selected, count, scrub, { index ->
+        feedback.givePulse(Pulse.Selection)
+        onSelect(index)
+    }, excluded, visibility).drawWithCache {
         val inset = if (visibility != null) 5.dp.toPx() else 4.dp.toPx()
         val surface = Brush.verticalGradient(
             if (dark) listOf(Color(0x979B9B9B), Color(0x90373737), Color(0xAE545454))
@@ -287,7 +318,7 @@ internal fun GlassTabs(
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp)
                         .selectable(index == selectedIndex, source, indication = null, role = Role.Tab) {
-                            ThemeManager.hapticIfEnabled(haptic)
+                            haptic.givePulse(if (selectedIndex == index) Pulse.Click else Pulse.Selection)
                             onSelect(index)
                         }
                         .graphicsLayer { scaleX = scale; scaleY = scale }

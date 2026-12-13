@@ -37,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,9 +47,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.deepcommunity.app.core.common.ThemeManager
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.AccentError
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import androidx.compose.animation.core.tween
 
 enum class MainTab { HOME, CHAT, CREATE, NOTIFICATION, PROFILE }
 
@@ -85,18 +85,22 @@ internal fun GlassFloatingNavigationBar(
             1f to Color.White.copy(alpha = if (dark) 0.70f else 0.98f)
         )
     }
-    val live = backdrop != null
-    val veil = remember(tint, live) {
-        // A clear perimeter lets the lens bend the scene. Keep a denser
-        // band behind the symbols and labels, even over a black or white photo.
-        val centre = if (!live) 1f else if (dark) 0.65f else 0.56f
-        val edge = if (!live) 1f else if (dark) 0.095f else 0.055f
+    // Never expose raw page text while reappearing. The shell is also the
+    // battery-saver fallback, so the highlights and label contrast stay put.
+    val chassis = remember(dark) {
         Brush.verticalGradient(
-            0f to tint.copy(alpha = edge),
-            0.21f to tint.copy(alpha = if (live) centre - 0.05f else centre),
-            0.62f to tint.copy(alpha = if (live) centre - 0.06f else centre),
-            0.80f to tint.copy(alpha = centre),
-            1f to tint.copy(alpha = edge)
+            if (dark) listOf(Color(0xFF484848), Color(0xFF202020), Color(0xFF303030))
+            else listOf(Color.White, Color(0xFFF1F1F1), Color(0xFFE6E6E6))
+        )
+    }
+    val veil = remember(tint) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.34f else 0.72f),
+            0.06f to tint.copy(alpha = 0.10f),
+            0.26f to tint.copy(alpha = 0.46f),
+            0.72f to tint.copy(alpha = 0.48f),
+            0.92f to tint.copy(alpha = 0.12f),
+            1f to Color.White.copy(alpha = if (dark) 0.22f else 0.58f)
         )
     }
     Box(
@@ -104,12 +108,12 @@ internal fun GlassFloatingNavigationBar(
             .widthIn(max = 490.dp)
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = DockInset)
-            .shadow(8.dp, CircleShape, clip = false, spotColor = Color(0x58000000))
-            .clip(CircleShape)
+            .shadow(6.dp, CircleShape, clip = true, spotColor = Color(0x58000000))
+            .background(chassis)
             .border(0.7.dp, rim, CircleShape)
     ) {
         if (backdrop != null) {
-            Box(Modifier.matchParentSize().background(tint.copy(alpha = 0.45f)).dockGlass(backdrop, DockInset))
+            Box(Modifier.matchParentSize().dockGlass(backdrop, DockInset))
         }
         Row(
             modifier = Modifier
@@ -168,7 +172,7 @@ private fun DockAction(
             highlighted -> 1.08f
             else -> 1f
         },
-        animationSpec = DeepMotion.press(pressed || (lifting && highlighted)),
+        animationSpec = tween(if (pressed || (lifting && highlighted)) 85 else 145),
         label = "dock-icon-scale"
     )
     // Keep the label's metrics stable. Animate only the isolated icon layer.
@@ -183,7 +187,7 @@ private fun DockAction(
             .border(0.8.dp, light.copy(alpha = 0.38f), CircleShape).padding(2.dp)
     } else Modifier
     val click = {
-        ThemeManager.hapticIfEnabled(feedback)
+        feedback.givePulse(if (compose || selected) Pulse.Click else Pulse.Selection)
         onClick()
     }
     val action = if (compose) {
