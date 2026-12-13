@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -17,10 +18,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
-/**
- * 具有极致液态玻璃质感的磨砂微光容器组件
- * 采用 Apple iOS / Nothing 级别的高光反射双重渐变边缘与环境弥散投影
- */
+/** Static chrome uses a translucent fill and cached edge lighting, never a live
+ * backdrop capture. Keep large shadows on modal/floating controls only. */
 @Composable
 fun GlassBox(
     modifier: Modifier = Modifier,
@@ -28,46 +27,59 @@ fun GlassBox(
     backgroundColor: Color = DeepTheme.extended.glassBackground,
     borderColor: Color? = null,
     borderWidth: Dp = 1.dp,
-    elevation: Dp = 12.dp,
-    blurRadius: Dp = 20.dp,
+    elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
-
-    // 液态微光高斯渐变边缘：顶部高光折射，侧底柔和过渡
-    val specularBorderBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(
-                Color.White.copy(alpha = 0.38f),
-                Color.White.copy(alpha = 0.16f),
-                Color.White.copy(alpha = 0.08f)
-            )
-        } else {
-            listOf(
-                Color.Black.copy(alpha = 0.22f),
-                Color.Black.copy(alpha = 0.12f),
-                Color.Black.copy(alpha = 0.05f)
-            )
-        }
-    )
-
+    val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val edge = DeepTheme.extended.glassBorder
+    val highlight = remember(dark) {
+        Brush.linearGradient(listOf(
+            Color.White.copy(alpha = if (dark) 0.09f else 0.46f),
+            Color.Transparent,
+            Color(0x0D87AFFF)
+        ))
+    }
+    val rim = remember(dark, edge) {
+        Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = if (dark) 0.34f else 0.94f),
+            edge.copy(alpha = if (dark) 0.10f else 0.07f),
+            edge
+        ))
+    }
+    val floating = if (elevation > 0.dp) Modifier.shadow(
+        elevation = elevation,
+        shape = shape,
+        clip = false,
+        ambientColor = Color(0x302E4666),
+        spotColor = Color(0x4620324E)
+    ) else Modifier
     Box(
         modifier = modifier
-            .shadow(
-                elevation = elevation,
-                shape = shape,
-                ambientColor = if (isDark) Color.Black.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.12f),
-                spotColor = if (isDark) Color.Black.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.16f)
-            )
+            .then(floating)
             .clip(shape)
             .background(backgroundColor)
-            .then(
-                if (borderColor != null) {
-                    Modifier.border(borderWidth, borderColor, shape)
-                } else {
-                    Modifier.border(borderWidth, specularBorderBrush, shape)
-                }
-            ),
+            .background(highlight)
+            .then(if (borderColor == null) Modifier.border(borderWidth, rim, shape)
+                  else Modifier.border(borderWidth, borderColor, shape)),
         content = content
     )
 }
+
+/** One fixed wash per screen, independent of scroll position. */
+@Composable
+fun Modifier.communityCanvas(): Modifier {
+    val base = MaterialTheme.colorScheme.background
+    val wash = remember(base) {
+        val tint = if (base.red < 0.5f) Color(0xFF19283D) else Color(0xFFDFEAF7)
+        Brush.verticalGradient(0f to tint, 0.36f to base, 1f to base)
+    }
+    return background(wash)
+}
+
+private val RowShape = RoundedCornerShape(20.dp)
+
+/** List rows deliberately skip gradients, shadows and per-row press animations. */
+@Composable
+fun Modifier.communityRow(): Modifier = clip(RowShape)
+    .background(MaterialTheme.colorScheme.surface)
+    .border(0.5.dp, DeepTheme.extended.border, RowShape)

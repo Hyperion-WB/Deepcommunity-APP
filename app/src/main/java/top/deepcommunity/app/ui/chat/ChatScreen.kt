@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.common.messageIndex
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -200,6 +202,9 @@ fun ChatScreen(
 
     var unreadNewCount by remember { mutableIntStateOf(0) }
 
+    // The history affordance occupies a lazy item but isn't a message.
+    fun messageRow(index: Int) = messageIndex(index, uiState.hasMoreHistory || uiState.isLoadingOlder)
+
     // 判定用户是否正严格停留在列表最底部（没有向上翻看，且当前手势未在滑动）
     val isStrictlyAtBottom by remember {
         derivedStateOf {
@@ -220,22 +225,22 @@ fun ChatScreen(
                 is ChatEvent.ShowToast -> snackbarHostState.showSnackbar(event.message)
                 is ChatEvent.ScrollToBottom -> {
                     if (uiState.messages.isNotEmpty()) {
-                        listState.animateScrollToItem(uiState.messages.size - 1)
+                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
                     }
                 }
                 is ChatEvent.ScrollToIndex -> {
                     if (event.index in uiState.messages.indices) {
-                        listState.animateScrollToItem(event.index)
+                        listState.animateScrollToItem(messageRow(event.index))
                     }
                 }
                 is ChatEvent.InitialScrollToBottom -> {
                     if (uiState.messages.isNotEmpty() && uiState.unreadAtEntry == 0) {
-                        listState.scrollToItem(uiState.messages.size - 1)
+                        listState.scrollToItem(messageRow(uiState.messages.lastIndex))
                     }
                 }
                 is ChatEvent.SelfSentScrollToBottom -> {
                     if (uiState.messages.isNotEmpty()) {
-                        listState.animateScrollToItem(uiState.messages.size - 1)
+                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
                         unreadNewCount = 0
                     }
                 }
@@ -245,18 +250,13 @@ fun ChatScreen(
                     val atBottom = !listState.canScrollForward && !listState.isScrollInProgress
                     if (atBottom) {
                         if (uiState.messages.isNotEmpty()) {
-                            listState.animateScrollToItem(uiState.messages.size - 1)
+                            listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
                         }
                     } else {
                         unreadNewCount += 1
                     }
                 }
-                is ChatEvent.HistoryLoaded -> {
-                    // 加载了更早历史消息后，校准当前位置，保持用户屏幕视野完全不动
-                    val newIndex = listState.firstVisibleItemIndex + event.addedCount
-                    val newOffset = listState.firstVisibleItemScrollOffset
-                    listState.scrollToItem(newIndex, newOffset)
-                }
+                // Stable message keys retain the visible anchor when history is prepended.
             }
         }
     }
@@ -264,11 +264,11 @@ fun ChatScreen(
     // 往上滑动自动触发加载更早历史消息
     val shouldLoadOlder by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex <= 1 && !uiState.isLoading && !uiState.isLoadingOlder && uiState.hasMoreHistory && uiState.messages.isNotEmpty()
+            listState.firstVisibleItemIndex <= 2 && listState.isScrollInProgress
         }
     }
     LaunchedEffect(shouldLoadOlder) {
-        if (shouldLoadOlder) {
+        if (shouldLoadOlder && !uiState.isLoading && !uiState.isJumpingToUnread && uiState.messages.isNotEmpty()) {
             viewModel.loadOlderHistory()
         }
     }
@@ -284,7 +284,7 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBackClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -294,6 +294,8 @@ fun ChatScreen(
                     }
                     Text(
                         text = uiState.chatTitle,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -467,8 +469,8 @@ fun ChatScreen(
 
                 // 输入框工具栏
                 GlassBox(
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(26.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
@@ -584,6 +586,7 @@ fun ChatScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .communityCanvas()
                 .padding(paddingValues)
         ) {
             LazyColumn(
@@ -594,7 +597,7 @@ fun ChatScreen(
             ) {
                 // 顶部历史消息加载指示器 / 按钮 (对齐 Web 端)
                 if (uiState.isLoadingOlder) {
-                    item {
+                    item(key = "history", contentType = "history") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -617,7 +620,7 @@ fun ChatScreen(
                         }
                     }
                 } else if (uiState.hasMoreHistory && uiState.messages.isNotEmpty()) {
-                    item {
+                    item(key = "history", contentType = "history") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -639,7 +642,7 @@ fun ChatScreen(
                     }
                 }
 
-                items(uiState.messages, key = { it.id }) { msg ->
+                items(uiState.messages, key = { it.id }, contentType = { it.msgType }) { msg ->
                     val isMe = msg.senderId == uiState.currentUserId
                     ChatMessageBubble(
                         message = msg,
@@ -658,7 +661,7 @@ fun ChatScreen(
                             val targetIndex = uiState.messages.indexOfFirst { it.id == replyId }
                             if (targetIndex != -1) {
                                 scope.launch {
-                                    listState.animateScrollToItem(targetIndex)
+                                    listState.animateScrollToItem(messageRow(targetIndex))
                                     highlightedMsgId = replyId
                                     delay(1500)
                                     highlightedMsgId = null
@@ -766,7 +769,7 @@ fun ChatScreen(
                             .clickable {
                                 scope.launch {
                                     if (uiState.messages.isNotEmpty()) {
-                                        listState.animateScrollToItem(uiState.messages.size - 1)
+                                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
                                     }
                                     unreadNewCount = 0
                                 }
@@ -801,7 +804,7 @@ fun ChatScreen(
                             .clickable {
                                 scope.launch {
                                     if (uiState.messages.isNotEmpty()) {
-                                        listState.animateScrollToItem(uiState.messages.size - 1)
+                                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
                                     }
                                 }
                             }

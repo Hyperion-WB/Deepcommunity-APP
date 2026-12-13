@@ -1,17 +1,17 @@
 package top.deepcommunity.app.ui.main
 
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.navigationBarsPadding
+import top.deepcommunity.app.core.common.ScrollPolicy
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -65,23 +65,30 @@ fun MainScreen(
     var homeRefreshTrigger by remember { mutableStateOf(0L) }
 
     val notificationViewModel: NotificationViewModel = hiltViewModel()
-    val notificationUiState by notificationViewModel.uiState.collectAsState()
-
     val conversationViewModel: ConversationListViewModel = hiltViewModel()
-    val conversationUiState by conversationViewModel.uiState.collectAsState()
+    val tabState = rememberSaveableStateHolder()
+    val notificationCount by remember(notificationViewModel) {
+        notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
+    }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
+    val conversationCount by remember(conversationViewModel) {
+        conversationViewModel.uiState.map { it.effectiveTotalUnread }.distinctUntilChanged()
+    }.collectAsState(initial = conversationViewModel.uiState.value.effectiveTotalUnread)
 
-    // 切换 Tab 时强制保证底部导航栏可见并即时刷新通知未读数据与会话未读
     LaunchedEffect(currentTab) {
         isBarVisible = true
-        if (currentTab == MainTab.NOTIFICATION) {
-            notificationViewModel.loadNotifications(isRefresh = true)
+        when (currentTab) {
+            MainTab.NOTIFICATION -> notificationViewModel.loadNotifications(isRefresh = true)
+            MainTab.CHAT -> conversationViewModel.refreshAll()
+            else -> Unit
         }
-        conversationViewModel.refreshAll()
     }
 
-    // 监听通知数量变化：当删除单条或清空通知后，无条件立即弹回底部导航栏，彻底修复消失卡死问题
-    LaunchedEffect(notificationUiState.notifications.size) {
-        isBarVisible = true
+    LaunchedEffect(currentTab, notificationViewModel) {
+        if (currentTab == MainTab.NOTIFICATION) {
+            notificationViewModel.uiState.map { it.notifications.size }.distinctUntilChanged().collect {
+                isBarVisible = true
+            }
+        }
     }
 
     // Android 13+ 原生通知权限温和申请
@@ -97,29 +104,13 @@ fun MainScreen(
         }
     }
 
-    // 智能手势滚动连接器：优化阈值与回弹机制，解决删除通知或列表变短时控件消失卡死的 Bug
-    val nestedScrollConnection = remember {
+    val threshold = with(LocalDensity.current) { 36.dp.toPx() }
+    val nestedScrollConnection = remember(threshold, currentTab) {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // 向下滑动超过 20f 且导航栏可见时隐退
-                if (available.y < -20f && isBarVisible) {
-                    isBarVisible = false
-                } else if (available.y > 6f && !isBarVisible) {
-                    // 轻微向上拉动即刻展出
-                    isBarVisible = true
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                // 到达边缘或列表没有更多可滚内容时，无条件弹出导航栏
-                if (!isBarVisible && (available.y > 0f || consumed.y > 0f)) {
-                    isBarVisible = true
-                }
+            private val policy = ScrollPolicy(threshold)
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val next = policy.afterScroll(consumed.y, available.y, isBarVisible)
+                if (isBarVisible != next) isBarVisible = next
                 return Offset.Zero
             }
         }
@@ -151,20 +142,12 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .nestedScroll(nestedScrollConnection)
         ) {
-            // 主内容区域切换，带有柔和弹性的缩放淡入过渡动效
-            AnimatedContent(
-                targetState = currentTab,
-                transitionSpec = {
-                    (fadeIn(animationSpec = tween(200)) + scaleIn(
-                        initialScale = 0.985f,
-                        animationSpec = DeepMotion.snappy()
-                    )) togetherWith fadeOut(animationSpec = tween(140))
-                },
-                label = "tab_transition"
-            ) { targetTab ->
-                when (targetTab) {
+            // Keep scroll positions, not two fully composed screens or two drawing layers.
+            tabState.SaveableStateProvider(currentTab.name) {
+                when (currentTab) {
                     MainTab.HOME -> HomeScreen(
                         onPostClick = onNavigateToPostDetail,
                         onOpenDrawer = {
@@ -204,8 +187,8 @@ fun MainScreen(
             GlassFloatingNavigationBar(
                 currentTab = currentTab,
                 isVisible = isBarVisible,
-                unreadMessageCount = conversationUiState.effectiveTotalUnread,
-                unreadNotificationCount = notificationUiState.unreadCount,
+                unreadMessageCount = conversationCount,
+                unreadNotificationCount = notificationCount,
                 onTabSelected = { tab ->
                     if (tab != MainTab.CREATE) {
                         if (currentTab == MainTab.HOME && tab == MainTab.HOME) {

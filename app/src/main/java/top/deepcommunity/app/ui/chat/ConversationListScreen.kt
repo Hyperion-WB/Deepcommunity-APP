@@ -1,20 +1,17 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.common.ThemeManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,11 +53,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.theme.AccentError
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
-import top.deepcommunity.app.ui.notification.NotificationScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,14 +82,14 @@ fun ConversationListScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .communityCanvas()
     ) {
         Spacer(modifier = Modifier.height(14.dp))
 
         // 顶部标题
         Text(
-            text = "会话大厅",
-            style = MaterialTheme.typography.titleLarge,
+            text = "会话",
+            style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
@@ -117,6 +110,12 @@ fun ConversationListScreen(
         )
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        uiState.errorMessage?.let { message ->
+            androidx.compose.material3.TextButton(onClick = viewModel::refreshAll, modifier = Modifier.fillMaxWidth()) {
+                Text("$message · 重试")
+            }
+        }
 
         // 集成现代下拉手势刷新，双向支持手势滑动切换私聊/群聊
         PullToRefreshBox(
@@ -255,7 +254,7 @@ private fun PrivateChatList(
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(conversations, key = { it.id }) { conv ->
+            items(conversations, key = { it.id }, contentType = { "conversation" }) { conv ->
                 ConversationItemCard(
                     conversation = conv,
                     onClick = { onConversationClick(conv.id) }
@@ -278,7 +277,7 @@ private fun GroupChatList(
     } else if (groups.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "暂无群聊，快去发现页加入吧",
+                text = "暂无群聊",
                 style = MaterialTheme.typography.bodyMedium,
                 color = DeepTheme.extended.textTertiary
             )
@@ -289,7 +288,7 @@ private fun GroupChatList(
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(groups, key = { it.id }) { group ->
+            items(groups, key = { it.id }, contentType = { "group" }) { group ->
                 GroupItemCard(group = group, onClick = { onGroupClick(group.id) })
             }
         }
@@ -301,30 +300,13 @@ private fun ConversationItemCard(
     conversation: ConversationDto,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "conv_scale"
-    )
-
     val lastMsg = conversation.lastMessage
 
     Row(
         modifier = Modifier
-            .scale(scale)
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.12f))
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-            .border(0.6.dp, DeepTheme.extended.border, RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
+            .communityRow()
+            .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -409,28 +391,11 @@ private fun GroupItemCard(
     group: GroupRoomDto,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "group_scale"
-    )
-
     Row(
         modifier = Modifier
-            .scale(scale)
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.12f))
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-            .border(0.6.dp, DeepTheme.extended.border, RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
+            .communityRow()
+            .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

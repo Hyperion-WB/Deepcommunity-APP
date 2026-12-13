@@ -1,16 +1,15 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,7 +66,7 @@ enum class MainTab {
 /**
  * 苹果灵动岛 (Dynamic Island) 风格液态玻璃悬浮导航栏
  * 严格 5 项对称布局：[首页] [聊天会话] 【+ 加号居中】 [通知提醒] [我的]
- * 支持手势滑动收起/展开（纯 GPU graphicsLayer 变换，120Hz 零重绘开销）
+ * 只在绘制阶段读取位移、透明度及按压动画。
  */
 @Composable
 fun GlassFloatingNavigationBar(
@@ -112,22 +110,23 @@ fun GlassFloatingNavigationBar(
                 scaleY = islandScale
                 alpha = islandAlpha
             }
+            .widthIn(max = 540.dp)
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 18.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         GlassBox(
             shape = RoundedCornerShape(36.dp),
             elevation = 12.dp,
-            blurRadius = 24.dp,
-            modifier = Modifier.height(64.dp)
+            modifier = Modifier.height(68.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight()
-                    .padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 8.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 1. 首页
@@ -190,8 +189,8 @@ private fun NavItem(
 
     val scale by animateFloatAsState(
         targetValue = when {
-            isPressed -> 0.80f
-            selected -> 1.08f
+            isPressed -> 0.91f
+            selected -> 1.03f
             else -> 1f
         },
         animationSpec = DeepMotion.bouncy(),
@@ -207,9 +206,12 @@ private fun NavItem(
     Box(
         modifier = Modifier
             .size(48.dp)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .clickable(
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
@@ -247,21 +249,6 @@ private fun NavItem(
                 )
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // 选中状态微小指示圆点
-            AnimatedVisibility(
-                visible = selected,
-                enter = scaleIn(animationSpec = DeepMotion.snappy()) + fadeIn(tween(150)),
-                exit = scaleOut(animationSpec = DeepMotion.snappy()) + fadeOut(tween(120))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-            }
         }
     }
 }
@@ -276,13 +263,13 @@ private fun CenterCreateButton(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.84f else 1f,
+        targetValue = if (isPressed) 0.92f else 1f,
         animationSpec = DeepMotion.bouncy(),
         label = "create_btn_scale"
     )
 
     val rotation by animateFloatAsState(
-        targetValue = if (isPressed) 45f else 0f,
+        targetValue = if (isPressed) 12f else 0f,
         animationSpec = DeepMotion.snappy(),
         label = "create_btn_rotation"
     )

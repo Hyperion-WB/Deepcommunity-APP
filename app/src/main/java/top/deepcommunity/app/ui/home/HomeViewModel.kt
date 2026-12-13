@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.core.common.mergeUnique
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -58,7 +59,9 @@ class HomeViewModel @Inject constructor(
 
     val searchHistory: StateFlow<List<String>> = searchHistoryManager.historyFlow
 
-    private var currentPage = 1
+    private var currentPage = 0
+    private var postsJob: Job? = null
+    private var failedRefresh = false
     private val pageSize = 20
     private var searchJob: Job? = null
 
@@ -138,6 +141,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun toggleSearch() {
+        searchJob?.cancel()
         val newActive = !_uiState.value.isSearchActive
         _uiState.update { it.copy(isSearchActive = newActive) }
         if (!newActive && _uiState.value.searchQuery.isNotEmpty()) {
@@ -159,6 +163,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun commitSearch(query: String) {
+        searchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isNotBlank()) {
             searchHistoryManager.addSearchQuery(trimmed)
@@ -176,64 +181,51 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refresh() {
+        loadAnnouncement()
+        checkTodayCheckinStatus()
         loadPosts(isRefresh = true)
         loadCategories()
     }
 
-    fun loadPosts(isRefresh: Boolean = false) {
-        if (isRefresh) {
-            currentPage = 1
-            _uiState.update { it.copy(isEndReached = false) }
-            loadAnnouncement()
-            checkTodayCheckinStatus()
+    fun loadPosts(isRefresh: Boolean = true) {
+        if (isRefresh) postsJob?.cancel() else if (postsJob?.isActive == true) return
+        val requested = if (isRefresh) 1 else currentPage + 1
+        val state = _uiState.value
+        _uiState.update {
+            it.copy(
+                isLoading = isRefresh && it.posts.isEmpty(),
+                isRefreshing = isRefresh && it.posts.isNotEmpty(),
+                isLoadingMore = !isRefresh,
+                errorMessage = null
+            )
         }
-
-        viewModelScope.launch {
-            val query = _uiState.value.searchQuery.trim().takeIf { it.isNotEmpty() }
-            val isFollowingMode = _uiState.value.feedType == "following"
-            val flow = if (isFollowingMode) {
-                postRepository.getFollowingFeed(page = currentPage, size = pageSize)
+        postsJob = viewModelScope.launch {
+            val flow = if (state.feedType == "following") {
+                postRepository.getFollowingFeed(page = requested, size = pageSize)
             } else {
                 postRepository.getPosts(
-                    page = currentPage,
-                    size = pageSize,
-                    sortBy = _uiState.value.selectedFilter,
-                    categoryId = _uiState.value.selectedCategoryId,
-                    query = query
+                    page = requested, size = pageSize, sortBy = state.selectedFilter,
+                    categoryId = state.selectedCategoryId, query = state.searchQuery.trim().ifEmpty { null }
                 )
             }
-
             flow.collect { result ->
                 when (result) {
-                    is Resource.Loading -> {
-                        _uiState.update {
-                            if (isRefresh) it.copy(isRefreshing = true) else it.copy(isLoading = true)
-                        }
-                    }
+                    is Resource.Loading -> Unit
                     is Resource.Success -> {
-                        val newPosts = result.data
-                        val updatedList = if (isRefresh) newPosts else _uiState.value.posts + newPosts
-                        val endReached = newPosts.size < pageSize
-
+                        currentPage = requested
                         _uiState.update {
+                            val previous = if (isRefresh) emptyList() else it.posts
+                            val merged = mergeUnique(previous, result.data) { row -> row.id }
                             it.copy(
-                                posts = updatedList,
-                                isLoading = false,
-                                isRefreshing = false,
-                                isLoadingMore = false,
-                                isEndReached = endReached,
-                                errorMessage = null
+                                posts = merged, isLoading = false, isRefreshing = false, isLoadingMore = false,
+                                isEndReached = result.data.size < pageSize || merged.size == previous.size
                             )
                         }
                     }
                     is Resource.Error -> {
+                        failedRefresh = isRefresh
                         _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                isRefreshing = false,
-                                isLoadingMore = false,
-                                errorMessage = result.message
-                            )
+                            it.copy(isLoading = false, isRefreshing = false, isLoadingMore = false, errorMessage = result.message)
                         }
                     }
                 }
@@ -241,10 +233,12 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun retryPosts() = loadPosts(isRefresh = failedRefresh)
+
     fun loadNextPage() {
-        if (_uiState.value.isLoading || _uiState.value.isLoadingMore || _uiState.value.isEndReached) return
-        currentPage++
-        _uiState.update { it.copy(isLoadingMore = true) }
+        val state = _uiState.value
+        if (state.isLoading || state.isRefreshing || state.isLoadingMore || state.isEndReached ||
+            state.errorMessage != null || state.posts.isEmpty() || searchJob?.isActive == true) return
         loadPosts(isRefresh = false)
     }
 
@@ -274,7 +268,12 @@ class HomeViewModel @Inject constructor(
                         }
                     }
                     is Resource.Error -> {
-                        _uiState.update { it.copy(posts = currentPosts) }
+                        val original = currentPosts.firstOrNull { it.id == postId }
+                        if (original != null) _uiState.update { state ->
+                            state.copy(posts = state.posts.map {
+                                if (it.id == postId) it.copy(isLiked = original.isLiked, likeCount = original.likeCount) else it
+                            })
+                        }
                     }
                     else -> {}
                 }

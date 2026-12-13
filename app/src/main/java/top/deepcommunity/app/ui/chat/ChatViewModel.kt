@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import kotlinx.coroutines.flow.conflate
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -69,7 +70,6 @@ sealed interface ChatEvent {
     data object InitialScrollToBottom : ChatEvent
     data object SelfSentScrollToBottom : ChatEvent
     data object IncomingNewMessage : ChatEvent
-    data class HistoryLoaded(val addedCount: Int) : ChatEvent
 }
 
 @HiltViewModel
@@ -495,7 +495,8 @@ class ChatViewModel @Inject constructor(
                     is Resource.Success -> {
                         val older = result.data
                         val currentList = _uiState.value.messages
-                        val newOlder = older.filter { old -> currentList.none { it.id == old.id } }
+                        val ids = currentList.mapTo(HashSet()) { it.id }
+                        val newOlder = older.filter { ids.add(it.id) }
                         if (newOlder.isNotEmpty()) {
                             _uiState.update { current ->
                                 current.copy(
@@ -505,7 +506,6 @@ class ChatViewModel @Inject constructor(
                                     isLoadingOlder = false
                                 )
                             }
-                            _eventFlow.emit(ChatEvent.HistoryLoaded(newOlder.size))
                         } else {
                             _uiState.update {
                                 it.copy(
@@ -563,34 +563,31 @@ class ChatViewModel @Inject constructor(
     }
     private fun listenRealtime() {
         viewModelScope.launch {
-            chatRepository.incomingRealtime.collect {
+            chatRepository.incomingRealtime.conflate().collect {
                 handleRealtimeUpdate()
             }
         }
     }
 
     // 接收到实时消息时，只增量抓取最新消息，绝不重置或强制拉回用户浏览位置
-    private fun handleRealtimeUpdate() {
-        viewModelScope.launch {
-            val flow = if (_uiState.value.isGroupChat) {
-                chatRepository.getGroupMessages(convId, page = 1, size = 20)
-            } else {
-                chatRepository.getMessages(convId, page = 1, size = 20)
-            }
-            flow.collect { result ->
-                if (result is Resource.Success) {
-                    val currentList = _uiState.value.messages
-                    val newIncoming = result.data.filter { latest ->
-                        currentList.none { it.id == latest.id }
-                    }
-                    if (newIncoming.isNotEmpty()) {
-                        _uiState.update { it.copy(messages = currentList + newIncoming) }
-                        val hasOthers = newIncoming.any { it.senderId != _uiState.value.currentUserId }
-                        if (hasOthers) {
-                            _eventFlow.emit(ChatEvent.IncomingNewMessage)
-                        } else {
-                            _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
-                        }
+    private suspend fun handleRealtimeUpdate() {
+        val flow = if (_uiState.value.isGroupChat) {
+            chatRepository.getGroupMessages(convId, page = 1, size = 20)
+        } else {
+            chatRepository.getMessages(convId, page = 1, size = 20)
+        }
+        flow.collect { result ->
+            if (result is Resource.Success) {
+                val currentList = _uiState.value.messages
+                val known = currentList.mapTo(HashSet()) { it.id }
+                val newIncoming = result.data.filter { known.add(it.id) }
+                if (newIncoming.isNotEmpty()) {
+                    _uiState.update { it.copy(messages = currentList + newIncoming) }
+                    val hasOthers = newIncoming.any { it.senderId != _uiState.value.currentUserId }
+                    if (hasOthers) {
+                        _eventFlow.emit(ChatEvent.IncomingNewMessage)
+                    } else {
+                        _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
                     }
                 }
             }

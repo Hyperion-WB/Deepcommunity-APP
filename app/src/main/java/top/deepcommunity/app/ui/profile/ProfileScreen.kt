@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -130,6 +132,8 @@ fun ProfileScreen(
         }
     }
 
+    val profileListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f)
+        .coerceIn(280f, 640f).dp
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
@@ -137,17 +141,18 @@ fun ProfileScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .communityCanvas()
                 .padding(paddingValues),
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 顶部名片卡片
-            item {
+            item(key = "identity", contentType = "identity") {
                 val user = uiState.user
                 GlassBox(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth(),
-                    elevation = 8.dp
+                    elevation = 0.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -477,8 +482,8 @@ fun ProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(DeepTheme.extended.surfaceElevated)
+                        .clip(CircleShape)
+                        .background(DeepTheme.extended.glassBackground)
                         .padding(4.dp)
                 ) {
                     val tabs = listOf("我的动态", "我的收藏")
@@ -487,8 +492,8 @@ fun ProfileScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                                .clip(CircleShape)
+                                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                                 .clickable {
                                     coroutineScope.launch {
                                         pagerState.animateScrollToPage(index)
@@ -501,7 +506,7 @@ fun ProfileScreen(
                                 text = title,
                                 fontSize = 13.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else DeepTheme.extended.textTertiary
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary
                             )
                         }
                     }
@@ -514,7 +519,7 @@ fun ProfileScreen(
                     state = pagerState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(550.dp)
+                        .height(profileListHeight)
                 ) { page ->
                     val list = if (page == 0) uiState.myPosts else uiState.myCollections
                     if (uiState.isLoadingList && list.isEmpty()) {
@@ -541,11 +546,12 @@ fun ProfileScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 60.dp)
                         ) {
-                            items(list, key = { it.id }) { post ->
+                            items(list, key = { it.id }, contentType = { "profile-post" }) { post ->
                                 PostCard(
                                     post = post,
                                     onClick = { onPostClick(post.id) },
-                                    onLikeClick = {}
+                                    onLikeClick = null,
+                                    onImageClick = { onPostClick(post.id) }
                                 )
                             }
                         }
@@ -559,8 +565,7 @@ fun ProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(DeepTheme.extended.surfaceElevated)
+                        .communityRow()
                         .clickable { viewModel.toggleBlocksSheet(true) }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.chat
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.last
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -44,6 +47,9 @@ class ConversationListViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ConversationListUiState())
     val uiState: StateFlow<ConversationListUiState> = _uiState.asStateFlow()
 
+    private var refreshJob: kotlinx.coroutines.Job? = null
+    private var refreshPending = false
+
     init {
         refreshAll()
         listenRealtime()
@@ -51,59 +57,43 @@ class ConversationListViewModel @Inject constructor(
 
     fun selectTab(tab: Int) {
         _uiState.update { it.copy(selectedTab = tab) }
-        if (tab == 0) loadConversations()
-        else if (tab == 1) loadGroups()
+        // Both lists are refreshed together; changing pages only selects a list.
     }
 
     fun refreshAll() {
-        loadConversations()
-        loadGroups()
-        loadUnreadCount()
-    }
-
-    fun loadUnreadCount() {
-        viewModelScope.launch {
-            chatRepository.getChatUnreadCount().collect { result ->
-                if (result is Resource.Success) {
-                    _uiState.update { it.copy(totalUnreadCount = result.data) }
-                }
-            }
+        if (refreshJob?.isActive == true) {
+            refreshPending = true
+            return
         }
-    }
-
-    fun loadConversations() {
-        viewModelScope.launch {
-            chatRepository.getConversations().collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isLoading = true) }
-                    is Resource.Success -> {
-                        _uiState.update { it.copy(conversations = result.data, isLoading = false) }
-                        loadUnreadCount()
-                    }
-                    is Resource.Error -> _uiState.update { it.copy(isLoading = false, errorMessage = result.message) }
+        refreshJob = viewModelScope.launch {
+            do {
+                refreshPending = false
+                val first = _uiState.value.let { it.conversations.isEmpty() && it.groups.isEmpty() }
+                if (first) _uiState.update { it.copy(isLoading = true) }
+                val privateList = async { chatRepository.getConversations().last() }
+                val groupList = async { chatRepository.getGroups().last() }
+                val count = async { chatRepository.getChatUnreadCount().last() }
+                val conversations = privateList.await()
+                val groups = groupList.await()
+                val unread = count.await()
+                _uiState.update { old ->
+                    old.copy(
+                        conversations = if (conversations is Resource.Success) conversations.data else old.conversations,
+                        groups = if (groups is Resource.Success) groups.data else old.groups,
+                        totalUnreadCount = if (unread is Resource.Success) unread.data else old.totalUnreadCount,
+                        isLoading = false,
+                        errorMessage = (conversations as? Resource.Error)?.message ?: (groups as? Resource.Error)?.message
+                    )
                 }
-            }
-        }
-    }
-
-    fun loadGroups() {
-        viewModelScope.launch {
-            chatRepository.getGroups().collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isLoading = true) }
-                    is Resource.Success -> {
-                        _uiState.update { it.copy(groups = result.data, isLoading = false) }
-                        loadUnreadCount()
-                    }
-                    is Resource.Error -> _uiState.update { it.copy(isLoading = false) }
-                }
-            }
+            } while (refreshPending)
         }
     }
 
     private fun listenRealtime() {
         viewModelScope.launch {
-            chatRepository.incomingRealtime.collect {
+            chatRepository.incomingRealtime.conflate().collect {
+                // Bound refresh frequency on active group streams; process the last event too.
+                kotlinx.coroutines.delay(350)
                 refreshAll()
             }
         }

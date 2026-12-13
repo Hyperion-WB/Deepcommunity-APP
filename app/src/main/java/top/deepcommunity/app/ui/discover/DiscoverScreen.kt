@@ -1,12 +1,11 @@
 package top.deepcommunity.app.ui.discover
 
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.communityRow
 import android.widget.Toast
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,8 +63,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.ThemeManager
-import top.deepcommunity.app.core.designsystem.component.GlassBox
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.PostItemDto
@@ -112,7 +108,7 @@ fun DiscoverScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .communityCanvas()
             .statusBarsPadding()
             .padding(horizontal = 18.dp)
     ) {
@@ -134,8 +130,8 @@ fun DiscoverScreen(
                 Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
-                text = "发现与百宝箱",
-                style = MaterialTheme.typography.titleLarge,
+                text = "发现",
+                style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
@@ -168,8 +164,10 @@ fun DiscoverScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = CircleShape,
             colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = DeepTheme.extended.glassBackground,
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                 unfocusedBorderColor = DeepTheme.extended.border,
                 focusedTextColor = MaterialTheme.colorScheme.onBackground,
@@ -264,7 +262,7 @@ fun DiscoverScreen(
                         }
                     }
                 } else {
-                    items(uiState.posts, key = { it.id }) { post ->
+                    items(uiState.posts, key = { it.id }, contentType = { "post" }) { post ->
                         DiscoverPostItemCard(post = post, onClick = { onPostClick(post.id) })
                     }
                 }
@@ -295,7 +293,7 @@ fun DiscoverScreen(
                     )
                 }
 
-                items(COMMUNITY_TOOLBOX_ITEMS.chunked(2)) { rowItems ->
+                items(COMMUNITY_TOOLBOX_ITEMS.chunked(2), key = { "tool:" + it.first().title }, contentType = { "tools" }) { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -346,7 +344,7 @@ fun DiscoverScreen(
                         }
                     }
                 } else {
-                    items(uiState.categories.chunked(2)) { rowCats ->
+                    items(uiState.categories.chunked(2), key = { "category:" + it.first().id }, contentType = { "categories" }) { rowCats ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -375,24 +373,7 @@ private fun ToolboxGridCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "toolbox_card_scale"
-    )
-
-    GlassBox(
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
-            .scale(scale)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-    ) {
+    Box(modifier = modifier.communityRow().clickable(onClick = onClick)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -435,6 +416,8 @@ private fun ToolboxGridCard(
     }
 }
 
+private val snippetTags = Regex("<[^>]*>")
+
 @Composable
 private fun DiscoverPostItemCard(
     post: PostItemDto,
@@ -442,14 +425,9 @@ private fun DiscoverPostItemCard(
 ) {
     val snippet = remember(post) {
         val raw = post.matchSnippet ?: post.summary ?: post.contentMd ?: post.contentHtml ?: ""
-        raw.replace(Regex("<[^>]*>"), "").replace("\n", " ").trim()
+        raw.take(512).replace(snippetTags, "").replace("\n", " ").trim()
     }
-    GlassBox(
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
+    Box(modifier = Modifier.fillMaxWidth().communityRow().clickable(onClick = onClick)) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
                 text = post.title,
@@ -496,26 +474,10 @@ private fun CategoryGridCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "cat_card_scale"
-    )
-
     Box(
         modifier = modifier
-            .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(0.6.dp, DeepTheme.extended.border, RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
+            .communityRow()
+            .clickable(onClick = onClick)
             .padding(16.dp)
     ) {
         Column {
