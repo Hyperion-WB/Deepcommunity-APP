@@ -5,21 +5,23 @@ on:
     branches: [ "main", "master" ]
     tags: [ "v*" ]
   workflow_dispatch:
+    inputs:
+      verify_release:
+        description: "Build and verify the production-signed APK without publishing a release"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Build APK
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -32,26 +34,30 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
+        if: "!startsWith(github.ref, 'refs/tags/')"
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Prepare APK Output
+      - name: Copy debug APK
+        if: "!startsWith(github.ref, 'refs/tags/')"
         run: |
           mkdir -p output_apk
-          find app/build/outputs/apk/debug/ -name "*.apk" -exec cp {} output_apk/DeepCommunity-debug.apk \;
+          cp app/build/outputs/apk/debug/app-debug.apk output_apk/DeepCommunity-debug.apk
 
-      - name: Upload APK to Artifacts
+      - name: Upload debug APK
+        if: "!startsWith(github.ref, 'refs/tags/')"
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-APK
           path: output_apk/DeepCommunity-debug.apk
+          if-no-files-found: error
           retention-days: 30
 
-      - name: Build signed performance preview
-        if: github.event_name == 'workflow_dispatch'
+      - name: Build performance preview
+        if: github.event_name == 'workflow_dispatch' && !inputs.verify_release
         run: ./gradlew assemblePreview --stacktrace
 
-      - name: Upload preview APK
-        if: github.event_name == 'workflow_dispatch'
+      - name: Upload performance preview APK
+        if: github.event_name == 'workflow_dispatch' && !inputs.verify_release
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Performance
@@ -59,33 +65,93 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Build and verify signed release APK
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
+        shell: bash
+        env:
+          DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
+          DC_ANDROID_STORE_PASSWORD: ${{ secrets.DC_ANDROID_STORE_PASSWORD }}
+          DC_ANDROID_KEY_ALIAS: ${{ secrets.DC_ANDROID_KEY_ALIAS }}
+          DC_ANDROID_KEY_PASSWORD: ${{ secrets.DC_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Missing Android release version"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "The APK version and release tag must match."
+            exit 1
+          fi
+          : "${DC_ANDROID_KEYSTORE_B64:?Android release keystore is not configured}"
+          : "${DC_ANDROID_STORE_PASSWORD:?Android release password is not configured}"
+          : "${DC_ANDROID_KEY_ALIAS:?Android release alias is not configured}"
+          : "${DC_ANDROID_KEY_PASSWORD:?Android release key password is not configured}"
+          umask 077
+          export DC_ANDROID_KEYSTORE="$RUNNER_TEMP/deepcommunity-release.p12"
+          trap 'rm -f -- "$DC_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$DC_ANDROID_KEYSTORE_B64" | base64 --decode > "$DC_ANDROID_KEYSTORE"
+          unset DC_ANDROID_KEYSTORE_B64
+          ./gradlew assembleRelease --stacktrace
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk"
+          sdk_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          signer_info=$("$sdk_tools/apksigner" verify --verbose --print-certs "$apk")
+          echo "$signer_info"
+          grep -Fqi "Signer #1 certificate SHA-256 digest: be01f1d03b93571a4287d7713ff43144c18039b46134ea8586fa7fe4237866d5" <<< "$signer_info"
+          badging=$("$sdk_tools/aapt" dump badging "$apk")
+          grep -Fq "name='top.deepcommunity.app'" <<< "$badging"
+          grep -Fq "versionName='$version'" <<< "$badging"
+          if grep -q 'application-debuggable' <<< "$badging"; then
+            echo "Refusing to release a debuggable APK."
+            exit 1
+          fi
+          mkdir -p release_apk
+          cp "$apk" "release_apk/DeepCommunity.apk"
+          cd release_apk
+          sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
+
+      - name: Upload verified signed APK
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeepCommunity-Android-Release
+          path: release_apk/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish verified APK to GitHub Releases
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeepCommunity-Android-Release
+          path: release_apk
+
+      - name: Check artifact before publishing
+        working-directory: release_apk
+        run: sha256sum --check --strict ./*.apk.sha256
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
           tag_name: ${{ github.ref_name }}
-          name: "Deepcommunity-APP ${{ github.ref_name }}"
-          files: output_apk/DeepCommunity-debug.apk
+          name: "DeepCommunity ${{ github.ref_name }}"
+          files: |
+            release_apk/*.apk
+            release_apk/*.sha256
+          fail_on_unmatched_files: true
           body: |
-            ### 深度社区 (Deep Community) 原生 Android 客户端 ${{ github.ref_name }}
+            ### DeepCommunity 2.0 · Android
+            - 半透明玻璃底栏与切换按钮：按下放大、横拖跟手、松手落位。
+            - 页面切换有轻微过渡；书架、偏好与通知的交互已打磨。
+            - 首页和群内公告支持 Markdown，群聊刷新正常收尾，同类通知可折叠。
+            - 社区、菜园内容本次未重做。
             
-            #### 🌟 核心新特性与全站交互升级 (v1.0.1)
-            - **“关注”专属动态流 (Following Feed)**：首页顶部支持“推荐 / 关注”双流随心切换，紧跟好友最新动态；
-            - **他人个人主页弹窗 (User Profile)**：点击文章作者、评论者、群成员头像可唤起半屏主页，支持关注/取关、私信与主页举报；
-            - **关注与粉丝列表 (Followers & Following)**：个人主页点击关注或粉丝计数唤起抽屉，清晰展示互相关注状态与等级勋章；
-            - **全场景举报违规通道 (Report)**：支持帖子与评论举报，细分垃圾广告、人身攻击、不良内容等合规分类；
-            - **问答采纳与作者置顶 (Accept & Feature)**：文章作者可将优质回答设为“👑 最佳采纳”或“📌 精选置顶”，高亮徽章优先展示；
-            - **表情包管理中心 (Stickers Management)**：支持在“我的表情”长按确认移除，保持自选表情库整洁；
-            - **入群审批中心 (Requests Management)**：群主/管理员可实时审批待入群申请，支持一键批准与拒绝；
-            - **隐私与夜间免打扰 (Privacy & DND)**：支持陌生人私信限制、在线状态隐藏与定时夜间免打扰时段；
-            - **全站活跃榜与绿格子热力图 (Leaderboards & Heatmap)**：规划轻量胶囊入口，帖子为重抽屉展开，展示连续签到榜、抢早榜、7日活跃榜与打卡进度；
-            - **图文混排与消息流修复**：群聊带图消息与引用带图消息渲染彻底修复，消除裸露图片路径，支持骰子与签到卡片；
-            - **多端同步优化**：点击主页与顶部标题平滑回到顶部并刷新最新数据，确保与Web端实时一致；
-            - **黑白极简与毛玻璃视觉升级**：消除方块水波纹，全面引入触觉微震动与液态毛玻璃卡片质感。
-
-            **下载说明**：
-            直接点击下方 Assets 中的 `DeepCommunity-debug.apk` 即可下载安装到安卓设备体验。
+            在下方 **Assets** 直接下载 **DeepCommunity.apk**。这是正式签名的非调试 APK，适用于 Android 8.0 及以上。
+            如果从旧调试版升级遇到「签名不一致」，请先保留需要的本地内容，再卸载旧版、安装此版。
           draft: false
           prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

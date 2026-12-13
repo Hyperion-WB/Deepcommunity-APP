@@ -15,8 +15,8 @@ android {
         applicationId = "top.deepcommunity.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.6"
+        versionCode = 7
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -24,9 +24,20 @@ android {
         }
     }
 
+    val releaseKeystore = providers.environmentVariable("DC_ANDROID_KEYSTORE").orNull
+    if (!releaseKeystore.isNullOrBlank()) {
+        signingConfigs.create("production") {
+            storeFile = file(releaseKeystore)
+            storePassword = providers.environmentVariable("DC_ANDROID_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("DC_ANDROID_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("DC_ANDROID_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            signingConfig = signingConfigs.findByName("production")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -93,6 +104,7 @@ dependencies {
 
     // Tink references these annotation types; supply them to the preview shrinker.
     add("previewImplementation", "com.google.errorprone:error_prone_annotations:2.27.0")
+    add("releaseImplementation", "com.google.errorprone:error_prone_annotations:2.27.0")
 
     // Image, Storage & Security
     implementation(libs.coil.compose)
