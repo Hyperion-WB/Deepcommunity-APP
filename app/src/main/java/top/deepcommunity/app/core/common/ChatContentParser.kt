@@ -34,12 +34,12 @@ object ChatContentParser {
 
         if (msgType == "dice") {
             val matcher = DICE_POINTS_REGEX.matcher(trimmed)
-            val points = if (matcher.find()) matcher.group(1)?.toIntOrNull() ?: 1 else 1
+            val points = if (matcher.find()) matcher.group(1)?.toIntOrNull()?.takeIf { it in 1..6 } else null
             return ParsedChatContent(
-                pureText = "掷出了 $points 点",
+                pureText = if (points == null) "骰子结果无法读取" else "掷出了 $points 点",
                 imageUrls = emptyList(),
                 isPureImage = false,
-                isDice = true,
+                isDice = points != null,
                 dicePoints = points,
                 isCheckin = false
             )

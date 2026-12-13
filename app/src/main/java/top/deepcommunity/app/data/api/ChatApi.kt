@@ -176,6 +176,15 @@ interface ChatApi {
     ): Response<MessageResponse>
 
     // 表情包
+    @GET("api/stickers/official")
+    suspend fun getOfficialStickers(): Response<top.deepcommunity.app.data.model.OfficialStickerCatalog>
+
+    @GET("api/chat/groups/{room_id}/announcements")
+    suspend fun getGroupAnnouncements(@Path("room_id") roomId: String): Response<List<top.deepcommunity.app.data.model.GroupAnnouncement>>
+
+    @POST("api/chat/groups/{room_id}/announcements/{id}/read")
+    suspend fun markAnnouncementRead(@Path("room_id") roomId: String, @Path("id") announcementId: String): Response<Unit>
+
     @GET("api/stickers/mine")
     suspend fun getMyStickers(): Response<StickerListResponse>
 

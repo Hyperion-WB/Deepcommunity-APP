@@ -313,6 +313,23 @@ class ChatRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // 表情包
+    fun getOfficialStickers() = chatResource("官方表情暂时无法加载") { chatApi.getOfficialStickers() }
+    fun getAnnouncements(roomId: String) = chatResource("群公告暂时无法加载") { chatApi.getGroupAnnouncements(roomId) }
+
+    suspend fun markAnnouncementRead(roomId: String, id: String): Boolean =
+        chatApi.markAnnouncementRead(roomId, id).isSuccessful
+
+    private fun <T> chatResource(default: String, request: suspend () -> retrofit2.Response<T>): Flow<Resource<T>> = flow {
+        emit(Resource.Loading)
+        try {
+            val response = request()
+            val result = response.body()
+            if (response.isSuccessful && result != null) emit(Resource.Success(result))
+            else emit(Resource.Error(parseError(response.errorBody()?.string()) ?: default))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { emit(Resource.Error(default)) }
+    }.flowOn(Dispatchers.IO)
+
     fun getMyStickers(): Flow<Resource<StickerListResponse>> = flow {
         emit(Resource.Loading)
         try {

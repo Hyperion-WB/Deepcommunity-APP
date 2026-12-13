@@ -86,6 +86,7 @@ import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.HistoryEdu
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mood
@@ -94,6 +95,8 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.deepcommunity.app.ui.chat.component.DiceCube
+import top.deepcommunity.app.data.model.OfficialStickerSeries
+import java.time.Instant
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
 import top.deepcommunity.app.core.designsystem.component.DeepActionDialog
 import top.deepcommunity.app.core.designsystem.component.DialogActionItem
@@ -183,6 +186,11 @@ fun ChatScreen(
     var highlightedMsgId by remember { mutableStateOf<String?>(null) }
     var previewChatImageUrl by remember { mutableStateOf<String?>(null) }
     var showGroupRequestsSheet by remember { mutableStateOf(false) }
+    var showAnnouncement by remember { mutableStateOf(false) }
+    val openAnnouncements = {
+        showAnnouncement = true
+        viewModel.loadAnnouncements()
+    }
     var selectedChatUserId by remember { mutableStateOf<String?>(null) }
     var selectedChatUsername by remember { mutableStateOf<String?>(null) }
     var showDailyFortuneDialog by remember { mutableStateOf(false) }
@@ -307,6 +315,9 @@ fun ChatScreen(
                     Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
                 }
                 if (uiState.isGroupChat) {
+                    IconButton(onClick = openAnnouncements) {
+                        Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
+                    }
                     IconButton(onClick = { viewModel.toggleGroupInfoSheet(true) }) {
                         Icon(
                             imageVector = Icons.Default.Group,
@@ -581,6 +592,10 @@ fun ChatScreen(
                         onEmojiClick = { emoji -> viewModel.appendText(emoji) },
                         stickers = uiState.stickers,
                         isLoadingStickers = uiState.isLoadingStickers,
+                        official = uiState.officialStickers,
+                        officialLoading = uiState.loadingOfficial,
+                        officialError = uiState.officialError,
+                        retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
                         onStickerClick = viewModel::sendSticker,
                         onStickerDelete = viewModel::deleteSticker
                     )
@@ -834,6 +849,10 @@ fun ChatScreen(
             }
         }
 
+        if (showAnnouncement && uiState.isGroupChat) {
+            GroupAnnouncementSheet(ui = uiState, vm = viewModel, close = { showAnnouncement = false })
+        }
+
         // 群信息半屏抽屉
         if (uiState.showGroupInfoSheet) {
             ModalBottomSheet(
@@ -844,6 +863,7 @@ fun ChatScreen(
                 GroupInfoSheetContent(
                     roomTitle = uiState.chatTitle,
                     announcement = uiState.groupAnnouncement,
+                    openAnnouncements = { viewModel.toggleGroupInfoSheet(false); openAnnouncements() },
                     members = uiState.groupMembers,
                     isLoading = uiState.isLoadingGroupMembers,
                     myRole = uiState.myRole,
@@ -1043,6 +1063,10 @@ private fun EnhancedStickerDrawer(
     onEmojiClick: (String) -> Unit,
     stickers: List<StickerItemDto>,
     isLoadingStickers: Boolean,
+    official: List<OfficialStickerSeries>,
+    officialLoading: Boolean,
+    officialError: String?,
+    retryOfficial: () -> Unit,
     onStickerClick: (StickerItemDto) -> Unit,
     onStickerDelete: ((String) -> Unit)? = null
 ) {
@@ -1086,7 +1110,7 @@ private fun EnhancedStickerDrawer(
                     .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
                     .padding(2.dp)
             ) {
-                val tabs = listOf("常用表情", "我的表情包")
+                val tabs = listOf("常用表情", "我的表情", "官方表情")
                 tabs.forEachIndexed { index, name ->
                     val isSelected = selectedTab == index
                     Box(
@@ -1129,6 +1153,8 @@ private fun EnhancedStickerDrawer(
                     }
                 }
             }
+        } else if (selectedTab == 2) {
+            OfficialStickerGrid(official, officialLoading, officialError, retryOfficial, onStickerClick)
         } else {
             // 我的自选表情包
             if (isLoadingStickers) {
@@ -1364,21 +1390,23 @@ private fun ChatMessageBubble(
                             modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp)
                         ) {
                             DiceCube(
-                                value = parsed.dicePoints ?: 1,
-                                size = 48.dp,
-                                animate = true
+                                value = requireNotNull(parsed.dicePoints),
+                                size = 44.dp,
+                                animate = remember(message.id, message.createdAt) {
+                                    runCatching { System.currentTimeMillis() - Instant.parse(message.createdAt).toEpochMilli() in 0..5000 }.getOrDefault(false)
+                                }
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "掷出 ${parsed.dicePoints ?: 1} 点",
+                                    text = "掷出 ${parsed.dicePoints} 点",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "服务端随机下发 · 点击可重掷",
+                                    text = "群骰子 · 本次结果",
                                     fontSize = 10.sp,
                                     color = if (isMe) Color.White.copy(alpha = 0.7f) else DeepTheme.extended.textTertiary
                                 )
@@ -1797,6 +1825,7 @@ private fun ChatMessageBubble(
 private fun GroupInfoSheetContent(
     roomTitle: String,
     announcement: String,
+    openAnnouncements: () -> Unit,
     members: List<GroupMemberDto>,
     isLoading: Boolean,
     myRole: String?,
@@ -1876,18 +1905,21 @@ private fun GroupInfoSheetContent(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(DeepTheme.extended.surfaceElevated)
+                .clickable(onClick = openAnnouncements)
                 .padding(12.dp)
         ) {
             Text(
-                text = "群公告",
+                text = "打开群公告 ›",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = announcement.ifBlank { "群主暂未设置群公告" },
+                text = announcement.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart('#', ' ') ?: "查看最新公告和历史",
                 fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = DeepTheme.extended.textSecondary
             )
         }

@@ -24,6 +24,8 @@ import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.GroupCheckinStatusDto
 import top.deepcommunity.app.data.model.GroupMemberDto
 import top.deepcommunity.app.data.model.StickerItemDto
+import top.deepcommunity.app.data.model.OfficialStickerSeries
+import top.deepcommunity.app.data.model.GroupAnnouncement
 import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.ChatRepository
 import top.deepcommunity.app.data.repository.PostRepository
@@ -47,6 +49,14 @@ data class ChatUiState(
     val stickerTab: Int = 0,
     val stickers: List<StickerItemDto> = emptyList(),
     val isLoadingStickers: Boolean = false,
+    val officialStickers: List<OfficialStickerSeries> = emptyList(),
+    val loadingOfficial: Boolean = false,
+    val officialLoaded: Boolean = false,
+    val officialError: String? = null,
+    val announcements: List<GroupAnnouncement> = emptyList(),
+    val loadingAnnouncements: Boolean = false,
+    val announcementError: String? = null,
+    val readingAnnouncement: String? = null,
     // 群设置抽屉
     val showGroupInfoSheet: Boolean = false,
     val groupMembers: List<GroupMemberDto> = emptyList(),
@@ -119,15 +129,63 @@ class ChatViewModel @Inject constructor(
         val current = _uiState.value.showStickerPanel
         val target = show ?: !current
         _uiState.update { it.copy(showStickerPanel = target) }
-        if (target && _uiState.value.stickers.isEmpty()) {
-            loadStickers()
+        if (target) {
+            if (_uiState.value.stickerTab == 1 && _uiState.value.stickers.isEmpty()) loadStickers()
+            if (_uiState.value.stickerTab == 2) loadOfficialStickers()
         }
     }
 
     fun setStickerTab(tab: Int) {
         _uiState.update { it.copy(stickerTab = tab) }
-        if (tab == 1 && _uiState.value.stickers.isEmpty()) {
-            loadStickers()
+        if (tab == 1 && _uiState.value.stickers.isEmpty()) loadStickers()
+        if (tab == 2) loadOfficialStickers()
+    }
+
+    fun loadOfficialStickers(refresh: Boolean = false) {
+        val current = _uiState.value
+        if (current.loadingOfficial || (!refresh && current.officialLoaded)) return
+        _uiState.update { it.copy(loadingOfficial = true, officialError = null) }
+        viewModelScope.launch {
+            chatRepository.getOfficialStickers().collect { result ->
+                when (result) {
+                    is Resource.Success -> _uiState.update { s ->
+                        s.copy(officialStickers = result.data.series.filter { it.items.isNotEmpty() },
+                            loadingOfficial = false, officialLoaded = true)
+                    }
+                    is Resource.Error -> _uiState.update { it.copy(loadingOfficial = false, officialError = result.message) }
+                    is Resource.Loading -> Unit
+                }
+            }
+        }
+    }
+
+    fun loadAnnouncements() {
+        if (!_uiState.value.isGroupChat || _uiState.value.loadingAnnouncements) return
+        _uiState.update { it.copy(loadingAnnouncements = true, announcementError = null) }
+        viewModelScope.launch {
+            chatRepository.getAnnouncements(convId).collect { result ->
+                when (result) {
+                    is Resource.Success -> _uiState.update { it.copy(announcements = result.data.distinctBy { a -> a.id }, loadingAnnouncements = false) }
+                    is Resource.Error -> _uiState.update { it.copy(loadingAnnouncements = false, announcementError = result.message) }
+                    is Resource.Loading -> Unit
+                }
+            }
+        }
+    }
+
+    fun markAnnouncementRead(id: String) {
+        if (_uiState.value.readingAnnouncement != null || _uiState.value.announcements.none { it.id == id && !it.isRead }) return
+        _uiState.update { it.copy(readingAnnouncement = id) }
+        viewModelScope.launch {
+            try {
+                if (chatRepository.markAnnouncementRead(convId, id)) {
+                    _uiState.update { s -> s.copy(announcements = s.announcements.map { if (it.id == id) it.copy(isRead = true) else it }) }
+                } else {
+                    _uiState.update { it.copy(announcementError = "未能标记已读，请重试。") }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { _uiState.update { it.copy(announcementError = "未能标记已读，请重试。") } }
+            finally { _uiState.update { it.copy(readingAnnouncement = null) } }
         }
     }
 
@@ -296,6 +354,7 @@ class ChatViewModel @Inject constructor(
     // 摇骰子
     fun rollDice() {
         if (!_uiState.value.isGroupChat || _uiState.value.isRollingDice) return
+        _uiState.update { it.copy(isRollingDice = true) }
         viewModelScope.launch {
             chatRepository.rollDice(convId).collect { result ->
                 when (result) {
@@ -303,7 +362,7 @@ class ChatViewModel @Inject constructor(
                     is Resource.Success -> {
                         _uiState.update { state ->
                             state.copy(
-                                messages = state.messages + result.data,
+                                messages = if (state.messages.any { it.id == result.data.id }) state.messages else state.messages + result.data,
                                 isRollingDice = false
                             )
                         }
@@ -429,7 +488,7 @@ class ChatViewModel @Inject constructor(
                             it.copy(
                                 messages = result.data,
                                 isGroupChat = true,
-                                chatTitle = "社区群聊",
+                                chatTitle = it.chatTitle.takeUnless { title -> title.isBlank() || title == "私信会话" } ?: "社区群聊",
                                 isLoading = false,
                                 currentPage = 1,
                                 hasMoreHistory = result.data.size >= 50
@@ -452,8 +511,9 @@ class ChatViewModel @Inject constructor(
             chatRepository.getGroups().collect { res ->
                 if (res is Resource.Success) {
                     val g = res.data.find { it.id == convId }
-                    if (g != null && g.unreadCount > 0 && _uiState.value.unreadAtEntry == 0) {
-                        _uiState.update { it.copy(unreadAtEntry = g.unreadCount) }
+                    if (g != null) {
+                        _uiState.update { current -> current.copy(chatTitle = g.name, groupAnnouncement = g.announcement.orEmpty(),
+                            myRole = g.myRole, unreadAtEntry = current.unreadAtEntry.takeIf { it != 0 } ?: g.unreadCount) }
                     }
                 }
             }
