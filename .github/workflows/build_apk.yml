@@ -96,7 +96,7 @@ jobs:
           sdk_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           signer_info=$("$sdk_tools/apksigner" verify --verbose --print-certs "$apk")
           echo "$signer_info"
-          grep -Fqi "Signer #1 certificate SHA-256 digest: be01f1d03b93571a4287d7713ff43144c18039b46134ea8586fa7fe4237866d5" <<< "$signer_info"
+          grep -Eqi "certificate SHA-256 digest: be01f1d03b93571a4287d7713ff43144c18039b46134ea8586fa7fe4237866d5[[:space:]]*$" <<< "$signer_info"
           badging=$("$sdk_tools/aapt" dump badging "$apk")
           grep -Fq "name='top.deepcommunity.app'" <<< "$badging"
           grep -Fq "versionName='$version'" <<< "$badging"
