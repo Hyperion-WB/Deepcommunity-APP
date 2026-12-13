@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,10 +76,9 @@ fun NotificationScreen(
     var showMarkAllReadDialog by remember { mutableStateOf(false) }
     var showClearAllDialog by remember { mutableStateOf(false) }
 
-    // 每次进入通知页面主动同步最新状态
-    LaunchedEffect(Unit) {
-        viewModel.loadNotifications(isRefresh = true)
-    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(uiState.page) { listState.scrollToItem(0) }
+    val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
 
     // 全部已读确认弹窗 (统一极简液态质感)
     if (showMarkAllReadDialog) {
@@ -132,14 +132,14 @@ fun NotificationScreen(
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (uiState.notifications.any { !it.isRead }) {
+                if (uiState.unreadCount > 0 || uiState.notifications.any { !it.isRead }) {
                     Text(
                         text = "全部已读",
                         fontSize = 12.sp,
                         color = AccentLink,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable { showMarkAllReadDialog = true }
+                            .clickable(enabled = !busy) { showMarkAllReadDialog = true }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -152,27 +152,38 @@ fun NotificationScreen(
                         color = DeepTheme.extended.textTertiary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable { showClearAllDialog = true }
+                            .clickable(enabled = !busy) { showClearAllDialog = true }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
         }
 
-        if (uiState.isLoading && uiState.notifications.isEmpty()) {
+        uiState.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+        uiState.errorMessage?.let {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(it, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(page = uiState.retryPage) }) { Text("重试") }
+            }
+        }
+        if (uiState.hasNew) {
+            TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1) }) { Text("有新通知，查看最新") }
+        }
+        if (busy && uiState.notifications.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
             }
-        } else if (uiState.notifications.isEmpty()) {
+        } else if (uiState.notifications.isEmpty() && uiState.page == 1 && uiState.errorMessage == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "暂无未读消息提醒",
+                    text = "暂无消息提醒",
                     color = DeepTheme.extended.textTertiary,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -181,7 +192,7 @@ fun NotificationScreen(
                     SwipeableNotificationCard(
                         notification = notif,
                         onClick = {
-                            if (!notif.isRead) {
+                            if (!notif.isRead && !busy) {
                                 viewModel.markSingleAsRead(notif.id)
                             }
                             onNotificationClick(notif)
@@ -189,6 +200,13 @@ fun NotificationScreen(
                         onMarkAsRead = { viewModel.markSingleAsRead(notif.id) },
                         onDelete = { viewModel.deleteNotification(notif.id) }
                     )
+                }
+                item(key = "navigation") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = !busy && uiState.page > 1, onClick = { viewModel.loadNotifications(page = uiState.page - 1) }) { Text("上一页") }
+                        Text("第 " + uiState.page + " 页", style = MaterialTheme.typography.bodySmall)
+                        TextButton(enabled = !busy && uiState.hasMore, onClick = { viewModel.loadNotifications(page = uiState.page + 1) }) { Text("下一页") }
+                    }
                 }
             }
         }

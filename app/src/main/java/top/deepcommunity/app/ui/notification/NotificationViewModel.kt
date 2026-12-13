@@ -5,146 +5,175 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
+import top.deepcommunity.app.data.api.PostApi
 import top.deepcommunity.app.data.model.NotificationDto
 import top.deepcommunity.app.data.repository.PostRepository
 import javax.inject.Inject
-
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 data class NotificationUiState(
     val notifications: List<NotificationDto> = emptyList(),
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
-    val errorMessage: String? = null
-) {
-    val unreadCount: Int
-        get() = notifications.count { !it.isRead }
-}
+    val isUpdating: Boolean = false,
+    val errorMessage: String? = null,
+    val actionError: String? = null,
+    val page: Int = 1,
+    val retryPage: Int = 1,
+    val hasMore: Boolean = false,
+    val unreadCount: Int = 0,
+    val hasNew: Boolean = false
+)
 
 @HiltViewModel
 class NotificationViewModel @Inject constructor(
     private val postRepository: PostRepository,
+    private val postApi: PostApi,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-
     private val _uiState = MutableStateFlow(NotificationUiState())
     val uiState: StateFlow<NotificationUiState> = _uiState.asStateFlow()
-
+    private val requests = Mutex()
+    private var lastUnread: Int? = null
     private var lastNotifiedId: String? = null
 
     init {
         loadNotifications()
-        startAutoSync()
-    }
-
-    private fun startAutoSync() {
         viewModelScope.launch {
             while (isActive) {
-                delay(12000)
-                loadNotifications(isSilent = true)
+                delay(20_000)
+                if (!requests.tryLock()) continue
+                try {
+                    refreshUnread(announce = true)
+                } finally {
+                    requests.unlock()
+                }
             }
         }
     }
 
-    fun loadNotifications(isRefresh: Boolean = false, isSilent: Boolean = false) {
+    fun loadNotifications(isRefresh: Boolean = false, page: Int = _uiState.value.page) {
+        if (_uiState.value.isLoading || _uiState.value.isRefreshing || _uiState.value.isUpdating) return
+        _uiState.update { it.copy(isLoading = !isRefresh, isRefreshing = isRefresh, errorMessage = null) }
         viewModelScope.launch {
-            postRepository.getNotifications().collect { result ->
-                when (result) {
-                    is Resource.Loading -> {
-                        if (!isSilent) {
-                            _uiState.update {
-                                if (isRefresh) it.copy(isRefreshing = true) else it.copy(isLoading = true)
+            requests.withLock {
+                try {
+                    fetchPage(page)
+                    refreshUnread()
+                } finally {
+                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchPage(page: Int) {
+        try {
+            val response = postApi.getNotifications(page, PAGE_SIZE)
+            val notices = response.body()
+            if (!response.isSuccessful || notices == null) {
+                _uiState.update { it.copy(errorMessage = "加载通知失败，请重试", retryPage = page) }
+                return
+            }
+            _uiState.update {
+                it.copy(
+                    notifications = notices.distinctBy { notice -> notice.id },
+                    page = page,
+                    hasMore = response.headers()["X-Has-More"]?.let { value -> value == "1" }
+                        ?: (notices.size == PAGE_SIZE),
+                    hasNew = page != 1 && it.hasNew,
+                    errorMessage = null
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _uiState.update { it.copy(errorMessage = "无法连接，请重试", retryPage = page) }
+        }
+    }
+
+    private suspend fun refreshUnread(announce: Boolean = false) {
+        try {
+            val response = postApi.getNotificationUnreadCount()
+            val count = response.body()?.effectiveCount ?: return
+            if (!response.isSuccessful) return
+            val previous = lastUnread
+            lastUnread = count
+            val arrived = previous != null && count > previous
+            _uiState.update { it.copy(unreadCount = count, hasNew = it.hasNew || arrived) }
+            if (announce && arrived) {
+                val response = postApi.getNotifications(1, 1)
+                val latest = response.body()?.firstOrNull()
+                if (response.isSuccessful && latest != null && !latest.isRead && latest.id != lastNotifiedId) {
+                    lastNotifiedId = latest.id
+                    // The global count honors quiet hours and notification preferences.
+                    // Do not expose a possibly muted message's body or IDs in the OS alert.
+                    DeepNotificationHelper.showNotification(context, "深度社区新提醒", "有新的社区通知")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The current list and badge remain useful; the next refresh retries.
+        }
+    }
+
+    private fun updateInbox(operation: Flow<Resource<Unit>>, refreshPage: Boolean = false, onSuccess: (NotificationUiState) -> NotificationUiState) {
+        if (_uiState.value.isUpdating) return
+        _uiState.update { it.copy(isUpdating = true, actionError = null) }
+        viewModelScope.launch {
+            requests.withLock {
+                try {
+                    operation.collect { result ->
+                        when (result) {
+                            is Resource.Success -> {
+                                _uiState.update(onSuccess)
+                                if (refreshPage) {
+                                    val current = _uiState.value
+                                    fetchPage(if (current.notifications.isEmpty()) (current.page - 1).coerceAtLeast(1) else current.page)
+                                }
+                                refreshUnread()
                             }
+                            is Resource.Error -> _uiState.update { it.copy(actionError = result.message) }
+                            is Resource.Loading -> Unit
                         }
                     }
-                    is Resource.Success -> {
-                        val unreadList = result.data.filter { !it.isRead }
-                        val latest = unreadList.firstOrNull()
-
-                        // 仅当确实有新的未读通知到达时，触发系统状态栏原生通知
-                        if (latest != null && latest.id != lastNotifiedId) {
-                            lastNotifiedId = latest.id
-                            DeepNotificationHelper.showNotification(
-                                context = context,
-                                title = "深度社区新提醒",
-                                content = latest.brief,
-                                targetId = latest.targetId
-                            )
-                        }
-
-                        _uiState.update {
-                            it.copy(
-                                notifications = result.data,
-                                isLoading = false,
-                                isRefreshing = false,
-                                errorMessage = null
-                            )
-                        }
-                    }
-                    is Resource.Error -> {
-                        if (!isSilent) {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    isRefreshing = false,
-                                    errorMessage = result.message
-                                )
-                            }
-                        }
-                    }
+                } finally {
+                    _uiState.update { it.copy(isUpdating = false) }
                 }
             }
         }
     }
 
-    fun markAllAsRead() {
-        viewModelScope.launch {
-            postRepository.markAllNotificationsAsRead().collect { result ->
-                if (result is Resource.Success) {
-                    val updated = _uiState.value.notifications.map { it.copy(isRead = true) }
-                    _uiState.update { it.copy(notifications = updated) }
-                }
-            }
-        }
+    fun markAllAsRead() = updateInbox(postRepository.markAllNotificationsAsRead()) { state ->
+        state.copy(notifications = state.notifications.map { it.copy(isRead = true) }, unreadCount = 0)
     }
 
-    fun markSingleAsRead(id: String) {
-        // 乐观更新
-        val updated = _uiState.value.notifications.map {
-            if (it.id == id) it.copy(isRead = true) else it
-        }
-        _uiState.update { it.copy(notifications = updated) }
-
-        viewModelScope.launch {
-            postRepository.markSingleNotificationRead(id).collect {}
-        }
+    fun markSingleAsRead(id: String) = updateInbox(postRepository.markSingleNotificationRead(id)) { state ->
+        state.copy(notifications = state.notifications.map { if (it.id == id) it.copy(isRead = true) else it })
     }
 
-    fun deleteNotification(id: String) {
-        // 立即从本地列表剔除（极其爽快流畅）
-        val updated = _uiState.value.notifications.filterNot { it.id == id }
-        _uiState.update { it.copy(notifications = updated) }
-
-        viewModelScope.launch {
-            postRepository.deleteSingleNotification(id).collect {}
-        }
+    fun deleteNotification(id: String) = updateInbox(postRepository.deleteSingleNotification(id), refreshPage = true) { state ->
+        state.copy(notifications = state.notifications.filterNot { it.id == id })
     }
 
-    fun clearAllNotifications() {
-        viewModelScope.launch {
-            postRepository.clearAllNotifications().collect { result ->
-                if (result is Resource.Success) {
-                    _uiState.update { it.copy(notifications = emptyList()) }
-                }
-            }
-        }
+    fun clearAllNotifications() = updateInbox(postRepository.clearAllNotifications()) {
+        NotificationUiState(isUpdating = true)
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 20
     }
 }

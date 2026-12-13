@@ -183,11 +183,12 @@ fun MainScreen(
                         onNotificationClick = { notif ->
                             val targetId = notif.targetId
                             if (!targetId.isNullOrBlank()) {
-                                val action = notif.actionType.lowercase()
-                                if (action.contains("group") || action.contains("chat") || action.contains("room") || action.contains("apply") || action.contains("invite")) {
-                                    onNavigateToChatDetail(targetId)
-                                } else {
-                                    onNavigateToPostDetail(targetId)
+                                when (notif.actionType) {
+                                    "chat_message", "group_apply", "group_apply_approved", "group_invite",
+                                    "group_owner_transferred" -> onNavigateToChatDetail(targetId)
+                                    "comment", "reply", "like_post", "like_comment", "accepted_solution",
+                                    "essence_post", "mention", "book_chapter" -> onNavigateToPostDetail(targetId)
+                                    else -> Unit // Not every target id is a post or conversation.
                                 }
                             }
                         }
