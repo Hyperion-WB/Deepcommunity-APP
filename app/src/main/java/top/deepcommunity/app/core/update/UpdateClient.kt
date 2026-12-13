@@ -163,7 +163,7 @@ internal class UpdateClient(private val context: Context) {
                     null
                 }
             }
-            if (redirect != null) request(redirect, ::consume)
+            if (redirect != null) request(redirect, read = ::consume)
             ensureActive()
             require(release.matchesDownload(received, digest.digest().hex()))
             val archive = requireNotNull(context.packageManager.getPackageArchiveInfo(incoming.path, flags))
