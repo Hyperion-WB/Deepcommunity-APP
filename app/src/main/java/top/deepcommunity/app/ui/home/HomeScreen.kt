@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
@@ -643,11 +644,7 @@ fun HomeScreen(
                                     .padding(vertical = 14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(24.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                GlassProgress(Modifier.width(76.dp))
                             }
                         }
                     } else if (uiState.isEndReached && uiState.posts.isNotEmpty()) {

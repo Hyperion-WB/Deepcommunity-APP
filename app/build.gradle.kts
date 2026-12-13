@@ -70,6 +70,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            merges += "META-INF/LICENSE.txt"
         }
     }
 }
@@ -105,6 +106,13 @@ dependencies {
     // Tink references these annotation types; supply them to the preview shrinker.
     add("previewImplementation", "com.google.errorprone:error_prone_annotations:2.27.0")
     add("releaseImplementation", "com.google.errorprone:error_prone_annotations:2.27.0")
+
+    // Native article parsing only. CommonMark extensions ship the same license.
+    implementation("org.commonmark:commonmark:0.33.0")
+    implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.33.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.33.0")
+    implementation("org.jsoup:jsoup:1.24.1")
+    implementation("org.jspecify:jspecify:1.0.0")
 
     // Image, Storage & Security
     implementation(libs.coil.compose)

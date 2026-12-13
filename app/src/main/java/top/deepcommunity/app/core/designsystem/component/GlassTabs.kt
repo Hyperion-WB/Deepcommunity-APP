@@ -1,5 +1,12 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import kotlin.math.abs
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -78,11 +85,13 @@ internal fun Modifier.glassGesture(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptic = LocalHapticFeedback.current
     val commit by rememberUpdatedState(onSelect)
-    return pointerInput(selected, count, rtl, excluded, visibility) {
+    val latestSelected by rememberUpdatedState(selected)
+    return pointerInput(count, rtl, excluded, visibility) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             visibility?.touch(true)
-            var release = selected
+            val initial = latestSelected
+            var release = initial
             try {
                 val start = scrubSlot(down.position.x, size.width, count, rtl, excluded)
                 scrub.preview = start
@@ -100,7 +109,7 @@ internal fun Modifier.glassGesture(
                         DockDrag.Phase.Drag -> {
                             change.consume()
                             val target = drag.target
-                            if (target != null && target != (scrub.preview ?: selected)) {
+                            if (target != null && target != (scrub.preview ?: initial)) {
                                 ThemeManager.hapticIfEnabled(haptic)
                             }
                             scrub.held = true
@@ -116,7 +125,7 @@ internal fun Modifier.glassGesture(
                         }
                     }
                     if (!change.pressed) {
-                        drag.release(selected)?.let {
+                        drag.release(initial)?.let {
                             release = it
                             commit(it)
                         }
@@ -140,23 +149,63 @@ private val glide = CubicBezierEasing(0.21f, 0.7f, 0.24f, 1f)
  * the chosen tab, so don't jump back to its previous integer position. */
 @Composable
 internal fun rememberGlassPosition(
-    scrub: GlassScrub, selected: Int, pagerPosition: (() -> Float)? = null,
+    scrub: GlassScrub, selected: Int, pagerState: PagerState? = null,
     followPress: Boolean = true
 ): () -> Float {
     val landing = scrub.landing
+    if (pagerState != null) {
+        // A plain tap must not launch an independent lens animation before
+        // animateScrollToPage begins. Source position directly from the pager.
+        if (landing == null) return { scrub.finger ?: pagerState.position() }
+        val origin = remember(landing) { pagerState.position() }
+        if (abs(origin - landing.target) > 0.001f) {
+            LaunchedEffect(landing, pagerState) {
+                // The click handler launches the pager scroll in the same frame.
+                withFrameNanos { }
+                snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+                if (scrub.landing === landing) scrub.landing = null
+            }
+            return {
+                scrub.finger ?: followPagerRelease(landing.from, origin, landing.target, pagerState.position())
+            }
+        }
+    }
+    // Non-pager tabs, switches and a scrub cancelled over its original page.
     val settled = remember(landing) { Animatable(landing?.from ?: selected.toFloat()) }
     val target = if (followPress && scrub.held) scrub.preview ?: selected else selected
     LaunchedEffect(landing, target) {
-        val to = if (landing != null && pagerPosition != null && !scrub.held) landing.target else target
-        if (settled.value != to.toFloat()) {
-            settled.animateTo(to.toFloat(), tween(if (scrub.held) 135 else 225, easing = glide))
+        if (settled.value != target.toFloat()) {
+            settled.animateTo(target.toFloat(), tween(if (scrub.held) 125 else 195, easing = glide))
         }
-        if (landing != null && pagerPosition != null) scrub.landing = null
+        if (landing != null && pagerState != null && scrub.landing === landing) scrub.landing = null
     }
-    return {
-        scrub.finger ?: if (scrub.held || landing != null) settled.value
-        else pagerPosition?.invoke() ?: settled.value
-    }
+    return { scrub.finger ?: settled.value }
+}
+
+private fun PagerState.position(): Float = currentPage + currentPageOffsetFraction
+
+/** The midpoint invalidates this small header, never both lists or the rest
+ * of the profile. A second tap can reverse the active scroll immediately. */
+@Composable
+internal fun GlassPagerTabs(
+    tabs: List<String>,
+    pagerState: PagerState,
+    modifier: Modifier = Modifier,
+    badges: List<Int> = emptyList()
+) {
+    val scope = rememberCoroutineScope()
+    GlassTabs(
+        tabs = tabs,
+        selectedIndex = pagerState.currentPage,
+        onSelect = { index ->
+            if (index != pagerState.targetPage || (!pagerState.isScrollInProgress && index != pagerState.currentPage)) {
+                scope.launch { pagerState.animateScrollToPage(index, animationSpec = tween(230, easing = glide)) }
+            }
+        },
+        modifier = modifier,
+        badges = badges,
+        pagerState = pagerState
+    )
 }
 
 @Composable
@@ -167,7 +216,7 @@ internal fun Modifier.glassSelection(
     onSelect: (Int) -> Unit,
     excluded: Int = -1,
     visibility: DockVisibility? = null,
-    pagerPosition: (() -> Float)? = null
+    pagerState: PagerState? = null
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
@@ -175,16 +224,16 @@ internal fun Modifier.glassSelection(
         if (scrub.held) 1f else 0f,
         tween(if (scrub.held) 120 else 235, easing = glide), label = "glass-lift"
     )
-    val position = rememberGlassPosition(scrub, selected, pagerPosition)
+    val position = rememberGlassPosition(scrub, selected, pagerState)
     return selectableGroup().glassGesture(selected, count, scrub, onSelect, excluded, visibility).drawWithCache {
         val inset = if (visibility != null) 5.dp.toPx() else 4.dp.toPx()
         val surface = Brush.verticalGradient(
-            if (dark) listOf(Color(0xAB9B9B9B), Color(0x90373737), Color(0xAE545454))
-            else listOf(Color(0xEAFFFFFF), Color(0x83FFFFFF), Color(0xD9FFFFFF))
+            if (dark) listOf(Color(0x979B9B9B), Color(0x90373737), Color(0xAE545454))
+            else listOf(Color(0xE7FFFFFF), Color(0x76FFFFFF), Color(0xD9FFFFFF))
         )
         val stroke = Stroke(0.85.dp.toPx())
         val edge = Brush.verticalGradient(listOf(
-            Color.White.copy(alpha = if (dark) 0.87f else 1f),
+            Color.White.copy(alpha = if (dark) 0.90f else 1f),
             if (dark) Color(0x38FFFFFF) else Color(0x24202020),
             if (dark) Color(0x70FFFFFF) else Color(0x40000000)
         ))
@@ -216,7 +265,7 @@ internal fun GlassTabs(
     modifier: Modifier = Modifier,
     badges: List<Int> = emptyList(),
     icons: List<ImageVector> = emptyList(),
-    pagerPosition: (() -> Float)? = null
+    pagerState: PagerState? = null
 ) {
     require(tabs.size >= 2)
     val scrub = remember { GlassScrub() }
@@ -225,7 +274,7 @@ internal fun GlassTabs(
         backgroundColor = DeepTheme.extended.surfaceElevated.copy(alpha = 0.64f)) {
         Row(
             Modifier.fillMaxWidth().padding(4.dp)
-                .glassSelection(selectedIndex, tabs.size, scrub, onSelect, pagerPosition = pagerPosition),
+                .glassSelection(selectedIndex, tabs.size, scrub, onSelect, pagerState = pagerState),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { index, title ->
@@ -252,7 +301,7 @@ internal fun GlassTabs(
                     }
                     Text(title, modifier = Modifier.weight(1f, fill = false), fontSize = 13.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         color = ink)
                     val unread = badges.getOrNull(index) ?: 0
                     if (unread > 0) {

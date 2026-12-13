@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.notification
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.core.animateFloatAsState
@@ -189,7 +190,7 @@ fun NotificationScreen(
         )
         Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.Center) {
             if (busy && uiState.notifications.isNotEmpty()) {
-                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+                GlassProgress(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
             }
         }
         uiState.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
@@ -252,7 +253,7 @@ fun NotificationScreen(
                             Box(Modifier.animateItem().fillMaxWidth().padding(start = 14.dp),
                                 contentAlignment = Alignment.Center) {
                                 when {
-                                    stack.loading -> androidx.compose.material3.LinearProgressIndicator(
+                                    stack.loading -> GlassProgress(
                                         Modifier.fillMaxWidth().padding(vertical = 18.dp))
                                     (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
                                         TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {

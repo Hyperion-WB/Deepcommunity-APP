@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.runtime.snapshotFlow
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -51,6 +52,8 @@ import android.graphics.RenderEffect as AndroidEffect
 internal class DockBackdrop(val source: GraphicsLayer) : NestedScrollConnection {
     var sourceSize by mutableStateOf(IntSize.Zero)
     var moving by mutableStateOf(false)
+    var transitioning by mutableStateOf(false)
+    val paused get() = moving || transitioning
     var lastScroll = 0L
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -82,13 +85,18 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
     if (!supportsBackdrop(Build.VERSION.SDK_INT, accelerated, lowRam, saving)) return null
     val source = rememberGraphicsLayer()
     val state = remember(source) { DockBackdrop(source) }
-    // One timer per scroll gesture. No Compose state write per pixel or frame.
-    if (state.moving) {
-        LaunchedEffect(state) {
-            do {
-                delay(140)
-            } while (SystemClock.uptimeMillis() - state.lastScroll < 120)
-            state.moving = false
+    // A gesture only invalidates drawing. Don't recompose MainScreen on
+    // first scroll and again when a fling settles.
+    LaunchedEffect(state) {
+        snapshotFlow { state.moving }.collect { moving ->
+            if (moving) {
+                do {
+                    val remaining = 145L - (SystemClock.uptimeMillis() - state.lastScroll)
+                    if (remaining <= 0L) break
+                    delay(remaining)
+                } while (true)
+                state.moving = false
+            }
         }
     }
     return state
@@ -97,8 +105,12 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
 internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
     if (state == null) return this
     return nestedScroll(state).onSizeChanged { state.sourceSize = it }.drawWithContent {
-        state.source.record { this@drawWithContent.drawContent() }
-        drawLayer(state.source)
+        if (state.paused) {
+            drawContent()
+        } else {
+            state.source.record { this@drawWithContent.drawContent() }
+            drawLayer(state.source)
+        }
     }
 }
 
@@ -106,34 +118,39 @@ internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
 internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier {
     if (state == null || Build.VERSION.SDK_INT < 31) return this
     val sample = rememberGraphicsLayer()
-    return drawWithCache {
-        val page = state.sourceSize
-        val w = size.width
-        val h = size.height
-        if (page == IntSize.Zero || w < 1f || h < 1f) return@drawWithCache onDrawBehind { }
-        val target = DockSample.fit(w.toInt(), h.toInt())
-        val bounds = IntSize(target.width, target.height)
-        val sx = target.width / w
-        val sy = target.height / h
-        val left = (w - page.width) / 2f
-        val top = h + bottomInset.roundToPx() - page.height
-        val blur = AndroidEffect.createBlurEffect(4.dp.toPx() * sx, 4.dp.toPx() * sy, Shader.TileMode.CLAMP)
-        val soft = blur.asComposeRenderEffect()
-        val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
-            refractedGlass(target, blur)
-        }.getOrDefault(soft) else soft
-        onDrawBehind {
-            // Sample lower-resolution content under the dock, not the controls or their labels.
-            sample.clip = true
-            sample.renderEffect = if (state.moving) soft else lens
-            sample.record(this, layoutDirection, bounds) {
-                scale(sx, sy, pivot = Offset.Zero) {
-                    translate(left, top) { drawLayer(state.source) }
+    // Keep the cached render effects across badge changes and finger previews.
+    val glass = remember(state, bottomInset, sample) {
+        Modifier.drawWithCache {
+            val page = state.sourceSize
+            val w = size.width
+            val h = size.height
+            if (page == IntSize.Zero || w < 1f || h < 1f) return@drawWithCache onDrawBehind { }
+            val target = DockSample.fit(w.toInt(), h.toInt())
+            val bounds = IntSize(target.width, target.height)
+            val sx = target.width / w
+            val sy = target.height / h
+            val left = (w - page.width) / 2f
+            val top = h + bottomInset.roundToPx() - page.height
+            val blur = AndroidEffect.createBlurEffect(4.dp.toPx() * sx, 4.dp.toPx() * sy, Shader.TileMode.CLAMP)
+            val soft = blur.asComposeRenderEffect()
+            val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
+                refractedGlass(target, blur)
+            }.getOrDefault(soft) else soft
+            onDrawBehind {
+                // Never replay the list or apply even the soft blur during motion.
+                if (state.paused) return@onDrawBehind
+                sample.clip = true
+                sample.renderEffect = lens
+                sample.record(this, layoutDirection, bounds) {
+                    scale(sx, sy, pivot = Offset.Zero) {
+                        translate(left, top) { drawLayer(state.source) }
+                    }
                 }
+                scale(1f / sx, 1f / sy, pivot = Offset.Zero) { drawLayer(sample) }
             }
-            scale(1f / sx, 1f / sy, pivot = Offset.Zero) { drawLayer(sample) }
         }
     }
+    return then(glass)
 }
 
 @RequiresApi(33)
@@ -159,13 +176,13 @@ private fun refractedGlass(target: DockSample, blur: AndroidEffect): RenderEffec
             // A narrow, directional specular lobe and a darker inner seam make
             // the curved edge legible even above an untextured page.
             float facing = dot(normal, float2(-0.6, -0.8));
-            float glint = smoothstep(0.93, 0.995, edge);
-            float bounce = 1.0 - smoothstep(0.0, 0.045, abs(edge - 0.82));
+            float glint = smoothstep(0.935, 0.998, edge);
+            float bounce = 1.0 - smoothstep(0.0, 0.037, abs(edge - 0.855));
             float light = max(facing, 0.0) + 0.60 * max(-facing, 0.0);
             float seam = smoothstep(0.81, 0.91, edge) * (1.0 - glint);
             float3 rgb = float3(pixel.rgb);
             float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-            rgb = mix(float3(luma), rgb, 0.42) * (1.0 - 0.12 * seam);
+            rgb = mix(float3(luma), rgb, 0.55) * (1.0 - 0.09 * seam);
             rgb = mix(rgb, float3(pixel.a), glint * light * 0.86 + bounce * 0.10);
             return half4(half3(clamp(rgb, float3(0.0), float3(pixel.a))), pixel.a);
         }

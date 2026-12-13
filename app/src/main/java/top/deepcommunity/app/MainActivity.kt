@@ -1,5 +1,9 @@
 package top.deepcommunity.app
 
+import androidx.activity.viewModels
+import top.deepcommunity.app.ui.update.LocalCheckUpdates
+import top.deepcommunity.app.ui.update.UpdateDialog
+import top.deepcommunity.app.ui.update.UpdateViewModel
 import android.os.Bundle
 import android.os.Build
 import androidx.activity.ComponentActivity
@@ -37,6 +41,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    private val updates: UpdateViewModel by viewModels()
+
     @Inject
     lateinit var tokenManager: TokenManager
 
@@ -58,8 +64,12 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.DARK -> true
             }
 
-            CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+            CompositionLocalProvider(
+                LocalHapticFeedback provides haptics,
+                LocalCheckUpdates provides { updates.checkForUpdates() }
+            ) {
                 DeepCommunityTheme(darkTheme = isDark) {
+                    UpdateDialog(this@MainActivity, updates)
                     Surface(
                         modifier = Modifier.fillMaxSize()
                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),

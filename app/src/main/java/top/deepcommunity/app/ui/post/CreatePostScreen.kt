@@ -259,7 +259,7 @@ fun CreatePostScreen(
 
             if (editorTab == 0) {
                 // Markdown 快捷语法插入工具条
-                MarkdownQuickToolbar(
+                if (uiState.contentType != "plain") MarkdownQuickToolbar(
                     onInsertSyntax = { prefix, suffix ->
                         val current = uiState.content
                         viewModel.onContentChange(current + prefix + suffix)
@@ -275,7 +275,7 @@ fun CreatePostScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp),
-                    placeholder = { Text("记录日常，分享热爱（支持 Markdown 语法与代码块）…", fontSize = 14.sp, color = DeepTheme.extended.textTertiary) },
+                    placeholder = { Text(if (uiState.contentType == "plain") "纯文本草稿，保留换行与原文…" else "记录日常，分享热爱（支持 Markdown 语法与代码块）…", fontSize = 14.sp, color = DeepTheme.extended.textTertiary) },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -305,7 +305,7 @@ fun CreatePostScreen(
                     }
 
                     if (uiState.content.isNotBlank()) {
-                        MarkdownContent(markdown = uiState.content)
+                        MarkdownContent(markdown = uiState.content, contentType = uiState.contentType)
                     } else {
                         Text(
                             text = "暂无正文内容，可以在「源码编辑」中输入 Markdown 文本或代码…",

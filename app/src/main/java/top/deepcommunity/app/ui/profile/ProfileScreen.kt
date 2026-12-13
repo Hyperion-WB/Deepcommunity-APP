@@ -1,6 +1,8 @@
 package top.deepcommunity.app.ui.profile
 
-import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import androidx.compose.runtime.snapshotFlow
+import top.deepcommunity.app.core.designsystem.component.ListSkeleton
+import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -117,8 +119,8 @@ fun ProfileScreen(
     var selectedOtherUsername by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState.settledPage) {
-        viewModel.selectTab(pagerState.settledPage)
+    LaunchedEffect(pagerState, viewModel) {
+        snapshotFlow { pagerState.settledPage }.collect { viewModel.selectTab(it) }
     }
 
     LaunchedEffect(key1 = true) {
@@ -487,11 +489,9 @@ fun ProfileScreen(
             }
 
             item(key = "profile-segments") {
-                GlassTabs(
+                GlassPagerTabs(
                     tabs = listOf("我的动态", "我的收藏"),
-                    selectedIndex = pagerState.currentPage,
-                    onSelect = { index -> coroutineScope.launch { pagerState.animateScrollToPage(index) } },
-                    pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+                    pagerState = pagerState
                 )
             }
 
@@ -505,12 +505,7 @@ fun ProfileScreen(
                 ) { page ->
                     val list = if (page == 0) uiState.myPosts else uiState.myCollections
                     if (uiState.isLoadingList && list.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                        }
+                        ListSkeleton(feed = true)
                     } else if (list.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize(),

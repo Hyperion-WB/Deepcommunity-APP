@@ -1,18 +1,16 @@
 package top.deepcommunity.app.ui.chat
 
-import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import androidx.compose.runtime.snapshotFlow
+import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,13 +60,12 @@ fun ConversationListScreen(
     viewModel: ConversationListViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = uiState.selectedTab) { 2 }
 
     // The pager is the source of truth. Swiping across the midpoint must
     // not launch another animation or request data for a canceled gesture.
-    LaunchedEffect(pagerState.settledPage) {
-        viewModel.selectTab(pagerState.settledPage)
+    LaunchedEffect(pagerState, viewModel) {
+        snapshotFlow { pagerState.settledPage }.collect { viewModel.selectTab(it) }
     }
 
     Column(
@@ -89,12 +86,12 @@ fun ConversationListScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        GlassTabs(
+        GlassPagerTabs(
             tabs = listOf("私聊会话", "社区群聊"),
-            selectedIndex = pagerState.currentPage,
-            badges = listOf(uiState.privateUnreadCount, uiState.groupUnreadCount),
-            onSelect = { tab -> coroutineScope.launch { pagerState.animateScrollToPage(tab) } },
-            pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+            pagerState = pagerState,
+            badges = remember(uiState.conversations, uiState.groups) {
+                listOf(uiState.privateUnreadCount, uiState.groupUnreadCount)
+            },
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
@@ -244,7 +241,7 @@ private fun ConversationItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val preview = when {
+                val preview = remember(conversation) { when {
                     !conversation.lastMessagePreview.isNullOrBlank() -> conversation.lastMessagePreview!!
                     lastMsg?.msgType == "image" -> "[图片]"
                     lastMsg?.msgType == "sticker" -> "[表情]"
@@ -252,7 +249,7 @@ private fun ConversationItemCard(
                     lastMsg?.content?.let { c -> c.endsWith(".png", true) || c.endsWith(".jpg", true) || c.endsWith(".jpeg", true) || c.endsWith(".webp", true) || c.endsWith(".gif", true) } == true -> "[图片]"
                     lastMsg?.content != null -> lastMsg.content
                     else -> "暂无消息"
-                }
+                } }
 
                 Text(
                     text = preview,
@@ -358,7 +355,7 @@ private fun GroupItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = latestGroupPreview(group),
+                    text = remember(group) { latestGroupPreview(group) },
                     fontSize = 12.sp,
                     color = DeepTheme.extended.textTertiary,
                     maxLines = 1,

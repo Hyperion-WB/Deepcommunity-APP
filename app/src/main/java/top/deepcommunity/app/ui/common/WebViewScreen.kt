@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.common
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -188,8 +189,7 @@ fun WebViewScreen(
         }
 
         if (loading && error == null) {
-            if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-            else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            GlassProgress(progress = progress.takeIf { it in 1..100 }?.let { it / 100f })
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {

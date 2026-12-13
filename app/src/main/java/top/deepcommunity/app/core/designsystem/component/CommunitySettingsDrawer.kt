@@ -314,6 +314,12 @@ fun CommunitySettingsDrawer(
 
         Spacer(modifier = Modifier.height(20.dp))
 
+        DrawerActionItem(
+            icon = Icons.Outlined.Info,
+            title = "检查更新",
+            onClick = top.deepcommunity.app.ui.update.LocalCheckUpdates.current
+        )
+
         // 底部关于
         Row(
             verticalAlignment = Alignment.CenterVertically,

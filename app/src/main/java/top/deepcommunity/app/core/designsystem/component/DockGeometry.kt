@@ -108,3 +108,12 @@ internal class DockTravel {
         distance = 0f
     }
 }
+
+/** While the pager is settling after a scrub, use its progress as the sole
+ * clock. Never snap the lens back to the page it started on. */
+internal fun followPagerRelease(pointer: Float, origin: Float, target: Int, page: Float): Float {
+    val distance = target - origin
+    if (abs(distance) < 0.001f) return target.toFloat()
+    val fraction = ((page - origin) / distance).coerceIn(0f, 1f)
+    return pointer + (target - pointer) * fraction
+}

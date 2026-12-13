@@ -1,5 +1,6 @@
 package top.deepcommunity.app
 
+import top.deepcommunity.app.core.designsystem.component.followPagerRelease
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
@@ -169,5 +170,20 @@ class DockGeometryTest {
         drag.move(42f, 15f)
         assertEquals(DockDrag.Phase.Canceled, drag.phase)
         assertNull(drag.release(0))
+    }
+
+    @Test fun pagerOwnsTheClockAfterAReleaseInEitherDirection() {
+        for (target in 0..1) {
+            val origin = if (target == 1) 0.14f else 0.93f
+            val released = if (target == 1) 0.63f else 0.37f
+            for (step in 0..100) {
+                val progress = step / 100f
+                val page = origin + (target - origin) * progress
+                val expected = released + (target - released) * progress
+                assertEquals(expected, followPagerRelease(released, origin, target, page), 0.00001f)
+            }
+        }
+        assertEquals(1f, followPagerRelease(0.88f, 1f, 1, 1f), 0f)
+        assertEquals(0f, followPagerRelease(0.3f, 1f, 0, -0.01f), 0f)
     }
 }

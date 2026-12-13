@@ -94,7 +94,9 @@ import coil.compose.AsyncImage
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
-import top.deepcommunity.app.core.designsystem.component.MarkdownArticleContent
+import top.deepcommunity.app.core.designsystem.component.ArticleBlockView
+import top.deepcommunity.app.core.designsystem.component.ArticleParser
+import top.deepcommunity.app.core.designsystem.component.rememberArticleBlocks
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.theme.AccentCollect
 import top.deepcommunity.app.core.designsystem.theme.AccentLike
@@ -380,12 +382,13 @@ fun PostDetailScreen(
             }
         }
     ) { paddingValues ->
-        if (uiState.isLoading && uiState.post == null) {
+        val post = uiState.post
+        val article = post?.let { rememberArticleBlocks(it.contentMd, it.contentHtml, it.contentType) }
+        if ((uiState.isLoading && post == null) || (post != null && article == null)) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
-            val post = uiState.post
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -489,19 +492,25 @@ fun PostDetailScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
+                    }
 
-                            // 正文 Markdown / HTML 复合渲染
-                            MarkdownArticleContent(
-                                contentHtml = post.contentHtml,
-                                contentMd = post.contentMd
-                            )
-
-                            // 附加相册九宫格图片展示
-                            if (!post.imageUrls.isNullOrEmpty()) {
+                    // Keep article blocks in this LazyColumn: only visible paragraphs and images are composed.
+                    val blocks = article.orEmpty()
+                    items(count = blocks.size, key = { "article:${post.id}:$it" },
+                        contentType = { blocks[it].content.javaClass }) { index ->
+                        ArticleBlockView(blocks[index], Modifier.padding(horizontal = 20.dp)) { previewImageUrl = it }
+                    }
+                    item(key = "actions:${post.id}") {
+                        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            val gallery = remember(post.imageUrls) {
+                                post.imageUrls.orEmpty().mapNotNull(ArticleParser::webUrl)
+                            }
+                            if (gallery.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 PostDetailImageGallery(
-                                    images = post.imageUrls!!,
+                                    images = gallery,
                                     onImageClick = { previewImageUrl = it }
                                 )
                             }
@@ -1419,8 +1428,7 @@ private fun PostDetailImageGallery(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                rowImages.forEach { imgUrl ->
-                    val fullUrl = if (!imgUrl.startsWith("http")) Constants.BASE_URL.trimEnd('/') + "/" + imgUrl.trimStart('/') else imgUrl
+                rowImages.forEach { fullUrl ->
                     AsyncImage(
                         model = fullUrl,
                         contentDescription = "相册配图",

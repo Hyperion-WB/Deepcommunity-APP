@@ -1,5 +1,6 @@
 package top.deepcommunity.app
 
+import top.deepcommunity.app.core.common.networkFraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -12,11 +13,11 @@ import top.deepcommunity.app.core.common.messageIndex
 
 class ScrollPolicyTest {
     @Test fun glassSampleOnlyUsesDockPixelsAndCapsLargeScreens() {
-        assertEquals(DockSample(180, 32), DockSample.fit(360, 64))
-        assertEquals(DockSample(440, 80), DockSample.fit(1760, 320))
+        assertEquals(DockSample(144, 25), DockSample.fit(360, 64))
+        assertEquals(DockSample(360, 65), DockSample.fit(1760, 320))
         assertEquals(DockSample(1, 1), DockSample.fit(1, 1))
         val tall = DockSample.fit(1200, 400)
-        assertEquals(DockSample(300, 100), tall)
+        assertEquals(DockSample(216, 72), tall)
     }
 
     @Test fun backdropIsDisabledOnLegacyLowMemoryAndPowerSavingDevices() {
@@ -39,5 +40,23 @@ class ScrollPolicyTest {
         assertEquals(0, messageIndex(0, false))
         assertEquals(1, messageIndex(0, true))
         assertEquals(50, messageIndex(49, true))
+    }
+
+    @Test fun unknownTransfersNeverAppearAsRealPercentages() {
+        assertEquals(null, networkFraction(null))
+        assertEquals(null, networkFraction(-1f))
+        assertEquals(null, networkFraction(Float.NaN))
+        assertEquals(null, networkFraction(Float.POSITIVE_INFINITY))
+        assertEquals(0f, networkFraction(0f))
+        assertEquals(0.371f, networkFraction(0.371f))
+        assertEquals(1f, networkFraction(1.1f))
+    }
+
+    @Test fun samplingBudgetHoldsAcrossDensitiesAndAspectRatios() {
+        for (w in 50..3200 step 23) for (h in 24..720 step 11) {
+            val sample = DockSample.fit(w, h)
+            assertTrue(sample.width in 1..360 && sample.height in 1..72)
+            assertTrue(sample.width * sample.height <= 25920)
+        }
     }
 }

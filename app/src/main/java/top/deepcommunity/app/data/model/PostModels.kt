@@ -41,6 +41,7 @@ data class PostItemDto(
     val contentMd: String? = null,
     @SerialName("content_html")
     val contentHtml: String? = null,
+    @SerialName("content_type") val contentType: String? = null,
     @SerialName("cover_image")
     val coverImage: String? = null,
     @SerialName("image_urls")

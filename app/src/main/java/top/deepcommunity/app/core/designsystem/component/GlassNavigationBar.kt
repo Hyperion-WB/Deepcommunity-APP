@@ -1,8 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -92,7 +90,7 @@ internal fun GlassFloatingNavigationBar(
         // A clear perimeter lets the lens bend the scene. Keep a denser
         // band behind the symbols and labels, even over a black or white photo.
         val centre = if (!live) 1f else if (dark) 0.65f else 0.56f
-        val edge = if (!live) 1f else if (dark) 0.12f else 0.075f
+        val edge = if (!live) 1f else if (dark) 0.095f else 0.055f
         Brush.verticalGradient(
             0f to tint.copy(alpha = edge),
             0.21f to tint.copy(alpha = if (live) centre - 0.05f else centre),
@@ -108,10 +106,10 @@ internal fun GlassFloatingNavigationBar(
             .padding(horizontal = 12.dp, vertical = DockInset)
             .shadow(8.dp, CircleShape, clip = false, spotColor = Color(0x58000000))
             .clip(CircleShape)
-            .border(0.8.dp, rim, CircleShape)
+            .border(0.7.dp, rim, CircleShape)
     ) {
         if (backdrop != null) {
-            Box(Modifier.matchParentSize().background(tint).dockGlass(backdrop, DockInset))
+            Box(Modifier.matchParentSize().background(tint.copy(alpha = 0.45f)).dockGlass(backdrop, DockInset))
         }
         Row(
             modifier = Modifier
@@ -173,10 +171,8 @@ private fun DockAction(
         animationSpec = DeepMotion.press(pressed || (lifting && highlighted)),
         label = "dock-icon-scale"
     )
-    val color by animateColorAsState(
-        if (highlighted) accent else MaterialTheme.colorScheme.onSurface,
-        tween(150), label = "dock-tint"
-    )
+    // Keep the label's metrics stable. Animate only the isolated icon layer.
+    val color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface
     val composeFace = if (compose) {
         val primary = MaterialTheme.colorScheme.primary
         val light = MaterialTheme.colorScheme.onPrimary
@@ -220,7 +216,7 @@ private fun DockAction(
         }
         Text(
             text = label, color = color, maxLines = 1, fontSize = 11.sp, lineHeight = 14.sp,
-            fontWeight = if (highlighted || compose) FontWeight.Bold else FontWeight.Medium
+            fontWeight = FontWeight.SemiBold
         )
     }
 }

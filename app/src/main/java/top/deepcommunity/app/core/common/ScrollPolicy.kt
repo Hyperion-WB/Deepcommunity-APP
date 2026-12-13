@@ -5,10 +5,10 @@ internal data class DockSample(val width: Int, val height: Int) {
     companion object {
         fun fit(width: Int, height: Int): DockSample {
             require(width > 0 && height > 0)
-            val scale = minOf(0.5f, 440f / width, 100f / height)
+            val scale = minOf(0.4f, 360f / width, 72f / height)
             return DockSample(
-                (width * scale).toInt().coerceIn(1, 440),
-                (height * scale).toInt().coerceIn(1, 100)
+                (width * scale).toInt().coerceIn(1, 360),
+                (height * scale).toInt().coerceIn(1, 72)
             )
         }
     }
@@ -29,3 +29,6 @@ internal fun <T> mergeUnique(
 
 internal fun messageIndex(index: Int, hasHistory: Boolean): Int =
     index + if (hasHistory) 1 else 0
+
+internal fun networkFraction(value: Float?): Float? =
+    value?.takeIf { it.isFinite() && it >= 0f }?.coerceAtMost(1f)

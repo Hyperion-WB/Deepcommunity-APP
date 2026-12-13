@@ -1,13 +1,11 @@
 package top.deepcommunity.app.ui.main
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -76,21 +74,15 @@ fun MainScreen(
     val tabState = rememberSaveableStateHolder()
     // One incoming tree. Translate its drawing, never its list constraints
     // or the dock. The monotone curve has no overshoot or zoom.
-    val canvas = MaterialTheme.colorScheme.background
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var entryDirection by remember { mutableStateOf(0f) }
     val tabEntry = remember(currentTab) { Animatable(entryDirection) }
     LaunchedEffect(tabEntry) {
         if (tabEntry.value != 0f) {
-            tabEntry.animateTo(0f, tween(245, easing = CubicBezierEasing(0.23f, 0.65f, 0.27f, 1f)))
+            tabEntry.animateTo(0f, tween(215, easing = CubicBezierEasing(0.24f, 0.7f, 0.24f, 1f)))
+            backdrop?.transitioning = false
         }
     }
-    val notificationCount by remember(notificationViewModel) {
-        notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
-    }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
-    val conversationCount by remember(conversationViewModel) {
-        conversationViewModel.uiState.map { it.effectiveTotalUnread }.distinctUntilChanged()
-    }.collectAsState(initial = conversationViewModel.uiState.value.effectiveTotalUnread)
-
     LaunchedEffect(currentTab) {
         when (currentTab) {
             MainTab.NOTIFICATION -> notificationViewModel.loadNotifications(isRefresh = true)
@@ -140,19 +132,11 @@ fun MainScreen(
                 .navigationBarsPadding()
         ) {
             Box(
-                Modifier.fillMaxSize().nestedScroll(dock).dockSource(backdrop).drawWithContent {
-                    val fraction = tabEntry.value
-                    if (fraction == 0f) {
-                        drawContent()
-                    } else {
-                        val direction = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
-                        val shift = direction * fraction * minOf(26.dp.toPx(), size.width * 0.075f)
-                        clipRect {
-                            drawRect(canvas)
-                            translate(left = shift) { this@drawWithContent.drawContent() }
-                            drawRect(canvas, alpha = 0.20f * kotlin.math.abs(fraction))
-                        }
-                    }
+                // Only transform the retained drawing commands. Reading the animation
+                // inside drawWithContent would re-record the full dock source on each tick.
+                Modifier.fillMaxSize().nestedScroll(dock).dockSource(backdrop).graphicsLayer {
+                    val shift = minOf(20.dp.toPx(), size.width * 0.055f)
+                    translationX = (if (rtl) -shift else shift) * tabEntry.value
                 }
             ) {
                 tabState.SaveableStateProvider(currentTab.name) {
@@ -193,6 +177,13 @@ fun MainScreen(
                 }
             }
             DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter)) {
+                // Badge updates invalidate only the dock, not the page or its view models.
+                val notificationCount by remember(notificationViewModel) {
+                    notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
+                }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
+                val conversationCount by remember(conversationViewModel) {
+                    conversationViewModel.uiState.map { it.effectiveTotalUnread }.distinctUntilChanged()
+                }.collectAsState(initial = conversationViewModel.uiState.value.effectiveTotalUnread)
                 GlassFloatingNavigationBar(
                     currentTab = currentTab,
                     backdrop = backdrop,
@@ -205,6 +196,7 @@ fun MainScreen(
                                 homeRefreshTrigger = System.currentTimeMillis()
                             }
                             if (tab != currentTab) {
+                                backdrop?.transitioning = true
                                 entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
                                 currentTab = tab
                             }
