@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -197,7 +200,10 @@ fun DiscoverScreen(
                             }
                         }
                         Text(
-                            text = filterDesc,
+                            text = filterDesc + (uiState.total?.let { " · 共 $it 篇" } ?: ""),
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onBackground
@@ -214,7 +220,24 @@ fun DiscoverScreen(
                     }
                 }
 
-                if (uiState.isPostsLoading) {
+                item {
+                    Column {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val sorts = listOf("latest" to "最新", "hot" to "热门", "comments" to "评论最多", "oldest" to "最早")
+                            val choices = if (uiState.searchQuery.isBlank()) sorts else listOf("relevance" to "相关度") + sorts
+                            items(choices) { (key, label) ->
+                                FilterChip(uiState.sort == key, { viewModel.sortBy(key) }, { Text(label) })
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(listOf(null to "全部时间", "week" to "近一周", "month" to "近一月", "year" to "近一年")) { (key, label) ->
+                                FilterChip(uiState.range == key, { viewModel.timeRange(key) }, { Text(label) })
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.isPostsLoading && uiState.posts.isEmpty()) {
                     item {
                         Box(
                             modifier = Modifier
@@ -225,7 +248,7 @@ fun DiscoverScreen(
                             CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                } else if (uiState.posts.isEmpty()) {
+                } else if (uiState.posts.isEmpty() && uiState.errorMessage == null) {
                     item {
                         Box(
                             modifier = Modifier
@@ -234,7 +257,7 @@ fun DiscoverScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = uiState.errorMessage ?: "暂无匹配的文章内容",
+                                text = "暂无匹配的文章内容",
                                 fontSize = 13.sp,
                                 color = DeepTheme.extended.textTertiary
                             )
@@ -245,7 +268,23 @@ fun DiscoverScreen(
                         DiscoverPostItemCard(post = post, onClick = { onPostClick(post.id) })
                     }
                 }
+                if (uiState.errorMessage != null || (uiState.hasMore && uiState.posts.isNotEmpty())) {
+                    item {
+                        TextButton(onClick = viewModel::loadMore, enabled = !uiState.isPostsLoading, modifier = Modifier.fillMaxWidth()) {
+                            Text(when {
+                                uiState.isPostsLoading -> "加载中…"
+                                uiState.errorMessage != null -> "加载失败，点此重试"
+                                else -> "加载更多"
+                            })
+                        }
+                    }
+                }
             } else {
+                if (uiState.categoriesError != null) {
+                    item {
+                        TextButton(onClick = viewModel::loadCategories) { Text("分区加载失败，点此重试") }
+                    }
+                }
                 // 社区百宝箱（网页融合能力）
                 item {
                     Text(
@@ -401,8 +440,8 @@ private fun DiscoverPostItemCard(
     post: PostItemDto,
     onClick: () -> Unit
 ) {
-    val snippet = remember(post.contentMd, post.contentHtml) {
-        val raw = post.contentMd ?: post.contentHtml ?: ""
+    val snippet = remember(post) {
+        val raw = post.matchSnippet ?: post.summary ?: post.contentMd ?: post.contentHtml ?: ""
         raw.replace(Regex("<[^>]*>"), "").replace("\n", " ").trim()
     }
     GlassBox(

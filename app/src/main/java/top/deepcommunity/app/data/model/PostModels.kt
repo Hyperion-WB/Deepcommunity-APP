@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 data class CategoryDto(
     val id: Int,
     val name: String,
+    val slug: String = "",
     val description: String? = null,
     val icon: String? = null
 )
@@ -34,6 +35,8 @@ data class PostAuthorDto(
 data class PostItemDto(
     val id: String,
     val title: String,
+    val summary: String? = null,
+    @SerialName("match_snippet") val matchSnippet: String? = null,
     @SerialName("content_md")
     val contentMd: String? = null,
     @SerialName("content_html")
@@ -101,15 +104,44 @@ data class CreatePostRequest(
     @SerialName("content_md")
     val contentMd: String,
     @SerialName("category_id")
-    val categoryId: Int = 1,
+    val categoryId: Int? = null,
+    @SerialName("content_type") val contentType: String = "markdown",
+    val declaration: String = "",
+    val poll: InlinePoll? = null,
     @SerialName("post_type")
     val postType: String = "post",
     val status: String = "published",
     @SerialName("comment_policy")
-    val commentPolicy: String = "open",
+    val commentPolicy: String? = "open",
     val tags: List<String> = emptyList(),
     @SerialName("image_urls")
     val imageUrls: List<String> = emptyList()
+)
+
+// POST /posts and PUT /posts/{id} create the ballot in the same transaction.
+@Serializable
+data class InlinePoll(
+    val title: String,
+    val options: List<String>,
+    @SerialName("is_multiple") val isMultiple: Boolean,
+    @SerialName("max_choices") val maxChoices: Int,
+    @SerialName("duration_days") val durationDays: Int
+)
+
+@Serializable
+data class PollDraft(
+    val enabled: Boolean = false,
+    val title: String = "",
+    val options: List<String> = listOf("", ""),
+    @SerialName("is_multiple") val isMultiple: Boolean = false,
+    @SerialName("max_choices") val maxChoices: Int = 2,
+    @SerialName("duration_days") val durationDays: Int = 7
+)
+
+@Serializable
+data class VoteReceipt(
+    val poll: PollDetailDto,
+    val message: String = "投票成功"
 )
 
 // 随帖投票
@@ -135,6 +167,7 @@ data class PollDetailDto(
     val maxChoices: Int = 1,
     @SerialName("is_expired")
     val isExpired: Boolean = false,
+    val pending: Boolean = false,
     @SerialName("total_votes")
     val totalVotes: Int = 0,
     @SerialName("has_voted")
@@ -170,8 +203,20 @@ data class PollVoteRequest(
 
 // 草稿
 @Serializable
+data class DraftSaved(@SerialName("draft_id") val draftId: String)
+
+@Serializable
 data class DraftItemDto(
     val id: String,
+    @SerialName("category_id") val categoryId: Int? = null,
+    @SerialName("image_urls") val imageUrls: List<String> = emptyList(),
+    @SerialName("poll_draft") val pollDraft: PollDraft? = null,
+    @SerialName("post_type") val postType: String = "post",
+    @SerialName("content_type") val contentType: String = "markdown",
+    @SerialName("book_id") val bookId: String? = null,
+    val book: kotlinx.serialization.json.JsonObject? = null,
+    val declaration: String = "",
+    val tags: List<String> = emptyList(),
     val title: String? = null,
     @SerialName("content_md")
     val contentMd: String? = null,
@@ -187,6 +232,9 @@ data class DraftItemDto(
 
 @Serializable
 data class SaveDraftRequest(
+    @SerialName("poll_draft") val pollDraft: PollDraft = PollDraft(),
+    @SerialName("content_type") val contentType: String = "markdown",
+    val declaration: String = "",
     @SerialName("draft_id")
     val draftId: String? = null,
     val title: String = "",
@@ -233,6 +281,7 @@ data class CommentDto(
     val isAccepted: Boolean = false,
     @SerialName("is_featured")
     val isFeatured: Boolean = false,
+    @SerialName("reply_total") val replyTotal: Int = 0,
     val replies: List<CommentDto> = emptyList(),
     @SerialName("created_at")
     val createdAt: String = ""
@@ -345,8 +394,8 @@ data class CreateReportRequest(
     @SerialName("target_id")
     val targetId: String,
     @SerialName("reason_type")
-    val reasonType: String = "spam",
-    val detail: String = ""
+    val reasonType: String,
+    val description: String
 )
 
 @Serializable

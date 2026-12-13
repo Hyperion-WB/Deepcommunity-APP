@@ -32,6 +32,8 @@ import top.deepcommunity.app.data.model.ReactionBatchDto
 import top.deepcommunity.app.data.model.ReactionSummaryDto
 import top.deepcommunity.app.data.model.ReactionToggleRequest
 import top.deepcommunity.app.data.model.SaveDraftRequest
+import top.deepcommunity.app.data.model.DraftSaved
+import top.deepcommunity.app.data.model.VoteReceipt
 import top.deepcommunity.app.data.model.SystemAnnouncementDto
 import top.deepcommunity.app.data.model.UnreadCountDto
 import top.deepcommunity.app.data.model.UploadImageResponse
@@ -44,7 +46,8 @@ interface PostApi {
         @Query("size") size: Int = 20,
         @Query("sort_by") sortBy: String = "latest",
         @Query("category_id") categoryId: Int? = null,
-        @Query("q") query: String? = null
+        @Query("q") query: String? = null,
+        @Query("time_range") timeRange: String? = null
     ): Response<List<PostItemDto>>
 
     @GET("api/posts/categories")
@@ -55,6 +58,12 @@ interface PostApi {
 
     @POST("api/posts")
     suspend fun createPost(@Body request: CreatePostRequest): Response<PostItemDto>
+
+    @PUT("api/posts/{id}")
+    suspend fun publishDraft(
+        @Path("id") id: String,
+        @Body request: CreatePostRequest
+    ): Response<PostItemDto>
 
     @POST("api/posts/{id}/like")
     suspend fun toggleLike(@Path("id") id: String): Response<LikeResponse>
@@ -77,14 +86,14 @@ interface PostApi {
     suspend fun votePoll(
         @Path("poll_id") pollId: String,
         @Body request: PollVoteRequest
-    ): Response<PollDetailDto>
+    ): Response<VoteReceipt>
 
     // 草稿
     @GET("api/posts/drafts")
     suspend fun getDrafts(): Response<List<DraftItemDto>>
 
     @POST("api/posts/draft/save")
-    suspend fun saveDraft(@Body request: SaveDraftRequest): Response<DraftItemDto>
+    suspend fun saveDraft(@Body request: SaveDraftRequest): Response<DraftSaved>
 
     // 评论相关
     @GET("api/comments/post/{post_id}")
@@ -93,6 +102,9 @@ interface PostApi {
         @Query("page") page: Int = 1,
         @Query("size") size: Int = 20
     ): Response<List<CommentDto>>
+
+    @GET("api/comments/{id}/replies")
+    suspend fun getReplies(@Path("id") id: String): Response<List<CommentDto>>
 
     @POST("api/comments")
     suspend fun createComment(@Body request: CreateCommentRequest): Response<CommentDto>

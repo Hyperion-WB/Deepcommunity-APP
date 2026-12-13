@@ -2,6 +2,8 @@ package top.deepcommunity.app.ui.post.component
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,12 +48,11 @@ import top.deepcommunity.app.core.designsystem.theme.LocalExtendedColors
 import top.deepcommunity.app.data.repository.PostRepository
 
 private val REASONS = listOf(
-    "SPAM" to "垃圾广告 / 恶意刷屏",
-    "ABUSE" to "辱骂引战 / 人身攻击",
-    "PORN" to "低俗色情 / 不良信息",
-    "ILLEGAL" to "违法违规 / 虚假造谣",
-    "PRIVACY" to "泄露隐私 / 侵犯人权",
-    "OTHER" to "其他违规行为"
+    "spam" to "垃圾广告 / 恶意刷屏",
+    "attack" to "辱骂引战 / 人身攻击",
+    "illegal" to "违法违规 / 不良信息",
+    "privacy" to "泄露隐私 / 侵犯人权",
+    "other" to "其他违规行为"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,6 +98,7 @@ fun ReportDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(22.dp)
                 ) {
                     Text(
@@ -171,8 +173,8 @@ fun ReportDialog(
 
             OutlinedTextField(
                 value = description,
-                onValueChange = { if (it.length <= 200) description = it },
-                placeholder = { Text("补充详细描述（选填，最多200字）", fontSize = 12.sp, color = extColors.textTertiary) },
+                onValueChange = { if (it.length <= 500) description = it },
+                placeholder = { Text("详细描述（必填，10 至 500 字）", fontSize = 12.sp, color = extColors.textTertiary) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(80.dp),
@@ -204,12 +206,12 @@ fun ReportDialog(
                         isSubmitting = true
                         scope.launch {
                             postRepository.createReport(
-                                targetType = targetType.uppercase(),
+                                targetType = targetType.lowercase(),
                                 targetId = targetId,
                                 reasonType = selectedReason,
-                                detail = description
+                                detail = description.trim()
                             ).collect { res ->
-                                isSubmitting = false
+                                isSubmitting = res is Resource.Loading
                                 when (res) {
                                     is Resource.Success -> {
                                         Toast.makeText(context, "举报已收到，管理员将尽快审核处理", Toast.LENGTH_SHORT).show()
@@ -224,7 +226,7 @@ fun ReportDialog(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    enabled = !isSubmitting
+                    enabled = !isSubmitting && description.trim().let { it.codePointCount(0, it.length) >= 10 }
                 )
             }
         }

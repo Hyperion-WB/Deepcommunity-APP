@@ -16,33 +16,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
+import okio.source
 import top.deepcommunity.app.core.common.Resource
-import top.deepcommunity.app.data.model.CreatePostRequest
 import top.deepcommunity.app.data.model.DraftItemDto
-import top.deepcommunity.app.data.model.SaveDraftRequest
 import top.deepcommunity.app.data.repository.PostRepository
-import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
-
-data class CreatePostUiState(
-    val title: String = "",
-    val content: String = "",
-    val imageUrls: List<String> = emptyList(),
-    val currentDraftId: String? = null,
-    val drafts: List<DraftItemDto> = emptyList(),
-    val showDraftsSheet: Boolean = false,
-    val isUploadingImage: Boolean = false,
-    val isSavingDraft: Boolean = false,
-    val isSubmitting: Boolean = false,
-    val errorMessage: String? = null,
-    // 随帖投票配置
-    val attachPoll: Boolean = false,
-    val pollTitle: String = "",
-    val pollOptions: List<String> = listOf("", ""),
-    val pollIsMultiple: Boolean = false,
-    val pollMaxChoices: Int = 2
-)
 
 sealed interface CreatePostEvent {
     data object PostSuccess : CreatePostEvent
@@ -60,6 +42,34 @@ class CreatePostViewModel @Inject constructor(
 
     private val _eventFlow = MutableSharedFlow<CreatePostEvent>()
     val eventFlow: SharedFlow<CreatePostEvent> = _eventFlow.asSharedFlow()
+
+    init { loadCategories() }
+
+    fun loadCategories() {
+        if (_uiState.value.loadingCategories) return
+        viewModelScope.launch {
+            postRepository.getCategories().collect { result ->
+                _uiState.update { state ->
+                    when (result) {
+                        is Resource.Loading -> state.copy(loadingCategories = true, categoryError = null)
+                        is Resource.Error -> state.copy(loadingCategories = false, categoryError = result.message)
+                        is Resource.Success -> {
+                            val categories = result.data.filterNot { it.slug == "share" || it.name == "好文分享" }
+                            val general = categories.firstOrNull { it.slug == "general" || it.name == "综合交流" }
+                            state.copy(categories = categories, loadingCategories = false,
+                                categoryId = state.categoryId ?: general?.id?.takeIf { state.currentDraftId == null })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun setCategory(id: Int) { _uiState.update { it.copy(categoryId = id) } }
+    fun setTags(text: String) { _uiState.update { it.copy(tagsText = text) } }
+    fun setDeclaration(value: String) { _uiState.update { it.copy(declaration = value) } }
+    fun setMaxChoices(value: Int) { _uiState.update { it.copy(pollMaxChoices = value) } }
+    fun setDuration(days: Int) { _uiState.update { it.copy(pollDays = days) } }
 
     fun onTitleChange(text: String) {
         _uiState.update { it.copy(title = text) }
@@ -103,7 +113,7 @@ class CreatePostViewModel @Inject constructor(
     }
 
     fun togglePollIsMultiple(isMultiple: Boolean) {
-        _uiState.update { it.copy(pollIsMultiple = isMultiple) }
+        _uiState.update { it.copy(pollIsMultiple = isMultiple, pollMaxChoices = it.pollMaxChoices.coerceAtLeast(2)) }
     }
 
     fun toggleDraftsSheet(show: Boolean) {
@@ -112,39 +122,39 @@ class CreatePostViewModel @Inject constructor(
     }
 
     fun loadDrafts() {
+        if (_uiState.value.loadingDrafts) return
         viewModelScope.launch {
             postRepository.getDrafts().collect { result ->
-                if (result is Resource.Success) {
-                    _uiState.update { it.copy(drafts = result.data) }
+                _uiState.update {
+                    when (result) {
+                        is Resource.Loading -> it.copy(loadingDrafts = true, draftError = null)
+                        is Resource.Error -> it.copy(loadingDrafts = false, draftError = result.message)
+                        is Resource.Success -> it.copy(loadingDrafts = false, drafts = result.data)
+                    }
                 }
             }
         }
     }
 
+    private fun toast(text: String) {
+        viewModelScope.launch { _eventFlow.emit(CreatePostEvent.ShowToast(text)) }
+    }
+
     fun saveAsDraft() {
         val state = _uiState.value
-        if (state.title.isBlank() && state.content.isBlank()) {
-            viewModelScope.launch { _eventFlow.emit(CreatePostEvent.ShowToast("内容为空，无需存为草稿")) }
-            return
-        }
-
+        if (state.busy) return
+        state.validationError(publish = false)?.let { return toast(it) }
         viewModelScope.launch {
-            val req = SaveDraftRequest(
-                draftId = state.currentDraftId,
-                title = state.title,
-                contentMd = state.content,
-                imageUrls = state.imageUrls
-            )
-            postRepository.saveDraft(req).collect { result ->
+            postRepository.saveDraft(state.draftRequest()).collect { result ->
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isSavingDraft = true) }
                     is Resource.Success -> {
-                        _uiState.update { it.copy(currentDraftId = result.data.id, isSavingDraft = false) }
-                        _eventFlow.emit(CreatePostEvent.ShowToast("草稿保存成功"))
+                        _uiState.update { it.copy(currentDraftId = result.data.draftId, isSavingDraft = false) }
+                        toast("草稿已保存到云端")
                     }
                     is Resource.Error -> {
                         _uiState.update { it.copy(isSavingDraft = false) }
-                        _eventFlow.emit(CreatePostEvent.ShowToast(result.message))
+                        toast(result.message)
                     }
                 }
             }
@@ -152,14 +162,12 @@ class CreatePostViewModel @Inject constructor(
     }
 
     fun applyDraft(draft: DraftItemDto) {
-        _uiState.update {
-            it.copy(
-                currentDraftId = draft.id,
-                title = draft.title ?: "",
-                content = draft.contentMd ?: "",
-                showDraftsSheet = false
-            )
+        if (_uiState.value.busy) return
+        if (draft.book != null || draft.bookId != null || draft.postType != "post" || draft.categoryName == "好文分享") {
+            toggleDraftsSheet(false)
+            return toast("请在网页专用编辑器打开这份草稿，以保留作品信息")
         }
+        _uiState.update { it.restore(draft) }
     }
 
     fun removeImage(index: Int) {
@@ -171,91 +179,59 @@ class CreatePostViewModel @Inject constructor(
     }
 
     fun uploadSelectedImage(uri: Uri) {
+        if (_uiState.value.busy || _uiState.value.imageUrls.size >= 10) return
+        _uiState.update { it.copy(isUploadingImage = true) }
         viewModelScope.launch {
             try {
-                val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
-                val bytes = inputStream?.readBytes() ?: return@launch
-                val requestBody = bytes.toRequestBody("image/*".toMediaTypeOrNull())
-                val part = MultipartBody.Part.createFormData("file", "image_${System.currentTimeMillis()}.jpg", requestBody)
+                val part = withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val mime = resolver.getType(uri) ?: "image/jpeg"
+                    val suffix = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
+                    val body = object : RequestBody() {
+                        override fun contentType() = mime.toMediaTypeOrNull()
 
-                postRepository.uploadImage(part).collect { result ->
-                    when (result) {
-                        is Resource.Loading -> _uiState.update { it.copy(isUploadingImage = true) }
-                        is Resource.Success -> {
-                            val currentList = _uiState.value.imageUrls.toMutableList()
-                            currentList.add(result.data)
-                            _uiState.update { it.copy(imageUrls = currentList, isUploadingImage = false) }
-                        }
-                        is Resource.Error -> {
-                            _uiState.update { it.copy(isUploadingImage = false) }
-                            _eventFlow.emit(CreatePostEvent.ShowToast(result.message))
+                        override fun writeTo(sink: BufferedSink) {
+                            val input = try {
+                                resolver.openInputStream(uri)
+                            } catch (e: SecurityException) {
+                                throw java.io.IOException("无法访问所选图片，请重新选择", e)
+                            } ?: throw java.io.IOException("无法读取图片")
+                            input.source().use { sink.writeAll(it) }
                         }
                     }
+                    MultipartBody.Part.createFormData("file", "photo.$suffix", body)
                 }
-            } catch (e: Exception) {
-                _eventFlow.emit(CreatePostEvent.ShowToast("读取图片失败"))
+                postRepository.uploadImage(part).collect { result ->
+                    when (result) {
+                        is Resource.Loading -> Unit
+                        is Resource.Success -> _uiState.update { it.copy(imageUrls = it.imageUrls + result.data) }
+                        is Resource.Error -> toast(result.message)
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                toast("读取图片失败")
+            } catch (e: SecurityException) {
+                toast("无法访问所选图片，请重新选择")
+            } catch (e: IllegalArgumentException) {
+                toast("图片不可用，请重新选择")
+            } finally {
+                _uiState.update { it.copy(isUploadingImage = false) }
             }
         }
     }
 
     fun submitPost() {
         val state = _uiState.value
-        if (state.title.isBlank()) {
-            viewModelScope.launch { _eventFlow.emit(CreatePostEvent.ShowToast("请输入标题")) }
-            return
-        }
-        if (state.content.isBlank()) {
-            viewModelScope.launch { _eventFlow.emit(CreatePostEvent.ShowToast("请输入动态正文")) }
-            return
-        }
-
-        // 校验投票项
-        val validPollOptions = state.pollOptions.map { it.trim() }.filter { it.isNotBlank() }
-        if (state.attachPoll && validPollOptions.size < 2) {
-            viewModelScope.launch { _eventFlow.emit(CreatePostEvent.ShowToast("随帖投票请至少填写两个有效选项")) }
-            return
-        }
-
+        if (state.busy) return
+        state.validationError(publish = true)?.let { return toast(it) }
         viewModelScope.launch {
-            val request = CreatePostRequest(
-                title = state.title.trim(),
-                contentMd = state.content.trim(),
-                imageUrls = state.imageUrls
-            )
-            postRepository.createPost(request).collect { result ->
+            postRepository.createPost(state.publishRequest(), state.currentDraftId).collect { result ->
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isSubmitting = true) }
-                    is Resource.Success -> {
-                        val createdPost = result.data
-                        if (state.attachPoll) {
-                            val pollTitle = state.pollTitle.ifBlank { state.title.trim() }
-                            postRepository.createPoll(
-                                postId = createdPost.id,
-                                title = pollTitle,
-                                options = validPollOptions,
-                                isMultiple = state.pollIsMultiple,
-                                maxChoices = if (state.pollIsMultiple) state.pollMaxChoices else 1
-                            ).collect { pollResult ->
-                                _uiState.update { it.copy(isSubmitting = false) }
-                                when (pollResult) {
-                                    is Resource.Success -> {
-                                        _eventFlow.emit(CreatePostEvent.PostSuccess)
-                                    }
-                                    is Resource.Error -> {
-                                        _eventFlow.emit(CreatePostEvent.ShowToast("帖子已发布，但附加投票创建失败: ${pollResult.message}"))
-                                        _eventFlow.emit(CreatePostEvent.PostSuccess)
-                                    }
-                                    else -> {}
-                                }
-                            }
-                        } else {
-                            _uiState.update { it.copy(isSubmitting = false) }
-                            _eventFlow.emit(CreatePostEvent.PostSuccess)
-                        }
-                    }
+                    is Resource.Success -> _eventFlow.emit(CreatePostEvent.PostSuccess)
                     is Resource.Error -> {
                         _uiState.update { it.copy(isSubmitting = false) }
-                        _eventFlow.emit(CreatePostEvent.ShowToast(result.message))
+                        toast(result.message)
                     }
                 }
             }

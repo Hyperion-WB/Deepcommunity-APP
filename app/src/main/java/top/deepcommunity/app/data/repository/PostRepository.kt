@@ -29,9 +29,13 @@ import top.deepcommunity.app.data.model.ReactionBatchDto
 import top.deepcommunity.app.data.model.ReactionSummaryDto
 import top.deepcommunity.app.data.model.ReactionToggleRequest
 import top.deepcommunity.app.data.model.SaveDraftRequest
+import top.deepcommunity.app.data.model.DraftSaved
+import top.deepcommunity.app.data.model.VoteReceipt
 import top.deepcommunity.app.data.model.SystemAnnouncementDto
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class ResultPage<T>(val items: List<T>, val total: Int?, val hasMore: Boolean)
 
 @Singleton
 class PostRepository @Inject constructor(
@@ -51,6 +55,39 @@ class PostRepository @Inject constructor(
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun <T> page(
+        page: Int,
+        size: Int,
+        totalHeader: String,
+        moreHeader: String,
+        fetch: suspend () -> retrofit2.Response<List<T>>
+    ): Flow<Resource<ResultPage<T>>> = flow {
+        emit(Resource.Loading)
+        val result = try {
+            val response = fetch()
+            val items = response.body()
+            if (response.isSuccessful && items != null) {
+                val total = response.headers()[totalHeader]?.toIntOrNull()
+                val more = when (response.headers()[moreHeader]) {
+                    "1" -> true
+                    "0" -> false
+                    else -> if (total != null) page * size < total else items.size >= size
+                }
+                Resource.Success(ResultPage(items, total, more))
+            } else Resource.Error(parseError(response.errorBody()?.string()))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Resource.Error(e.localizedMessage ?: "加载失败")
+        }
+        emit(result)
+    }.flowOn(Dispatchers.IO)
+
+    fun discover(page: Int, categoryId: Int?, query: String?, sort: String, range: String?) =
+        page(page, 20, "X-Total-Count", "X-Has-More") {
+            postApi.getPosts(page, 20, sort, categoryId, query, range)
+        }
 
     fun getPosts(
         page: Int = 1,
@@ -118,10 +155,11 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun createPost(request: CreatePostRequest): Flow<Resource<PostItemDto>> = flow {
+    fun createPost(request: CreatePostRequest, draftId: String? = null): Flow<Resource<PostItemDto>> = flow {
         emit(Resource.Loading)
         try {
-            val response = postApi.createPost(request)
+            val response = if (draftId == null) postApi.createPost(request)
+                           else postApi.publishDraft(draftId, request)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
             } else {
@@ -188,18 +226,12 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun votePoll(postId: String, pollId: String, optionIds: List<Int>): Flow<Resource<PollDetailDto>> = flow {
+    fun votePoll(pollId: String, optionIds: List<Int>): Flow<Resource<VoteReceipt>> = flow {
         emit(Resource.Loading)
         try {
             val response = postApi.votePoll(pollId, PollVoteRequest(optionIds))
-            if (response.isSuccessful) {
-                // 投票成功后立即拉取最新的投票统计数据
-                val detailRes = postApi.getPostPoll(postId)
-                if (detailRes.isSuccessful && detailRes.body() != null) {
-                    emit(Resource.Success(detailRes.body()!!))
-                } else {
-                    emit(Resource.Error("投票成功，但刷新统计失败"))
-                }
+            if (response.isSuccessful && response.body() != null) {
+                emit(Resource.Success(response.body()!!))
             } else {
                 emit(Resource.Error(parseError(response.errorBody()?.string())))
             }
@@ -223,7 +255,7 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun saveDraft(request: SaveDraftRequest): Flow<Resource<DraftItemDto>> = flow {
+    fun saveDraft(request: SaveDraftRequest): Flow<Resource<DraftSaved>> = flow {
         emit(Resource.Loading)
         try {
             val response = postApi.saveDraft(request)
@@ -263,17 +295,22 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun getComments(postId: String, page: Int = 1, size: Int = 20): Flow<Resource<List<CommentDto>>> = flow {
+    fun getComments(postId: String, page: Int = 1, size: Int = 20) =
+        page(page, size, "X-Comments-Total", "X-Comments-Has-More") {
+            postApi.getComments(postId, page, size)
+        }
+
+    fun getReplies(id: String): Flow<Resource<List<CommentDto>>> = flow {
         emit(Resource.Loading)
         try {
-            val response = postApi.getComments(postId, page, size)
+            val response = postApi.getReplies(id)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
-            } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string())))
-            }
+            } else emit(Resource.Error(parseError(response.errorBody()?.string())))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "加载评论失败"))
+            emit(Resource.Error(e.localizedMessage ?: "加载回复失败"))
         }
     }.flowOn(Dispatchers.IO)
 

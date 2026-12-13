@@ -1,6 +1,10 @@
 package top.deepcommunity.app.ui.post
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -104,6 +108,32 @@ fun CreatePostScreen(
     val sheetState = rememberModalBottomSheetState()
     var editorTab by remember { mutableIntStateOf(0) } // 0: 源码编辑, 1: 实时预览
 
+    var replacement by remember { mutableStateOf<DraftItemDto?>(null) }
+    var confirmExit by remember { mutableStateOf(false) }
+    fun requestExit() {
+        if (uiState.busy) return
+        if (uiState.hasContent) confirmExit = true else onBackClick()
+    }
+    BackHandler(enabled = !uiState.showDraftsSheet) { requestExit() }
+    if (confirmExit || replacement != null) {
+        val draft = replacement
+        AlertDialog(
+            onDismissRequest = { confirmExit = false; replacement = null },
+            title = { Text(if (draft == null) "离开编辑器？" else "打开另一份草稿？") },
+            text = { Text("未保存的修改会丢失。可先取消，再点顶部保存按钮同步到云端。") },
+            dismissButton = {
+                TextButton(onClick = { confirmExit = false; replacement = null }) { Text("取消") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmExit = false
+                    replacement = null
+                    if (draft == null) onBackClick() else viewModel.applyDraft(draft)
+                }) { Text(if (draft == null) "离开" else "打开") }
+            }
+        )
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri ->
@@ -135,7 +165,7 @@ fun CreatePostScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = { requestExit() }, enabled = !uiState.busy) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "返回",
@@ -151,7 +181,7 @@ fun CreatePostScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 存草稿按钮
-                    IconButton(onClick = viewModel::saveAsDraft, enabled = !uiState.isSavingDraft) {
+                    IconButton(onClick = viewModel::saveAsDraft, enabled = !uiState.busy) {
                         if (uiState.isSavingDraft) {
                             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         } else {
@@ -164,7 +194,7 @@ fun CreatePostScreen(
                     }
 
                     // 草稿箱按钮
-                    IconButton(onClick = { viewModel.toggleDraftsSheet(true) }) {
+                    IconButton(onClick = { viewModel.toggleDraftsSheet(true) }, enabled = !uiState.busy) {
                         Icon(
                             imageVector = Icons.Outlined.Drafts,
                             contentDescription = "草稿箱",
@@ -199,6 +229,25 @@ fun CreatePostScreen(
             )
 
             Spacer(modifier = Modifier.height(14.dp))
+
+            if (uiState.loadingCategories) {
+                Text("正在读取分区…", style = MaterialTheme.typography.bodySmall)
+            } else if (uiState.categoryError != null) {
+                TextButton(onClick = viewModel::loadCategories) { Text("分区加载失败，点此重试") }
+            } else {
+                ChoiceRow("发布分区", uiState.categories.map { it.id to it.name }, uiState.categoryId, viewModel::setCategory)
+            }
+            ChoiceRow("内容声明", listOf("" to "无声明", "original" to "原创", "repost" to "转载",
+                "ai_assisted" to "AI 辅助"), uiState.declaration, viewModel::setDeclaration)
+            OutlinedTextField(
+                value = uiState.tagsText,
+                onValueChange = viewModel::setTags,
+                label = { Text("标签（选填，用逗号分隔）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+            Spacer(Modifier.height(14.dp))
 
             // 模式切换胶囊 [ ✍️ 源码编辑 ] [ 👁️ 实时预览 ]
             Row(
@@ -331,7 +380,7 @@ fun CreatePostScreen(
 
             // 图片相册展示
             Text(
-                text = "相册附图 (${uiState.imageUrls.size}/9)",
+                text = "相册附图 (${uiState.imageUrls.size}/10)",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onBackground
@@ -381,7 +430,7 @@ fun CreatePostScreen(
                     }
                 }
 
-                if (uiState.imageUrls.size < 9) {
+                if (uiState.imageUrls.size < 10) {
                     item {
                         Box(
                             modifier = Modifier
@@ -389,7 +438,7 @@ fun CreatePostScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(8.dp))
                                 .background(DeepTheme.extended.surfaceElevated)
-                                .clickable(enabled = !uiState.isUploadingImage) {
+                                .clickable(enabled = !uiState.busy) {
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
@@ -561,6 +610,12 @@ fun CreatePostScreen(
                             )
                         )
                     }
+                    if (uiState.pollIsMultiple) {
+                        ChoiceRow("最多选择", (2..uiState.pollOptions.size).map { it to "$it 项" },
+                            uiState.pollMaxChoices.coerceIn(2, uiState.pollOptions.size), viewModel::setMaxChoices)
+                    }
+                    ChoiceRow("有效期", (listOf(1, 3, 7, 14, 30) + uiState.pollDays).distinct().sorted().map { it to "$it 天" },
+                        uiState.pollDays, viewModel::setDuration)
                 }
             }
 
@@ -569,6 +624,7 @@ fun CreatePostScreen(
             DeepButton(
                 text = "立即发布",
                 isLoading = uiState.isSubmitting,
+                enabled = !uiState.busy,
                 onClick = viewModel::submitPost
             )
         }
@@ -594,7 +650,11 @@ fun CreatePostScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    if (uiState.drafts.isEmpty()) {
+                    if (uiState.loadingDrafts) {
+                        CircularProgressIndicator(modifier = Modifier.padding(20.dp))
+                    } else if (uiState.draftError != null) {
+                        TextButton(onClick = viewModel::loadDrafts) { Text("草稿加载失败，点此重试") }
+                    } else if (uiState.drafts.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -611,12 +671,26 @@ fun CreatePostScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(uiState.drafts, key = { it.id }) { draft ->
-                                DraftCard(draft = draft, onClick = { viewModel.applyDraft(draft) })
+                                DraftCard(draft = draft, onClick = {
+                                    if (uiState.hasContent) replacement = draft else viewModel.applyDraft(draft)
+                                })
                             }
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoiceRow(label: String, options: List<Pair<T, String>>, selected: T?, choose: (T) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = DeepTheme.extended.textSecondary)
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, name) ->
+                FilterChip(selected = selected == value, onClick = { choose(value) }, label = { Text(name) })
             }
         }
     }

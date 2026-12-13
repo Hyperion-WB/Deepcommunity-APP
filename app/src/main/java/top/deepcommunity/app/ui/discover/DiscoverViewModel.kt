@@ -24,6 +24,12 @@ data class DiscoverUiState(
     val selectedCategory: CategoryDto? = null,
     val posts: List<PostItemDto> = emptyList(),
     val isPostsLoading: Boolean = false,
+    val page: Int = 0,
+    val total: Int? = null,
+    val hasMore: Boolean = false,
+    val sort: String = "latest",
+    val range: String? = null,
+    val categoriesError: String? = null,
     val errorMessage: String? = null
 )
 
@@ -46,66 +52,69 @@ class DiscoverViewModel @Inject constructor(
         viewModelScope.launch {
             postRepository.getCategories().collect { result ->
                 when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isLoading = true) }
+                    is Resource.Loading -> _uiState.update { it.copy(isLoading = true, categoriesError = null) }
                     is Resource.Success -> _uiState.update { it.copy(categories = result.data, isLoading = false) }
-                    is Resource.Error -> _uiState.update { it.copy(isLoading = false, errorMessage = result.message) }
+                    is Resource.Error -> _uiState.update { it.copy(isLoading = false, categoriesError = result.message) }
                 }
             }
         }
     }
 
     fun onSearchQueryChange(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
-        searchJob?.cancel()
-        val trimmed = query.trim()
-        if (trimmed.isEmpty() && _uiState.value.selectedCategory == null) {
-            _uiState.update { it.copy(posts = emptyList(), isPostsLoading = false) }
-            return
-        }
-        searchJob = viewModelScope.launch {
-            delay(320)
-            fetchFilteredPosts()
-        }
-    }
-
-    fun selectCategory(category: CategoryDto?) {
-        _uiState.update { it.copy(selectedCategory = category) }
-        if (category == null && _uiState.value.searchQuery.isBlank()) {
-            _uiState.update { it.copy(posts = emptyList(), isPostsLoading = false) }
-        } else {
-            viewModelScope.launch {
-                fetchFilteredPosts()
-            }
-        }
-    }
-
-    fun clearFilter() {
-        searchJob?.cancel()
-        _uiState.update {
-            it.copy(
-                searchQuery = "",
-                selectedCategory = null,
-                posts = emptyList(),
-                isPostsLoading = false
-            )
-        }
-    }
-
-    private suspend fun fetchFilteredPosts() {
         val state = _uiState.value
-        val q = state.searchQuery.trim().ifBlank { null }
-        val catId = state.selectedCategory?.id
-        postRepository.getPosts(
-            page = 1,
-            size = 20,
-            sortBy = "latest",
-            categoryId = catId,
-            query = q
-        ).collect { result ->
-            when (result) {
-                is Resource.Loading -> _uiState.update { it.copy(isPostsLoading = true, errorMessage = null) }
-                is Resource.Success -> _uiState.update { it.copy(posts = result.data, isPostsLoading = false) }
-                is Resource.Error -> _uiState.update { it.copy(isPostsLoading = false, errorMessage = result.message) }
+        val sort = if (query.isBlank() && state.sort == "relevance") "latest" else state.sort
+        start(state.copy(searchQuery = query, sort = sort), debounce = true)
+    }
+
+    fun selectCategory(category: CategoryDto?) = start(_uiState.value.copy(selectedCategory = category))
+
+    fun sortBy(value: String) = start(_uiState.value.copy(sort = value))
+
+    fun timeRange(value: String?) = start(_uiState.value.copy(range = value))
+
+    fun clearFilter() = start(_uiState.value.copy(
+        selectedCategory = null, searchQuery = "", sort = "latest", range = null
+    ))
+
+    private fun start(state: DiscoverUiState, debounce: Boolean = false) {
+        searchJob?.cancel()
+        val active = state.searchQuery.isNotBlank() || state.selectedCategory != null
+        _uiState.value = state.copy(
+            posts = emptyList(), page = 0, total = null, hasMore = false,
+            isPostsLoading = active, errorMessage = null
+        )
+        if (active) fetch(debounce)
+    }
+
+    fun loadMore() {
+        val state = _uiState.value
+        if (state.isPostsLoading || (!state.hasMore && state.errorMessage == null)) return
+        fetch(false)
+    }
+
+    private fun fetch(debounce: Boolean) {
+        val state = _uiState.value
+        val next = state.page + 1
+        _uiState.update { it.copy(isPostsLoading = true, errorMessage = null) }
+        searchJob = viewModelScope.launch {
+            if (debounce) delay(320)
+            postRepository.discover(
+                next, state.selectedCategory?.id, state.searchQuery.trim().ifBlank { null },
+                state.sort, state.range
+            ).collect { result ->
+                when (result) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> _uiState.update {
+                        it.copy(
+                            posts = (it.posts + result.data.items).distinctBy { row -> row.id },
+                            page = next, total = result.data.total, hasMore = result.data.hasMore,
+                            isPostsLoading = false
+                        )
+                    }
+                    is Resource.Error -> _uiState.update {
+                        it.copy(isPostsLoading = false, errorMessage = result.message)
+                    }
+                }
             }
         }
     }

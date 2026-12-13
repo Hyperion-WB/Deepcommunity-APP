@@ -660,7 +660,7 @@ fun PostDetailScreen(
                             Spacer(modifier = Modifier.height(24.dp))
 
                             Text(
-                                text = "评论 (${uiState.comments.size})",
+                                text = "评论 (${uiState.commentTotal ?: uiState.comments.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -672,6 +672,8 @@ fun PostDetailScreen(
                         CommentItem(
                             comment = comment,
                             reactions = uiState.commentReactions[comment.id],
+                            loadingReplies = comment.id in uiState.loadingReplies,
+                            onExpand = { viewModel.expandReplies(comment.id) },
                             onReplyClick = { commentId, authorName ->
                                 viewModel.setReplyTo(commentId, authorName)
                             },
@@ -691,6 +693,22 @@ fun PostDetailScreen(
                             onFeatureClick = { cId -> viewModel.featureComment(cId) },
                             onReportClick = { cId, cText -> reportCommentTarget = cId to cText }
                         )
+                    }
+                    item {
+                        val retry = uiState.commentsError != null
+                        if (uiState.loadingComments || retry || uiState.hasMoreComments) {
+                            androidx.compose.material3.TextButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !uiState.loadingComments,
+                                onClick = { viewModel.loadComments(append = uiState.commentPage > 0 && uiState.hasMoreComments) }
+                            ) {
+                                Text(when {
+                                    uiState.loadingComments -> "正在加载评论…"
+                                    retry -> "评论加载失败，点此重试"
+                                    else -> "加载更多评论"
+                                })
+                            }
+                        }
                     }
                 }
             }
@@ -753,6 +771,8 @@ fun PostDetailScreen(
 @Composable
 private fun CommentItem(
     comment: CommentDto,
+    loadingReplies: Boolean,
+    onExpand: () -> Unit,
     reactions: ReactionSummaryDto? = null,
     onReplyClick: (String, String) -> Unit,
     onCommentLikeClick: (String) -> Unit,
@@ -1070,7 +1090,7 @@ private fun CommentItem(
         }
 
         // 二级楼中楼树状回复列表
-        if (comment.replies.isNotEmpty()) {
+        if (comment.replies.isNotEmpty() || comment.replyTotal > 0) {
             Spacer(modifier = Modifier.height(8.dp))
             val visibleReplies = if (isRepliesExpanded) comment.replies else comment.replies.take(2)
 
@@ -1093,14 +1113,25 @@ private fun CommentItem(
                     )
                 }
 
-                if (comment.replies.size > 2) {
+                val needsFetch = comment.replyTotal > comment.replies.size
+                if (needsFetch || comment.replies.size > 2) {
                     Text(
-                        text = if (isRepliesExpanded) "收起回复 ▴" else "展开其余 ${comment.replies.size - 2} 条回复 ▾",
+                        text = when {
+                            loadingReplies -> "正在加载回复…"
+                            needsFetch -> "展开全部 ${comment.replyTotal} 条回复 ▾"
+                            isRepliesExpanded -> "收起回复 ▴"
+                            else -> "展开全部 ${comment.replies.size} 条回复 ▾"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .clickable { isRepliesExpanded = !isRepliesExpanded }
+                            .clickable(enabled = !loadingReplies) {
+                                if (needsFetch) {
+                                    isRepliesExpanded = true
+                                    onExpand()
+                                } else isRepliesExpanded = !isRepliesExpanded
+                            }
                             .padding(vertical = 4.dp)
                     )
                 }
@@ -1269,7 +1300,7 @@ private fun PollCard(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = if (poll.isMultiple) "最多可选 ${poll.maxChoices} 项" else "单选",
+                text = if (poll.pending) "尚未开放" else if (poll.isMultiple) "最多可选 ${poll.maxChoices} 项" else "单选",
                 fontSize = 11.sp,
                 color = DeepTheme.extended.textTertiary
             )
@@ -1300,7 +1331,7 @@ private fun PollCard(
                         if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                         else MaterialTheme.colorScheme.surface
                     )
-                    .clickable(enabled = !poll.hasVoted && !poll.isExpired) {
+                    .clickable(enabled = !poll.pending && !poll.hasVoted && !poll.isExpired) {
                         onOptionClick(option.id)
                     }
                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -1344,7 +1375,7 @@ private fun PollCard(
         }
 
         // 提交投票按钮
-        if (!poll.hasVoted && !poll.isExpired && selectedOptionIds.isNotEmpty()) {
+        if (!poll.pending && !poll.hasVoted && !poll.isExpired && selectedOptionIds.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
             Box(
                 modifier = Modifier

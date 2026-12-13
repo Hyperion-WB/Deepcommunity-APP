@@ -34,6 +34,12 @@ import javax.inject.Inject
 data class PostDetailUiState(
     val post: PostItemDto? = null,
     val comments: List<CommentDto> = emptyList(),
+    val commentTotal: Int? = null,
+    val commentPage: Int = 0,
+    val hasMoreComments: Boolean = false,
+    val loadingComments: Boolean = false,
+    val loadingReplies: Set<String> = emptySet(),
+    val commentsError: String? = null,
     val poll: PollDetailDto? = null,
     val selectedOptionIds: Set<Int> = emptySet(),
     val isVoting: Boolean = false,
@@ -102,7 +108,7 @@ class PostDetailViewModel @Inject constructor(
         viewModelScope.launch {
             postRepository.getReactionBatch(targetType = "comment", targetIds = commentIds).collect { res ->
                 if (res is Resource.Success) {
-                    _uiState.update { it.copy(commentReactions = res.data.items) }
+                    _uiState.update { it.copy(commentReactions = it.commentReactions + res.data.items) }
                 }
             }
         }
@@ -142,11 +148,15 @@ class PostDetailViewModel @Inject constructor(
 
     fun toggleOptionSelect(optionId: Int) {
         val currentPoll = _uiState.value.poll ?: return
-        if (currentPoll.hasVoted || currentPoll.isExpired) return
+        if (currentPoll.hasVoted || currentPoll.isExpired || currentPoll.pending || _uiState.value.isVoting) return
 
         val currentSet = _uiState.value.selectedOptionIds
         val newSet = if (currentPoll.isMultiple) {
-            if (currentSet.contains(optionId)) currentSet - optionId else currentSet + optionId
+            when {
+                optionId in currentSet -> currentSet - optionId
+                currentSet.size >= currentPoll.maxChoices -> return
+                else -> currentSet + optionId
+            }
         } else {
             setOf(optionId)
         }
@@ -156,15 +166,15 @@ class PostDetailViewModel @Inject constructor(
     fun submitVote() {
         val poll = _uiState.value.poll ?: return
         val selected = _uiState.value.selectedOptionIds.toList()
-        if (selected.isEmpty()) return
+        if (selected.isEmpty() || poll.hasVoted || poll.isExpired || poll.pending || _uiState.value.isVoting) return
 
         viewModelScope.launch {
-            postRepository.votePoll(postId, poll.id, selected).collect { result ->
+            postRepository.votePoll(poll.id, selected).collect { result ->
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isVoting = true) }
                     is Resource.Success -> {
-                        _uiState.update { it.copy(poll = result.data, isVoting = false, selectedOptionIds = emptySet()) }
-                        _eventFlow.emit(PostDetailEvent.ShowToast("投票成功"))
+                        _uiState.update { it.copy(poll = result.data.poll, isVoting = false, selectedOptionIds = emptySet()) }
+                        _eventFlow.emit(PostDetailEvent.ShowToast(result.data.message))
                     }
                     is Resource.Error -> {
                         _uiState.update { it.copy(isVoting = false) }
@@ -175,12 +185,51 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
-    fun loadComments() {
+    private var commentJob: kotlinx.coroutines.Job? = null
+
+    fun loadComments(append: Boolean = false) {
+        if (append && _uiState.value.loadingComments) return
+        commentJob?.cancel()
+        val page = if (append) _uiState.value.commentPage + 1 else 1
+        commentJob = viewModelScope.launch {
+            postRepository.getComments(postId, page).collect { result ->
+                when (result) {
+                    is Resource.Loading -> _uiState.update { it.copy(loadingComments = true, commentsError = null) }
+                    is Resource.Error -> _uiState.update { it.copy(loadingComments = false, commentsError = result.message) }
+                    is Resource.Success -> {
+                        val rows = result.data.items
+                        _uiState.update { state ->
+                            state.copy(
+                                comments = if (append) (state.comments + rows).distinctBy { it.id } else rows,
+                                commentPage = page, commentTotal = result.data.total,
+                                hasMoreComments = result.data.hasMore, loadingComments = false
+                            )
+                        }
+                        loadCommentsReactions(rows.map { it.id })
+                    }
+                }
+            }
+        }
+    }
+
+    fun expandReplies(id: String) {
+        if (id in _uiState.value.loadingReplies) return
         viewModelScope.launch {
-            postRepository.getComments(postId).collect { result ->
-                if (result is Resource.Success) {
-                    _uiState.update { it.copy(comments = result.data) }
-                    loadCommentsReactions(result.data.map { it.id })
+            postRepository.getReplies(id).collect { result ->
+                when (result) {
+                    is Resource.Loading -> _uiState.update { it.copy(loadingReplies = it.loadingReplies + id) }
+                    is Resource.Error -> {
+                        _uiState.update { it.copy(loadingReplies = it.loadingReplies - id) }
+                        _eventFlow.emit(PostDetailEvent.ShowToast(result.message))
+                    }
+                    is Resource.Success -> _uiState.update { state ->
+                        state.copy(
+                            loadingReplies = state.loadingReplies - id,
+                            comments = state.comments.map {
+                                if (it.id == id) it.copy(replies = result.data, replyTotal = result.data.size) else it
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -434,7 +483,12 @@ class PostDetailViewModel @Inject constructor(
         val content = _uiState.value.commentInput.trim()
         val attachedImg = _uiState.value.attachedImageUrl
         val imgKind = _uiState.value.attachedImageKind
+        if (_uiState.value.isSendingComment || _uiState.value.isUploadingCommentImage) return
         if (content.isBlank() && attachedImg == null) return
+        if (content.codePointCount(0, content.length) > 2000) {
+            viewModelScope.launch { _eventFlow.emit(PostDetailEvent.ShowToast("评论最多 2000 字")) }
+            return
+        }
 
         val parentId = _uiState.value.replyingToCommentId
         val effectiveContent = content.ifBlank { if (imgKind == "photo") "[图片]" else "[表情]" }
@@ -445,7 +499,7 @@ class PostDetailViewModel @Inject constructor(
                 content = effectiveContent,
                 parentId = parentId,
                 imageUrl = attachedImg,
-                imageKind = imgKind ?: "sticker"
+                imageKind = imgKind
             ).collect { result ->
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isSendingComment = true) }
