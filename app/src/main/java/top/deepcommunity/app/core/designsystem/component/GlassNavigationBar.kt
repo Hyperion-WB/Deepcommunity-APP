@@ -92,11 +92,11 @@ internal fun GlassFloatingNavigationBar(
         // A clear perimeter lets the lens bend the scene. Keep a denser
         // band behind the symbols and labels, even over a black or white photo.
         val centre = if (!live) 1f else if (dark) 0.65f else 0.56f
-        val edge = if (!live) 1f else if (dark) 0.17f else 0.11f
+        val edge = if (!live) 1f else if (dark) 0.12f else 0.075f
         Brush.verticalGradient(
             0f to tint.copy(alpha = edge),
-            0.19f to tint.copy(alpha = centre),
-            0.62f to tint.copy(alpha = if (live) centre - 0.04f else centre),
+            0.21f to tint.copy(alpha = if (live) centre - 0.05f else centre),
+            0.62f to tint.copy(alpha = if (live) centre - 0.06f else centre),
             0.80f to tint.copy(alpha = centre),
             1f to tint.copy(alpha = edge)
         )
@@ -130,18 +130,18 @@ internal fun GlassFloatingNavigationBar(
         ) {
             DockAction(Modifier.weight(1f), "首页", Icons.Outlined.Home, Icons.Filled.Home,
                 currentTab == MainTab.HOME, accent,
-                highlighted = highlighted == MainTab.HOME.ordinal) { onTabSelected(MainTab.HOME) }
+                highlighted = highlighted == MainTab.HOME.ordinal, lifting = scrub.held) { onTabSelected(MainTab.HOME) }
             DockAction(Modifier.weight(1f), "会话", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble,
                 currentTab == MainTab.CHAT, accent, unreadMessageCount,
-                highlighted = highlighted == MainTab.CHAT.ordinal) { onTabSelected(MainTab.CHAT) }
+                highlighted = highlighted == MainTab.CHAT.ordinal, lifting = scrub.held) { onTabSelected(MainTab.CHAT) }
             DockAction(Modifier.weight(1f), "发布", Icons.Filled.Add, Icons.Filled.Add,
                 false, accent, compose = true, onClick = onCreateClick)
             DockAction(Modifier.weight(1f), "通知", Icons.Outlined.Notifications, Icons.Filled.Notifications,
                 currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount,
-                highlighted = highlighted == MainTab.NOTIFICATION.ordinal) { onTabSelected(MainTab.NOTIFICATION) }
+                highlighted = highlighted == MainTab.NOTIFICATION.ordinal, lifting = scrub.held) { onTabSelected(MainTab.NOTIFICATION) }
             DockAction(Modifier.weight(1f), "我的", Icons.Outlined.Person, Icons.Filled.Person,
                 currentTab == MainTab.PROFILE, accent,
-                highlighted = highlighted == MainTab.PROFILE.ordinal) { onTabSelected(MainTab.PROFILE) }
+                highlighted = highlighted == MainTab.PROFILE.ordinal, lifting = scrub.held) { onTabSelected(MainTab.PROFILE) }
         }
     }
 }
@@ -157,6 +157,7 @@ private fun DockAction(
     count: Int = 0,
     compose: Boolean = false,
     highlighted: Boolean = selected,
+    lifting: Boolean = false,
     onClick: () -> Unit
 ) {
     val feedback = LocalHapticFeedback.current
@@ -164,11 +165,12 @@ private fun DockAction(
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = when {
-            pressed -> 0.88f
+            highlighted && lifting -> 1.18f
+            pressed && compose -> 1.16f
             highlighted -> 1.08f
             else -> 1f
         },
-        animationSpec = DeepMotion.press(pressed),
+        animationSpec = DeepMotion.press(pressed || (lifting && highlighted)),
         label = "dock-icon-scale"
     )
     val color by animateColorAsState(

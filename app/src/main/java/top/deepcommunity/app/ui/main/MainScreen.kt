@@ -6,6 +6,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import top.deepcommunity.app.core.designsystem.component.dockSource
 import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
@@ -70,15 +74,14 @@ fun MainScreen(
     val notificationViewModel: NotificationViewModel = hiltViewModel()
     val conversationViewModel: ConversationListViewModel = hiltViewModel()
     val tabState = rememberSaveableStateHolder()
-    // One short wash on the incoming page, no content zoom or second page.
+    // One incoming tree. Translate its drawing, never its list constraints
+    // or the dock. The monotone curve has no overshoot or zoom.
     val canvas = MaterialTheme.colorScheme.background
-    var entryWash by remember { mutableStateOf(0f) }
-    // Initialise before the first frame, rather than snapping an already
-    // visible page backwards in a launched effect.
-    val tabEntry = remember(currentTab) { Animatable(entryWash) }
+    var entryDirection by remember { mutableStateOf(0f) }
+    val tabEntry = remember(currentTab) { Animatable(entryDirection) }
     LaunchedEffect(tabEntry) {
         if (tabEntry.value != 0f) {
-            tabEntry.animateTo(0f, tween(170, easing = CubicBezierEasing(0.2f, 0.68f, 0.35f, 1f)))
+            tabEntry.animateTo(0f, tween(245, easing = CubicBezierEasing(0.23f, 0.65f, 0.27f, 1f)))
         }
     }
     val notificationCount by remember(notificationViewModel) {
@@ -138,9 +141,18 @@ fun MainScreen(
         ) {
             Box(
                 Modifier.fillMaxSize().nestedScroll(dock).dockSource(backdrop).drawWithContent {
-                    drawContent()
                     val fraction = tabEntry.value
-                    if (fraction > 0f) drawRect(canvas, alpha = 0.20f * fraction)
+                    if (fraction == 0f) {
+                        drawContent()
+                    } else {
+                        val direction = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
+                        val shift = direction * fraction * minOf(26.dp.toPx(), size.width * 0.075f)
+                        clipRect {
+                            drawRect(canvas)
+                            translate(left = shift) { this@drawWithContent.drawContent() }
+                            drawRect(canvas, alpha = 0.20f * kotlin.math.abs(fraction))
+                        }
+                    }
                 }
             ) {
                 tabState.SaveableStateProvider(currentTab.name) {
@@ -193,7 +205,7 @@ fun MainScreen(
                                 homeRefreshTrigger = System.currentTimeMillis()
                             }
                             if (tab != currentTab) {
-                                entryWash = 1f
+                                entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
                                 currentTab = tab
                             }
                         }

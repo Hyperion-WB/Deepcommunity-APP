@@ -83,7 +83,7 @@ fun DeepButton(
     // Tinted glass for primary actions; clear glass for secondary ones.
     // No backdrop node per button, even inside scrollable sheets.
     val fill = remember(base, contentColor, isPrimary) {
-        val body = base.copy(alpha = if (isPrimary) 0.94f else 0.74f)
+        val body = base.copy(alpha = if (isPrimary) 0.91f else 0.65f)
         Brush.verticalGradient(
             0f to lerp(base, contentColor, if (isPrimary) 0.24f else 0.05f),
             0.22f to body,
@@ -121,9 +121,9 @@ fun DeepButton(
             )
             // Keep semantics and the hit rectangle outside the moving face.
             .graphicsLayer {
-                scaleX = 1f - 0.028f * pressure
-                scaleY = 1f - 0.052f * pressure
-                translationY = 1.dp.toPx() * pressure
+                scaleX = 1f + 0.008f * pressure
+                scaleY = 1f + 0.05f * pressure
+                translationY = -0.8.dp.toPx() * pressure
             }
             .clip(shape)
             .background(fill)

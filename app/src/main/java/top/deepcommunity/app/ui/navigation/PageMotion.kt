@@ -10,15 +10,15 @@ import androidx.navigation.NavBackStackEntry
 
 // One clock for both planes, no crossfade, blur or translucent full-page layer.
 // Navigation Compose drives interruptions, system duration scale and back progress.
-private val pageCurve = CubicBezierEasing(0.24f, 0.76f, 0.24f, 1f)
+private val pageCurve = CubicBezierEasing(0.25f, 0.57f, 0.22f, 1f)
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.foreground(back: Boolean) =
     (if (back) initialState else targetState).destination.route
 
 private fun duration(route: String?, back: Boolean) = when (route) {
-    Screen.WebView.route -> 210
-    Screen.CreatePost.route -> if (back) 255 else 315
-    else -> if (back) 275 else 305
+    Screen.WebView.route -> 225
+    Screen.CreatePost.route -> if (back) 290 else 345
+    else -> if (back) 285 else 325
 }
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(

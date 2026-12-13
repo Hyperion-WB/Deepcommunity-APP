@@ -12,6 +12,22 @@ internal fun dockTrack(position: Float, width: Float, slots: Int, rtl: Boolean):
     return DockTrack((if (rtl) slots - centre else centre) - span * 0.5f, span)
 }
 
+/** Inflate inside the rail's existing padding, never shifting the hit targets.
+ * Coordinates are relative to the unpadded content, in the caller's units. */
+internal data class LensBounds(val x: Float, val y: Float, val width: Float, val height: Float)
+
+internal fun lensBounds(
+    position: Float, slots: Int, rtl: Boolean,
+    railWidth: Float, railHeight: Float, padding: Float, lift: Float
+): LensBounds {
+    val slot = railWidth / slots
+    val track = dockTrack(position, 1f, slots, rtl)
+    val travel = padding * lift.coerceIn(0f, 1f)
+    val dx = minOf(slot * 0.08f, travel * 0.83f)
+    val dy = minOf(railHeight * 0.1f, travel * 0.86f)
+    return LensBounds(track.start * slot - dx, -dy, slot + 2f * dx, railHeight + 2f * dy)
+}
+
 /** One physical finger location maps to a logical tab. Ignore the compose
  * button during scrubs: it remains a separate, explicitly tapped action. */
 internal fun scrubSlot(x: Float, width: Int, slots: Int, rtl: Boolean, excluded: Int): Int? {
@@ -31,12 +47,11 @@ internal class DockDrag(
     private val slop: Float,
     private val slots: Int,
     private val rtl: Boolean,
-    private val excluded: Int,
-    armed: Boolean = false
+    private val excluded: Int
 ) {
     enum class Phase { Tap, Drag, Canceled }
 
-    var phase = if (armed) Phase.Drag else Phase.Tap
+    var phase = Phase.Tap
         private set
     var position: Float? = null
         private set

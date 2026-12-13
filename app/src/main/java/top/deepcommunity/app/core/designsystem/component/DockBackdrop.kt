@@ -117,7 +117,7 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier
         val sy = target.height / h
         val left = (w - page.width) / 2f
         val top = h + bottomInset.roundToPx() - page.height
-        val blur = AndroidEffect.createBlurEffect(4.25.dp.toPx() * sx, 4.25.dp.toPx() * sy, Shader.TileMode.CLAMP)
+        val blur = AndroidEffect.createBlurEffect(4.dp.toPx() * sx, 4.dp.toPx() * sy, Shader.TileMode.CLAMP)
         val soft = blur.asComposeRenderEffect()
         val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
             refractedGlass(target, blur)
@@ -159,8 +159,8 @@ private fun refractedGlass(target: DockSample, blur: AndroidEffect): RenderEffec
             // A narrow, directional specular lobe and a darker inner seam make
             // the curved edge legible even above an untextured page.
             float facing = dot(normal, float2(-0.6, -0.8));
-            float glint = smoothstep(0.915, 0.995, edge);
-            float bounce = 1.0 - smoothstep(0.0, 0.065, abs(edge - 0.82));
+            float glint = smoothstep(0.93, 0.995, edge);
+            float bounce = 1.0 - smoothstep(0.0, 0.045, abs(edge - 0.82));
             float light = max(facing, 0.0) + 0.60 * max(-facing, 0.0);
             float seam = smoothstep(0.81, 0.91, edge) * (1.0 - glint);
             float3 rgb = float3(pixel.rgb);

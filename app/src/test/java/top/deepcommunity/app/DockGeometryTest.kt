@@ -10,6 +10,7 @@ import top.deepcommunity.app.core.designsystem.component.scrubSlot
 import org.junit.Test
 import top.deepcommunity.app.core.designsystem.component.DockTrack
 import top.deepcommunity.app.core.designsystem.component.dockTrack
+import top.deepcommunity.app.core.designsystem.component.lensBounds
 
 class DockGeometryTest {
     @Test fun steadySelectionMatchesTheHitSlotInBothDirections() {
@@ -125,5 +126,48 @@ class DockGeometryTest {
         assertTrue(dock.hidden)
         dock.update(-40f, 775, true, pinned = true)
         assertFalse(dock.hidden)
+    }
+
+    @Test fun pressInflatesLensAndReleaseReturnsToRestWithoutShiftingItsCentre() {
+        for (slots in 2..5) for (rtl in listOf(false, true)) {
+            val padding = if (slots == 5) 5f else 4f
+            val height = if (slots == 5) 54f else 40f
+            for (step in 0..((slots - 1) * 20)) {
+                val pos = step / 20f
+                val rest = lensBounds(pos, slots, rtl, 320f, height, padding, 0f)
+                val down = lensBounds(pos, slots, rtl, 320f, height, padding, 1f)
+                assertTrue(down.width > rest.width && down.height > rest.height)
+                assertEquals(rest.x + rest.width / 2, down.x + down.width / 2, 0.0001f)
+                assertEquals(height / 2, down.y + down.height / 2, 0.0001f)
+                assertTrue(down.x >= -padding && down.x + down.width <= 320f + padding)
+                assertTrue(down.y >= -padding && down.y + down.height <= height + padding)
+                assertEquals(rest, lensBounds(pos, slots, rtl, 320f, height, padding, -0.5f))
+                assertEquals(down, lensBounds(pos, slots, rtl, 320f, height, padding, 1.5f))
+            }
+        }
+    }
+
+    @Test fun binarySwitchAndThreeWaySegmentsUseTheSameImmediateDrag() {
+        for (slots in 2..3) {
+            val drag = DockDrag(30f, 24f, 180, 48, 8f, slots, false, -1)
+            drag.move(34f, 24f)
+            assertEquals(DockDrag.Phase.Drag, drag.phase)
+            drag.move(94f, 22f)
+            assertEquals(1, drag.release(0))
+            drag.move(151f, 25f)
+            assertEquals(slots - 1, drag.release(0))
+            drag.move(25f, 26f)
+            assertNull(drag.release(0))
+            drag.move(145f, 24f, interrupted = true)
+            assertNull(drag.release(0))
+        }
+    }
+
+    @Test fun verticalGestureCannotToggleASwitchEvenIfItEndsOverTheOtherState() {
+        val drag = DockDrag(14f, 24f, 54, 48, 8f, 2, false, -1)
+        drag.move(17f, 14f)
+        drag.move(42f, 15f)
+        assertEquals(DockDrag.Phase.Canceled, drag.phase)
+        assertNull(drag.release(0))
     }
 }

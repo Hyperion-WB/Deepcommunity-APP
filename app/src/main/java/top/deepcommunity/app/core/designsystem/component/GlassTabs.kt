@@ -2,7 +2,7 @@ package top.deepcommunity.app.core.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -57,17 +55,108 @@ import top.deepcommunity.app.core.designsystem.theme.AccentError
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
-/**
- * Leave taps, keyboard activation and TalkBack to the actual selectable children.
- * The dock accepts horizontal movement immediately. In scrollable pages,
- * retain the platform hold delay so ordinary pager swipes are not hijacked.
- * The finger position is read in draw; preview changes only at slot boundaries.
- */
+/** Pointer position is read during draw. Only intent and crossings recompose. */
 internal class GlassScrub {
+    var held by mutableStateOf(false)
     var finger by mutableStateOf<Float?>(null)
     var preview by mutableStateOf<Int?>(null)
-    class Landing(val from: Float)
+    class Landing(val from: Float, val target: Int)
     var landing by mutableStateOf<Landing?>(null)
+}
+
+/** Direct manipulation is shared by the dock, segments and switches. Tap and
+ * keyboard activation stay with the selectable/toggleable semantics nodes. */
+@Composable
+internal fun Modifier.glassGesture(
+    selected: Int,
+    count: Int,
+    scrub: GlassScrub,
+    onSelect: (Int) -> Unit,
+    excluded: Int = -1,
+    visibility: DockVisibility? = null
+): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val haptic = LocalHapticFeedback.current
+    val commit by rememberUpdatedState(onSelect)
+    return pointerInput(selected, count, rtl, excluded, visibility) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            visibility?.touch(true)
+            var release = selected
+            try {
+                val start = scrubSlot(down.position.x, size.width, count, rtl, excluded)
+                scrub.preview = start
+                scrub.held = start != null
+                val drag = DockDrag(
+                    down.position.x, down.position.y, size.width, size.height,
+                    viewConfiguration.touchSlop, count, rtl, excluded
+                )
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    drag.move(change.position.x, change.position.y, event.changes.size != 1 || change.isConsumed)
+                    when (drag.phase) {
+                        DockDrag.Phase.Tap -> Unit
+                        DockDrag.Phase.Drag -> {
+                            change.consume()
+                            val target = drag.target
+                            if (target != null && target != (scrub.preview ?: selected)) {
+                                ThemeManager.hapticIfEnabled(haptic)
+                            }
+                            scrub.held = true
+                            scrub.preview = target
+                            scrub.finger = drag.position
+                        }
+                        DockDrag.Phase.Canceled -> {
+                            // Vertical motion must still reach an enclosing settings list.
+                            // Never let a canceled drag turn into a click on release.
+                            if (!change.pressed || scrub.finger != null) change.consume()
+                            scrub.held = false
+                            scrub.preview = null
+                        }
+                    }
+                    if (!change.pressed) {
+                        drag.release(selected)?.let {
+                            release = it
+                            commit(it)
+                        }
+                        break
+                    }
+                }
+            } finally {
+                scrub.finger?.let { scrub.landing = GlassScrub.Landing(it, release) }
+                scrub.held = false
+                scrub.finger = null
+                scrub.preview = null
+                visibility?.touch(false)
+            }
+        }
+    }
+}
+
+private val glide = CubicBezierEasing(0.21f, 0.7f, 0.24f, 1f)
+
+/** Start at the exact point of release. A pager may still be travelling to
+ * the chosen tab, so don't jump back to its previous integer position. */
+@Composable
+internal fun rememberGlassPosition(
+    scrub: GlassScrub, selected: Int, pagerPosition: (() -> Float)? = null,
+    followPress: Boolean = true
+): () -> Float {
+    val landing = scrub.landing
+    val settled = remember(landing) { Animatable(landing?.from ?: selected.toFloat()) }
+    val target = if (followPress && scrub.held) scrub.preview ?: selected else selected
+    LaunchedEffect(landing, target) {
+        val to = if (landing != null && pagerPosition != null && !scrub.held) landing.target else target
+        if (settled.value != to.toFloat()) {
+            settled.animateTo(to.toFloat(), tween(if (scrub.held) 135 else 225, easing = glide))
+        }
+        if (landing != null && pagerPosition != null) scrub.landing = null
+    }
+    return {
+        scrub.finger ?: if (scrub.held || landing != null) settled.value
+        else pagerPosition?.invoke() ?: settled.value
+    }
 }
 
 @Composable
@@ -81,106 +170,40 @@ internal fun Modifier.glassSelection(
     pagerPosition: (() -> Float)? = null
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val haptic = LocalHapticFeedback.current
-    val commit by rememberUpdatedState(onSelect)
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
-    // Restart *at the exact release position*, not the last highlighted index.
-    // A new press can interrupt the short, non-overshooting landing at any time.
-    val dragging by remember(scrub) { derivedStateOf { scrub.finger != null } }
-    val roundness by animateFloatAsState(
-        if (visibility != null && dragging) 1f else 0f,
-        tween(if (dragging) 90 else 165), label = "dock-lens"
+    val lift by animateFloatAsState(
+        if (scrub.held) 1f else 0f,
+        tween(if (scrub.held) 120 else 235, easing = glide), label = "glass-lift"
     )
-    val landing = scrub.landing
-    val settled = remember(landing) { Animatable(landing?.from ?: selected.toFloat()) }
-    LaunchedEffect(selected, landing) {
-        if (settled.value != selected.toFloat()) {
-            settled.animateTo(selected.toFloat(), tween(185, easing = FastOutSlowInEasing))
-        }
-    }
-    return selectableGroup().pointerInput(selected, count, rtl, excluded, visibility) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            visibility?.touch(true)
-            try {
-                if (visibility == null) {
-                    if (scrubSlot(down.position.x, size.width, count, rtl, excluded) != selected) {
-                        return@awaitEachGesture
-                    }
-                    val interrupted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.singleOrNull() ?: break
-                            if (!change.pressed || change.isConsumed || change.id != down.id ||
-                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
-                        }
-                        true
-                    }
-                    if (interrupted == true) return@awaitEachGesture
-                    scrub.preview = selected
-                    scrub.finger = selected.toFloat()
-                    ThemeManager.hapticIfEnabled(haptic, HapticFeedbackType.LongPress)
-                }
-                val drag = DockDrag(
-                    down.position.x, down.position.y, size.width, size.height,
-                    viewConfiguration.touchSlop, count, rtl, excluded, armed = visibility == null
-                )
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    drag.move(change.position.x, change.position.y, event.changes.size != 1 || change.isConsumed)
-                    if (drag.phase != DockDrag.Phase.Tap) {
-                        // Cancel the child's pending click, including the centre action.
-                        change.consume()
-                        if (drag.phase == DockDrag.Phase.Drag) {
-                            val target = drag.target
-                            if (target != null && target != (scrub.preview ?: selected)) {
-                                ThemeManager.hapticIfEnabled(haptic)
-                            }
-                            scrub.preview = target
-                            scrub.finger = drag.position
-                        } else {
-                            scrub.preview = null
-                        }
-                    }
-                    if (!change.pressed) {
-                        drag.release(selected)?.let { commit(it) }
-                        break
-                    }
-                }
-            } finally {
-                scrub.finger?.let { scrub.landing = GlassScrub.Landing(it) }
-                scrub.finger = null
-                scrub.preview = null
-                visibility?.touch(false)
-            }
-        }
-    }.drawWithCache {
-        val slot = size.width / count
+    val position = rememberGlassPosition(scrub, selected, pagerPosition)
+    return selectableGroup().glassGesture(selected, count, scrub, onSelect, excluded, visibility).drawWithCache {
+        val inset = if (visibility != null) 5.dp.toPx() else 4.dp.toPx()
         val surface = Brush.verticalGradient(
-            if (dark) listOf(Color(0xB09B9B9B), Color(0xA23D3D3D), Color(0xBD545454))
-            else listOf(Color(0xF5FFFFFF), Color(0x9CFFFFFF), Color(0xE5FFFFFF))
+            if (dark) listOf(Color(0xAB9B9B9B), Color(0x90373737), Color(0xAE545454))
+            else listOf(Color(0xEAFFFFFF), Color(0x83FFFFFF), Color(0xD9FFFFFF))
         )
-        val stroke = Stroke(0.8.dp.toPx())
+        val stroke = Stroke(0.85.dp.toPx())
         val edge = Brush.verticalGradient(listOf(
-            Color.White.copy(alpha = if (dark) 0.80f else 1f),
+            Color.White.copy(alpha = if (dark) 0.87f else 1f),
             if (dark) Color(0x38FFFFFF) else Color(0x24202020),
             if (dark) Color(0x70FFFFFF) else Color(0x40000000)
         ))
         onDrawBehind {
-            val finger = scrub.finger
-            val position = finger ?: pagerPosition?.invoke() ?: settled.value
-            val diameter = minOf(slot, size.height)
-            val span = 1f - roundness * (1f - diameter / slot.coerceAtLeast(1f))
-            val track = dockTrack(position, span, count, rtl)
-            val height = size.height - roundness * (size.height - diameter)
-            val origin = Offset(track.start * slot, (size.height - height) * 0.5f)
-            val pill = Size(track.width * slot, height)
+            val bounds = lensBounds(position(), count, rtl, size.width, size.height, inset, lift)
+            val origin = Offset(bounds.x, bounds.y)
+            val pill = Size(bounds.width, bounds.height)
             val radius = CornerRadius(minOf(pill.height, pill.width) / 2f)
             drawRoundRect(Color.Black.copy(alpha = if (dark) 0.18f else 0.065f),
                 origin + Offset(0f, 1.2.dp.toPx()), pill, radius)
             drawRoundRect(surface, origin, pill, radius)
             drawRoundRect(edge, origin, pill, radius, style = stroke)
+            if (lift > 0f) {
+                val line = 1.5.dp.toPx()
+                drawRoundRect(Color.White.copy(alpha = lift * 0.38f),
+                    origin + Offset(line, line),
+                    Size((pill.width - 2f * line).coerceAtLeast(0f), (pill.height - 2f * line).coerceAtLeast(0f)),
+                    CornerRadius((radius.x - line).coerceAtLeast(0f)), style = stroke)
+            }
         }
     }
 }
@@ -199,7 +222,7 @@ internal fun GlassTabs(
     val scrub = remember { GlassScrub() }
     val haptic = LocalHapticFeedback.current
     GlassBox(modifier = modifier.fillMaxWidth(), shape = CircleShape,
-        backgroundColor = DeepTheme.extended.surfaceElevated.copy(alpha = 0.75f)) {
+        backgroundColor = DeepTheme.extended.surfaceElevated.copy(alpha = 0.64f)) {
         Row(
             Modifier.fillMaxWidth().padding(4.dp)
                 .glassSelection(selectedIndex, tabs.size, scrub, onSelect, pagerPosition = pagerPosition),
@@ -209,8 +232,9 @@ internal fun GlassTabs(
                 val active = (scrub.preview ?: selectedIndex) == index
                 val source = remember { MutableInteractionSource() }
                 val pressed by source.collectIsPressedAsState()
-                val scale by animateFloatAsState(if (pressed) 0.93f else 1f,
-                    DeepMotion.press(pressed), label = "segment-press")
+                val lifted = (pressed || scrub.held) && active
+                val scale by animateFloatAsState(if (lifted) 1.045f else 1f,
+                    DeepMotion.press(lifted), label = "segment-press")
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp)
                         .selectable(index == selectedIndex, source, indication = null, role = Role.Tab) {
