@@ -108,8 +108,8 @@ fun ConversationListScreen(
 
         // 集成现代下拉手势刷新，双向支持手势滑动切换私聊/群聊
         PullToRefreshBox(
-            isRefreshing = uiState.isLoading && (uiState.conversations.isNotEmpty() || uiState.groups.isNotEmpty()),
-            onRefresh = viewModel::refreshAll,
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = viewModel::pullToRefresh,
             modifier = Modifier.fillMaxSize()
         ) {
             HorizontalPager(

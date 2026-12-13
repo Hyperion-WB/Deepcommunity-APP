@@ -24,6 +24,7 @@ data class ConversationListUiState(
     val groups: List<GroupRoomDto> = emptyList(),
     val totalUnreadCount: Int = 0,
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val errorMessage: String? = null
 ) {
     val privateUnreadCount: Int
@@ -60,6 +61,13 @@ class ConversationListViewModel @Inject constructor(
         // Both lists are refreshed together; changing pages only selects a list.
     }
 
+    fun pullToRefresh() {
+        if (_uiState.value.isRefreshing) return
+        _uiState.update { it.copy(isRefreshing = true) }
+        // A running fetch also satisfies this gesture. Never wait for the realtime queue to drain.
+        if (refreshJob?.isActive != true) refreshAll()
+    }
+
     fun refreshAll() {
         if (refreshJob?.isActive == true) {
             refreshPending = true
@@ -68,22 +76,34 @@ class ConversationListViewModel @Inject constructor(
         refreshJob = viewModelScope.launch {
             do {
                 refreshPending = false
-                val first = _uiState.value.let { it.conversations.isEmpty() && it.groups.isEmpty() }
-                if (first) _uiState.update { it.copy(isLoading = true) }
-                val privateList = async { chatRepository.getConversations().last() }
-                val groupList = async { chatRepository.getGroups().last() }
-                val count = async { chatRepository.getChatUnreadCount().last() }
-                val conversations = privateList.await()
-                val groups = groupList.await()
-                val unread = count.await()
-                _uiState.update { old ->
-                    old.copy(
-                        conversations = if (conversations is Resource.Success) conversations.data else old.conversations,
-                        groups = if (groups is Resource.Success) groups.data else old.groups,
-                        totalUnreadCount = if (unread is Resource.Success) unread.data else old.totalUnreadCount,
-                        isLoading = false,
-                        errorMessage = (conversations as? Resource.Error)?.message ?: (groups as? Resource.Error)?.message
-                    )
+                try {
+                    kotlinx.coroutines.withTimeout(15_000) {
+                        val first = _uiState.value.let { it.conversations.isEmpty() && it.groups.isEmpty() }
+                        if (first) _uiState.update { it.copy(isLoading = true) }
+                        val privateList = async { chatRepository.getConversations().last() }
+                        val groupList = async { chatRepository.getGroups().last() }
+                        val count = async { chatRepository.getChatUnreadCount().last() }
+                        val conversations = privateList.await()
+                        val groups = groupList.await()
+                        val unread = count.await()
+                        _uiState.update { old ->
+                            old.copy(
+                                conversations = if (conversations is Resource.Success) conversations.data else old.conversations,
+                                groups = if (groups is Resource.Success) groups.data else old.groups,
+                                totalUnreadCount = if (unread is Resource.Success) unread.data else old.totalUnreadCount,
+                                isLoading = false,
+                                errorMessage = (conversations as? Resource.Error)?.message ?: (groups as? Resource.Error)?.message
+                            )
+                        }
+                    }
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    _uiState.update { it.copy(errorMessage = "刷新超时") }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _uiState.update { it.copy(errorMessage = "刷新失败") }
+                } finally {
+                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
                 }
             } while (refreshPending)
         }

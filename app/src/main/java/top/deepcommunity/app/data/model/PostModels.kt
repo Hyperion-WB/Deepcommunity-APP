@@ -356,8 +356,23 @@ data class NotificationDto(
     @SerialName("is_read")
     val isRead: Boolean = false,
     @SerialName("created_at")
-    val createdAt: String
+    val createdAt: String,
+    @SerialName("group_total") val groupTotal: Int = 1,
+    @SerialName("group_unread_count") val groupUnreadCount: Int = if (isRead) 0 else 1
+) {
+    // The server partitions by action, target, local day and (for farm visits) time gap.
+    val isStack: Boolean get() = groupTotal > 1
+    fun readCopy() = copy(isRead = true, groupUnreadCount = 0)
+}
+
+@Serializable
+data class NotificationDetailsDto(
+    val items: List<NotificationDto>,
+    @SerialName("has_more") val hasMore: Boolean = false
 )
+
+@Serializable
+data class ReadNotificationGroup(@SerialName("anchor_id") val anchorId: String)
 
 @Serializable
 data class UnreadCountDto(

@@ -485,9 +485,26 @@ fun HomeScreen(
         }
 
         // 全站系统广播公告胶囊横幅
-        var isAnnouncementDismissed by remember { mutableStateOf(false) }
         val ann = uiState.announcement
+        var isAnnouncementDismissed by rememberSaveable(ann?.content) { mutableStateOf(false) }
+        var showAnnouncement by rememberSaveable(ann?.content) { mutableStateOf(false) }
         if (ann != null && ann.content.isNotBlank() && !isAnnouncementDismissed) {
+            if (showAnnouncement) {
+                androidx.compose.material3.ModalBottomSheet(
+                    onDismissRequest = { showAnnouncement = false },
+                    sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ) {
+                    LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("系统公告", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                                androidx.compose.material3.TextButton(onClick = { showAnnouncement = false }) { Text("关闭") }
+                            }
+                        }
+                        item { top.deepcommunity.app.core.designsystem.component.MarkdownContent(ann.content) }
+                    }
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -499,7 +516,9 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.weight(1f).clickable(onClickLabel = "展开系统公告") {
+                    showAnnouncement = true
+                }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Outlined.Campaign,
                         contentDescription = "系统公告",
@@ -508,12 +527,14 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = ann.content,
+                        text = ann.content.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart('#', ' ').orEmpty(),
+                        modifier = Modifier.weight(1f),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text("展开", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(
                     onClick = { isAnnouncementDismissed = true },

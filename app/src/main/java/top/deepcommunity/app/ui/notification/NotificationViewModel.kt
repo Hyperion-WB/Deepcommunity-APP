@@ -23,7 +23,21 @@ import top.deepcommunity.app.data.model.NotificationDto
 import top.deepcommunity.app.data.repository.PostRepository
 import javax.inject.Inject
 
+data class NotificationStack(
+    val anchor: String,
+    val items: List<NotificationDto> = emptyList(),
+    val hasMore: Boolean = true,
+    val loading: Boolean = false,
+    val error: String? = null
+) {
+    fun append(page: top.deepcommunity.app.data.model.NotificationDetailsDto): NotificationStack {
+        val merged = (items + page.items).distinctBy { it.id }
+        return copy(items = merged, loading = false, hasMore = page.hasMore && merged.size > items.size, error = null)
+    }
+}
+
 data class NotificationUiState(
+    val expanded: NotificationStack? = null,
     val notifications: List<NotificationDto> = emptyList(),
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -46,6 +60,38 @@ class NotificationViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(NotificationUiState())
     val uiState: StateFlow<NotificationUiState> = _uiState.asStateFlow()
     private val requests = Mutex()
+    private var detailJob: kotlinx.coroutines.Job? = null
+
+    fun toggleStack(anchor: String) {
+        detailJob?.cancel()
+        val opening = _uiState.value.expanded?.anchor != anchor
+        _uiState.update { it.copy(expanded = if (opening) NotificationStack(anchor) else null) }
+        if (opening) loadDetails()
+    }
+
+    fun loadDetails() {
+        val stack = _uiState.value.expanded ?: return
+        if (stack.loading || !stack.hasMore) return
+        val pending = stack.copy(loading = true, error = null)
+        _uiState.update { it.copy(expanded = pending) }
+        detailJob = viewModelScope.launch {
+            val next = try {
+                val response = postApi.getNotificationDetails(stack.anchor, stack.items.lastOrNull()?.id)
+                val page = response.body()
+                when {
+                    response.code() == 409 -> stack.copy(error = "通知已变化，请刷新")
+                    !response.isSuccessful || page == null -> stack.copy(error = "加载失败")
+                    else -> stack.append(page)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                stack.copy(error = "网络异常")
+            }
+            _uiState.update { if (it.expanded === pending) it.copy(expanded = next) else it }
+        }
+    }
+
     private var lastUnread: Int? = null
     private var lastNotifiedId: String? = null
 
@@ -89,6 +135,7 @@ class NotificationViewModel @Inject constructor(
             }
             _uiState.update {
                 it.copy(
+                    expanded = null,
                     notifications = notices.distinctBy { notice -> notice.id },
                     page = page,
                     hasMore = response.headers()["X-Has-More"]?.let { value -> value == "1" }
@@ -157,16 +204,20 @@ class NotificationViewModel @Inject constructor(
         }
     }
 
-    fun markAllAsRead() = updateInbox(postRepository.markAllNotificationsAsRead()) { state ->
-        state.copy(notifications = state.notifications.map { it.copy(isRead = true) }, unreadCount = 0)
+    fun markStackRead(anchor: String) = updateInbox(postRepository.markNotificationGroupRead(anchor), refreshPage = true) { state ->
+        state.copy(expanded = null, notifications = state.notifications.map { if (it.id == anchor) it.readCopy() else it })
     }
 
-    fun markSingleAsRead(id: String) = updateInbox(postRepository.markSingleNotificationRead(id)) { state ->
-        state.copy(notifications = state.notifications.map { if (it.id == id) it.copy(isRead = true) else it })
+    fun markAllAsRead() = updateInbox(postRepository.markAllNotificationsAsRead(), refreshPage = true) { state ->
+        state.copy(expanded = null, notifications = state.notifications.map { it.readCopy() }, unreadCount = 0)
+    }
+
+    fun markSingleAsRead(id: String) = updateInbox(postRepository.markSingleNotificationRead(id), refreshPage = true) { state ->
+        state.copy(expanded = null, notifications = state.notifications.map { if (it.id == id && !it.isStack) it.readCopy() else it })
     }
 
     fun deleteNotification(id: String) = updateInbox(postRepository.deleteSingleNotification(id), refreshPage = true) { state ->
-        state.copy(notifications = state.notifications.filterNot { it.id == id })
+        state.copy(expanded = null, notifications = state.notifications.filterNot { it.id == id && !it.isStack })
     }
 
     fun clearAllNotifications() = updateInbox(postRepository.clearAllNotifications()) {

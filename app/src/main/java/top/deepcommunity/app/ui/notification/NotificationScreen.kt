@@ -3,6 +3,7 @@ package top.deepcommunity.app.ui.notification
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -195,18 +196,51 @@ fun NotificationScreen(
                 contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(uiState.notifications, key = { it.id }, contentType = { "notification" }) { notif ->
-                    SwipeableNotificationCard(
-                        notification = notif,
-                        onClick = {
-                            if (!notif.isRead && !busy) {
-                                viewModel.markSingleAsRead(notif.id)
+                uiState.notifications.forEach { head ->
+                    val stack = uiState.expanded?.takeIf { it.anchor == head.id }
+                    if (head.isStack) {
+                        item(key = "stack:" + head.id, contentType = "stack") {
+                            Column(Modifier.animateItem().animateContentSize(tween(160))) {
+                                NotificationCard(head, stackExpanded = stack != null) { viewModel.toggleStack(head.id) }
+                                if (stack != null && !head.isRead) {
+                                    TextButton(enabled = !busy, onClick = { viewModel.markStackRead(head.id) },
+                                        modifier = Modifier.align(Alignment.End)) { Text("整组已读") }
+                                }
                             }
-                            onNotificationClick(notif)
-                        },
-                        onMarkAsRead = { viewModel.markSingleAsRead(notif.id) },
-                        onDelete = { viewModel.deleteNotification(notif.id) }
-                    )
+                        }
+                    }
+                    val rows = if (head.isStack) stack?.items.orEmpty() else listOf(head)
+                    items(rows, key = { head.id + ":" + it.id }, contentType = { "notification" }) { notif ->
+                        Box(Modifier.animateItem().padding(start = if (head.isStack) 14.dp else 0.dp)) {
+                            SwipeableNotificationCard(
+                                notification = notif,
+                                onClick = {
+                                    if (!notif.isRead && !busy) viewModel.markSingleAsRead(notif.id)
+                                    onNotificationClick(notif)
+                                },
+                                onMarkAsRead = { viewModel.markSingleAsRead(notif.id) },
+                                onDelete = { viewModel.deleteNotification(notif.id) }
+                            )
+                        }
+                    }
+                    if (stack != null && (stack.hasMore || stack.items.isEmpty())) {
+                        item(key = "more:" + head.id) {
+                            Box(Modifier.animateItem().fillMaxWidth().padding(start = 14.dp),
+                                contentAlignment = Alignment.Center) {
+                                when {
+                                    stack.loading -> androidx.compose.material3.LinearProgressIndicator(
+                                        Modifier.fillMaxWidth().padding(vertical = 18.dp))
+                                    (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
+                                        TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {
+                                            Text("通知已变化，刷新列表")
+                                        }
+                                    else -> TextButton(onClick = viewModel::loadDetails) {
+                                        Text(stack.error?.let { "$it，点击重试" } ?: "展开更多")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 item(key = "navigation") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -366,6 +400,7 @@ private fun SwipeableNotificationCard(
 @Composable
 private fun NotificationCard(
     notification: NotificationDto,
+    stackExpanded: Boolean? = null,
     onClick: () -> Unit = {}
 ) {
     Row(
@@ -420,7 +455,9 @@ private fun NotificationCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = notification.createdAt.take(16).replace("T", " "),
+                text = if (stackExpanded == null) notification.createdAt.take(16).replace("T", " ")
+                    else notification.groupTotal.toString() + " 条 · " + notification.groupUnreadCount + " 未读 · " +
+                        if (stackExpanded) "收起 ↑" else "展开 ↓",
                 fontSize = 12.sp,
                 color = DeepTheme.extended.textTertiary
             )

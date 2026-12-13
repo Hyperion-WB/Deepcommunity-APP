@@ -286,69 +286,84 @@ fun ChatScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    Text(
-                        text = uiState.chatTitle,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                IconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
-                    Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
-                }
-                if (uiState.isGroupChat) {
-                    IconButton(onClick = openAnnouncements) {
-                        Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
-                    }
-                    IconButton(onClick = { viewModel.toggleGroupInfoSheet(true) }) {
-                        Icon(
-                            imageVector = Icons.Default.Group,
-                            contentDescription = "群信息",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                } else {
-                    Box {
-                        IconButton(onClick = { showPrivateMenu = true }) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBackClick) {
                             Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "更多",
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
-                        DropdownMenu(
-                            expanded = showPrivateMenu,
-                            onDismissRequest = { showPrivateMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("加入黑名单 / 屏蔽消息", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                                },
-                                onClick = {
-                                    showPrivateMenu = false
-                                    showBlockConfirmDialog = true
-                                }
+                        Text(
+                            text = uiState.chatTitle,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    IconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
+                        Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
+                    }
+                    if (uiState.isGroupChat) {
+                        IconButton(onClick = openAnnouncements) {
+                            Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
+                        }
+                        IconButton(onClick = { viewModel.toggleGroupInfoSheet(true) }) {
+                            Icon(
+                                imageVector = Icons.Default.Group,
+                                contentDescription = "群信息",
+                                tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
+                    } else {
+                        Box {
+                            IconButton(onClick = { showPrivateMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "更多",
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showPrivateMenu,
+                                onDismissRequest = { showPrivateMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("加入黑名单 / 屏蔽消息", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                    },
+                                    onClick = {
+                                        showPrivateMenu = false
+                                        showBlockConfirmDialog = true
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (uiState.isGroupChat && uiState.groupAnnouncement.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = "展开群公告", onClick = openAnnouncements)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("群公告  ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                        Text(uiState.groupAnnouncement.lineSequence().firstOrNull { it.isNotBlank() }
+                            ?.trimStart('#', ' ').orEmpty(), Modifier.weight(1f), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                        Text("  展开", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                     }
                 }
             }

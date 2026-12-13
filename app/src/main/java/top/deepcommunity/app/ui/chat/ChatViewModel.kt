@@ -545,41 +545,47 @@ class ChatViewModel @Inject constructor(
         val nextPage = state.currentPage + 1
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingOlder = true) }
-            val flow = if (state.isGroupChat) {
-                chatRepository.getGroupMessages(convId, page = nextPage, size = 50)
-            } else {
-                chatRepository.getMessages(convId, page = nextPage, size = 50)
-            }
-            flow.collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        val older = result.data
-                        val currentList = _uiState.value.messages
-                        val ids = currentList.mapTo(HashSet()) { it.id }
-                        val newOlder = older.filter { ids.add(it.id) }
-                        if (newOlder.isNotEmpty()) {
-                            _uiState.update { current ->
-                                current.copy(
-                                    messages = newOlder + current.messages,
-                                    currentPage = nextPage,
-                                    hasMoreHistory = older.size >= 50,
-                                    isLoadingOlder = false
-                                )
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                    val flow = if (state.isGroupChat) {
+                        chatRepository.getGroupMessages(convId, page = nextPage, size = 50)
+                    } else {
+                        chatRepository.getMessages(convId, page = nextPage, size = 50)
+                    }
+                    flow.collect { result ->
+                        when (result) {
+                            is Resource.Success -> {
+                                val older = result.data
+                                val currentList = _uiState.value.messages
+                                val ids = currentList.mapTo(HashSet()) { it.id }
+                                val newOlder = older.filter { ids.add(it.id) }
+                                if (newOlder.isNotEmpty()) {
+                                    _uiState.update { current ->
+                                        current.copy(
+                                            messages = newOlder + current.messages,
+                                            currentPage = nextPage,
+                                            hasMoreHistory = older.size >= 50,
+                                            isLoadingOlder = false
+                                        )
+                                    }
+                                } else {
+                                    _uiState.update {
+                                        it.copy(
+                                            hasMoreHistory = false,
+                                            isLoadingOlder = false
+                                        )
+                                    }
+                                }
                             }
-                        } else {
-                            _uiState.update {
-                                it.copy(
-                                    hasMoreHistory = false,
-                                    isLoadingOlder = false
-                                )
+                            is Resource.Error -> {
+                                _uiState.update { it.copy(isLoadingOlder = false) }
                             }
+                            else -> {}
                         }
                     }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isLoadingOlder = false) }
-                    }
-                    else -> {}
                 }
+            } finally {
+                _uiState.update { it.copy(isLoadingOlder = false) }
             }
         }
     }

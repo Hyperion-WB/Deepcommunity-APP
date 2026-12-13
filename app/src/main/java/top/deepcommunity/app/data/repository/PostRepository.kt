@@ -369,6 +369,20 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    fun markNotificationGroupRead(id: String): Flow<Resource<Unit>> = flow {
+        val response = try {
+            postApi.markNotificationGroupRead(top.deepcommunity.app.data.model.ReadNotificationGroup(id))
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            emit(Resource.Error("网络异常，请重试"))
+            return@flow
+        }
+        response.body()?.close()
+        if (response.isSuccessful) emit(Resource.Success(Unit))
+        else emit(Resource.Error(if (response.code() == 409) "通知已变化，请刷新" else "整组标记失败"))
+    }.flowOn(Dispatchers.IO)
+
     fun markSingleNotificationRead(id: String): Flow<Resource<Unit>> = flow {
         try {
             val response = postApi.markSingleNotificationRead(id)

@@ -32,7 +32,8 @@ internal fun GroupAnnouncementSheet(ui: ChatUiState, vm: ChatViewModel, close: (
     val selected = ui.announcements.firstOrNull { it.id == selection } ?: ui.announcements.firstOrNull()
     val announcementList = rememberLazyListState()
     LaunchedEffect(selected?.id) { if (selected != null) announcementList.scrollToItem(0) }
-    ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surface) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(max = 660.dp).padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("群公告", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -41,9 +42,10 @@ internal fun GroupAnnouncementSheet(ui: ChatUiState, vm: ChatViewModel, close: (
             }
             if (ui.loadingAnnouncements) LinearProgressIndicator(Modifier.fillMaxWidth())
             ui.announcementError?.let { Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
-            if (selected == null && !ui.loadingAnnouncements && ui.announcementError == null) {
-                if (ui.groupAnnouncement.isBlank()) Text("暂无群公告", Modifier.padding(vertical = 20.dp))
-                else LazyColumn(contentPadding = PaddingValues(vertical = 14.dp)) {
+            if (selected == null) {
+                if (ui.groupAnnouncement.isBlank()) {
+                    if (!ui.loadingAnnouncements && ui.announcementError == null) Text("暂无群公告", Modifier.padding(vertical = 20.dp))
+                } else LazyColumn(contentPadding = PaddingValues(vertical = 14.dp)) {
                     item { MarkdownContent(markdown = ui.groupAnnouncement) }
                 }
             }
