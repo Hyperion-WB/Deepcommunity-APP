@@ -12,6 +12,9 @@ internal fun dockTrack(position: Float, width: Float, slots: Int, rtl: Boolean):
     return DockTrack((if (rtl) slots - centre else centre) - span * 0.5f, span)
 }
 
+/** Uniform visual zoom only. Never resize the layout or its touch coordinate system. */
+internal fun dockZoom(pressure: Float): Float = 1f + .018f * pressure.coerceIn(0f, 1f)
+
 /** The lifted lens clears the shell, never changing touch targets. Its centre
  * follows the finger horizontally. The top overhang is at most 1.55 * padding
  * beyond the rail (7.75dp on a dock with a 10dp outer safety margin). */
@@ -19,14 +22,23 @@ internal data class LensBounds(val x: Float, val y: Float, val width: Float, val
 
 internal fun lensBounds(
     position: Float, slots: Int, rtl: Boolean,
-    railWidth: Float, railHeight: Float, padding: Float, lift: Float
+    railWidth: Float, railHeight: Float, padding: Float, lift: Float, zoom: Float = 1f
 ): LensBounds {
     val slot = railWidth / slots
     val track = dockTrack(position, 1f, slots, rtl)
     val travel = padding * lift.coerceIn(0f, 1f)
     val dx = minOf(slot * 0.13f, travel * 1.48f)
     val dy = minOf(railHeight * 0.19f, travel * 1.7f)
-    return LensBounds(track.start * slot - dx, -dy - travel * 0.85f, slot + 2f * dx, railHeight + 2f * dy)
+    // Outside the end centres, use bounded resistance instead of a half-slot
+    // dead zone. Even the first pixel of a reversal moves the lifted lens.
+    val pull = (position - position.coerceIn(0f, slots - 1f)) * slot
+    val limit = padding * .8f
+    val give = if (limit > 0f) pull / (1f + abs(pull) / limit) else 0f
+    val centre = (track.start + .5f) * slot + if (rtl) -give else give
+    // The surrounding rail scales about its centre in drawing only. Compensate
+    // the lens so its midpoint still tracks the real (unscaled) pointer.
+    val local = railWidth * .5f + (centre - railWidth * .5f) / zoom
+    return LensBounds(local - slot * .5f - dx, -dy - travel * .85f, slot + 2f * dx, railHeight + 2f * dy)
 }
 
 /** One physical finger location maps to a logical tab. Ignore the compose
@@ -48,7 +60,8 @@ internal class DockDrag(
     private val slop: Float,
     private val slots: Int,
     private val rtl: Boolean,
-    private val excluded: Int
+    private val excluded: Int,
+    private val keepHorizontalCapture: Boolean = false
 ) {
     enum class Phase { Tap, Drag, Canceled }
 
@@ -63,17 +76,23 @@ internal class DockDrag(
         if (phase == Phase.Canceled) return
         val dx = abs(x - downX)
         val dy = abs(y - downY)
-        if (interrupted || width <= 0 || y < -2f * slop || y > height + 2f * slop ||
+        val outside = y < -2f * slop || y > height + 2f * slop
+        // After horizontal capture, a thumb naturally arcs above the raised
+        // dock. Keep following x and allow re-entry, but don't commit outside.
+        if (interrupted || !x.isFinite() || !y.isFinite() || width <= 0 ||
+            (outside && (!keepHorizontalCapture || phase != Phase.Drag)) ||
             (phase == Phase.Tap && dy >= slop && dy >= dx)) {
             phase = Phase.Canceled
+            position = null
             target = null
             return
         }
         if (phase == Phase.Tap && dx >= slop * 0.5f && dx > dy) phase = Phase.Drag
         if (phase != Phase.Drag) return
         val logical = if (rtl) width - x else x
-        position = (logical * slots / width - 0.5f).coerceIn(0f, slots - 1f)
-        target = scrubSlot(x, width, slots, rtl, excluded)
+        val raw = logical * slots / width - .5f
+        position = if (keepHorizontalCapture) raw else raw.coerceIn(0f, slots - 1f)
+        target = if (outside) null else scrubSlot(x, width, slots, rtl, excluded)
     }
 
     fun release(selected: Int): Int? = target?.takeIf { phase == Phase.Drag && it != selected }

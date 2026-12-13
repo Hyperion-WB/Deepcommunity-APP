@@ -6,7 +6,8 @@ import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
 import coil.size.Precision
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
-import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.GlassChassis
+import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
@@ -74,6 +75,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -178,7 +180,7 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenDrawer) {
+                GlassIconButton(onClick = onOpenDrawer) {
                     Icon(
                         imageVector = Icons.Default.Menu,
                         contentDescription = "打开设置侧边栏",
@@ -214,7 +216,8 @@ fun HomeScreen(
             }
 
             // A single stationary glass control strip, separate from feed rows.
-            GlassBox(shape = CircleShape, elevation = 3.dp) {
+            Box {
+                GlassChassis(Modifier.matchParentSize(), GlassPlane.Segments)
                 Row(
                     modifier = Modifier.padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,

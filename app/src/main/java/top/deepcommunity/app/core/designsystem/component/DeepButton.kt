@@ -9,7 +9,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -28,11 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,24 +80,15 @@ fun DeepButton(
         isPrimary -> palette.primary
         else -> DeepTheme.extended.glassBackground
     }
-    // Tinted glass for primary actions; clear glass for secondary ones.
-    // No backdrop node per button, even inside scrollable sheets.
-    val fill = remember(base, contentColor, isPrimary) {
-        val body = base.copy(alpha = if (isPrimary) 0.91f else 0.65f)
-        Brush.verticalGradient(
-            0f to lerp(base, contentColor, if (isPrimary) 0.24f else 0.05f),
-            0.22f to body,
-            0.82f to body,
-            1f to lerp(body, contentColor, if (isPrimary) 0.10f else 0.035f)
-        )
-    }
-    val outline = remember(contentColor) {
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.94f),
-            0.32f to contentColor.copy(alpha = 0.11f),
-            0.76f to contentColor.copy(alpha = 0.24f),
-            1f to Color.White.copy(alpha = 0.60f)
-        )
+    val dark = palette.surface.luminance() < 0.5f
+    // Keep the center optically clear. Lighting is local fill, not a contrasting
+    // outline. Primary actions retain contrast even over a busy background.
+    val fill = remember(base, isPrimary, dark) {
+        base.copy(alpha = when {
+            isPrimary -> .98f
+            dark -> .67f
+            else -> .53f
+        })
     }
     Box(
         modifier = modifier
@@ -131,9 +122,20 @@ fun DeepButton(
             }
             .clip(shape)
             .background(fill)
-            .border(0.8.dp, outline, shape)
-            .drawBehind {
-                if (pressure > 0f) drawRect(contentColor, alpha = 0.08f * pressure)
+            .drawWithCache {
+                val key = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = if (isPrimary || dark) .22f else .64f), Color.Transparent),
+                    center = Offset(size.width * .24f, -size.height * .42f),
+                    radius = (size.height * 1.32f).coerceAtLeast(1f)
+                )
+                val bounce = Brush.verticalGradient(
+                    .69f to Color.Transparent,
+                    1f to Color.White.copy(alpha = if (isPrimary || dark) .08f else .32f)
+                )
+                onDrawBehind {
+                    drawRect(key, alpha = .69f + .30f * pressure.coerceIn(0f, 1f))
+                    drawRect(bounce)
+                }
             }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center

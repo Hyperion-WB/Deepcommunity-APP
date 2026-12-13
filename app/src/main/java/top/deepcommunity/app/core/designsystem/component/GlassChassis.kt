@@ -16,13 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -45,16 +42,15 @@ internal fun GlassChassis(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
-    val accent = colors.primary
     val composer = plane == GlassPlane.Composer
     val segment = plane == GlassPlane.Segments
     val shape = if (composer) RoundedCornerShape(28.dp) else CircleShape
     val response = animateFloatAsState(if (active) 1f else 0f, tween(150), label = "glass-focus")
     val body = when {
-        segment -> if (dark) Color(0xCB27272A) else Color(0xCFE2E2E5)
-        composer -> if (dark) Color(0xDC232325) else Color(0xD9F9F9FA)
-        dark -> Color(0xFF262628)
-        else -> Color(0xFFF1F1F3)
+        segment -> if (dark) Color(0x892E2E32) else Color(0x85DFDFE3)
+        backdrop != null -> if (dark) Color(0xD01C1C20) else Color(0xCFF9F9FB)
+        dark -> Color(0xD9232327)
+        else -> Color(0xD9FAFAFC)
     }
     val accelerated = LocalView.current.isHardwareAccelerated
     // A single small, input-free shader for the two floating rails. No backdrop
@@ -64,47 +60,30 @@ internal fun GlassChassis(
             runCatching { curvedHighlight() }.getOrNull() else null
     }
     val shadow = if (segment) Modifier else Modifier.shadow(
-        9.dp, shape, clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x59000000)
+        7.dp, shape, clip = false, ambientColor = Color(0x24000000), spotColor = Color(0x43000000)
     )
-    val lighting = remember(body, dark, accent, composer, optic, response) {
+    val lighting = remember(dark, composer, optic, response) {
         Modifier.drawWithCache {
             val w = size.width
             val h = size.height
             if (w < 1f || h < 1f) return@drawWithCache onDrawBehind {}
             val r = minOf(w / 2, h / 2, if (composer) 28.dp.toPx() else h / 2)
-            val halfLine = .5.dp.toPx().coerceAtMost(r)
-            val stroke = Stroke(2f * halfLine)
-            val bevel = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = if (dark) .52f else .96f),
-                .085f to Color.White.copy(alpha = if (dark) .08f else .5f),
-                .35f to body.copy(alpha = .19f),
-                .69f to body.copy(alpha = .25f),
-                .92f to Color.Black.copy(alpha = if (dark) .20f else .048f),
-                1f to Color.White.copy(alpha = if (dark) .22f else .72f)
+            // Reflections feather *into* the material. Leave the center clear and
+            // don't draw a stroked path around the capsule.
+            val upper = Brush.radialGradient(
+                listOf(Color.White.copy(alpha = if (dark) .19f else .44f), Color.Transparent),
+                center = Offset(w * .25f, -h * .62f), radius = h * 1.40f
             )
-            val edge = Brush.linearGradient(
-                0f to Color.White,
-                .25f to Color.White.copy(alpha = if (dark) .4f else .86f),
-                .58f to if (dark) Color(0x26FFFFFF) else Color(0x22101010),
-                .81f to if (dark) Color(0x52FFFFFF) else Color(0x49181818),
-                1f to Color.White.copy(alpha = .88f)
+            val lower = Brush.radialGradient(
+                listOf(Color.White.copy(alpha = if (dark) .13f else .28f), Color.Transparent),
+                center = Offset(w * .82f, h * 1.40f), radius = h * .91f
             )
-            // The send button casts a faint, local reflection even on chat,
-            // where the list ends above the composer rather than behind it.
-            val reflected = Brush.radialGradient(
-                listOf(accent, accent.copy(alpha = 0f)),
-                center = Offset(w - r, h * .87f), radius = h * 2.35f
-            )
-            val light = runCatching { optic?.invoke(w, h, r) }.getOrNull() ?: Brush.radialGradient(
-                listOf(Color.White.copy(alpha = if (dark) .12f else .64f), Color.Transparent),
-                center = Offset(r * 1.25f, 0f), radius = h * 1.55f
-            )
+            val light = runCatching { optic?.invoke(w, h, r) }.getOrNull()
             onDrawBehind {
-                drawRect(bevel)
-                drawRect(reflected, alpha = .045f + .048f * response.value)
-                drawRect(light, alpha = .85f + .15f * response.value)
-                drawRoundRect(edge, Offset(halfLine, halfLine),
-                    Size(w - 2f * halfLine, h - 2f * halfLine), CornerRadius(r - halfLine), style = stroke)
+                val touch = response.value
+                drawRect(upper, alpha = .72f + .28f * touch)
+                drawRect(lower, alpha = .66f + .21f * touch)
+                if (light != null) drawRect(light, alpha = .66f + .30f * touch)
             }
         }
     }
@@ -131,14 +110,13 @@ private fun curvedHighlight(): (Float, Float, Float) -> Brush {
             float t = clamp(d / max(radius, 0.001), 0.0, 1.0);
             float bevel = smoothstep(0.60, 1.0, t);
             float2 uv = (p - n * radius * 0.43 * bevel * bevel) / extent;
-            float side = dot(n, float2(-0.65, -0.76));
-            float key = max(side, 0.0) + 0.58 * max(-side, 0.0);
-            float window = 1.0 - smoothstep(0.0, 0.13, abs(uv.y - uv.x * 0.19 - 0.08));
-            float gloss = smoothstep(0.91, 1.0, t) * 0.63
-                        + (1.0 - smoothstep(0.0, 0.045, abs(t - 0.74))) * 0.13;
-            float shine = clamp(key * (gloss + 0.24 * window), 0.0, 1.0);
-            float seam = (1.0 - smoothstep(0.0, 0.083, abs(t - 0.86))) * 0.11;
-            return half4(half3(shine), half(shine + seam * (1.0 - shine)));
+            float side = dot(n, float2(-0.57, -0.82));
+            float shoulder = smoothstep(0.18, 0.86, abs(n.x));
+            float key = max(side, 0.0) * (0.43 + 0.57 * shoulder) + 0.24 * max(-side, 0.0);
+            float window = 1.0 - smoothstep(0.0, 0.22, abs(uv.y - uv.x * 0.27 - 0.06));
+            float falloff = smoothstep(0.64, 0.99, t) * (1.0 - 0.58 * smoothstep(0.96, 1.0, t));
+            float shine = clamp(key * falloff * (0.40 + 0.37 * window), 0.0, 1.0);
+            return half4(half3(shine), half(shine));
         }
         """.trimIndent()
     )

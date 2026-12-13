@@ -43,10 +43,10 @@ class InteractionPolicyTest {
 
     @Test fun opticalBlendIsContinuousAndCannotReplaceTheStableShell() {
         assertEquals(0f, dockTextureAlpha(-1f), 0f)
-        assertEquals(0.32f, dockTextureAlpha(1.1f), 0f)
+        assertEquals(0.55f, dockTextureAlpha(1.1f), 0f)
         for (index in 0..99) {
             val delta = dockTextureAlpha((index + 1) / 100f) - dockTextureAlpha(index / 100f)
-            assertEquals(0.0032f, delta, 0.00001f)
+            assertEquals(0.0055f, delta, 0.00001f)
         }
     }
 

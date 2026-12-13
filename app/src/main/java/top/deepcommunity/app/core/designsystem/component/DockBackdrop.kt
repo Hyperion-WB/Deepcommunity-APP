@@ -150,11 +150,11 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp, dark: Boo
             }.getOrNull() else null
             sample.clip = true
             sample.renderEffect = lens ?: AndroidEffect.createBlurEffect(
-                4.dp.toPx() * sx, 4.dp.toPx() * sy, Shader.TileMode.CLAMP
+                1.2.dp.toPx() * sx, 1.2.dp.toPx() * sy, Shader.TileMode.CLAMP
             ).asComposeRenderEffect()
             var linked = false
             onDrawBehind {
-                val alpha = dockTextureAlpha(state.texture.value) * if (lens == null) .30f else 1f
+                val alpha = dockTextureAlpha(state.texture.value) * if (lens == null) .47f else 1f
                 if (alpha <= 0f) return@onDrawBehind
                 // Retain a reference to the same source layer. Changing the
                 // blend never re-records the page or the sample commands.
@@ -178,7 +178,7 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp, dark: Boo
 @RequiresApi(33)
 private fun refractedGlass(target: DockSample, dark: Boolean): RenderEffect {
     // A capsule's normal comes from the nearest point on its centre line. Bend
-    // only the rim. A symmetric four-tap filter needs no intermediate blur layer.
+    // only the rim. A sharp center and feathered shoulders share a single bounded pass.
     val shader = RuntimeShader(
         """
         uniform shader backdrop;
@@ -194,19 +194,21 @@ private fun refractedGlass(target: DockSample, dark: Boolean): RenderEffect {
             float edge = clamp(radius / r, 0.0, 1.0);
             // Roll the last third of the glass inward. Leave the centre undistorted.
             float bevel = smoothstep(0.66, 1.0, edge);
-            float2 uv = p - normal * (r * 0.36 * bevel * bevel);
-            float2 d = float2(1.2, 0.65);
-            half4 pixel = (backdrop.eval(uv + d) + backdrop.eval(uv - d)
-                         + backdrop.eval(uv + float2(-d.y, d.x))
-                         + backdrop.eval(uv + float2(d.y, -d.x))) * 0.25;
-            // Keep only a small, denser band of detail where light bends.
-            // Luminance compression prevents a black/white page change from
-            // turning the whole dock bright or dark. Highlights are separate.
+            float2 uv = p - normal * (r * 0.34 * bevel * bevel);
+            // Keep the center sharp. Only mix in two nearby samples at the
+            // shoulder so busy content doesn't make the glass look frosted.
+            float2 d = float2(0.65, 0.40);
+            half4 centerSample = backdrop.eval(uv);
+            half4 shoulder = (backdrop.eval(uv + d) + backdrop.eval(uv - d)) * 0.5;
+            half4 pixel = mix(centerSample, shoulder, half(0.35 * bevel));
             float3 rgb = float3(pixel.rgb);
             float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
             float base = neutral * pixel.a;
-            float tone = mix(base, luma, 0.13 + 0.45 * bevel);
-            rgb = float3(tone) + (rgb - float3(luma)) * (0.34 + 0.41 * bevel);
+            // Do not let page transitions replace the neutral tone; the actual
+            // detail shows through without painting text at full contrast.
+            float tone = base + clamp(luma - base, -0.29 * pixel.a, 0.29 * pixel.a)
+                       * (0.57 + 0.39 * bevel);
+            rgb = float3(tone) + (rgb - float3(luma)) * (0.32 + 0.30 * bevel);
             return half4(half3(clamp(rgb, float3(0.0), float3(pixel.a))), pixel.a);
         }
         """.trimIndent()

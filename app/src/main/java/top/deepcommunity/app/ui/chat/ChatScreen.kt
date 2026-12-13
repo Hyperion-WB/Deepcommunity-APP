@@ -103,6 +103,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -293,7 +294,7 @@ fun ChatScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBackClick) {
+                        GlassIconButton(onClick = onBackClick) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
@@ -309,14 +310,14 @@ fun ChatScreen(
                         )
                     }
 
-                    IconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
+                    GlassIconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
                         Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
                     }
                     if (uiState.isGroupChat) {
-                        IconButton(onClick = openAnnouncements) {
+                        GlassIconButton(onClick = openAnnouncements) {
                             Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
                         }
-                        IconButton(onClick = { viewModel.toggleGroupInfoSheet(true) }) {
+                        GlassIconButton(onClick = { viewModel.toggleGroupInfoSheet(true) }) {
                             Icon(
                                 imageVector = Icons.Default.Group,
                                 contentDescription = "群信息",
@@ -325,7 +326,7 @@ fun ChatScreen(
                         }
                     } else {
                         Box {
-                            IconButton(onClick = { showPrivateMenu = true }) {
+                            GlassIconButton(onClick = { showPrivateMenu = true }) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
                                     contentDescription = "更多",

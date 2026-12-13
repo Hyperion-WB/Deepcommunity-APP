@@ -89,6 +89,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -196,7 +197,7 @@ fun PostDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBackClick) {
+                    GlassIconButton(onClick = onBackClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "返回",
@@ -213,7 +214,7 @@ fun PostDetailScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val isCollected = uiState.post?.isCollected == true
                     // 收藏动态
-                    IconButton(onClick = viewModel::toggleCollect) {
+                    GlassIconButton(onClick = viewModel::toggleCollect) {
                         Icon(
                             imageVector = if (isCollected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = "收藏",
@@ -222,7 +223,7 @@ fun PostDetailScreen(
                     }
 
                     // 生成极客长图海报分享
-                    IconButton(onClick = { showSharePosterDialog = true }) {
+                    GlassIconButton(onClick = { showSharePosterDialog = true }) {
                         Icon(
                             imageVector = Icons.Outlined.Share,
                             contentDescription = "生成极客海报分享",
@@ -231,7 +232,7 @@ fun PostDetailScreen(
                     }
 
                     // 举报帖子
-                    IconButton(onClick = { showReportPostDialog = true }) {
+                    GlassIconButton(onClick = { showReportPostDialog = true }) {
                         Icon(
                             imageVector = Icons.Outlined.Flag,
                             contentDescription = "举报帖子",

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import top.deepcommunity.app.core.common.watchMotion
 import top.deepcommunity.app.core.common.duringMotion
@@ -53,7 +54,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -108,7 +108,8 @@ internal fun Modifier.glassGesture(
                 scrub.held = start != null
                 val drag = DockDrag(
                     down.position.x, down.position.y, size.width, size.height,
-                    viewConfiguration.touchSlop, count, rtl, excluded
+                    viewConfiguration.touchSlop, count, rtl, excluded,
+                    keepHorizontalCapture = visibility != null
                 )
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -134,6 +135,10 @@ internal fun Modifier.glassGesture(
                             // Vertical motion must still reach an enclosing settings list.
                             // Never let a canceled drag turn into a click on release.
                             if (!change.pressed || scrub.finger != null) change.consume()
+                            // Release the drawing immediately on a real cancel.
+                            // A stale non-null finger used to pin the lens until up.
+                            scrub.finger?.let { scrub.landing = GlassScrub.Landing(it, initial) }
+                            scrub.finger = null
                             if (tracking) {
                                 frames?.end()
                                 tracking = false
@@ -246,7 +251,8 @@ internal fun Modifier.glassSelection(
     onSelect: (Int) -> Unit,
     excluded: Int = -1,
     visibility: DockVisibility? = null,
-    pagerState: PagerState? = null
+    pagerState: PagerState? = null,
+    dockPressure: State<Float>? = null
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
@@ -270,23 +276,25 @@ internal fun Modifier.glassSelection(
         // All brushes live in lens coordinates, not rail coordinates. This
         // keeps the edge highlight *on the glass* while moving and inflating.
         val surface = Brush.verticalGradient(
-            if (dark) listOf(Color(0xED68686B), Color(0xE1373739), Color(0xEB303032), Color(0xDC515155))
-            else listOf(Color.White, Color(0xC8FFFFFF), Color(0xDCFBFBFC), Color(0xECF2F2F4)),
+            if (dark) listOf(Color(0xC45D5D61), Color(0x9A333336), Color(0x99252528), Color(0xBB4E4E51))
+            else listOf(Color(0xEBFFFFFF), Color(0x91FFFFFF), Color(0x9CFDFDFE), Color(0xD2F9F9FA)),
             endY = h
         )
-        val edge = Brush.linearGradient(listOf(
-            Color.White, if (dark) Color(0x49FFFFFF) else Color(0x74FFFFFF),
-            if (dark) Color(0x95FFFFFF) else Color(0x49000000), Color.White
-        ), end = Offset(w, h))
+        // Two local reflections taper away on the sides. Avoid a continuous
+        // outlined capsule, especially against a dark page.
+        val bounce = Brush.radialGradient(
+            listOf(Color.White.copy(alpha = if (dark) .22f else .60f), Color.Transparent),
+            center = Offset(w * .79f, h * 1.12f), radius = h * .49f
+        )
         val key = Brush.radialGradient(
             listOf(Color.White.copy(alpha = if (dark) .32f else .9f), Color.Transparent),
             center = Offset(w * .18f, 0f), radius = h * .49f
         )
-        val stroke = Stroke(.95.dp.toPx())
-        val shadow = if (dark) .24f else .10f
+        val shadow = if (dark) .19f else .08f
         onDrawBehind {
             val raised = lift
-            val bounds = lensBounds(position(), count, rtl, size.width, size.height, inset, raised)
+            val bounds = lensBounds(position(), count, rtl, size.width, size.height, inset, raised,
+                zoom = dockZoom(dockPressure?.value ?: 0f))
             translate(bounds.x, bounds.y) {
                 scale(bounds.width / w, bounds.height / h, pivot = Offset.Zero) {
                     if (raised > 0f) {
@@ -298,7 +306,7 @@ internal fun Modifier.glassSelection(
                     drawRoundRect(surface, size = pill, cornerRadius = radius)
                     drawRoundRect(accent, size = pill, cornerRadius = radius, alpha = .035f + .02f * raised)
                     drawRoundRect(key, size = pill, cornerRadius = radius, alpha = .55f + .45f * raised)
-                    drawRoundRect(edge, size = pill, cornerRadius = radius, style = stroke)
+                    drawRoundRect(bounce, size = pill, cornerRadius = radius, alpha = .65f + .35f * raised)
                 }
             }
         }

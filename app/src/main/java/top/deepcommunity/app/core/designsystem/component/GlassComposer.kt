@@ -1,9 +1,16 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import android.animation.ValueAnimator
+import android.app.ActivityManager
+import android.os.PowerManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -32,13 +39,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -59,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.composerCanSend
@@ -86,6 +103,8 @@ internal fun GlassComposer(
     val haptic = LocalHapticFeedback.current
     val focus = LocalFocusManager.current
     val ready = composerCanSend(text, attached, uploading, sending)
+    val contact = remember { ComposerContact() }
+    val allowMotion = rememberComposerMotionPolicy()
     var editing by remember { mutableStateOf(false) }
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     fun tap() = haptic.givePulse(Pulse.Click)
@@ -98,14 +117,14 @@ internal fun GlassComposer(
 
     BackHandler(enabled = panelOpen) { onPanelChange(false) }
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-            GlassChassis(Modifier.matchParentSize(), GlassPlane.Composer, backdrop, navInset + 8.dp,
-                active = editing || panelOpen)
+        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().observeContact(contact, allowMotion)) {
+            ComposerSurface(Modifier.matchParentSize(), contact, backdrop, navInset + 8.dp, editing || panelOpen)
             Row(
                 Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ComposerAction(
+                    allowMotion = allowMotion,
                     onClick = {
                         tap()
                         // An explicit switch to stickers replaces the IME, never the draft.
@@ -123,6 +142,7 @@ internal fun GlassComposer(
                     }
                 }
                 ComposerAction(
+                    allowMotion = allowMotion,
                     onClick = { tap(); onAttach() },
                     enabled = !uploading && !sending
                 ) {
@@ -156,7 +176,7 @@ internal fun GlassComposer(
                         Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
                             contentAlignment = Alignment.CenterStart) {
                             if (text.isEmpty()) Text(hint, fontSize = 14.sp, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, color = DeepTheme.extended.textTertiary)
+                                overflow = TextOverflow.Ellipsis, color = DeepTheme.extended.textSecondary)
                             field()
                         }
                     }
@@ -165,7 +185,7 @@ internal fun GlassComposer(
                     if (ready) colors.primary else colors.onSurface.copy(alpha = .08f), tween(150), label = "composer-fill"
                 )
                 val lift by animateFloatAsState(if (ready) 1f else .92f, DeepMotion.snappy(), label = "composer-send")
-                ComposerAction(onClick = { send() }, enabled = ready) {
+                ComposerAction(onClick = { send() }, allowMotion = allowMotion, enabled = ready) {
                     // Only the artwork scales. The hit target is a stable 48dp.
                     Box(Modifier.size(38.dp).graphicsLayer { scaleX = lift; scaleY = lift }.background(fill, CircleShape),
                         contentAlignment = Alignment.Center) {
@@ -180,11 +200,117 @@ internal fun GlassComposer(
     }
 }
 
+private class ComposerContact {
+    var down by mutableStateOf(false)
+    var pull by mutableStateOf(Offset.Zero)
+    var lightX by mutableFloatStateOf(.5f)
+}
+
+@Composable
+private fun rememberComposerMotionPolicy(): () -> Boolean {
+    val host = LocalView.current
+    return remember(host) {
+        val context = host.context
+        val power = context.getSystemService(PowerManager::class.java)
+        val accessibility = context.getSystemService(AccessibilityManager::class.java)
+        val lowRam = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+        val allowed = {
+            !lowRam && host.isHardwareAccelerated && ValueAnimator.areAnimatorsEnabled() &&
+                power?.isPowerSaveMode != true && accessibility?.isTouchExplorationEnabled != true
+        }
+        allowed
+    }
+}
+
+/** Observe at the parent without taking any events from BasicTextField or the
+ * three buttons. On Final, the child has already made its selection/scroll decision. */
+private fun Modifier.observeContact(contact: ComposerContact, allowMotion: () -> Boolean): Modifier =
+    pointerInput(contact, allowMotion) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.type != PointerType.Touch || !allowMotion()) return@awaitEachGesture
+            val width = size.width.coerceAtLeast(1).toFloat()
+            val slop = viewConfiguration.touchSlop
+            contact.pull = Offset.Zero
+            contact.lightX = (down.position.x / width).coerceIn(0f, 1f)
+            contact.down = true
+            try {
+                while (true) {
+                    val point = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull() ?: break
+                    if (point.id != down.id || !point.pressed) break
+                    val delta = point.position - down.position
+                    if (!followsComposerTouch(delta.x, delta.y, slop, point.isConsumed,
+                            point.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis)) break
+                    contact.pull = delta / density
+                    contact.lightX = (point.position.x / width).coerceIn(0f, 1f)
+                }
+            } finally {
+                // Keep the last displacement while the spring returns it to zero.
+                contact.down = false
+            }
+        }
+    }
+
+@Composable
+private fun ComposerSurface(
+    modifier: Modifier,
+    contact: ComposerContact,
+    backdrop: DockBackdrop?,
+    inset: Dp,
+    active: Boolean
+) {
+    val held = contact.down
+    val pressure = animateFloatAsState(
+        if (held) 1f else 0f,
+        if (held) tween(95) else spring(dampingRatio = .67f, stiffness = 470f, visibilityThreshold = .002f),
+        label = "composer-surface"
+    )
+    val accent = MaterialTheme.colorScheme.primary
+    val dark = DeepTheme.extended.dark
+    // Only the optical sibling moves. The input, selection, caret and hit
+    // targets stay in a separate row, with no pointer-driven recompositions.
+    val surface = modifier.graphicsLayer {
+        val pull = contact.pull
+        composerStretch(pull.x, pull.y, pressure.value) { x, y, growX, growY ->
+            translationX = x * density
+            translationY = y * density
+            scaleX = 1f + 2f * growX * density / size.width.coerceAtLeast(1f)
+            scaleY = 1f + 2f * growY * density / size.height.coerceAtLeast(1f)
+        }
+    }.drawWithCache {
+        val r = minOf(28.dp.toPx(), size.minDimension / 2f)
+        val corner = CornerRadius(r)
+        val caustic = Brush.radialGradient(
+            listOf(Color.White.copy(alpha = if (dark) .19f else .62f), Color.Transparent),
+            center = Offset.Zero, radius = 72.dp.toPx()
+        )
+        val reflection = Brush.radialGradient(
+            listOf(accent.copy(alpha = .06f), accent.copy(alpha = 0f)),
+            center = Offset(r * 1.6f, size.height * 1.25f), radius = 84.dp.toPx()
+        )
+        onDrawWithContent {
+            drawContent()
+            if (backdrop == null) drawRoundRect(reflection, cornerRadius = corner)
+            val strength = pressure.value.coerceIn(0f, 1f)
+            if (strength > 0f) {
+                // Slide the cached highlight under the rounded silhouette.
+                val x = contact.lightX * size.width
+                translate(left = x) {
+                    drawRoundRect(caustic, topLeft = Offset(-x, 0f), size = size,
+                        cornerRadius = corner, alpha = strength)
+                }
+            }
+        }
+    }
+    GlassChassis(surface, GlassPlane.Composer, backdrop, inset, active)
+}
+
 /** Stable accessible hit box, free-floating artwork. Material IconButton
  * clips its children to a state layer; here only the 38dp face has a shape. */
 @Composable
 private fun ComposerAction(
     onClick: () -> Unit,
+    allowMotion: () -> Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable () -> Unit
@@ -192,27 +318,29 @@ private fun ComposerAction(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
-    val lift by animateFloatAsState(if (pressed && enabled) 1f else 0f,
-        tween(if (pressed) 80 else 155), label = "composer-action-lift")
+    val rising = pressed && enabled && allowMotion()
+    val lift by animateFloatAsState(if (rising) 1f else 0f,
+        DeepMotion.press(rising), label = "composer-action-lift")
     val colors = MaterialTheme.colorScheme
     val glass = remember(colors.surface, colors.primary) {
-        Brush.verticalGradient(listOf(colors.surface, colors.primary.copy(alpha = .095f), colors.surface))
+        Brush.verticalGradient(listOf(
+            colors.surface.copy(alpha = .80f), colors.primary.copy(alpha = .07f), colors.surface.copy(alpha = .46f)
+        ))
     }
     Box(modifier.size(48.dp).clickable(
         interactionSource = interactions, indication = null, enabled = enabled,
         role = Role.Button, onClick = onClick
     ), contentAlignment = Alignment.Center) {
         Box(Modifier.size(38.dp).graphicsLayer {
-            scaleX = 1f + .25f * lift
+            scaleX = 1f + .17f * lift
             scaleY = scaleX
-            translationY = -7.dp.toPx() * lift
-            shadowElevation = 7.dp.toPx() * lift
+            translationY = -4.5.dp.toPx() * lift
+            shadowElevation = 5.dp.toPx() * lift.coerceAtLeast(0f)
             shape = CircleShape
             clip = false
         }, contentAlignment = Alignment.Center) {
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = lift }
-                .background(glass, CircleShape)
-                .border(.9.dp, Color.White.copy(alpha = .8f), CircleShape))
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = lift.coerceIn(0f, 1f) }
+                .background(glass, CircleShape))
             content()
             if (focused) Box(Modifier.matchParentSize().border(1.5.dp, colors.primary, CircleShape))
         }

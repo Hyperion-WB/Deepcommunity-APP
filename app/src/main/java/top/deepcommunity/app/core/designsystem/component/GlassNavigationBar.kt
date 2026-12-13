@@ -2,7 +2,6 @@ package top.deepcommunity.app.core.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -38,6 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,7 +61,7 @@ enum class MainTab { HOME, CHAT, CREATE, NOTIFICATION, PROFILE }
 private val DockInset = 10.dp
 
 /**
- * A stationary, labelled dock. The selection moves, not the hit targets.
+ * A floating dock with stationary hit targets.
  * Keep the background and visual effects behind the interactive content.
  */
 @Composable
@@ -72,13 +76,30 @@ internal fun GlassFloatingNavigationBar(
     onCreateClick: () -> Unit = {}
 ) {
     val scrub = remember { GlassScrub() }
-    val highlighted = scrub.preview ?: currentTab.ordinal
+    // Crossing the independent create button should not flash the old tab.
+    val highlighted = if (scrub.held) scrub.preview else currentTab.ordinal
+    val pressure = animateFloatAsState(
+        if (scrub.held) 1f else 0f,
+        tween(if (scrub.held) 115 else 180), label = "dock-pressure"
+    )
     val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .widthIn(max = 490.dp)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = DockInset)
+            // Extra headroom inside DockVisibilityFrame's clip. Only the top
+            // padding grows, so the resting position and backdrop stay fixed.
+            .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = DockInset)
+            .drawWithContent {
+                // Transform a retained drawing, not the pointer-input node.
+                // Scaling the latter changes the coordinates under a still finger.
+                val amount = pressure.value
+                val zoom = dockZoom(amount)
+                translate(0f, -4.dp.toPx() * amount) {
+                    scale(zoom, zoom) { this@drawWithContent.drawContent() }
+                }
+            }
+            .graphicsLayer { clip = false }
     ) {
         GlassChassis(Modifier.matchParentSize(), GlassPlane.Dock, backdrop, DockInset, scrub.held)
         Row(
@@ -92,7 +113,8 @@ internal fun GlassFloatingNavigationBar(
                     scrub = scrub,
                     onSelect = { onTabSelected(MainTab.entries[it]) },
                     excluded = MainTab.CREATE.ordinal,
-                    visibility = visibility
+                    visibility = visibility,
+                    dockPressure = pressure
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -147,13 +169,23 @@ private fun DockAction(
     // Keep the label's metrics stable. Animate only the isolated icon layer.
     val color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface
     val composeFace = if (compose) {
-        val primary = MaterialTheme.colorScheme.primary
-        val light = MaterialTheme.colorScheme.onPrimary
-        val face = remember(primary, light) {
-            Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(primary, light, 0.22f), primary))
+        val face = remember(accent) {
+            Brush.verticalGradient(
+                0f to accent.copy(alpha = .84f),
+                .40f to accent.copy(alpha = .96f),
+                1f to accent.copy(alpha = .91f)
+            )
         }
         Modifier.background(face, CircleShape)
-            .border(0.8.dp, light.copy(alpha = 0.38f), CircleShape).padding(2.dp)
+            .drawWithCache {
+                val gleam = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = .28f), Color.Transparent),
+                    center = Offset(size.width * .33f, size.height * .02f),
+                    radius = size.minDimension.coerceAtLeast(1f) * .48f
+                )
+                onDrawBehind { drawCircle(gleam) }
+            }
+            .padding(2.dp)
     } else Modifier
     val click = {
         feedback.givePulse(if (compose || selected) Pulse.Click else Pulse.Selection)

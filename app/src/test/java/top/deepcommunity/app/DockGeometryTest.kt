@@ -11,6 +11,7 @@ import top.deepcommunity.app.core.designsystem.component.scrubSlot
 import org.junit.Test
 import top.deepcommunity.app.core.designsystem.component.DockTrack
 import top.deepcommunity.app.core.designsystem.component.dockTrack
+import top.deepcommunity.app.core.designsystem.component.dockZoom
 import top.deepcommunity.app.core.designsystem.component.lensBounds
 
 class DockGeometryTest {
@@ -98,6 +99,64 @@ class DockGeometryTest {
         assertNull(scrubSlot(-1f, 360, 5, false, 2))
         assertNull(scrubSlot(360f, 360, 5, true, 2))
         assertNull(scrubSlot(0f, 0, 5, false, 2))
+    }
+
+    private fun raisedDock(rtl: Boolean = false) =
+        DockDrag(36f, 27f, 360, 54, 8f, 5, rtl, excluded = 2, keepHorizontalCapture = true)
+
+    @Test fun horizontalCaptureSurvivesThumbArcsAndReentryButNotCancellation() {
+        val drag = raisedDock()
+        drag.move(90f, 28f)
+        assertEquals(1, drag.release(0))
+        for (x in 91..306) {
+            drag.move(x.toFloat(), -34f)
+            assertEquals(DockDrag.Phase.Drag, drag.phase)
+            assertEquals(x.toFloat(), (drag.position!! + .5f) * 72f, .0001f)
+            assertNull(drag.release(0))
+        }
+        drag.move(257f, 88f)
+        assertNull(drag.release(0))
+        drag.move(255f, 26f)
+        assertEquals(3, drag.release(0))
+        drag.move(39f, 28f, interrupted = true)
+        assertNull(drag.position)
+        drag.move(267f, 28f)
+        assertEquals(DockDrag.Phase.Canceled, drag.phase)
+        assertNull(drag.release(0))
+        val vertical = raisedDock()
+        vertical.move(37f, -10f)
+        vertical.move(255f, 25f)
+        assertNull(vertical.release(0))
+    }
+
+    @Test fun raisedLensTracksEveryReversalEvenAtEdgesAndAcrossCreateInRtlAndLtr() {
+        for (rtl in listOf(false, true)) {
+            val drag = raisedDock(rtl)
+            for (x in (40..360) + (359 downTo 0) + (1..359)) {
+                drag.move(x.toFloat(), 27f)
+                val target = scrubSlot(x.toFloat(), 360, 5, rtl, excluded = 2)
+                assertEquals(target, drag.target)
+                if (x in 144..215) assertNull(drag.release(0))
+                for (step in 0..10) {
+                    val zoom = dockZoom(step / 10f)
+                    val lens = lensBounds(drag.position!!, 5, rtl, 360f, 54f, 5f, 1f, zoom)
+                    val centre = 180f + (lens.x + lens.width / 2 - 180f) * zoom
+                    if (x in 36..324) assertEquals(x.toFloat(), centre, .0001f)
+                    assertTrue(centre in 32f..328f)
+                    assertTrue(centre - lens.width * zoom / 2 >= -17f)
+                    assertTrue(centre + lens.width * zoom / 2 <= 377f)
+                    // Even at maximum lift + zoom the 18dp headroom clears the lens.
+                    assertTrue(27f + (lens.y - 27f) * zoom - 4f >= -23f)
+                }
+            }
+            fun centre(x: Float): Float {
+                drag.move(x, 27f)
+                val bounds = lensBounds(drag.position!!, 5, rtl, 360f, 54f, 5f, 1f, dockZoom(1f))
+                return bounds.x + bounds.width / 2
+            }
+            assertTrue(centre(359f) > centre(358f))
+            assertTrue(centre(0f) < centre(1f))
+        }
     }
 
     @Test fun dockHasDifferentHideAndRevealThresholds() {
