@@ -359,7 +359,7 @@ fun CommunitySettingsDrawer(
             val versionName = remember(context) {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull() ?: "2.0.3"
+                }.getOrNull() ?: "2.0.4"
             }
             Text(
                 text = "深度社区 Android v$versionName",
