@@ -12,8 +12,9 @@ internal fun dockTrack(position: Float, width: Float, slots: Int, rtl: Boolean):
     return DockTrack((if (rtl) slots - centre else centre) - span * 0.5f, span)
 }
 
-/** Inflate inside the rail's existing padding, never shifting the hit targets.
- * Coordinates are relative to the unpadded content, in the caller's units. */
+/** The lifted lens clears the shell, never changing touch targets. Its centre
+ * follows the finger horizontally. The top overhang is at most 1.55 * padding
+ * beyond the rail (7.75dp on a dock with a 10dp outer safety margin). */
 internal data class LensBounds(val x: Float, val y: Float, val width: Float, val height: Float)
 
 internal fun lensBounds(
@@ -23,9 +24,9 @@ internal fun lensBounds(
     val slot = railWidth / slots
     val track = dockTrack(position, 1f, slots, rtl)
     val travel = padding * lift.coerceIn(0f, 1f)
-    val dx = minOf(slot * 0.08f, travel * 0.83f)
-    val dy = minOf(railHeight * 0.1f, travel * 0.86f)
-    return LensBounds(track.start * slot - dx, -dy, slot + 2f * dx, railHeight + 2f * dy)
+    val dx = minOf(slot * 0.13f, travel * 1.48f)
+    val dy = minOf(railHeight * 0.19f, travel * 1.7f)
+    return LensBounds(track.start * slot - dx, -dy - travel * 0.85f, slot + 2f * dx, railHeight + 2f * dy)
 }
 
 /** One physical finger location maps to a logical tab. Ignore the compose

@@ -259,6 +259,8 @@ data class CommentDto(
     val parentId: String? = null,
     @SerialName("image_url")
     val imageUrl: String? = null,
+    @SerialName("image_kind")
+    val imageKind: String? = null,
     val author: PostAuthorDto? = null,
     @SerialName("author_username")
     val authorUsername: String? = null,

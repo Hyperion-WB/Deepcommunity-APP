@@ -2,7 +2,9 @@ package top.deepcommunity.app.core.designsystem.component
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,11 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Eco
@@ -39,9 +46,6 @@ import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -52,14 +56,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemeMode
-import top.deepcommunity.app.core.common.Constants
+import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.ThemeManager
+import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.ui.navigation.Screen
 
@@ -84,6 +95,7 @@ fun CommunitySettingsDrawer(
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         // 顶部品牌区
@@ -149,6 +161,16 @@ fun CommunitySettingsDrawer(
         Text(appearance, modifier = Modifier.padding(top = 6.dp), color = DeepTheme.extended.textSecondary,
             style = MaterialTheme.typography.bodySmall)
 
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "主题色",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = DeepTheme.extended.textSecondary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AccentPicker { ThemeManager.setAccent(context, it) }
+
         Spacer(modifier = Modifier.height(24.dp))
 
         // 触感反馈设置
@@ -174,7 +196,7 @@ fun CommunitySettingsDrawer(
                 Icon(
                     imageVector = Icons.Outlined.Vibration,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -222,7 +244,7 @@ fun CommunitySettingsDrawer(
                 Icon(
                     imageVector = Icons.Outlined.CleaningServices,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -243,7 +265,7 @@ fun CommunitySettingsDrawer(
                 text = if (cacheClearedToast) "已清空" else "立即清理",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (cacheClearedToast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary
             )
         }
 
@@ -336,14 +358,64 @@ fun CommunitySettingsDrawer(
             Spacer(modifier = Modifier.width(6.dp))
             val versionName = remember(context) {
                 runCatching {
-                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.0.2"
-                }.getOrDefault("2.0.2")
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull() ?: "2.0.3"
             }
             Text(
-                text = "深度社区 Android v$versionName Pro",
+                text = "深度社区 Android v$versionName",
                 fontSize = 11.sp,
                 color = DeepTheme.extended.textTertiary
             )
+        }
+    }
+}
+
+/** Two rows keep all six choices visible without squeezing the touch targets. */
+@Composable
+private fun AccentPicker(onSelect: (AppAccent) -> Unit) {
+    val palette = DeepTheme.extended
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AppAccent.entries.chunked(3).forEach { accents ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                accents.forEach { accent ->
+                    val selected = accent == palette.accent
+                    val ink = Color(accent.argb(palette.dark))
+                    val fill = if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else palette.surfaceElevated.copy(alpha = 0.52f)
+                    Row(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .clip(shape)
+                            .background(fill)
+                            .border(1.dp, if (selected) ink.copy(alpha = 0.6f) else palette.border, shape)
+                            .selectable(selected = selected, role = Role.RadioButton) {
+                                if (!selected) {
+                                    haptic.givePulse(Pulse.Selection)
+                                    onSelect(accent)
+                                }
+                            }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(22.dp).background(ink, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) Icon(Icons.Outlined.Check, contentDescription = null,
+                                modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                        }
+                        Text(
+                            text = accent.title,
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = if (selected) ink else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -366,7 +438,7 @@ private fun DrawerActionItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(19.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))

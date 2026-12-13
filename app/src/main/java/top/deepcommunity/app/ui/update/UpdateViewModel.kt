@@ -30,27 +30,38 @@ internal class UpdateViewModel(app: Application) : AndroidViewModel(app) {
     val state = display.asStateFlow()
     private var task: Job? = null
 
-    init { checkForUpdates(manual = false) }
+    private var activeCheck: Boolean? = null
+    private var checkGeneration = 0L
 
     fun checkForUpdates(manual: Boolean = true) {
-        if (manual && (display.value == UpdateState.Idle || display.value is UpdateState.Failed)) display.value = UpdateState.Checking
-        if (task?.isActive == true) return
+        if (task?.isActive == true) {
+            // A silent open/resume check may skip because it ran recently.
+            // An explicit tap is a fresh check, not a relabeling of that skip.
+            if (!manual || activeCheck != false) return
+            task?.cancel()
+        }
+        if (!manual && display.value != UpdateState.Idle) return
+        if (manual) display.value = UpdateState.Checking
+        val generation = ++checkGeneration
+        activeCheck = manual
         task = viewModelScope.launch {
             try {
                 val release = client.checkForRelease(manual)
-                display.value = when {
+                if (generation == checkGeneration) display.value = when {
                     release != null -> UpdateState.Available(release)
-                    display.value == UpdateState.Checking -> UpdateState.Current
+                    manual -> UpdateState.Current
                     else -> UpdateState.Idle
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: UnsupportedOperationException) {
-                if (display.value == UpdateState.Checking) display.value = UpdateState.Unofficial
+                if (manual && generation == checkGeneration) display.value = UpdateState.Unofficial
             } catch (_: Exception) {
-                if (display.value == UpdateState.Checking) {
-                    display.value = UpdateState.Failed("无法读取或验证 GitHub 发布信息，请稍后重试。")
+                if (manual && generation == checkGeneration) {
+                    display.value = UpdateState.Failed("暂时无法读取或校验 GitHub 发布信息，可以重试或打开官方下载页。")
                 }
+            } finally {
+                if (generation == checkGeneration) activeCheck = null
             }
         }
     }
@@ -87,6 +98,8 @@ internal class UpdateViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismiss() {
+        checkGeneration++
+        activeCheck = null
         task?.cancel()
         display.value = UpdateState.Idle
     }

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -39,10 +40,12 @@ internal class UpdateClient(private val context: Context) {
                         else PackageManager.GET_SIGNATURES
     private val installed by lazy { context.packageManager.getPackageInfo(context.packageName, flags) }
     private val prefs by lazy { context.getSharedPreferences("official_updates", Context.MODE_PRIVATE) }
+    private data class Checked(val timestamp: Long, val release: Release?)
+    @Volatile private var lastSuccess: Checked? = null
 
-    private suspend fun <T> request(url: String, read: (Response) -> T): T =
+    private suspend fun <T> request(url: String, head: Boolean = false, read: (Response) -> T): T =
         suspendCancellableCoroutine { pending ->
-            val call = http.newCall(Request.Builder().url(url)
+            val call = http.newCall(Request.Builder().url(url).apply { if (head) this.head() }
                 .header("User-Agent", "DeepCommunity-Android")
                 .header("Accept-Encoding", "identity").build())
             pending.invokeOnCancellation { call.cancel() }
@@ -60,21 +63,67 @@ internal class UpdateClient(private val context: Context) {
         }
         val version = requireNotNull(installed.versionName)
         val now = System.currentTimeMillis()
-        if (freshCheck(now, prefs.getLong("checked", 0L))) {
-            if (!manual) return@withContext null
-            prefs.getString("payload", null)?.let { return@withContext selectRelease(it, version) }
+        if (!manual && freshCheck(now, prefs.getLong("checked", 0L))) return@withContext null
+        // A deliberate tap must not reuse yesterday's result. Only suppress an
+        // immediate repeat after a successful live check in this same process.
+        lastSuccess?.let { previous ->
+            if (manual && recentManualResult(now, previous.timestamp)) return@withContext previous.release
         }
-        // Rate-limit even failed automatic checks; only a user can retry a failed request.
         prefs.edit().putLong("checked", now).remove("payload").apply()
-        val payload = request("https://api.github.com/repos/$REPOSITORY/releases/latest") { response ->
-            check(response.code == 200)
-            val source = requireNotNull(response.body).source()
-            require(!source.request(512 * 1024L + 1))
-            source.readUtf8()
+        val release = try {
+            val payload = request("https://api.github.com/repos/$REPOSITORY/releases/latest") { response ->
+                if (response.code in setOf(403, 404, 429) || response.code >= 500) {
+                    throw IOException("GitHub API unavailable")
+                }
+                check(response.code == 200)
+                readBounded(response, 512 * 1024L)
+            }
+            selectRelease(payload, version)
+        } catch (_: IOException) {
+            // Shared/cellular IPs can hit the GitHub REST limit. The official
+            // latest redirect and release checksum are verified independently.
+            ensureActive()
+            checkPublicRelease(version)
         }
-        val release = selectRelease(payload, version)
-        prefs.edit().putString("payload", payload).apply()
+        ensureActive()
+        lastSuccess = Checked(System.currentTimeMillis(), release)
         release
+    }
+
+    private fun readBounded(response: Response, limit: Long): String {
+        val source = requireNotNull(response.body).source()
+        require(!source.request(limit + 1))
+        return source.readUtf8()
+    }
+
+    private suspend fun <T : Any> officialAsset(url: String, head: Boolean, read: (Response) -> T): T {
+        val (result, redirect) = request<Pair<T?, String?>>(url, head) { response ->
+            if (response.code in setOf(301, 302, 303, 307, 308)) {
+                val path = requireNotNull(response.header("Location"))
+                require(trustedCdn(path))
+                null to path
+            } else read(response) to null
+        }
+        return if (redirect == null) requireNotNull(result)
+        else request(redirect, head, read)
+    }
+
+    private suspend fun checkPublicRelease(installedVersion: String): Release? {
+        val version = request("https://github.com/$REPOSITORY/releases/latest", head = true) { response ->
+            check(response.code in setOf(301, 302, 303, 307, 308))
+            requireNotNull(latestRedirectVersion(requireNotNull(response.header("Location"))))
+        }
+        if (!isNewer(version, installedVersion)) return null
+        val url = downloadUrl(version)
+        val checksum = officialAsset("$url.sha256", head = false) { response ->
+            check(response.code == 200)
+            requireNotNull(releaseChecksumSidecar(readBounded(response, 256L)))
+        }
+        val bytes = officialAsset(url, head = true) { response ->
+            check(response.code == 200)
+            requireNotNull(response.header("Content-Length")?.toLongOrNull()).also { require(validAssetSize(it)) }
+        }
+        return Release(version, bytes, checksum)
     }
 
     suspend fun download(release: Release, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {

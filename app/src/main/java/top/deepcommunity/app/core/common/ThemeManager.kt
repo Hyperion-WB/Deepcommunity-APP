@@ -16,10 +16,14 @@ enum class AppThemeMode(val title: String) {
 object ThemeManager {
     private const val PREF_NAME = "deep_theme_prefs"
     private const val KEY_THEME_MODE = "key_theme_mode"
+    private const val KEY_ACCENT = "key_accent"
     private const val KEY_HAPTIC_ENABLED = "key_haptic_enabled"
 
     private val _themeMode = MutableStateFlow(AppThemeMode.FOLLOW_SYSTEM)
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
+
+    private val _accent = MutableStateFlow(AppAccent.INK)
+    val accent: StateFlow<AppAccent> = _accent.asStateFlow()
 
     private val _hapticEnabled = MutableStateFlow(true)
     val hapticEnabled: StateFlow<Boolean> = _hapticEnabled.asStateFlow()
@@ -28,6 +32,7 @@ object ThemeManager {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val modeOrdinal = prefs.getInt(KEY_THEME_MODE, AppThemeMode.FOLLOW_SYSTEM.ordinal)
         _themeMode.value = AppThemeMode.entries.getOrElse(modeOrdinal) { AppThemeMode.FOLLOW_SYSTEM }
+        _accent.value = AppAccent.fromKey(prefs.getString(KEY_ACCENT, null))
         _hapticEnabled.value = prefs.getBoolean(KEY_HAPTIC_ENABLED, true)
     }
 
@@ -36,6 +41,14 @@ object ThemeManager {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_THEME_MODE, mode.ordinal)
+            .apply()
+    }
+
+    fun setAccent(context: Context, accent: AppAccent) {
+        _accent.value = accent
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ACCENT, accent.key)
             .apply()
     }
 

@@ -43,10 +43,12 @@ internal fun GlassSwitch(
         if (scrub.held) 1f else 0f, tween(if (scrub.held) 110 else 205), label = "switch-lift"
     )
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val on = MaterialTheme.colorScheme.primary
     val source = remember { MutableInteractionSource() }
     val toggle: (Boolean) -> Unit = { next ->
-        feedback.givePulse(if (next) Pulse.ToggleOn else Pulse.ToggleOff)
+        // The haptics preference itself must take effect before the pulse.
         onCheckedChange(next)
+        feedback.givePulse(if (next) Pulse.ToggleOn else Pulse.ToggleOff)
     }
     val gesture = if (enabled) Modifier.glassGesture(
         selected, 2, scrub, onSelect = { toggle(it == 1) }
@@ -68,7 +70,6 @@ internal fun GlassSwitch(
             val origin = Offset(0f, top)
             val curve = CornerRadius(h * 0.5f)
             val off = if (dark) Color(0xFF3B3B3B) else Color(0xFFD1D1D1)
-            val on = if (dark) Color(0xFF818181) else Color(0xFF222222)
             val alpha = if (enabled) 1f else 0.46f
             val line = Stroke(0.8.dp.toPx())
             val gloss = Brush.verticalGradient(
@@ -82,11 +83,13 @@ internal fun GlassSwitch(
             onDrawBehind {
                 val progress = position().coerceIn(0f, 1f)
                 val physical = if (layoutDirection == LayoutDirection.Rtl) 1f - progress else progress
-                val centre = Offset(h / 2f + (size.width - h) * physical, size.height / 2f)
-                val r = h * (0.405f + 0.12f * lift)
+                val centre = Offset(h / 2f + (size.width - h) * physical, size.height / 2f - 2.dp.toPx() * lift)
+                val r = h * (0.405f + 0.18f * lift)
                 drawRoundRect(lerp(off, on, progress), origin, rail, curve, alpha = alpha)
                 drawRoundRect(gloss, origin, rail, curve, alpha = alpha)
-                drawCircle(Color.Black.copy(alpha = 0.17f * alpha), r, centre + Offset(0f, 1.dp.toPx()))
+                drawCircle(Color.Black.copy(alpha = 0.14f * alpha), r, centre + Offset(0f, (1f + lift * 2f).dp.toPx()))
+                if (lift > 0f) drawCircle(Color.Black, r + 1.dp.toPx(), centre + Offset(0f, 4.dp.toPx()),
+                    alpha = 0.06f * lift * alpha)
                 drawCircle(glass, r, centre, alpha = alpha)
                 drawCircle(Color.White.copy(alpha = alpha), r, centre, style = line)
             }

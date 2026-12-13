@@ -1,9 +1,16 @@
 package top.deepcommunity.app.core.common
 
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
@@ -12,31 +19,72 @@ internal fun HapticFeedback.givePulse(pulse: Pulse) {
     else ThemeManager.hapticIfEnabled(this)
 }
 
-/** Use platform effects without flags that override the user's system setting. */
 internal class AppHaptics(private val view: View) : HapticFeedback {
     private val gate = PulseGate()
+
+    @Suppress("DEPRECATION")
+    private val motor by lazy(LazyThreadSafetyMode.NONE) {
+        val context = view.context
+        val service = if (Build.VERSION.SDK_INT >= 31) {
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else context.getSystemService(Vibrator::class.java)
+        service?.takeIf { it.hasVibrator() }
+    }
 
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
         play(if (hapticFeedbackType == HapticFeedbackType.LongPress) Pulse.Hold else Pulse.Click)
     }
 
     fun play(pulse: Pulse) {
-        if (!ThemeManager.hapticEnabled.value || !view.isAttachedToWindow || !view.isHapticFeedbackEnabled) return
+        if (!ThemeManager.hapticEnabled.value || !view.isAttachedToWindow ||
+            !view.isShown || !view.isHapticFeedbackEnabled) return
         if (!gate.take(pulse, SystemClock.uptimeMillis())) return
+        // Some OEMs acknowledge CONTEXT_CLICK without an audible/tactile action
+        // on a touchscreen. Ask the system for one deliberate touch click, never both.
+        dispatchPulse(
+            Build.VERSION.SDK_INT, pulse,
+            platform = { runCatching { platformEffect(pulse) }.getOrDefault(false) },
+            preset = {
+                Build.VERSION.SDK_INT >= 29 && runCatching { touchClick() }.getOrDefault(false)
+            }
+        )
+    }
+
+    private fun platformEffect(pulse: Pulse): Boolean {
         val effect = when (pulse) {
             Pulse.Hold -> HapticFeedbackConstants.LONG_PRESS
-            Pulse.Click -> HapticFeedbackConstants.CONTEXT_CLICK
+            Pulse.Click -> HapticFeedbackConstants.VIRTUAL_KEY
             Pulse.Selection -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
-                else HapticFeedbackConstants.CONTEXT_CLICK
+                else HapticFeedbackConstants.VIRTUAL_KEY
             Pulse.Tick -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
                 else HapticFeedbackConstants.CLOCK_TICK
             Pulse.ToggleOn -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_ON
-                else HapticFeedbackConstants.CONTEXT_CLICK
+                else HapticFeedbackConstants.VIRTUAL_KEY
             Pulse.ToggleOff -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_OFF
-                else HapticFeedbackConstants.CLOCK_TICK
+                else HapticFeedbackConstants.VIRTUAL_KEY
         }
-        if (!view.performHapticFeedback(effect) && pulse != Pulse.Tick) {
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        return view.performHapticFeedback(effect)
+    }
+
+    @RequiresApi(29)
+    @Suppress("DEPRECATION")
+    private fun touchClick(): Boolean {
+        val vibrator = motor ?: return false
+        val click = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Typed touch usage lets Android enforce touch intensity, accessibility
+            // and DND. No global override, custom waveform or notification channel.
+            vibrator.vibrate(click, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+        } else {
+            // The older AudioAttributes overload needs the explicit touch guard.
+            val enabled = Settings.System.getInt(
+                view.context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 0
+            )
+            if (enabled != 1) return false
+            vibrator.vibrate(click, AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
         }
+        return true
     }
 }

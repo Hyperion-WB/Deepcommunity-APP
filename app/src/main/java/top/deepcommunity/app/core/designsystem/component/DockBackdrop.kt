@@ -1,11 +1,9 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import top.deepcommunity.app.core.common.dockTextureAlpha
-import top.deepcommunity.app.core.common.LocalRouteMoving
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.snapshotFlow
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
@@ -56,13 +54,11 @@ import android.graphics.RenderEffect as AndroidEffect
  * not a bitmap or an offscreen texture. Only the small dock sample gets a filter.
  */
 internal class DockBackdrop(
-    val source: GraphicsLayer, private val routeMoving: State<Boolean>
+    val source: GraphicsLayer
 ) : NestedScrollConnection {
-    val texture = Animatable(0f)
+    val texture = Animatable(1f)
     var sourceSize by mutableStateOf(IntSize.Zero)
     var moving by mutableStateOf(false)
-    var transitioning by mutableStateOf(false)
-    val paused get() = moving || transitioning || routeMoving.value
     var lastScroll = 0L
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -93,12 +89,13 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
     }
     if (!supportsBackdrop(Build.VERSION.SDK_INT, accelerated, lowRam, saving)) return null
     val source = rememberGraphicsLayer()
-    val routeMoving = LocalRouteMoving.current
-    val state = remember(source, routeMoving) { DockBackdrop(source, routeMoving) }
-    // Reverse smoothly from the current amount, never change the shell.
+    val state = remember(source) { DockBackdrop(source) }
+    // Tab / route translations are outside dockSource. Keep the sample mounted
+    // and its weight constant across those transitions. Only scroll can mute it.
     LaunchedEffect(state) {
-        snapshotFlow { state.paused }.collectLatest { paused ->
-            state.texture.animateTo(if (paused) 0f else 1f, tween(if (paused) 75 else 145))
+        snapshotFlow { state.moving }.collectLatest { paused ->
+            val target = if (paused) 0f else 1f
+            if (state.texture.value != target) state.texture.animateTo(target, tween(if (paused) 110 else 205))
         }
     }
     // A gesture only invalidates drawing. Don't recompose MainScreen on
@@ -121,7 +118,7 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
 internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
     if (state == null) return this
     return nestedScroll(state).onSizeChanged { state.sourceSize = it }.drawWithContent {
-        if (state.paused) {
+        if (state.moving) {
             drawContent()
         } else {
             state.source.record { this@drawWithContent.drawContent() }
@@ -131,11 +128,11 @@ internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
 }
 
 @Composable
-internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier {
+internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp, dark: Boolean): Modifier {
     if (state == null || Build.VERSION.SDK_INT < 31) return this
     val sample = rememberGraphicsLayer()
     // Keep the cached render effects across badge changes and finger previews.
-    val glass = remember(state, bottomInset, sample) {
+    val glass = remember(state, bottomInset, sample, dark) {
         Modifier.drawWithCache {
             val page = state.sourceSize
             val w = size.width
@@ -149,7 +146,7 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier
             val top = h + bottomInset.roundToPx() - page.height
             // One small effect: soft focus and refraction use the same pass.
             val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
-                refractedGlass(target)
+                refractedGlass(target, dark)
             }.getOrNull() else null
             sample.clip = true
             sample.renderEffect = lens ?: AndroidEffect.createBlurEffect(
@@ -157,12 +154,12 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier
             ).asComposeRenderEffect()
             var linked = false
             onDrawBehind {
-                val alpha = dockTextureAlpha(state.texture.value)
+                val alpha = dockTextureAlpha(state.texture.value) * if (lens == null) .30f else 1f
                 if (alpha <= 0f) return@onDrawBehind
                 // Retain a reference to the same source layer. Changing the
                 // blend never re-records the page or the sample commands.
                 if (!linked) {
-                    if (state.paused) return@onDrawBehind
+                    if (state.moving) return@onDrawBehind
                     sample.record(this, layoutDirection, bounds) {
                         scale(sx, sy, pivot = Offset.Zero) {
                             translate(left, top) { drawLayer(state.source) }
@@ -179,13 +176,14 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp): Modifier
 }
 
 @RequiresApi(33)
-private fun refractedGlass(target: DockSample): RenderEffect {
+private fun refractedGlass(target: DockSample, dark: Boolean): RenderEffect {
     // A capsule's normal comes from the nearest point on its centre line. Bend
     // only the rim. A symmetric four-tap filter needs no intermediate blur layer.
     val shader = RuntimeShader(
         """
         uniform shader backdrop;
         uniform float2 extent;
+        uniform float neutral;
         half4 main(float2 p) {
             float2 centre = extent * 0.5;
             float r = min(centre.x, centre.y);
@@ -201,21 +199,19 @@ private fun refractedGlass(target: DockSample): RenderEffect {
             half4 pixel = (backdrop.eval(uv + d) + backdrop.eval(uv - d)
                          + backdrop.eval(uv + float2(-d.y, d.x))
                          + backdrop.eval(uv + float2(d.y, -d.x))) * 0.25;
-            // A narrow, directional specular lobe and a darker inner seam make
-            // the curved edge legible even above an untextured page.
-            float facing = dot(normal, float2(-0.6, -0.8));
-            float glint = smoothstep(0.935, 0.998, edge);
-            float bounce = 1.0 - smoothstep(0.0, 0.037, abs(edge - 0.855));
-            float light = max(facing, 0.0) + 0.60 * max(-facing, 0.0);
-            float seam = smoothstep(0.81, 0.91, edge) * (1.0 - glint);
+            // Keep only a small, denser band of detail where light bends.
+            // Luminance compression prevents a black/white page change from
+            // turning the whole dock bright or dark. Highlights are separate.
             float3 rgb = float3(pixel.rgb);
             float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-            rgb = mix(float3(luma), rgb, 0.55) * (1.0 - 0.09 * seam);
-            rgb = mix(rgb, float3(pixel.a), glint * light * 0.86 + bounce * 0.10);
+            float base = neutral * pixel.a;
+            float tone = mix(base, luma, 0.13 + 0.45 * bevel);
+            rgb = float3(tone) + (rgb - float3(luma)) * (0.34 + 0.41 * bevel);
             return half4(half3(clamp(rgb, float3(0.0), float3(pixel.a))), pixel.a);
         }
         """.trimIndent()
     )
     shader.setFloatUniform("extent", target.width.toFloat(), target.height.toFloat())
+    shader.setFloatUniform("neutral", if (dark) .15f else .945f)
     return AndroidEffect.createRuntimeShaderEffect(shader, "backdrop").asComposeRenderEffect()
 }

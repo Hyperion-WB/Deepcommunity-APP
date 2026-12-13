@@ -44,6 +44,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -247,6 +250,7 @@ internal fun Modifier.glassSelection(
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val accent = MaterialTheme.colorScheme.primary
     val lift by animateFloatAsState(
         if (scrub.held) 1f else 0f,
         tween(if (scrub.held) 95 else 165, easing = glide), label = "glass-lift"
@@ -258,31 +262,44 @@ internal fun Modifier.glassSelection(
         onSelect(index)
     }, excluded, visibility).drawWithCache {
         val inset = if (visibility != null) 5.dp.toPx() else 4.dp.toPx()
+        val w = size.width / count
+        val h = size.height
+        if (w < 1f || h < 1f) return@drawWithCache onDrawBehind { }
+        val pill = Size(w, h)
+        val radius = CornerRadius(minOf(h, w) / 2f)
+        // All brushes live in lens coordinates, not rail coordinates. This
+        // keeps the edge highlight *on the glass* while moving and inflating.
         val surface = Brush.verticalGradient(
-            if (dark) listOf(Color(0x979B9B9B), Color(0x90373737), Color(0xAE545454))
-            else listOf(Color(0xE7FFFFFF), Color(0x76FFFFFF), Color(0xD9FFFFFF))
+            if (dark) listOf(Color(0xED68686B), Color(0xE1373739), Color(0xEB303032), Color(0xDC515155))
+            else listOf(Color.White, Color(0xC8FFFFFF), Color(0xDCFBFBFC), Color(0xECF2F2F4)),
+            endY = h
         )
-        val stroke = Stroke(0.85.dp.toPx())
-        val edge = Brush.verticalGradient(listOf(
-            Color.White.copy(alpha = if (dark) 0.90f else 1f),
-            if (dark) Color(0x38FFFFFF) else Color(0x24202020),
-            if (dark) Color(0x70FFFFFF) else Color(0x40000000)
-        ))
+        val edge = Brush.linearGradient(listOf(
+            Color.White, if (dark) Color(0x49FFFFFF) else Color(0x74FFFFFF),
+            if (dark) Color(0x95FFFFFF) else Color(0x49000000), Color.White
+        ), end = Offset(w, h))
+        val key = Brush.radialGradient(
+            listOf(Color.White.copy(alpha = if (dark) .32f else .9f), Color.Transparent),
+            center = Offset(w * .18f, 0f), radius = h * .49f
+        )
+        val stroke = Stroke(.95.dp.toPx())
+        val shadow = if (dark) .24f else .10f
         onDrawBehind {
-            val bounds = lensBounds(position(), count, rtl, size.width, size.height, inset, lift)
-            val origin = Offset(bounds.x, bounds.y)
-            val pill = Size(bounds.width, bounds.height)
-            val radius = CornerRadius(minOf(pill.height, pill.width) / 2f)
-            drawRoundRect(Color.Black.copy(alpha = if (dark) 0.18f else 0.065f),
-                origin + Offset(0f, 1.2.dp.toPx()), pill, radius)
-            drawRoundRect(surface, origin, pill, radius)
-            drawRoundRect(edge, origin, pill, radius, style = stroke)
-            if (lift > 0f) {
-                val line = 1.5.dp.toPx()
-                drawRoundRect(Color.White.copy(alpha = lift * 0.38f),
-                    origin + Offset(line, line),
-                    Size((pill.width - 2f * line).coerceAtLeast(0f), (pill.height - 2f * line).coerceAtLeast(0f)),
-                    CornerRadius((radius.x - line).coerceAtLeast(0f)), style = stroke)
+            val raised = lift
+            val bounds = lensBounds(position(), count, rtl, size.width, size.height, inset, raised)
+            translate(bounds.x, bounds.y) {
+                scale(bounds.width / w, bounds.height / h, pivot = Offset.Zero) {
+                    if (raised > 0f) {
+                        drawRoundRect(Color.Black, Offset(0f, 4.5.dp.toPx()), pill, radius,
+                            alpha = shadow * raised * .56f)
+                    }
+                    drawRoundRect(Color.Black, Offset(0f, 1.dp.toPx() * (1f + raised)), pill, radius,
+                        alpha = shadow)
+                    drawRoundRect(surface, size = pill, cornerRadius = radius)
+                    drawRoundRect(accent, size = pill, cornerRadius = radius, alpha = .035f + .02f * raised)
+                    drawRoundRect(key, size = pill, cornerRadius = radius, alpha = .55f + .45f * raised)
+                    drawRoundRect(edge, size = pill, cornerRadius = radius, style = stroke)
+                }
             }
         }
     }
@@ -301,10 +318,10 @@ internal fun GlassTabs(
     require(tabs.size >= 2)
     val scrub = remember { GlassScrub() }
     val haptic = LocalHapticFeedback.current
-    GlassBox(modifier = modifier.fillMaxWidth(), shape = CircleShape,
-        backgroundColor = DeepTheme.extended.surfaceElevated.copy(alpha = 0.64f)) {
+    Box(modifier.fillMaxWidth().zIndex(if (scrub.held) 1f else 0f)) {
+        GlassChassis(Modifier.matchParentSize(), GlassPlane.Segments)
         Row(
-            Modifier.fillMaxWidth().padding(4.dp)
+            Modifier.fillMaxWidth().zIndex(1f).padding(4.dp)
                 .glassSelection(selectedIndex, tabs.size, scrub, onSelect, pagerState = pagerState),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -313,7 +330,7 @@ internal fun GlassTabs(
                 val source = remember { MutableInteractionSource() }
                 val pressed by source.collectIsPressedAsState()
                 val lifted = (pressed || scrub.held) && active
-                val scale by animateFloatAsState(if (lifted) 1.045f else 1f,
+                val scale by animateFloatAsState(if (lifted) 1.075f else 1f,
                     DeepMotion.press(lifted), label = "segment-press")
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp)
@@ -321,12 +338,16 @@ internal fun GlassTabs(
                             haptic.givePulse(if (selectedIndex == index) Pulse.Click else Pulse.Selection)
                             onSelect(index)
                         }
-                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = -3.4.dp.toPx() * ((scale - 1f) / .075f).coerceIn(0f, 1f)
+                        }
                         .padding(horizontal = 5.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
                 ) {
-                    val ink = if (active) MaterialTheme.colorScheme.onSurface else DeepTheme.extended.textSecondary
+                    val ink = if (active) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
                     icons.getOrNull(index)?.let { icon ->
                         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
                     }

@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.Json
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.network.WebSocketManager
@@ -42,6 +43,7 @@ import top.deepcommunity.app.data.model.LunchDishCreateRequest
 import top.deepcommunity.app.data.model.LunchSpinResponse
 import top.deepcommunity.app.data.model.LunchWheelStateDto
 import top.deepcommunity.app.data.model.MuteMemberRequest
+import top.deepcommunity.app.data.model.OfficialStickerCatalog
 import top.deepcommunity.app.data.model.SendMessageRequest
 import top.deepcommunity.app.data.model.StickerListResponse
 import top.deepcommunity.app.data.model.UndercoverActionRequest
@@ -313,7 +315,13 @@ class ChatRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // 表情包
-    fun getOfficialStickers() = chatResource("官方表情暂时无法加载") { chatApi.getOfficialStickers() }
+    private val officialStickers = OfficialStickerCache()
+    fun getOfficialStickers(): Flow<Resource<OfficialStickerCatalog>> = flow {
+        emit(Resource.Loading)
+        emit(officialStickers.load {
+            chatResource("官方表情暂时无法加载") { chatApi.getOfficialStickers() }.last()
+        })
+    }.flowOn(Dispatchers.IO)
     fun getAnnouncements(roomId: String) = chatResource("群公告暂时无法加载") { chatApi.getGroupAnnouncements(roomId) }
 
     suspend fun markAnnouncementRead(roomId: String, id: String): Boolean =

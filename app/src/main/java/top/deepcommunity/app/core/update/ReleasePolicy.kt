@@ -21,7 +21,7 @@ internal data class Release(val version: String, val bytes: Long, val sha256: St
     fun matchesDownload(received: Long, digest: String) = received == bytes && digest == sha256
 }
 
-private fun downloadUrl(version: String) =
+internal fun downloadUrl(version: String) =
     "https://github.com/$REPOSITORY/releases/download/v$version/$APK_NAME"
 
 @Serializable
@@ -50,12 +50,31 @@ internal fun selectRelease(payload: String, installed: String): Release? {
     val version = release.tag_name.drop(1)
     if (!isNewer(version, installed)) return null
     val asset = requireNotNull(release.assets.singleOrNull { it.name == APK_NAME })
-    require(asset.state == "uploaded" && asset.size in 1..(200L * 1024 * 1024))
+    require(asset.state == "uploaded" && validAssetSize(asset.size))
     require(asset.browser_download_url == downloadUrl(version))
     val digest = requireNotNull(asset.digest)
     require(digestPattern.matches(digest))
     return Release(version, asset.size, digest.removePrefix("sha256:"))
 }
+
+// Only the official GitHub latest page can identify a stable tag. The APK path
+// is then constructed locally, never from an HTML form or a supplied link.
+internal fun latestRedirectVersion(location: String): String? = runCatching {
+    val uri = URI(location)
+    val prefix = "/$REPOSITORY/releases/tag/v"
+    require(uri.scheme == "https" && uri.rawAuthority == "github.com" &&
+        uri.rawQuery == null && uri.rawFragment == null && uri.rawPath.startsWith(prefix))
+    uri.rawPath.removePrefix(prefix).takeIf(versionPattern::matches)
+}.getOrNull()
+
+internal fun releaseChecksumSidecar(body: String): String? =
+    Regex("""([0-9a-f]{64})[ 	]+\*?DeepCommunity[.]apk""")
+        .matchEntire(body.trim())?.groupValues?.get(1)
+
+internal fun validAssetSize(bytes: Long) = bytes in 1..(200L * 1024 * 1024)
+
+internal fun recentManualResult(now: Long, resolvedAt: Long) =
+    resolvedAt > 0 && now - resolvedAt in 0L until 30_000L
 
 internal fun trustedCdn(url: String): Boolean = runCatching {
     val uri = URI(url)

@@ -36,3 +36,15 @@ internal class FrameVotes(private val onChange: (Boolean) -> Unit) {
  * never apply this policy to user refreshes or incoming realtime events. */
 internal fun entryRefreshDue(now: Long, previous: Long, busy: Boolean): Boolean =
     !busy && (now < previous || now - previous >= 8_000L)
+
+/** Keep continuous scrubs and long presses on the platform's lighter/dedicated
+ * path. A predefined touch click is available from Q, with typed usage on T+. */
+internal inline fun dispatchPulse(
+    sdk: Int, pulse: Pulse, platform: () -> Boolean, preset: () -> Boolean
+) {
+    when {
+        sdk < 29 || pulse == Pulse.Tick || pulse == Pulse.Hold -> platform()
+        sdk >= 33 -> if (!preset()) platform()
+        else -> if (!platform()) preset()
+    }
+}

@@ -1,8 +1,5 @@
 package top.deepcommunity.app.core.common
 
-import kotlinx.coroutines.flow.onEach
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.State
 import android.animation.ValueAnimator
 import android.os.Build
 import android.os.PowerManager
@@ -20,7 +17,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-internal val LocalRouteMoving = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 internal val LocalFrameVotes = staticCompositionLocalOf<FrameVotes?> { null }
 
 internal suspend inline fun FrameVotes?.duringMotion(block: () -> Unit) {
@@ -60,14 +56,13 @@ internal fun InteractionFrames(navController: NavHostController, content: @Compo
             }
         }
     }
-    val routeMoving = remember(navController) { mutableStateOf(false) }
     LaunchedEffect(votes, navController) {
         // Only the actual overlap of two navigation destinations gets a vote.
         votes.watchMotion(navController.visibleEntries.map { entries ->
             entries.size > 1 && entries.last().destination !is androidx.navigation.FloatingWindow
-        }.onEach { routeMoving.value = it })
+        })
     }
     CompositionLocalProvider(
-        LocalFrameVotes provides votes, LocalRouteMoving provides routeMoving, content = content
+        LocalFrameVotes provides votes, content = content
     )
 }

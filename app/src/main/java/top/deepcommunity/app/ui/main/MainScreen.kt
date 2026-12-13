@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.dockSource
 import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import kotlinx.coroutines.flow.map
@@ -90,7 +91,6 @@ fun MainScreen(
             frames.duringMotion {
                 tabEntry.animateTo(0f, tween(155, easing = CubicBezierEasing(0.2f, 0.68f, 0.24f, 1f)))
             }
-            backdrop?.transitioning = false
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
         // Don't replace an open notification group or interrupt a filter change.
@@ -153,6 +153,7 @@ fun MainScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .communityCanvas()
                 .navigationBarsPadding()
         ) {
             Box(
@@ -220,7 +221,6 @@ fun MainScreen(
                                 homeRefreshTrigger = System.currentTimeMillis()
                             }
                             if (tab != currentTab) {
-                                backdrop?.transitioning = true
                                 entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
                                 currentTab = tab
                             }

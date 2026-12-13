@@ -37,7 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,54 +71,20 @@ internal fun GlassFloatingNavigationBar(
     unreadNotificationCount: Int = 0,
     onCreateClick: () -> Unit = {}
 ) {
-    val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val scrub = remember { GlassScrub() }
     val highlighted = scrub.preview ?: currentTab.ordinal
-    val accent = if (dark) Color.White else Color.Black
-    val tint = if (dark) Color(0xFF151515) else Color(0xFFFDFDFD)
-    val rim = remember(dark) {
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.87f else 1f),
-            0.17f to Color.White.copy(alpha = if (dark) 0.34f else 0.84f),
-            0.51f to if (dark) Color(0x32FFFFFF) else Color(0x281C1C1C),
-            0.77f to if (dark) Color(0x61FFFFFF) else Color(0x41363636),
-            1f to Color.White.copy(alpha = if (dark) 0.70f else 0.98f)
-        )
-    }
-    // Never expose raw page text while reappearing. The shell is also the
-    // battery-saver fallback, so the highlights and label contrast stay put.
-    val chassis = remember(dark) {
-        Brush.verticalGradient(
-            if (dark) listOf(Color(0xFF484848), Color(0xFF202020), Color(0xFF303030))
-            else listOf(Color.White, Color(0xFFF1F1F1), Color(0xFFE6E6E6))
-        )
-    }
-    val veil = remember(tint) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.34f else 0.72f),
-            0.06f to tint.copy(alpha = 0.10f),
-            0.26f to tint.copy(alpha = 0.46f),
-            0.72f to tint.copy(alpha = 0.48f),
-            0.92f to tint.copy(alpha = 0.12f),
-            1f to Color.White.copy(alpha = if (dark) 0.22f else 0.58f)
-        )
-    }
+    val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .widthIn(max = 490.dp)
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = DockInset)
-            .shadow(6.dp, CircleShape, clip = true, spotColor = Color(0x58000000))
-            .background(chassis)
-            .border(0.7.dp, rim, CircleShape)
     ) {
-        if (backdrop != null) {
-            Box(Modifier.matchParentSize().dockGlass(backdrop, DockInset))
-        }
+        GlassChassis(Modifier.matchParentSize(), GlassPlane.Dock, backdrop, DockInset, scrub.held)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(veil)
+                .zIndex(1f)
                 .padding(5.dp)
                 .glassSelection(
                     selected = currentTab.ordinal,
@@ -175,6 +141,9 @@ private fun DockAction(
         animationSpec = tween(if (pressed || (lifting && highlighted)) 85 else 145),
         label = "dock-icon-scale"
     )
+    val raised = (highlighted && lifting) || (compose && pressed)
+    val height by animateFloatAsState(if (raised) 1f else 0f,
+        tween(if (raised) 90 else 170), label = "dock-label-lift")
     // Keep the label's metrics stable. Animate only the isolated icon layer.
     val color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface
     val composeFace = if (compose) {
@@ -196,7 +165,11 @@ private fun DockAction(
         Modifier.selectable(selected, source, indication = null, role = Role.Tab, onClick = click)
     }
     Column(
-        modifier = modifier.heightIn(min = 54.dp).then(action).padding(vertical = 4.dp),
+        modifier = modifier.heightIn(min = 54.dp).then(action).graphicsLayer {
+            translationY = -4.25.dp.toPx() * height
+            scaleX = 1f + .045f * height
+            scaleY = scaleX
+        }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {

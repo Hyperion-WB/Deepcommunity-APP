@@ -129,7 +129,7 @@ class DockGeometryTest {
         assertFalse(dock.hidden)
     }
 
-    @Test fun pressInflatesLensAndReleaseReturnsToRestWithoutShiftingItsCentre() {
+    @Test fun pressLiftsLensOutOfRailWithinOuterMarginAndMaintainsFingerAlignment() {
         for (slots in 2..5) for (rtl in listOf(false, true)) {
             val padding = if (slots == 5) 5f else 4f
             val height = if (slots == 5) 54f else 40f
@@ -139,9 +139,16 @@ class DockGeometryTest {
                 val down = lensBounds(pos, slots, rtl, 320f, height, padding, 1f)
                 assertTrue(down.width > rest.width && down.height > rest.height)
                 assertEquals(rest.x + rest.width / 2, down.x + down.width / 2, 0.0001f)
-                assertEquals(height / 2, down.y + down.height / 2, 0.0001f)
-                assertTrue(down.x >= -padding && down.x + down.width <= 320f + padding)
-                assertTrue(down.y >= -padding && down.y + down.height <= height + padding)
+                assertEquals(height / 2 - padding * .85f, down.y + down.height / 2, 0.0001f)
+                assertTrue(down.x >= -padding - 3f && down.x + down.width <= 320f + padding + 3f)
+                assertTrue(down.y < -padding)
+                assertTrue(down.y >= -padding - 8f && down.y + down.height <= height + padding)
+                if (step == 0) assertTrue(if (rtl) down.x + down.width > 320f + padding else down.x < -padding)
+                for (fraction in 0..10) {
+                    val lens = lensBounds(pos, slots, rtl, 320f, height, padding, fraction / 10f)
+                    assertEquals(rest.x + rest.width / 2, lens.x + lens.width / 2, 0.0001f)
+                    assertTrue(lens.y in down.y..rest.y)
+                }
                 assertEquals(rest, lensBounds(pos, slots, rtl, 320f, height, padding, -0.5f))
                 assertEquals(down, lensBounds(pos, slots, rtl, 320f, height, padding, 1.5f))
             }

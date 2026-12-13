@@ -121,9 +121,13 @@ fun DeepButton(
             )
             // Keep semantics and the hit rectangle outside the moving face.
             .graphicsLayer {
-                scaleX = 1f + 0.008f * pressure
-                scaleY = 1f + 0.05f * pressure
-                translationY = -0.8.dp.toPx() * pressure
+                val lift = pressure.coerceIn(0f, 1f)
+                this.shape = shape
+                clip = false
+                scaleX = 1f + 0.018f * lift
+                scaleY = 1f + 0.085f * lift
+                translationY = -3.5.dp.toPx() * lift
+                shadowElevation = 9.dp.toPx() * lift
             }
             .clip(shape)
             .background(fill)

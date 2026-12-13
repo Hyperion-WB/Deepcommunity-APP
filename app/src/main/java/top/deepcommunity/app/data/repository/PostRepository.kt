@@ -314,24 +314,10 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun createComment(
-        postId: String,
-        content: String,
-        parentId: String? = null,
-        imageUrl: String? = null,
-        imageKind: String? = null
-    ): Flow<Resource<CommentDto>> = flow {
+    fun createComment(request: CreateCommentRequest): Flow<Resource<CommentDto>> = flow {
         emit(Resource.Loading)
         try {
-            val response = postApi.createComment(
-                CreateCommentRequest(
-                    postId = postId,
-                    content = content,
-                    parentId = parentId,
-                    imageUrl = imageUrl,
-                    imageKind = imageKind
-                )
-            )
+            val response = postApi.createComment(request)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
             } else {

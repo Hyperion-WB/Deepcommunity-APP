@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,6 +22,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.withResumed
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 
@@ -28,6 +31,13 @@ internal val LocalCheckUpdates = staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
 internal fun UpdateDialog(activity: ComponentActivity, vm: UpdateViewModel) {
+    DisposableEffect(activity.lifecycle, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.checkForUpdates(manual = false)
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         vm.permissionResult(activity.packageManager.canRequestPackageInstalls())
     }
@@ -80,7 +90,7 @@ internal fun UpdateDialog(activity: ComponentActivity, vm: UpdateViewModel) {
                     is UpdateState.Verified -> Text("安装包已验证。请在系统设置中允许深度社区安装应用，返回后由你确认安装。")
                     is UpdateState.Failed -> Text(current.message)
                     UpdateState.Checking -> GlassProgress()
-                    UpdateState.Current -> Text("未发现更新版本。每天自动检查一次。")
+                    UpdateState.Current -> Text("你已是最新稳定版。也会在打开 APP 时定期自动检查。")
                     UpdateState.Unofficial -> Text("当前不是官方正式版，无法通过此入口覆盖安装。")
                     UpdateState.Idle -> Unit
                 }

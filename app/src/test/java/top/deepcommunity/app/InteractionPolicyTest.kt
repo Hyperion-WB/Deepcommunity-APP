@@ -7,6 +7,7 @@ import org.junit.Test
 import top.deepcommunity.app.core.common.FrameVotes
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.PulseGate
+import top.deepcommunity.app.core.common.dispatchPulse
 import top.deepcommunity.app.core.common.dockTextureAlpha
 import top.deepcommunity.app.core.common.entryRefreshDue
 
@@ -46,6 +47,23 @@ class InteractionPolicyTest {
         for (index in 0..99) {
             val delta = dockTextureAlpha((index + 1) / 100f) - dockTextureAlpha(index / 100f)
             assertEquals(0.0032f, delta, 0.00001f)
+        }
+    }
+
+    @Test fun aDeliberateClickUsesOnlyOneSuccessfulTouchChannel() {
+        for (sdk in 26..35) for (pulse in Pulse.entries) {
+            val attempts = mutableListOf<String>()
+            dispatchPulse(sdk, pulse, { attempts += "view"; true }, { attempts += "touch"; true })
+            val custom = pulse != Pulse.Hold && pulse != Pulse.Tick
+            assertEquals(listOf(if (custom && sdk >= 33) "touch" else "view"), attempts)
+            attempts.clear()
+            dispatchPulse(sdk, pulse, { attempts += "view"; false }, { attempts += "touch"; false })
+            val expected = when {
+                sdk < 29 || !custom -> listOf("view")
+                sdk >= 33 -> listOf("touch", "view")
+                else -> listOf("view", "touch")
+            }
+            assertEquals(expected, attempts)
         }
     }
 

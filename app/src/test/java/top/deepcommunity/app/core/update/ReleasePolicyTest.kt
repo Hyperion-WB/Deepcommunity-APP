@@ -65,4 +65,34 @@ class ReleasePolicyTest {
         assertTrue(freshCheck(CHECK_INTERVAL + 99, 100))
         assertFalse(freshCheck(CHECK_INTERVAL + 100, 100))
     }
+
+    @Test fun manualChecksDoNotUseTheFullDayThrottle() {
+        assertTrue(recentManualResult(31_000, 2_000))
+        assertFalse(recentManualResult(32_000, 2_000))
+        assertFalse(recentManualResult(1_999, 2_000))
+        assertFalse(recentManualResult(1_000, 0))
+        assertTrue(freshCheck(32_000, 2_000))
+    }
+
+    @Test fun fallbackAcceptsOnlyOfficialLatestRedirect() {
+        val latest = "https://github.com/$REPOSITORY/releases/tag/v2.10.0"
+        assertEquals("2.10.0", latestRedirectVersion(latest))
+        for (invalid in listOf(latest.replace("https:", "http:"), latest.replace("github.com", "github.com.attacker.invalid"),
+            latest.replace(REPOSITORY, "Elsewhere/App"), latest + "#fragment", latest + "?other=1",
+            latest + "-preview", latest + "/extra", latest.replace("v2.10.0", "v02.10.0"))) {
+            assertNull(latestRedirectVersion(invalid))
+        }
+    }
+
+    @Test fun fallbackChecksOnlyOneExactApkDigestAndABoundedFile() {
+        assertEquals(sha, releaseChecksumSidecar("$sha  DeepCommunity.apk\n"))
+        assertEquals(sha, releaseChecksumSidecar("$sha *DeepCommunity.apk\r\n"))
+        assertNull(releaseChecksumSidecar("$sha  other.apk"))
+        assertNull(releaseChecksumSidecar("$sha  DeepCommunity.apk\n$sha  DeepCommunity.apk"))
+        assertNull(releaseChecksumSidecar("$sha  ../DeepCommunity.apk"))
+        assertFalse(validAssetSize(0))
+        assertFalse(validAssetSize(200L * 1024 * 1024 + 1))
+        assertTrue(validAssetSize(4_700_000))
+    }
+
 }
