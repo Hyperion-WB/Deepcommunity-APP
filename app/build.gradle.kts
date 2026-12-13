@@ -91,6 +91,9 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 
+    // Tink references these annotation types; supply them to the preview shrinker.
+    add("previewImplementation", "com.google.errorprone:error_prone_annotations:2.27.0")
+
     // Image, Storage & Security
     implementation(libs.coil.compose)
     implementation(libs.androidx.security.crypto)
