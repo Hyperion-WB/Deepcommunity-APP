@@ -6,7 +6,7 @@
 
 ## 下载
 
-打开 [GitHub Releases](https://github.com/Hyperion-WB/Deepcommunity-APP/releases/latest)，从 **Assets** 下载正式 APK `DeepCommunity.apk`。支持 Android 8.0 及以上，不需要去 Actions 解压。
+[直接下载正式 APK](https://github.com/Hyperion-WB/Deepcommunity-APP/releases/latest/download/DeepCommunity.apk) · [GitHub 发布页](https://github.com/Hyperion-WB/Deepcommunity-APP/releases/latest)。支持 Android 8.0 及以上，无需登录 GitHub 或解压。
 
 如果 Android 提示旧包与新版签名不一致，先保留需要的本地内容，再卸载旧调试版或旧包，安装正式版。以后请一直使用 Releases 的正式 APK。
 
