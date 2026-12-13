@@ -1,10 +1,12 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
 import coil.size.Precision
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
+import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -163,6 +165,7 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .communityCanvas()
+            .statusBarsPadding()
     ) {
         val compact = LocalConfiguration.current.screenWidthDp < 390 || LocalConfiguration.current.fontScale > 1.2f
         // 顶部 Header 状态（支持呼出侧边栏设置、搜索与全站榜单）
@@ -335,74 +338,12 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // “推荐 / 关注” 专属动态流双 Tab
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(DeepTheme.extended.glassBackground)
-                    .border(0.5.dp, DeepTheme.extended.border, CircleShape)
-                    .padding(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val isRecommend = uiState.feedType == "recommend"
-                val recBg by animateColorAsState(
-                    targetValue = if (isRecommend) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "rec_bg"
-                )
-                val recText by animateColorAsState(
-                    targetValue = if (isRecommend) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-                    animationSpec = tween(180),
-                    label = "rec_text"
-                )
-                val folBg by animateColorAsState(
-                    targetValue = if (!isRecommend) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "fol_bg"
-                )
-                val folText by animateColorAsState(
-                    targetValue = if (!isRecommend) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-                    animationSpec = tween(180),
-                    label = "fol_text"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(recBg)
-                        .clickable {
-                            ThemeManager.hapticIfEnabled(haptic)
-                            viewModel.selectFeedType("recommend")
-                        }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "推荐",
-                        fontSize = 13.sp,
-                        fontWeight = if (isRecommend) FontWeight.Bold else FontWeight.Medium,
-                        color = recText
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(folBg)
-                        .clickable {
-                            ThemeManager.hapticIfEnabled(haptic)
-                            viewModel.selectFeedType("following")
-                        }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "关注",
-                        fontSize = 13.sp,
-                        fontWeight = if (!isRecommend) FontWeight.Bold else FontWeight.Medium,
-                        color = folText
-                    )
-                }
-            }
+            GlassTabs(
+                tabs = listOf("推荐", "关注"),
+                selectedIndex = if (uiState.feedType == "recommend") 0 else 1,
+                onSelect = { viewModel.selectFeedType(if (it == 0) "recommend" else "following") },
+                modifier = Modifier.width(146.dp)
+            )
 
             // 刷新指示器 / 点击刷新
             Row(

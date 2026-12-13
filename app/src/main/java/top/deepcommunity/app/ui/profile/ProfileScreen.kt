@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -111,16 +112,8 @@ fun ProfileScreen(
     var selectedOtherUsername by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
-    // 左右滑动手势联动选中的 Tab
-    LaunchedEffect(pagerState.currentPage) {
-        viewModel.selectTab(pagerState.currentPage)
-    }
-
-    // 点击 Tab 时平滑滚动 Pager
-    LaunchedEffect(uiState.selectedTab) {
-        if (pagerState.currentPage != uiState.selectedTab) {
-            pagerState.animateScrollToPage(uiState.selectedTab)
-        }
+    LaunchedEffect(pagerState.settledPage) {
+        viewModel.selectTab(pagerState.settledPage)
     }
 
     LaunchedEffect(key1 = true) {
@@ -477,40 +470,13 @@ fun ProfileScreen(
                 }
             }
 
-            // Tab 切换条 [我的动态] [我的收藏]（毛玻璃风格）
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(DeepTheme.extended.glassBackground)
-                        .padding(4.dp)
-                ) {
-                    val tabs = listOf("我的动态", "我的收藏")
-                    tabs.forEachIndexed { index, title ->
-                        val isSelected = pagerState.currentPage == index
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                .clickable {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(index)
-                                    }
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = title,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary
-                            )
-                        }
-                    }
-                }
+            item(key = "profile-segments") {
+                GlassTabs(
+                    tabs = listOf("我的动态", "我的收藏"),
+                    selectedIndex = pagerState.currentPage,
+                    onSelect = { index -> coroutineScope.launch { pagerState.animateScrollToPage(index) } },
+                    pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+                )
             }
 
             // 支持直接左右滑屏切换的动态与收藏列表

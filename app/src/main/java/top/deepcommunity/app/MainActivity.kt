@@ -1,10 +1,16 @@
 package top.deepcommunity.app
 
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +43,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Each page paints under the status icons; its own controls consume
+        // the top inset. Keep icons visible and let the theme choose contrast.
+        if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
 
         setContent {
             val view = LocalView.current
@@ -52,7 +61,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalHapticFeedback provides haptics) {
                 DeepCommunityTheme(darkTheme = isDark) {
                     Surface(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
                         color = MaterialTheme.colorScheme.background
                     ) {
                         val isLoggedIn by tokenManager.isLoggedIn.collectAsState()

@@ -1,11 +1,5 @@
 package top.deepcommunity.app.ui.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -95,29 +89,7 @@ fun AppNavHost(
         }
 
         // 发帖页面：采用底部上滑模态弹出与向下收起动效
-        composable(
-            route = Screen.CreatePost.route,
-            enterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Up,
-                    animationSpec = tween(215),
-                    initialOffset = { it / 9 }
-                ) + fadeIn(animationSpec = tween(155))
-            },
-            exitTransition = {
-                fadeOut(animationSpec = tween(160))
-            },
-            popEnterTransition = {
-                fadeIn(animationSpec = tween(180))
-            },
-            popExitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Down,
-                    animationSpec = tween(170),
-                    targetOffset = { it / 10 }
-                ) + fadeOut(animationSpec = tween(135))
-            }
-        ) {
+        composable(Screen.CreatePost.route) {
             CreatePostScreen(
                 onBackClick = { navController.popBackStack() },
                 onPostSuccess = { navController.popBackStack() }
@@ -197,10 +169,6 @@ fun AppNavHost(
         // 内置认证同步网页容器
         composable(
             route = Screen.WebView.route,
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None },
             arguments = listOf(
                 navArgument("url") { type = NavType.StringType; defaultValue = "" },
                 navArgument("title") { type = NavType.StringType; defaultValue = "社区网页" }

@@ -1,12 +1,11 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
+import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.platform.LocalHapticFeedback
-import top.deepcommunity.app.core.common.ThemeManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
@@ -50,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.theme.AccentError
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
@@ -67,22 +65,17 @@ fun ConversationListScreen(
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = uiState.selectedTab) { 2 }
 
-    // 滑动手势联动 ViewModel 状态
-    LaunchedEffect(pagerState.currentPage) {
-        viewModel.selectTab(pagerState.currentPage)
-    }
-
-    // 点击顶部胶囊条时，平滑滚动至对应 Pager
-    LaunchedEffect(uiState.selectedTab) {
-        if (pagerState.currentPage != uiState.selectedTab) {
-            pagerState.animateScrollToPage(uiState.selectedTab)
-        }
+    // The pager is the source of truth. Swiping across the midpoint must
+    // not launch another animation or request data for a canceled gesture.
+    LaunchedEffect(pagerState.settledPage) {
+        viewModel.selectTab(pagerState.settledPage)
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .communityCanvas()
+            .statusBarsPadding()
     ) {
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -96,16 +89,12 @@ fun ConversationListScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // 苹果风格 Segmented Pill 胶囊药丸切换条
-        SegmentedCapsuleSwitcher(
-            selectedTab = pagerState.currentPage,
-            privateUnread = uiState.privateUnreadCount,
-            groupUnread = uiState.groupUnreadCount,
-            onTabSelected = { tab ->
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(tab)
-                }
-            },
+        GlassTabs(
+            tabs = listOf("私聊会话", "社区群聊"),
+            selectedIndex = pagerState.currentPage,
+            badges = listOf(uiState.privateUnreadCount, uiState.groupUnreadCount),
+            onSelect = { tab -> coroutineScope.launch { pagerState.animateScrollToPage(tab) } },
+            pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
@@ -138,92 +127,6 @@ fun ConversationListScreen(
                         isLoading = uiState.isLoading,
                         onGroupClick = onConversationClick
                     )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 苹果风格 Segmented Capsule 药丸滑动胶囊切换控制器
- */
-@Composable
-private fun SegmentedCapsuleSwitcher(
-    selectedTab: Int,
-    onTabSelected: (Int) -> Unit,
-    privateUnread: Int = 0,
-    groupUnread: Int = 0,
-    modifier: Modifier = Modifier
-) {
-    val tabs = listOf("私聊会话", "社区群聊")
-    val haptic = LocalHapticFeedback.current
-
-    GlassBox(
-        shape = RoundedCornerShape(22.dp),
-        modifier = modifier.fillMaxWidth(),
-        elevation = 2.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEachIndexed { index, title ->
-                val isSelected = selectedTab == index
-                val bgColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "seg_bg"
-                )
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary,
-                    animationSpec = tween(180),
-                    label = "seg_text"
-                )
-                val badgeCount = if (index == 0) privateUnread else groupUnread
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(bgColor)
-                        .clickable {
-                            ThemeManager.hapticIfEnabled(haptic)
-                            onTabSelected(index)
-                        }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = title,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = textColor
-                        )
-                        if (badgeCount > 0) {
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(AccentError)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -455,7 +358,7 @@ private fun GroupItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = group.description ?: "极客交流专属群",
+                    text = latestGroupPreview(group),
                     fontSize = 12.sp,
                     color = DeepTheme.extended.textTertiary,
                     maxLines = 1,

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
@@ -249,71 +250,11 @@ fun CreatePostScreen(
             )
             Spacer(Modifier.height(14.dp))
 
-            // 模式切换胶囊 [ ✍️ 源码编辑 ] [ 👁️ 实时预览 ]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DeepTheme.extended.surfaceElevated)
-                    .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // 编辑按钮
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (editorTab == 0) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .clickable { editorTab = 0 }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            tint = if (editorTab == 0) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "源码编辑",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (editorTab == 0) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary
-                        )
-                    }
-                }
-
-                // 实时预览按钮
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (editorTab == 1) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .clickable { editorTab = 1 }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = null,
-                            tint = if (editorTab == 1) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "实时预览",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (editorTab == 1) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary
-                        )
-                    }
-                }
-            }
-
+            GlassTabs(
+                tabs = listOf("源码编辑", "实时预览"),
+                selectedIndex = editorTab,
+                onSelect = { editorTab = it }
+            )
             Spacer(modifier = Modifier.height(10.dp))
 
             if (editorTab == 0) {

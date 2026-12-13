@@ -3,25 +3,25 @@ package top.deepcommunity.app.core.designsystem.theme
 import androidx.compose.ui.graphics.Color
 
 // Ink and porcelain. Raised controls use a neutral tint, not a second accent.
-val LightBackground = Color(0xFFF1F4F8)
+val LightBackground = Color(0xFFF3F3F3)
 val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceElevated = Color(0xFFE5EAF1)
-val LightBorder = Color(0x160E213B)
-val LightTextPrimary = Color(0xFF121C2B)
-val LightTextSecondary = Color(0xFF45566B)
-val LightTextTertiary = Color(0xFF59697D)
-val LightGlassBackground = Color(0xEAFBFDFF)
-val LightGlassBorder = Color(0x33273955)
+val LightSurfaceElevated = Color(0xFFE7E7E7)
+val LightBorder = Color(0x16000000)
+val LightTextPrimary = Color(0xFF171717)
+val LightTextSecondary = Color(0xFF4D4D4D)
+val LightTextTertiary = Color(0xFF656565)
+val LightGlassBackground = Color(0xDEFFFFFF)
+val LightGlassBorder = Color(0x30000000)
 
-val DarkBackground = Color(0xFF0C1119)
-val DarkSurface = Color(0xFF171F2B)
-val DarkSurfaceElevated = Color(0xFF232F40)
-val DarkBorder = Color(0x20CBDEFF)
-val DarkTextPrimary = Color(0xFFF2F6FF)
-val DarkTextSecondary = Color(0xFFC1CDDD)
-val DarkTextTertiary = Color(0xFF99ABC2)
-val DarkGlassBackground = Color(0xE91F2A39)
-val DarkGlassBorder = Color(0x42D0E0FA)
+val DarkBackground = Color(0xFF0D0D0D)
+val DarkSurface = Color(0xFF1B1B1B)
+val DarkSurfaceElevated = Color(0xFF2B2B2B)
+val DarkBorder = Color(0x28FFFFFF)
+val DarkTextPrimary = Color(0xFFFAFAFA)
+val DarkTextSecondary = Color(0xFFD7D7D7)
+val DarkTextTertiary = Color(0xFFB3B3B3)
+val DarkGlassBackground = Color(0xDF252525)
+val DarkGlassBorder = Color(0x4FFFFFFF)
 
 // 语义点缀色（仅用于状态变化，不用于大面积铺底）
 val AccentLike = Color(0xFFE84040)       // 点赞红

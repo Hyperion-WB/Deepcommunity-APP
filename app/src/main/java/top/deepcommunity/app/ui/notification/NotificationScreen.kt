@@ -8,6 +8,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
@@ -123,6 +124,7 @@ fun NotificationScreen(
         modifier = Modifier
             .fillMaxSize()
             .communityCanvas()
+            .statusBarsPadding()
     ) {
         // 顶部操作栏
         Row(

@@ -36,8 +36,8 @@ fun GlassBox(
     // Pre-composite the lighting into a single fill. Even repeated GlassBoxes
     // in secondary pages never capture a backdrop or animate during scrolling.
     val fill = remember(dark, backgroundColor) {
-        val keyLight = Color.White.copy(alpha = if (dark) 0.12f else 0.62f)
-        val bounce = if (dark) Color(0x12285689) else Color(0x1082B9FD)
+        val keyLight = Color.White.copy(alpha = if (dark) 0.18f else 0.68f)
+        val bounce = if (dark) Color(0x14FFFFFF) else Color(0x0B333333)
         Brush.verticalGradient(
             0f to keyLight.compositeOver(backgroundColor),
             0.22f to backgroundColor,
@@ -47,7 +47,7 @@ fun GlassBox(
     }
     val rim = remember(dark, edge) {
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.55f else 0.99f),
+            0f to Color.White.copy(alpha = if (dark) 0.72f else 1f),
             0.34f to edge.copy(alpha = if (dark) 0.18f else 0.11f),
             0.76f to edge,
             1f to Color.White.copy(alpha = if (dark) 0.32f else 0.82f)
@@ -57,8 +57,8 @@ fun GlassBox(
         elevation = elevation,
         shape = shape,
         clip = false,
-        ambientColor = Color(0x302E4666),
-        spotColor = Color(0x4620324E)
+        ambientColor = Color(0x27000000),
+        spotColor = Color(0x47000000)
     ) else Modifier
     Box(
         modifier = modifier
@@ -76,7 +76,7 @@ fun GlassBox(
 fun Modifier.communityCanvas(): Modifier {
     val base = MaterialTheme.colorScheme.background
     val wash = remember(base) {
-        val tint = if (base.red < 0.5f) Color(0xFF19283D) else Color(0xFFDFEAF7)
+        val tint = if (base.red < 0.5f) Color(0xFF242424) else Color(0xFFFFFFFF)
         Brush.verticalGradient(0f to tint, 0.36f to base, 1f to base)
     }
     return background(wash)

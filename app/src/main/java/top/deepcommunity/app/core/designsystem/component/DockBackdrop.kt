@@ -159,13 +159,13 @@ private fun refractedGlass(target: DockSample, blur: AndroidEffect): RenderEffec
             // A narrow, directional specular lobe and a darker inner seam make
             // the curved edge legible even above an untextured page.
             float facing = dot(normal, float2(-0.6, -0.8));
-            float glint = smoothstep(0.88, 0.99, edge);
-            float light = max(facing, 0.0) + 0.48 * max(-facing, 0.0);
+            float glint = smoothstep(0.84, 0.985, edge);
+            float light = max(facing, 0.0) + 0.60 * max(-facing, 0.0);
             float seam = smoothstep(0.68, 0.9, edge) * (1.0 - glint);
             float3 rgb = float3(pixel.rgb);
             float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-            rgb = mix(float3(luma), rgb, 1.18) * (1.0 - 0.12 * seam);
-            rgb = mix(rgb, float3(pixel.a), glint * light * 0.62);
+            rgb = mix(float3(luma), rgb, 0.42) * (1.0 - 0.12 * seam);
+            rgb = mix(rgb, float3(pixel.a), glint * light * 0.74);
             return half4(half3(clamp(rgb, float3(0.0), float3(pixel.a))), pixel.a);
         }
         """.trimIndent()

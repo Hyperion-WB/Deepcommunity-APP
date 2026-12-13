@@ -2,7 +2,6 @@ package top.deepcommunity.app.core.designsystem.component
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -42,20 +40,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.ThemeManager
@@ -73,6 +65,7 @@ private val DockInset = 10.dp
 @Composable
 internal fun GlassFloatingNavigationBar(
     currentTab: MainTab,
+    visibility: DockVisibility,
     onTabSelected: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
     backdrop: DockBackdrop? = null,
@@ -81,13 +74,15 @@ internal fun GlassFloatingNavigationBar(
     onCreateClick: () -> Unit = {}
 ) {
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
-    val accent = if (dark) Color(0xFFE4F5FF) else Color(0xFF00346F)
-    val tint = if (dark) Color(0xFF0E1929) else Color(0xFFF8FBFF)
+    val scrub = remember { GlassScrub() }
+    val highlighted = scrub.preview ?: currentTab.ordinal
+    val accent = if (dark) Color.White else Color.Black
+    val tint = if (dark) Color(0xFF151515) else Color(0xFFFDFDFD)
     val rim = remember(dark) {
         Brush.linearGradient(
             0f to Color.White.copy(alpha = if (dark) 0.72f else 1f),
             0.24f to Color.White.copy(alpha = if (dark) 0.24f else 0.78f),
-            0.68f to if (dark) Color(0x405F83AD) else Color(0x42697F99),
+            0.68f to if (dark) Color(0x53FFFFFF) else Color(0x3C424242),
             1f to Color.White.copy(alpha = if (dark) 0.54f else 0.95f)
         )
     }
@@ -95,7 +90,7 @@ internal fun GlassFloatingNavigationBar(
     val veil = remember(tint, live) {
         // A clear perimeter lets the lens bend the scene. Keep a denser
         // band behind the symbols and labels, even over a black or white photo.
-        val centre = if (!live) 1f else if (dark) 0.71f else 0.65f
+        val centre = if (!live) 1f else if (dark) 0.72f else 0.62f
         val edge = if (!live) 1f else if (dark) 0.32f else 0.23f
         Brush.verticalGradient(
             0f to tint.copy(alpha = edge),
@@ -104,22 +99,12 @@ internal fun GlassFloatingNavigationBar(
             1f to tint.copy(alpha = edge)
         )
     }
-    val position by animateFloatAsState(
-        targetValue = currentTab.ordinal.toFloat(),
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 620f),
-        label = "selected-dock-position"
-    )
-    val tail by animateFloatAsState(
-        targetValue = currentTab.ordinal.toFloat(),
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 355f),
-        label = "selected-dock-tail"
-    )
     Box(
         modifier = modifier
             .widthIn(max = 490.dp)
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = DockInset)
-            .shadow(8.dp, CircleShape, clip = false, spotColor = Color(0x600D253D))
+            .shadow(8.dp, CircleShape, clip = false, spotColor = Color(0x58000000))
             .clip(CircleShape)
             .border(1.dp, rim, CircleShape)
     ) {
@@ -131,45 +116,30 @@ internal fun GlassFloatingNavigationBar(
                 .fillMaxWidth()
                 .background(veil)
                 .padding(5.dp)
-                .drawWithCache {
-                    val slot = size.width / MainTab.entries.size
-                    val selected = Brush.verticalGradient(
-                        if (dark) listOf(Color(0xB5365C81), Color(0xB11C4069))
-                        else listOf(Color(0xD5F1F9FF), Color(0xADB1D9FF))
-                    )
-                    val stroke = Stroke(0.9.dp.toPx())
-                    val sheen = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (dark) 0.56f else 0.98f),
-                            Color.White.copy(alpha = 0.07f),
-                            if (dark) Color(0x446D98D4) else Color(0x3721568D)
-                        )
-                    )
-                    onDrawBehind {
-                        // Let the two ends settle at different rates, without
-                        // spanning several tabs on a quick HOME -> PROFILE tap.
-                        val track = dockTrack(position, tail, MainTab.entries.size, layoutDirection == LayoutDirection.Rtl)
-                        val inset = (track.width - 1f) * size.height * 0.14f
-                        val origin = Offset(track.start * slot, inset)
-                        val pill = Size(track.width * slot, size.height - 2f * inset)
-                        val radius = CornerRadius(minOf(pill.height, pill.width) / 2f)
-                        drawRoundRect(selected, origin, pill, radius)
-                        drawRoundRect(sheen, origin, pill, radius, style = stroke)
-                    }
-                }
-                .selectableGroup(),
+                .glassSelection(
+                    selected = currentTab.ordinal,
+                    count = MainTab.entries.size,
+                    scrub = scrub,
+                    onSelect = { onTabSelected(MainTab.entries[it]) },
+                    excluded = MainTab.CREATE.ordinal,
+                    visibility = visibility
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             DockAction(Modifier.weight(1f), "首页", Icons.Outlined.Home, Icons.Filled.Home,
-                currentTab == MainTab.HOME, accent) { onTabSelected(MainTab.HOME) }
+                currentTab == MainTab.HOME, accent,
+                highlighted = highlighted == MainTab.HOME.ordinal) { onTabSelected(MainTab.HOME) }
             DockAction(Modifier.weight(1f), "会话", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble,
-                currentTab == MainTab.CHAT, accent, unreadMessageCount) { onTabSelected(MainTab.CHAT) }
+                currentTab == MainTab.CHAT, accent, unreadMessageCount,
+                highlighted = highlighted == MainTab.CHAT.ordinal) { onTabSelected(MainTab.CHAT) }
             DockAction(Modifier.weight(1f), "发布", Icons.Filled.Add, Icons.Filled.Add,
                 false, accent, compose = true, onClick = onCreateClick)
             DockAction(Modifier.weight(1f), "通知", Icons.Outlined.Notifications, Icons.Filled.Notifications,
-                currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount) { onTabSelected(MainTab.NOTIFICATION) }
+                currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount,
+                highlighted = highlighted == MainTab.NOTIFICATION.ordinal) { onTabSelected(MainTab.NOTIFICATION) }
             DockAction(Modifier.weight(1f), "我的", Icons.Outlined.Person, Icons.Filled.Person,
-                currentTab == MainTab.PROFILE, accent) { onTabSelected(MainTab.PROFILE) }
+                currentTab == MainTab.PROFILE, accent,
+                highlighted = highlighted == MainTab.PROFILE.ordinal) { onTabSelected(MainTab.PROFILE) }
         }
     }
 }
@@ -184,6 +154,7 @@ private fun DockAction(
     accent: Color,
     count: Int = 0,
     compose: Boolean = false,
+    highlighted: Boolean = selected,
     onClick: () -> Unit
 ) {
     val feedback = LocalHapticFeedback.current
@@ -192,14 +163,14 @@ private fun DockAction(
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.88f
-            selected -> 1.06f
+            highlighted -> 1.08f
             else -> 1f
         },
         animationSpec = DeepMotion.press(pressed),
         label = "dock-icon-scale"
     )
     val color by animateColorAsState(
-        if (selected) accent else MaterialTheme.colorScheme.onSurface,
+        if (highlighted) accent else MaterialTheme.colorScheme.onSurface,
         tween(150), label = "dock-tint"
     )
     val composeFace = if (compose) {
@@ -231,7 +202,7 @@ private fun DockAction(
             }
         }) {
             Icon(
-                imageVector = if (selected) filled else outline,
+                imageVector = if (highlighted) filled else outline,
                 contentDescription = null,
                 tint = if (compose) MaterialTheme.colorScheme.onPrimary else color,
                 modifier = Modifier.size(24.dp)
@@ -245,7 +216,7 @@ private fun DockAction(
         }
         Text(
             text = label, color = color, maxLines = 1, fontSize = 11.sp, lineHeight = 14.sp,
-            fontWeight = if (selected || compose) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (highlighted || compose) FontWeight.Bold else FontWeight.Medium
         )
     }
 }

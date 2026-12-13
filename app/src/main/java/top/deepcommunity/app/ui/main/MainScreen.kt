@@ -1,7 +1,8 @@
 package top.deepcommunity.app.ui.main
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.draw.drawWithContent
@@ -21,7 +22,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import top.deepcommunity.app.core.designsystem.component.DockVisibilityFrame
+import top.deepcommunity.app.core.designsystem.component.rememberDockVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,6 +68,7 @@ fun MainScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     val backdrop = rememberDockBackdrop()
+    val dock = rememberDockVisibility(currentTab)
     var homeRefreshTrigger by remember { mutableStateOf(0L) }
 
     val notificationViewModel: NotificationViewModel = hiltViewModel()
@@ -72,14 +76,14 @@ fun MainScreen(
     val tabState = rememberSaveableStateHolder()
     // No outgoing screen tree or alpha layer. The incoming page settles from
     // its leading edge; the dock and its touch targets stay fixed.
-    val tabEntry = remember { Animatable(0f) }
-    var previousTab by remember { mutableStateOf(currentTab) }
-    LaunchedEffect(currentTab) {
-        val old = previousTab
-        previousTab = currentTab
-        if (old != currentTab) {
-            tabEntry.snapTo(if (currentTab.ordinal > old.ordinal) 1f else -1f)
-            tabEntry.animateTo(0f, tween(190, easing = FastOutSlowInEasing))
+    val canvas = MaterialTheme.colorScheme.background
+    var entryDirection by remember { mutableStateOf(0f) }
+    // Initialise before the first frame, rather than snapping an already
+    // visible page backwards in a launched effect.
+    val tabEntry = remember(currentTab) { Animatable(entryDirection) }
+    LaunchedEffect(tabEntry) {
+        if (tabEntry.value != 0f) {
+            tabEntry.animateTo(0f, tween(235, easing = CubicBezierEasing(0.2f, 0.72f, 0.28f, 1f)))
         }
     }
     val notificationCount by remember(notificationViewModel) {
@@ -135,20 +139,20 @@ fun MainScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
             Box(
-                Modifier.fillMaxSize().dockSource(backdrop).drawWithContent {
+                Modifier.fillMaxSize().nestedScroll(dock).dockSource(backdrop).drawWithContent {
                     val fraction = tabEntry.value
                     if (fraction == 0f) {
                         drawContent()
                     } else {
                         val leading = (fraction > 0f) == (layoutDirection == LayoutDirection.Ltr)
                         val pivot = Offset(if (leading) 0f else size.width, size.height * 0.42f)
-                        val zoom = 1f + 0.022f * kotlin.math.abs(fraction)
+                        val zoom = 1f + 0.032f * kotlin.math.abs(fraction)
                         clipRect {
                             scale(zoom, pivot) { this@drawWithContent.drawContent() }
+                            drawRect(canvas, alpha = 0.16f * kotlin.math.abs(fraction))
                         }
                     }
                 }
@@ -190,23 +194,28 @@ fun MainScreen(
                     }
                 }
             }
-            GlassFloatingNavigationBar(
-                currentTab = currentTab,
-                backdrop = backdrop,
-                unreadMessageCount = conversationCount,
-                unreadNotificationCount = notificationCount,
-                onTabSelected = { tab ->
-                    if (tab != MainTab.CREATE) {
-                        if (currentTab == MainTab.HOME && tab == MainTab.HOME) {
-                            // 再次点击首页主图/Tab，回到顶部并强制刷新
-                            homeRefreshTrigger = System.currentTimeMillis()
+            DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter)) {
+                GlassFloatingNavigationBar(
+                    currentTab = currentTab,
+                    backdrop = backdrop,
+                    unreadMessageCount = conversationCount,
+                    unreadNotificationCount = notificationCount,
+                    onTabSelected = { tab ->
+                        if (tab != MainTab.CREATE) {
+                            if (currentTab == MainTab.HOME && tab == MainTab.HOME) {
+                                // 再次点击首页主图/Tab，回到顶部并强制刷新
+                                homeRefreshTrigger = System.currentTimeMillis()
+                            }
+                            if (tab != currentTab) {
+                                entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
+                                currentTab = tab
+                            }
                         }
-                        currentTab = tab
-                    }
-                },
-                onCreateClick = onNavigateToCreatePost,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+                    },
+                    onCreateClick = onNavigateToCreatePost,
+                    visibility = dock
+                )
+            }
         }
     }
 }
