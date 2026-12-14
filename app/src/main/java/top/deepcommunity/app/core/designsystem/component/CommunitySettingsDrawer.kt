@@ -131,8 +131,9 @@ fun CommunitySettingsDrawer(
 
     GlassBottomSheet(onDismissRequest = onCloseDrawer, sheetState = sheet) {
         BackHandler(enabled = choosingColor) { choosingColor = false }
-        // The header and sheet anchor stay put when switching to the shorter palette.
-        Column(modifier.fillMaxWidth().fillMaxHeight(.90f).navigationBarsPadding()) {
+        // Leave a clear scrim region above the sheet, also on shorter displays.
+        // Both pages share this viewport so the native bottom anchor stays put.
+        Column(modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding()) {
             SettingsHeader(choosingColor, onBack = { choosingColor = false }, onClose = { closeThen() })
             HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.6.dp)
             Crossfade(
@@ -433,7 +434,7 @@ private fun SettingsList(
             val versionName = remember(context) {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull() ?: "2.0.6"
+                }.getOrNull() ?: "2.0.7"
             }
             Text(
                 text = "深度社区 Android v$versionName",

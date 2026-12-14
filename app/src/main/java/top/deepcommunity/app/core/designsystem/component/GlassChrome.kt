@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,34 +70,34 @@ internal fun GlassBottomSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
-    val shape = RoundedCornerShape(28.dp)
-    val base = if (dark) Color(0xEE232327) else Color(0xF0FAFAFC)
-    val glass = remember(dark, base) {
+    val surface = if (dark) Color(0xF2212126) else Color(0xF4FAFAFC)
+    val insideLight = remember(dark) {
         Modifier.drawWithCache {
-            val light = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = if (dark) .22f else .68f), Color.Transparent),
-                center = Offset(size.width * .20f, -34.dp.toPx()),
-                radius = 165.dp.toPx()
+            val lift = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = if (dark) .18f else .65f), Color.Transparent),
+                center = Offset(size.width * .24f, -28.dp.toPx()),
+                radius = 154.dp.toPx()
             )
-            val returnLight = Brush.verticalGradient(
-                .82f to Color.Transparent,
-                1f to Color.White.copy(alpha = if (dark) .07f else .30f)
-            )
-            onDrawBehind { drawRect(base); drawRect(light); drawRect(returnLight) }
+            onDrawBehind { drawRect(lift) }
         }
     }
+
+    // The public modifier is outside Material's vertical anchor modifier. If
+    // we paint or clip a full surface there, it stays in the dialog's top
+    // coordinate space while the handle and contents slide below it.
+    // Let Material paint the moving Surface and draw gloss inside that Surface.
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp).clip(shape).then(glass),
         sheetState = sheetState,
-        shape = shape,
-        containerColor = Color.Transparent,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = surface,
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = .34f),
-        dragHandle = dragHandle,
-        content = content
-    )
+        dragHandle = dragHandle
+    ) {
+        Column(Modifier.fillMaxWidth().then(insideLight), content = content)
+    }
 }
 
 @Composable

@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.0.6", "polish/clear-liquid-glass" ]
+    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.0.7", "polish/clear-liquid-glass" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -34,17 +34,17 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.6'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.7'"
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Copy debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.6'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.7'"
         run: |
           mkdir -p output_apk
           cp app/build/outputs/apk/debug/app-debug.apk output_apk/DeepCommunity-debug.apk
 
       - name: Upload debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.6'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.0.7'"
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-APK
@@ -66,7 +66,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.0.6'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.0.7'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -81,7 +81,7 @@ jobs:
             echo "The APK version and release tag must match."
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/heads/release/android-2.0.6 && "$version" != "2.0.6" ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/android-2.0.7 && "$version" != "2.0.7" ]]; then
             echo "The APK version and one-time release branch must match."
             exit 1
           fi
@@ -114,7 +114,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.0.6'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.0.7'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -124,7 +124,7 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.0.6'
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.0.7'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -148,8 +148,8 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
-          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.0.6 ]]; then
-            tag=v2.0.6
+          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.0.7 ]]; then
+            tag=v2.0.7
           else
             echo "This ref is not authorized to publish."
             exit 1
@@ -189,11 +189,11 @@ jobs:
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### 深度社区 2.0.6 · Android
+            ### 深度社区 2.0.7 · Android
 
-            - 一级页面下滚时，底栏缩成左下角的玻璃球，显示当前页图标；点球或上滚展开。
-            - 进入聊天、帖子等详情页后不显示导航球。
-            - 设置统一由底部抽屉打开，返回及常用工具按钮统一为圆形液态玻璃。
+            - 修复设置及其他底部抽屉的背景错位：面板与玻璃背景一同从屏幕底边滑入。
+            - 设置抽屉不再接近全屏，顶部留出清晰的遮罩区，保留内容滚动和主题切换。
+            - 保留上一版的左下角导航球与圆形返回键。
             - 沿用同一个正式签名，不需要卸载旧正式版。
 
             在 **Assets** 下载 **DeepCommunity.apk**，无需登录或解压。
