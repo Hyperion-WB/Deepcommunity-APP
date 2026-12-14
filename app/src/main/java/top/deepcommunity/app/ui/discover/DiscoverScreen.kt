@@ -1,5 +1,12 @@
 package top.deepcommunity.app.ui.discover
 
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.itemsIndexed
+import top.deepcommunity.app.core.designsystem.component.contentWave
+import top.deepcommunity.app.core.designsystem.component.rememberContentWave
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import android.widget.Toast
@@ -25,7 +32,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.outlined.AutoStories
@@ -101,6 +107,7 @@ fun DiscoverScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val uiState by viewModel.uiState.collectAsState()
+    val searchWave = rememberContentWave(true, uiState.posts.isNotEmpty())
     val isFiltering = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null
 
     Column(
@@ -174,7 +181,7 @@ fun DiscoverScreen(
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(DeepCorners.Detail)
                                 .clickable { viewModel.clearFilter() }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
@@ -225,8 +232,13 @@ fun DiscoverScreen(
                         }
                     }
                 } else {
-                    items(uiState.posts, key = { it.id }, contentType = { "post" }) { post ->
-                        DiscoverPostItemCard(post = post, onClick = { onPostClick(post.id) })
+                    itemsIndexed(uiState.posts, key = { _, post -> post.id }, contentType = { _, _ -> "post" }) { index, post ->
+                        DiscoverPostItemCard(
+                            post = post,
+                            onClick = { onPostClick(post.id) },
+                            modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
+                                placementSpec = tween(205, easing = DeepMotion.glide)).contentWave(searchWave, index)
+                        )
                     }
                 }
                 if (uiState.errorMessage != null || (uiState.hasMore && uiState.posts.isNotEmpty())) {
@@ -384,13 +396,14 @@ private val snippetTags = Regex("<[^>]*>")
 @Composable
 private fun DiscoverPostItemCard(
     post: PostItemDto,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val snippet = remember(post) {
         val raw = post.matchSnippet ?: post.summary ?: post.contentMd ?: post.contentHtml ?: ""
         raw.take(512).replace(snippetTags, "").replace("\n", " ").trim()
     }
-    Box(modifier = Modifier.fillMaxWidth().communityRow().clickable(onClick = onClick)) {
+    Box(modifier = modifier.fillMaxWidth().communityRow().clickable(onClick = onClick)) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
                 text = post.title,

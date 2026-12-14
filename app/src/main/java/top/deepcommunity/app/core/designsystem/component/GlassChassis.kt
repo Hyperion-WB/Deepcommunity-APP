@@ -7,8 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -16,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
@@ -24,13 +21,11 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-internal enum class GlassPlane { Dock, Composer, Segments, Search }
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 
 /**
- * Only the stationary optical substrate clips its children. The lens, pressed
- * controls and text are *siblings*, never filtered or cut off by this shape.
- * This shell stays mounted when sampling pauses, the IME opens or tabs change.
+ * The optical substrate is a drawing sibling, not a layer over the foreground.
+ * Gesture geometry, focus rings and type never pass through a shader.
  */
 @Composable
 internal fun GlassChassis(
@@ -42,62 +37,50 @@ internal fun GlassChassis(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
-    val composer = plane == GlassPlane.Composer
-    val segment = plane == GlassPlane.Segments
-    val search = plane == GlassPlane.Search
-    val radius = if (composer) 28.dp else null
-    val shape = if (radius != null) RoundedCornerShape(radius) else CircleShape
+    val isComposer = plane == GlassPlane.Composer
+    val useSurfaceOptics = plane == GlassPlane.Dock || isComposer || plane == GlassPlane.Search
+    val radius = if (isComposer) DeepCorners.PanelRadius else null
+    val shape = if (isComposer) DeepCorners.Panel else DeepCorners.Pill
     val response = animateFloatAsState(if (active) 1f else 0f,
         spring(dampingRatio = .79f, stiffness = 520f), label = "glass-focus")
-    val body = when {
-        search -> if (dark) Color(0xB235353A) else Color(0xAAF7F7FA)
-        segment -> if (dark) Color(0x892E2E32) else Color(0x85DFDFE3)
-        backdrop != null -> if (dark) Color(0xBB1C1C20) else Color(0xBBF9F9FB)
-        dark -> Color(0xC7232327)
-        else -> Color(0xC7FAFAFC)
-    }
+    val body = glassNeutralBody(plane, dark)
     val accelerated = LocalView.current.isHardwareAccelerated
-    // A single small, input-free shader for the two floating rails. No backdrop
-    // service or GPU layer for each segmented control, button or list row.
-    val optic = remember(accelerated, segment) {
-        if (!segment && accelerated && Build.VERSION.SDK_INT >= 33)
+    val optic = remember(accelerated, useSurfaceOptics) {
+        if (useSurfaceOptics && accelerated && Build.VERSION.SDK_INT >= 33)
             runCatching { curvedHighlight() }.getOrNull() else null
     }
-    val shadow = if (segment) Modifier else Modifier.shadow(
+    // Navigation paints the moving outline (pill to ball) itself. Do not stack
+    // a full-rail RenderNode shadow inside that clipped, moving mask.
+    val shadow = if (isComposer) Modifier.shadow(
         7.dp, shape, clip = false, ambientColor = Color(0x24000000), spotColor = Color(0x43000000)
-    )
-    val lighting = remember(dark, radius, optic, response, search) {
-        Modifier.drawWithCache {
+    ) else Modifier
+    val rim = remember(dark, radius, optic, response) {
+        if (optic == null) Modifier else Modifier.drawWithCache {
             val w = size.width
             val h = size.height
             if (w < 1f || h < 1f) return@drawWithCache onDrawBehind {}
             val r = minOf(w / 2, h / 2, radius?.toPx() ?: h / 2)
-            // Reflections feather *into* the material. Leave the center clear and
-            // don't draw a stroked path around the capsule.
-            val upper = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = if (dark) .19f else .44f), Color.Transparent),
-                center = Offset(w * .25f, -h * .62f), radius = h * 1.40f
-            )
-            val lower = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = if (dark) .13f else .28f), Color.Transparent),
-                center = Offset(w * .82f, h * 1.40f), radius = h * .91f
-            )
-            val light = runCatching { optic?.invoke(w, h, r) }.getOrNull()
+            val light = runCatching { optic(w, h, r) }.getOrNull()
             onDrawBehind {
-                val touch = response.value
-                drawRect(upper, alpha = (.72f + .28f * touch).coerceIn(0f, 1f))
-                drawRect(lower, alpha = (.66f + .21f * touch).coerceIn(0f, 1f))
-                if (light != null) drawRect(light, alpha = (.66f + .30f * touch).coerceIn(0f, 1f))
+                if (light != null) {
+                    val tension = response.value.coerceIn(0f, 1f)
+                    drawRect(light, alpha = (if (dark) .83f else 1f) * (.81f + .19f * tension))
+                }
             }
         }
     }
+    val fallbackLighting = remember(plane, dark, optic, response) {
+        Modifier.glassFaceLighting(plane, dark, tension = { response.value },
+            opticalGain = if (optic == null) 1f else .72f)
+    }
     Box(modifier.then(shadow).clip(shape).background(body)
-        .dockGlass(backdrop, bottomInset, dark).then(lighting))
+        .dockGlass(backdrop, bottomInset, dark, radius)
+        .then(fallbackLighting)
+        .then(rim))
 }
 
-/** An analytic, rounded optical surface instead of a straight white band.
- * Bend a local light source at the shoulders, with an opposing inner seam.
- * This is independent of the page sample, including in battery saver. */
+/** A directional Fresnel highlight and dark opposing seam. Two angular lobes
+ * make the shoulders look cut from solid glass; neither forms a white outline. */
 @RequiresApi(33)
 private fun curvedHighlight(): (Float, Float, Float) -> Brush {
     val shader = RuntimeShader(
@@ -113,17 +96,21 @@ private fun curvedHighlight(): (Float, Float, Float) -> Brush {
             float2 n = delta / max(0.001, d);
             float t = clamp(d / max(radius, 0.001), 0.0, 1.0);
             float bevel = smoothstep(0.60, 1.0, t);
-            float2 uv = (p - n * radius * 0.43 * bevel * bevel) / extent;
-            float side = dot(n, float2(-0.57, -0.82));
-            float shoulder = smoothstep(0.18, 0.86, abs(n.x));
-            float key = max(side, 0.0) * (0.43 + 0.57 * shoulder) + 0.24 * max(-side, 0.0);
-            float window = 1.0 - smoothstep(0.0, 0.22, abs(uv.y - uv.x * 0.27 - 0.06));
-            float falloff = smoothstep(0.64, 0.99, t) * (1.0 - 0.58 * smoothstep(0.96, 1.0, t));
-            float shine = clamp(key * falloff * (0.40 + 0.37 * window), 0.0, 1.0);
-            // A whisper of red/cyan separation, only on the curved shoulder.
-            float split = shoulder * (0.025 + 0.055 * window);
-            float3 spectrum = mix(float3(1.0, 0.78, 0.68), float3(0.68, 0.86, 1.0), n.x * 0.5 + 0.5);
-            return half4(half3(mix(float3(1.0), spectrum, split) * shine), half(shine));
+            float2 uv = (p - n * radius * 0.35 * bevel * bevel) / extent;
+            float key = max(0.0, dot(n, float2(-0.61, -0.79)));
+            float bounce = max(0.0, dot(n, float2(0.61, 0.79)));
+            float band = 1.0 - smoothstep(0.02, 0.28, abs(uv.y - uv.x * 0.19 - 0.07));
+            float arc = key * key * (0.24 + 0.76 * band) + bounce * bounce * 0.31;
+            float rim = smoothstep(0.72, 0.98, t) * (1.0 - 0.70 * smoothstep(0.985, 1.0, t));
+            float glint = 1.0 - smoothstep(0.010, 0.095, abs(t - 0.925));
+            float shine = clamp(arc * (0.62 * rim + 0.55 * glint), 0.0, 0.86);
+            float inner = (1.0 - smoothstep(0.04, 0.20, abs(t - 0.79))) *
+                (0.11 * key + 0.27 * bounce);
+            // White is dominant: only the very edge can split slightly.
+            float split = 0.065 * band * abs(n.x);
+            float3 spectrum = mix(float3(1.0, 0.88, 0.79), float3(0.79, 0.90, 1.0), n.x * 0.5 + 0.5);
+            float3 highlight = mix(float3(1.0), spectrum, split) * shine;
+            return half4(half3(highlight), half(shine + inner * (1.0 - shine)));
         }
         """.trimIndent()
     )

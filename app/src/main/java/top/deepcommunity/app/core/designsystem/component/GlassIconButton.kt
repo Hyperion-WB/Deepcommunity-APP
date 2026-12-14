@@ -2,12 +2,14 @@ package top.deepcommunity.app.core.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -74,38 +77,27 @@ internal fun GlassIconButton(
                 clip = false
                 alpha = if (enabled) 1f else .51f
             }.drawWithCache {
-                val r = size.minDimension / 2f
-                val discCenter = Offset(size.width / 2f, size.height / 2f)
-                val body = if (dark) Color(0x94484A4E) else Color(0x76E2E4E8)
+                val r = size.minDimension * .5f
+                val below = Offset(size.width * .5f, size.height * .5f + r * .12f)
                 val shade = Brush.radialGradient(
-                    .72f to Color.Black.copy(alpha = if (dark) .24f else .15f),
+                    .70f to Color.Black.copy(alpha = if (dark) .27f else .17f),
                     1f to Color.Transparent,
-                    center = discCenter + Offset(0f, r * .13f), radius = (r * 1.15f).coerceAtLeast(1f)
+                    center = below, radius = (r * 1.23f).coerceAtLeast(1f)
                 )
-                val glint = Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = if (dark) .64f else .96f), Color.Transparent),
-                    center = discCenter - Offset(r * .46f, r * .72f),
-                    radius = (r * 1.3f).coerceAtLeast(1f)
-                )
-                val refraction = Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = if (dark) .21f else .42f), Color.Transparent),
-                    center = discCenter + Offset(r * .45f, r * .91f),
-                    radius = (r * .94f).coerceAtLeast(1f)
-                )
-                onDrawBehind {
-                    val p = pressure.coerceIn(0f, 1f)
-                    drawCircle(shade, radius = r * 1.18f, center = discCenter + Offset(0f, r * .13f),
-                        alpha = .72f + .28f * p)
-                    if (prominent) drawCircle(accent, radius = r, alpha = .96f) else drawCircle(body, radius = r)
-                    drawCircle(glint, radius = r, alpha = (if (prominent) .33f else .65f) + .25f * p)
-                    drawCircle(refraction, radius = r, alpha = .59f + .20f * p)
-                    // Only keyboard / accessibility focus adds a ring.
-                    if (focused) {
-                        val line = 1.5.dp.toPx()
-                        drawCircle(palette.primary, radius = r - line / 2f, style = Stroke(line))
+                onDrawBehind { drawCircle(shade, radius = r * 1.23f, center = below,
+                    alpha = .72f + .28f * pressure.coerceIn(0f, 1f)) }
+            }.clip(CircleShape)
+                .then(if (prominent) Modifier.background(accent, alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
+                    else Modifier.background(glassNeutralBody(GlassPlane.Tool, dark)))
+                .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool,
+                    dark, tension = { pressure })
+                .drawWithCache {
+                    val line = 1.5.dp.toPx()
+                    onDrawBehind {
+                        if (focused) drawCircle(palette.primary,
+                            radius = (size.minDimension - line) * .5f, style = Stroke(line))
                     }
-                }
-            },
+                },
             contentAlignment = Alignment.Center
         ) {
             CompositionLocalProvider(LocalContentColor provides if (prominent) palette.onPrimary else palette.onSurface) { content() }

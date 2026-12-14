@@ -95,10 +95,13 @@ fun MarkdownContent(
     if (preview != null) ImageViewerDialog(imageUrl = preview, onDismissRequest = { preview = null })
 }
 
+internal data class ArticleReadingTypography(val fontSizeSp: Int, val lineSpacing: Float)
+
 @Composable
 internal fun ArticleBlockView(
     block: ArticleBlock,
     modifier: Modifier = Modifier,
+    reading: ArticleReadingTypography? = null,
     onImageClick: (String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -127,11 +130,12 @@ internal fun ArticleBlockView(
                         else -> TextAlign.Start
                     }
                     val title = body.heading > 0
+                    val paragraphSize = reading?.let { (size * it.fontSizeSp / 16.0).toInt() } ?: size
                     val space = if (block.listDepth > 0) 4.dp else 6.dp
                     ArticleText(body.runs, Modifier.fillMaxWidth()
                         .padding(top = if (title) 14.dp else space, bottom = space)
                         .then(if (title) Modifier.semantics { heading() } else Modifier),
-                        size, title, alignment)
+                        paragraphSize, title, alignment, reading)
                 }
                 is ArticleContent.Code -> CodeBlock(body.code, body.language)
                 ArticleContent.Divider -> HorizontalDivider(Modifier.padding(vertical = 12.dp), color = DeepTheme.extended.border)
@@ -175,13 +179,15 @@ private fun articleColor(value: String?, dark: Boolean): Color = when (value) {
 @Composable
 private fun ArticleText(
     runs: List<ArticleRun>, modifier: Modifier, size: Int, bold: Boolean = false,
-    alignment: TextAlign = TextAlign.Start
+    alignment: TextAlign = TextAlign.Start,
+    reading: ArticleReadingTypography? = null
 ) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .45f
-    val text = remember(runs, colors, uriHandler, context, dark) {
+    fun adjusted(runSize: Int): Int = reading?.let { (runSize * it.fontSizeSp / 16.0).toInt() } ?: runSize
+    val text = remember(runs, colors, uriHandler, context, dark, reading) {
         buildAnnotatedString {
             for ((value, style) in runs) {
                 val foreground = articleColor(style.foreground, dark)
@@ -202,7 +208,7 @@ private fun ArticleText(
                         style.font == "sans" -> FontFamily.SansSerif
                         else -> null
                     },
-                    fontSize = style.size?.sp ?: TextUnit.Unspecified,
+                    fontSize = style.size?.let { adjusted(it).sp } ?: TextUnit.Unspecified,
                     textDecoration = decoration,
                     color = when {
                         foreground != Color.Unspecified -> {
@@ -234,7 +240,7 @@ private fun ArticleText(
             }
         }
     }
-    val largest = maxOf(size, runs.maxOfOrNull { it.style.size ?: 0 } ?: 0)
+    val largest = maxOf(size, runs.maxOfOrNull { run -> run.style.size?.let(::adjusted) ?: 0 } ?: 0)
     val hasWave = text.hasStringAnnotations("wave", 0, text.length)
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     val wave = if (!hasWave) Modifier else Modifier.drawWithCache {
@@ -263,7 +269,8 @@ private fun ArticleText(
     }
     Text(
         text, modifier.then(wave), color = colors.onSurface, fontSize = size.sp,
-        lineHeight = (largest + 10).sp, textAlign = alignment,
+        lineHeight = (reading?.let { largest * it.lineSpacing } ?: (largest + 10).toFloat()).sp,
+        textAlign = alignment,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         onTextLayout = { if (hasWave) layout = it }
     )

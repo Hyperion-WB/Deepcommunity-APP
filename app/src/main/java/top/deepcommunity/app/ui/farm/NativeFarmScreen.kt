@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.farm
 
+import androidx.compose.animation.core.tween
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,6 +78,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                 val visible = farm.state.plots.filter { it.zone == zone && farm.state.unlocked(it) }.sortedBy { it.id }
                 items(visible, key = { it.id }, contentType = { "farm-plot" }) { plot ->
                     Surface(onClick = { vm.select(plot.id) }, enabled = !ui.busy,
+                        modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null, placementSpec = tween(190)),
                         shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {

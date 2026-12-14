@@ -297,19 +297,15 @@ internal fun Modifier.glassSelection(
         val radius = CornerRadius(minOf(h, w) / 2f)
         // All brushes live in lens coordinates, not rail coordinates. This
         // keeps the edge highlight *on the glass* while moving and inflating.
-        val surface = Brush.verticalGradient(
-            if (dark) listOf(Color(0xC45D5D61), Color(0x9A333336), Color(0x99252528), Color(0xBB4E4E51))
-            else listOf(Color(0xEBFFFFFF), Color(0x91FFFFFF), Color(0x9CFDFDFE), Color(0xD2F9F9FA)),
-            endY = h
-        )
+        val surface = glassLensFill(dark, h)
         // Two local reflections taper away on the sides. Avoid a continuous
         // outlined capsule, especially against a dark page.
         val bounce = Brush.radialGradient(
-            listOf(Color.White.copy(alpha = if (dark) .22f else .60f), Color.Transparent),
+            listOf(Color.White.copy(alpha = if (dark) .27f else .67f), Color.Transparent),
             center = Offset(w * .79f, h * 1.12f), radius = h * .49f
         )
         val key = Brush.radialGradient(
-            listOf(Color.White.copy(alpha = if (dark) .32f else .9f), Color.Transparent),
+            listOf(Color.White.copy(alpha = if (dark) .43f else .95f), Color.Transparent),
             center = Offset(w * .22f, -h * .05f), radius = h * .48f
         )
         val glint = Brush.radialGradient(

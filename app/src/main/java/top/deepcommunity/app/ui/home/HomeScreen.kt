@@ -1,5 +1,18 @@
 package top.deepcommunity.app.ui.home
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassFab
 import top.deepcommunity.app.core.designsystem.component.GlassPillAction
@@ -51,7 +64,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -131,7 +143,47 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val searchHistory by viewModel.searchHistory.collectAsState()
-    val listState = rememberLazyListState()
+    val listState = rememberLazyGridState()
+    var compactFeed by rememberSaveable { mutableStateOf(false) }
+    var allowPaging by remember { mutableStateOf(true) }
+    var layoutMorph by remember { mutableStateOf<HomeLayoutMorph?>(null) }
+    val currentMorph = layoutMorph
+    val wave = remember(currentMorph) { Animatable(0f) }
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    LaunchedEffect(currentMorph) {
+        if (currentMorph != null) {
+            wave.animateTo(FeedReflow.TOTAL_MS.toFloat(), tween(FeedReflow.TOTAL_MS, easing = LinearEasing))
+            if (layoutMorph === currentMorph) layoutMorph = null
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { if (it) allowPaging = true }
+    }
+    fun toggleFeedLayout() {
+        if (layoutMorph != null) return
+        val next = !compactFeed
+        val visible = listState.layoutInfo.visibleItemsInfo
+            .filter { it.index in uiState.posts.indices && uiState.posts[it.index].id == it.key }
+            .sortedBy { it.index }.take(10)
+        val from = visible.mapIndexed { rank, item ->
+            uiState.posts[item.index].id to VisibleFeedCard(
+                FeedFrame(item.offset.x.toFloat(), item.offset.y.toFloat(),
+                    item.size.width.toFloat(), item.size.height.toFloat()), rank
+            )
+        }.toMap()
+        if (from.isNotEmpty()) {
+            val anchor = listState.firstVisibleItemIndex.coerceIn(0, uiState.posts.lastIndex)
+            val offset = FeedReflow.anchorOffset(listState.firstVisibleItemScrollOffset,
+                with(density) { 46.dp.roundToPx() }, next)
+            listState.requestScrollToItem(anchor, offset)
+            layoutMorph = HomeLayoutMorph(next, from)
+        }
+        // A view preference never restarts the request or triggers pagination.
+        // Resume prefetch only after scrolling again.
+        allowPaging = false
+        compactFeed = next
+    }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -159,8 +211,8 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(shouldLoadMore, uiState.posts.size, uiState.isRefreshing) {
-        if (shouldLoadMore && uiState.posts.isNotEmpty() && uiState.errorMessage == null) {
+    LaunchedEffect(shouldLoadMore, uiState.posts.size, uiState.isRefreshing, allowPaging, currentMorph) {
+        if (allowPaging && currentMorph == null && shouldLoadMore && uiState.posts.isNotEmpty() && uiState.errorMessage == null) {
             viewModel.loadNextPage()
         }
     }
@@ -187,7 +239,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(2.dp))
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(DeepCorners.Detail)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 coroutineScope.launch {
@@ -332,10 +384,18 @@ fun HomeScreen(
                     modifier = Modifier.width(146.dp)
                 )
 
+                Spacer(Modifier.weight(1f))
+                GlassIconButton(onClick = { toggleFeedLayout() }, enabled = currentMorph == null) {
+                    Icon(
+                        if (compactFeed) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
+                        if (compactFeed) "切换到列表布局" else "切换到两列卡片布局",
+                        Modifier.size(19.dp)
+                    )
+                }
                 // 刷新指示器 / 点击刷新
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(DeepCorners.Control)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             coroutineScope.launch {
@@ -427,9 +487,9 @@ fun HomeScreen(
                                 searchHistory.take(5).forEach { item ->
                                     Row(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(DeepCorners.Detail)
                                             .background(DeepTheme.extended.surfaceElevated)
-                                            .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(8.dp))
+                                            .border(1.dp, DeepTheme.extended.border, DeepCorners.Detail)
                                             .clickable { viewModel.commitSearch(item) }
                                             .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -487,9 +547,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(DeepCorners.Control)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                        .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), DeepCorners.Control)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -549,14 +609,16 @@ fun HomeScreen(
                     if (uiState.isLoading && uiState.posts.isEmpty()) {
                         ListSkeleton(feed = true)
                     } else {
-                        LazyColumn(
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(if (compactFeed) 2 else 1),
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(11.dp)
+                            verticalArrangement = Arrangement.spacedBy(11.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                             if (uiState.posts.isEmpty()) {
-                                item {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -583,9 +645,9 @@ fun HomeScreen(
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clip(DeepCorners.Detail)
                                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                                                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), DeepCorners.Detail)
                                                     .clickable { viewModel.loadPosts(isRefresh = true) }
                                                     .padding(horizontal = 14.dp, vertical = 6.dp)
                                             )
@@ -593,29 +655,35 @@ fun HomeScreen(
                                     }
                                 }
                             } else {
-                                items(uiState.posts, key = { it.id }, contentType = { if (it.imageUrls.isNullOrEmpty()) "post" else "album" }) { post ->
-                                    PostCard(
+                                gridItems(uiState.posts, key = { it.id }, contentType = { "feed-card" }) { post ->
+                                    HomeFeedCard(
                                         post = post,
-                                        onClick = { onPostClick(post.id) },
-                                        onLikeClick = { viewModel.toggleLike(post.id) },
-                                        onImageClick = { previewImageUrl = it },
-                                        onAuthorClick = { uName, uId ->
+                                        compact = compactFeed,
+                                        onPost = { onPostClick(post.id) },
+                                        onLike = { viewModel.toggleLike(post.id) },
+                                        onImage = { previewImageUrl = it },
+                                        onAuthor = { uName, uId ->
                                             selectedAuthorUsername = uName
                                             selectedAuthorId = uId
-                                        }
+                                        },
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = if (currentMorph == null) tween(145) else null,
+                                            fadeOutSpec = null, placementSpec = null
+                                        ).feedReflow(post.id, currentMorph, listState, wave.asState()),
+                                        imageMotion = Modifier.feedReflow(post.id, currentMorph, listState, wave.asState(), photo = true, rtl = rtl)
                                     )
                                 }
                             }
 
                             if (uiState.errorMessage != null && uiState.posts.isNotEmpty()) {
-                                item(key = "feed-retry") {
+                                item(key = "feed-retry", span = { GridItemSpan(maxLineSpan) }) {
                                     androidx.compose.material3.TextButton(
                                         onClick = viewModel::retryPosts,
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("加载失败，点此重试") }
                                 }
                             } else if (uiState.isLoadingMore) {
-                                item {
+                                item(key = "feed-loading", span = { GridItemSpan(maxLineSpan) }) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -626,7 +694,7 @@ fun HomeScreen(
                                     }
                                 }
                             } else if (uiState.isEndReached && uiState.posts.isNotEmpty()) {
-                                item {
+                                item(key = "feed-end", span = { GridItemSpan(maxLineSpan) }) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -738,7 +806,7 @@ private fun FilterChipsRow(
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(DeepCorners.Pill)
                     .background(bgColor)
                     .clickable { onFilterSelected(key) }
                     .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -762,7 +830,7 @@ private fun FilterChipsRow(
             Box {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(DeepCorners.Pill)
                         .background(catBgColor)
                         .clickable { isCategoryDropdownExpanded = true }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -788,7 +856,7 @@ private fun FilterChipsRow(
                     onDismissRequest = { isCategoryDropdownExpanded = false },
                     modifier = Modifier
                         .background(DeepTheme.extended.surfaceElevated)
-                        .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
+                        .border(1.dp, DeepTheme.extended.border, DeepCorners.Media)
                 ) {
                     // 全部板块选项
                     DropdownMenuItem(
@@ -1030,7 +1098,7 @@ fun PostCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(160.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(DeepCorners.Control)
                         .clickable { onImageClick(fullUrl) },
                     contentScale = ContentScale.Crop
                 )
@@ -1160,7 +1228,7 @@ private fun PostImageGrid(
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(if (columns == 1) 1.6f else 1f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(DeepCorners.Detail)
                             .background(DeepTheme.extended.surfaceElevated)
                             .clickable { onImageClick(fullUrl) },
                         contentScale = ContentScale.Crop

@@ -69,7 +69,7 @@ internal fun GlassSwitch(
             val top = (size.height - h) * 0.5f
             val origin = Offset(0f, top)
             val curve = CornerRadius(h * 0.5f)
-            val off = if (dark) Color(0xFF3B3B3B) else Color(0xFFD1D1D1)
+            val off = glassNeutralBody(GlassPlane.Tool, dark)
             val alpha = if (enabled) 1f else 0.46f
             val line = Stroke(0.8.dp.toPx())
             val gloss = Brush.verticalGradient(
@@ -77,7 +77,11 @@ internal fun GlassSwitch(
                 startY = top, endY = top + h
             )
             val glass = Brush.verticalGradient(
-                listOf(Color.White, Color(0xDBFFFFFF), Color(0xF5FFFFFF)),
+                .0f to Color.White,
+                .19f to Color(0xF4FFFFFF),
+                .66f to Color(0xD4E4E5E8),
+                .91f to Color(0xF0F5F5F6),
+                1f to Color.White,
                 startY = top, endY = top + h
             )
             onDrawBehind {
@@ -91,7 +95,12 @@ internal fun GlassSwitch(
                 if (lift > 0f) drawCircle(Color.Black, r + 1.dp.toPx(), centre + Offset(0f, 4.dp.toPx()),
                     alpha = 0.06f * lift * alpha)
                 drawCircle(glass, r, centre, alpha = alpha)
-                drawCircle(Color.White.copy(alpha = alpha), r, centre, style = line)
+                val arcTop = centre - Offset(r - line.width / 2f, r - line.width / 2f)
+                val arcSize = Size(r * 2f - line.width, r * 2f - line.width)
+                drawArc(Color.White, 205f, 123f, useCenter = false, topLeft = arcTop, size = arcSize,
+                    alpha = .86f * alpha, style = line)
+                drawArc(Color.Black, 32f, 99f, useCenter = false, topLeft = arcTop, size = arcSize,
+                    alpha = .22f * alpha, style = line)
             }
         }
     )

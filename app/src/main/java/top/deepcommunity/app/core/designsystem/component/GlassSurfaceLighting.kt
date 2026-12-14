@@ -1,0 +1,69 @@
+package top.deepcommunity.app.core.designsystem.component
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+internal fun glassNeutralBody(plane: GlassPlane, dark: Boolean): Color {
+    val base = when (plane) {
+        GlassPlane.Segments -> if (dark) Color(0xFF29292C) else Color(0xFFDEDFE1)
+        GlassPlane.Tool -> if (dark) Color(0xFF414144) else Color(0xFFE4E5E7)
+        GlassPlane.Search -> if (dark) Color(0xFF29292C) else Color(0xFFF4F4F5)
+        else -> if (dark) Color(0xFF252527) else Color(0xFFF9F9FA)
+    }
+    return base.copy(alpha = glassOpticProfile(plane, dark).bodyOpacity)
+}
+
+/** Shared reflections for small or fixed faces. Caller clips only the optical
+ * backing. No bitmap/shader allocations on scroll or individual press frames. */
+internal fun Modifier.glassFaceLighting(
+    plane: GlassPlane,
+    dark: Boolean,
+    tension: () -> Float = { 0f },
+    opticalGain: Float = 1f
+): Modifier = drawWithCache {
+    val w = size.width
+    val h = size.height
+    if (w < 1f || h < 1f) return@drawWithCache onDrawBehind { }
+    val film = glassOpticProfile(plane, dark)
+    val sheet = plane == GlassPlane.Sheet
+    // Keep sheet lighting fixed at the header, independently of scroll length.
+    val reach = if (sheet) minOf(h, 92.dp.toPx()) else h
+    val key = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = film.keyLight), Color.Transparent),
+        center = Offset(minOf(reach * .62f, w * .36f), -reach * .37f),
+        radius = reach * 1.09f
+    )
+    val lower = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = film.rimLight), Color.Transparent),
+        center = Offset(w - minOf(w * .30f, h * .60f), h * 1.16f),
+        radius = h * .72f
+    )
+    val bevel = Brush.verticalGradient(
+        .0f to Color.White.copy(alpha = film.rimLight * .31f),
+        .11f to Color.Transparent,
+        .78f to Color.Transparent,
+        .91f to Color.Black.copy(alpha = film.shadowLobe * .54f),
+        1f to Color.Transparent,
+        endY = h
+    )
+    onDrawBehind {
+        val p = tension().coerceIn(0f, 1f)
+        if (!sheet) drawRect(bevel, alpha = opticalGain)
+        drawRect(key, alpha = (.62f + .33f * p) * opticalGain)
+        if (!sheet) drawRect(lower, alpha = (.63f + .30f * p) * opticalGain)
+    }
+}
+
+/** Selected lens hints at transmission, not a solid opaque white tile. */
+internal fun glassLensFill(dark: Boolean, height: Float): Brush = Brush.verticalGradient(
+    .0f to (if (dark) Color(0xD9626265) else Color(0xF4FFFFFF)),
+    .17f to (if (dark) Color(0xB147474A) else Color(0xD6FEFEFF)),
+    .58f to (if (dark) Color(0x832C2C2F) else Color(0x8AF7F8FA)),
+    .89f to (if (dark) Color(0xB4434346) else Color(0xCBEFF0F2)),
+    1f to (if (dark) Color(0xB8555558) else Color(0xE7FFFFFF)),
+    endY = height
+)

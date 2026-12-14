@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,7 +81,7 @@ fun DeepConfirmDialog(
         ) {
             GlassBox(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                shape = DeepCorners.Panel,
                 backgroundColor = DeepTheme.extended.surfaceElevated,
                 elevation = 20.dp
             ) {
@@ -233,7 +234,7 @@ fun DeepActionDialog(
         ) {
             GlassBox(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                shape = DeepCorners.Panel,
                 backgroundColor = DeepTheme.extended.surfaceElevated,
                 elevation = 20.dp
             ) {

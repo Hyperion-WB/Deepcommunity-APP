@@ -529,7 +529,9 @@ fun ProfileScreen(
                                     post = post,
                                     onClick = { onPostClick(post.id) },
                                     onLikeClick = null,
-                                    onImageClick = { onPostClick(post.id) }
+                                    onImageClick = { onPostClick(post.id) },
+                                    modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
+                                        placementSpec = tween(205))
                                 )
                             }
                         }

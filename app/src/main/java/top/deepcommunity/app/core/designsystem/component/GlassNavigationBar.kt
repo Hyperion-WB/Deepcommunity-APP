@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -316,15 +317,9 @@ private fun DockAction(
     val color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface
     val composeFace = if (compose) {
         val face = DeepTheme.accentBrush
-        Modifier.background(face, CircleShape)
-            .drawWithCache {
-                val gleam = Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = .28f), Color.Transparent),
-                    center = Offset(size.width * .33f, size.height * .02f),
-                    radius = size.minDimension.coerceAtLeast(1f) * .48f
-                )
-                onDrawBehind { drawCircle(gleam) }
-            }
+        val dark = DeepTheme.extended.dark
+        Modifier.clip(CircleShape).background(face)
+            .glassFaceLighting(GlassPlane.Action, dark, tension = { (scale - 1f) / .16f })
             .padding(2.dp)
     } else Modifier
     val click = {

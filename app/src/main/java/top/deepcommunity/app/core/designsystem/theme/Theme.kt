@@ -146,6 +146,7 @@ fun DeepCommunityTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = DeepCorners.Material,
             content = content
         )
     }

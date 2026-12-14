@@ -2,7 +2,9 @@ package top.deepcommunity.app.core.network
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,71 +26,94 @@ class WebSocketManager @Inject constructor(
     private val tokenManager: TokenManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var webSocket: WebSocket? = null
-    private var isConnected = false
+    private var socket: WebSocket? = null
+    private var active = false
+    private var heartbeat: Job? = null
+    private var retry: Job? = null
+    private var retryMs = 3_000L
 
-    private val _incomingMessages = MutableSharedFlow<String>()
+    private val _incomingMessages = MutableSharedFlow<String>(
+        extraBufferCapacity = 96, onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     val incomingMessages: SharedFlow<String> = _incomingMessages.asSharedFlow()
 
+    /** One authenticated connection shared by app notifications and chat screens.
+     * Access/session secrets are never stored in an Android notification or URL. */
+    @Synchronized
     fun connect() {
-        if (isConnected) return
-        val token = tokenManager.getAccessToken() ?: return
-
-        // 接口文档规定：通过 WebSocket 子协议头传递鉴权，不要把令牌放在 URL Query 里
-        // Sec-WebSocket-Protocol: access_token, <access_token>
+        active = true
+        if (socket != null || retry != null || !tokenManager.isLoggedIn.value) return
+        val token = tokenManager.getAccessToken()?.takeIf { it.isNotBlank() } ?: return
+        val generation = tokenManager.chatSessionGeneration.value
         val request = Request.Builder()
             .url(Constants.WS_URL)
             .header("Sec-WebSocket-Protocol", "access_token, $token")
             .build()
+        socket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) = opened(webSocket)
 
-        webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                isConnected = true
-                startHeartbeat()
+            override fun onMessage(webSocket: WebSocket, text: String) = received(webSocket, generation, text)
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
             }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                val trimmed = text.trim()
-                // 忽略 WebSocket 心跳 pong 回应，避免打扰业务层触发无意义的重刷与滚动
-                if (trimmed == "pong" || trimmed == "{\"type\":\"pong\"}" || trimmed.contains(""""type":"pong"""")) {
-                    return
-                }
-                scope.launch {
-                    _incomingMessages.emit(text)
-                }
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                isConnected = false
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                isConnected = false
-                // 断线重试
-                scope.launch {
-                    delay(3000)
-                    connect()
-                }
-            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(webSocket)
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = lost(webSocket)
         })
     }
 
-    private fun startHeartbeat() {
-        scope.launch {
-            while (isActive && isConnected) {
-                delay(30000) // 30秒心跳
-                webSocket?.send("""{"type":"ping"}""")
+    @Synchronized
+    private fun opened(connection: WebSocket) {
+        if (socket !== connection || !active) return
+        retryMs = 3_000L
+        heartbeat?.cancel()
+        // Only the existing socket heartbeat, not HTTP background polling.
+        heartbeat = scope.launch {
+            while (isActive) {
+                delay(30_000)
+                if (!connection.send("""{"type":"ping"}""")) break
             }
         }
     }
 
-    fun sendMessage(json: String): Boolean {
-        return webSocket?.send(json) ?: false
+    @Synchronized
+    private fun received(connection: WebSocket, generation: Long, text: String) {
+        if (socket !== connection || !active || !tokenManager.isLoggedIn.value ||
+            tokenManager.chatSessionGeneration.value != generation) return
+        val value = text.trim()
+        if (value == "pong" || value == """{"type":"pong"}""") return
+        _incomingMessages.tryEmit(text)
     }
 
+    @Synchronized
+    private fun lost(connection: WebSocket) {
+        if (socket !== connection) return
+        socket = null
+        heartbeat?.cancel()
+        heartbeat = null
+        if (!active || !tokenManager.isLoggedIn.value || retry != null) return
+        val wait = retryMs
+        retryMs = (retryMs * 2).coerceAtMost(60_000)
+        retry = scope.launch {
+            delay(wait)
+            synchronized(this@WebSocketManager) {
+                if (retry === coroutineContext[Job]) {
+                    retry = null
+                    if (active && tokenManager.isLoggedIn.value) connect()
+                }
+            }
+        }
+    }
+
+    @Synchronized
     fun disconnect() {
-        isConnected = false
-        webSocket?.close(1000, "Normal closure")
-        webSocket = null
+        active = false
+        heartbeat?.cancel()
+        heartbeat = null
+        retry?.cancel()
+        retry = null
+        retryMs = 3_000L
+        val previous = socket
+        socket = null
+        previous?.cancel()
     }
 }

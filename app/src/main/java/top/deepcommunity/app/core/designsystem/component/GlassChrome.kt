@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,10 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -70,17 +67,7 @@ internal fun GlassBottomSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
-    val surface = if (dark) Color(0xF2212126) else Color(0xF4FAFAFC)
-    val insideLight = remember(dark) {
-        Modifier.drawWithCache {
-            val lift = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = if (dark) .18f else .65f), Color.Transparent),
-                center = Offset(size.width * .24f, -28.dp.toPx()),
-                radius = 154.dp.toPx()
-            )
-            onDrawBehind { drawRect(lift) }
-        }
-    }
+    val surface = glassNeutralBody(GlassPlane.Sheet, dark)
 
     // The public modifier is outside Material's vertical anchor modifier. If
     // we paint or clip a full surface there, it stays in the dialog's top
@@ -89,14 +76,17 @@ internal fun GlassBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = DeepCorners.Sheet,
         containerColor = surface,
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = .34f),
         dragHandle = dragHandle
     ) {
-        Column(Modifier.fillMaxWidth().then(insideLight), content = content)
+        Column(
+            Modifier.fillMaxWidth().glassFaceLighting(GlassPlane.Sheet, dark, opticalGain = .48f),
+            content = content
+        )
     }
 }
 
@@ -165,7 +155,7 @@ internal fun GlassPillAction(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "pill-lift")
-    val colors = MaterialTheme.colorScheme
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val feedback = LocalHapticFeedback.current
     val brush = DeepTheme.accentBrush
     Box(Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button) {
@@ -179,16 +169,11 @@ internal fun GlassPillAction(
                 scaleY = 1f + .11f * p
                 translationY = -2.dp.toPx() * p
             }.clip(CircleShape)
-                .then(if (tinted) Modifier.background(brush, alpha = .98f)
-                    else Modifier.background(colors.primary.copy(alpha = .09f)))
-                .drawWithCache {
-                    val gloss = Brush.radialGradient(
-                        listOf(Color.White.copy(alpha = .24f), Color.Transparent),
-                        center = Offset(size.width * .27f, -size.height * .35f),
-                        radius = size.height * 1.20f
-                    )
-                    onDrawBehind { drawRect(gloss, alpha = .55f + .42f * lift.coerceIn(0f, 1f)) }
-                }.padding(horizontal = if (compact) 11.dp else 13.dp),
+                .then(if (tinted) Modifier.background(brush, alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
+                    else Modifier.background(glassNeutralBody(GlassPlane.Tool, dark)))
+                .glassFaceLighting(if (tinted) GlassPlane.Action else GlassPlane.Tool,
+                    dark, tension = { lift })
+                .padding(horizontal = if (compact) 11.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) { content() }

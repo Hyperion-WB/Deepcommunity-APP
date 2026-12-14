@@ -8,7 +8,6 @@ import top.deepcommunity.app.core.common.LocalFrameVotes
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.unit.LayoutDirection
@@ -42,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import top.deepcommunity.app.core.designsystem.component.CommunitySettingsDrawer
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.GlassFloatingNavigationBar
 import top.deepcommunity.app.core.designsystem.component.MainTab
 import top.deepcommunity.app.ui.chat.ConversationListScreen
@@ -64,6 +64,8 @@ fun MainScreen(
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     openInbox: Boolean = false,
     inboxHandled: () -> Unit = {},
+    openGroupChats: Boolean = false,
+    groupChatsHandled: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -84,10 +86,22 @@ fun MainScreen(
     val frames = LocalFrameVotes.current
     val lastChat = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val lastInbox = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(openGroupChats) {
+        if (openGroupChats) {
+            if (currentTab != MainTab.CHAT) {
+                entryDirection = if (MainTab.CHAT.ordinal > currentTab.ordinal) 1f else -1f
+                currentTab = MainTab.CHAT
+            }
+            settingsOpen = false
+        }
+    }
     LaunchedEffect(openInbox) {
         if (openInbox) {
             lastInbox.longValue = SystemClock.elapsedRealtime()
-            currentTab = MainTab.NOTIFICATION
+            if (currentTab != MainTab.NOTIFICATION) {
+                entryDirection = if (MainTab.NOTIFICATION.ordinal > currentTab.ordinal) 1f else -1f
+                currentTab = MainTab.NOTIFICATION
+            }
             notificationViewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL)
             settingsOpen = false
             inboxHandled()
@@ -96,7 +110,7 @@ fun MainScreen(
     LaunchedEffect(tabEntry) {
         if (tabEntry.value != 0f) {
             frames.duringMotion {
-                tabEntry.animateTo(0f, tween(155, easing = CubicBezierEasing(0.2f, 0.68f, 0.24f, 1f)))
+                tabEntry.animateTo(0f, tween(DeepMotion.tabTravelMillis, easing = DeepMotion.glide))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -159,7 +173,9 @@ fun MainScreen(
                     )
                     MainTab.CHAT -> ConversationListScreen(
                         onConversationClick = onNavigateToChatDetail,
-                        viewModel = conversationViewModel
+                        viewModel = conversationViewModel,
+                        openGroupChats = openGroupChats,
+                        groupChatsHandled = groupChatsHandled
                     )
                     MainTab.CREATE -> {} // 浮动发帖按钮
                     MainTab.NOTIFICATION -> NotificationScreen(

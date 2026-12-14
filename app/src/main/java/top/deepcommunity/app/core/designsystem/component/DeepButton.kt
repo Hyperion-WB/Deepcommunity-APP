@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,10 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -68,29 +64,17 @@ fun DeepButton(
         animationSpec = DeepMotion.press(down),
         label = "button-pressure"
     )
-    val shape = RoundedCornerShape(18.dp)
+    val shape = DeepCorners.Control
     val palette = MaterialTheme.colorScheme
     val contentColor = when {
         !enabled && !isLoading -> palette.onSurfaceVariant
         isPrimary -> palette.onPrimary
         else -> palette.primary
     }
-    val base = when {
-        !enabled && !isLoading -> palette.surfaceVariant
-        isPrimary -> palette.primary
-        else -> DeepTheme.extended.glassBackground
-    }
     val accentFill = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < 0.5f
-    // Keep the center optically clear. Lighting is local fill, not a contrasting
-    // outline. Primary actions retain contrast even over a busy background.
-    val fill = remember(base, isPrimary, dark) {
-        base.copy(alpha = when {
-            isPrimary -> .98f
-            dark -> .67f
-            else -> .53f
-        })
-    }
+    val fill = if (!enabled && !isLoading) palette.surfaceVariant else glassNeutralBody(GlassPlane.Tool, dark)
+    val litPlane = if (isPrimary && enabled) GlassPlane.Action else GlassPlane.Tool
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -122,23 +106,11 @@ fun DeepButton(
                 shadowElevation = 8.dp.toPx() * lift.coerceAtLeast(0f)
             }
             .clip(shape)
-            .then(if (isPrimary && enabled) Modifier.background(accentFill, alpha = .98f)
+            .then(if (isPrimary && enabled) Modifier.background(accentFill,
+                alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
                 else Modifier.background(fill))
-            .drawWithCache {
-                val key = Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = if (isPrimary || dark) .22f else .64f), Color.Transparent),
-                    center = Offset(size.width * .24f, -size.height * .42f),
-                    radius = (size.height * 1.32f).coerceAtLeast(1f)
-                )
-                val bounce = Brush.verticalGradient(
-                    .69f to Color.Transparent,
-                    1f to Color.White.copy(alpha = if (isPrimary || dark) .08f else .32f)
-                )
-                onDrawBehind {
-                    drawRect(key, alpha = .69f + .30f * pressure.coerceIn(0f, 1f))
-                    drawRect(bounce)
-                }
-            }
+            .glassFaceLighting(litPlane, dark, tension = { pressure },
+                opticalGain = if (enabled) 1f else .45f)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
@@ -9,6 +10,9 @@ import androidx.compose.animation.core.spring
  * 彻底告别生硬线性，全面采用物理手感弹簧（Spring）
  */
 object DeepMotion {
+    internal val glide = CubicBezierEasing(0.22f, 0.72f, 0.26f, 1f)
+    internal const val tabTravelMillis = 182
+
     // A tight press and a softer release. Use graphicsLayer so touch bounds stay fixed.
     fun press(pressed: Boolean): SpringSpec<Float> = spring(
         dampingRatio = if (pressed) 1f else 0.73f,

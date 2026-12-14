@@ -2,6 +2,7 @@ package top.deepcommunity.app.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import top.deepcommunity.app.core.common.FireworksEnvelope
 
 @Serializable
 data class ChatHistoryHit(
@@ -22,7 +23,7 @@ data class ChatHistoryHit(
         "dice" -> "[掷骰子]"
         "checkin" -> "[群签到]"
         "post_share" -> "[分享帖子]"
-        "farm_fireworks" -> "[菜园红包]"
+        FireworksEnvelope.TYPE -> FireworksEnvelope.parse(content).preview
         "farm_notice", "farm_apology", "farm_rare_harvest", "farm_river" -> "[菜园消息]"
         else -> if (content.trimStart().startsWith("![") || content.trimStart().startsWith("<img", ignoreCase = true)) "[图片]"
             else if (type == "text") content.ifBlank { "[消息]" }

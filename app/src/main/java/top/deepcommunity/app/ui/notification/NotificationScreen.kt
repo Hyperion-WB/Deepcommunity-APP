@@ -1,6 +1,10 @@
 package top.deepcommunity.app.ui.notification
 
-import top.deepcommunity.app.core.designsystem.component.GlassProgress
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,6 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,7 +46,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.automirrored.filled.Comment
@@ -67,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -165,6 +168,7 @@ fun NotificationScreen(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
+            QuietActivityDots(active = busy && uiState.notifications.isNotEmpty(), modifier = Modifier.padding(end = 6.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (uiState.unreadCount > 0 || uiState.notifications.any { !it.isRead }) {
@@ -173,7 +177,7 @@ fun NotificationScreen(
                         fontSize = 12.sp,
                         color = AccentLink,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(DeepCorners.Detail)
                             .clickable(enabled = !busy) { showMarkAllReadDialog = true }
                             .padding(horizontal = 8.dp, vertical = 13.dp)
                     )
@@ -186,7 +190,7 @@ fun NotificationScreen(
                         fontSize = 12.sp,
                         color = DeepTheme.extended.textTertiary,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(DeepCorners.Detail)
                             .clickable(enabled = !busy) { showClearAllDialog = true }
                             .padding(horizontal = 8.dp, vertical = 13.dp)
                     )
@@ -196,15 +200,12 @@ fun NotificationScreen(
 
         GlassTabs(
             tabs = InboxCategory.entries.map { it.title },
-            selectedIndex = (uiState.requested ?: uiState.category).ordinal,
+            // Keep the old list and its matching label until the replacement succeeds.
+            selectedIndex = uiState.category.ordinal,
             onSelect = { viewModel.selectCategory(InboxCategory.entries[it]) },
             modifier = Modifier.padding(horizontal = 12.dp)
         )
-        Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.Center) {
-            if (busy && uiState.notifications.isNotEmpty()) {
-                GlassProgress(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
-            }
-        }
+        Spacer(Modifier.height(8.dp))
         uiState.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
         uiState.errorMessage?.let {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -215,7 +216,7 @@ fun NotificationScreen(
         if (uiState.hasNew) {
             TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL) }) { Text("有新通知，查看全部") }
         }
-        if (busy && (uiState.notifications.isEmpty() || (uiState.requested ?: uiState.category) != uiState.category)) {
+        if (busy && uiState.notifications.isEmpty()) {
             ListSkeleton()
         } else if (uiState.notifications.isEmpty() && uiState.page == 1 && uiState.errorMessage == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -236,7 +237,7 @@ fun NotificationScreen(
                     val stack = uiState.expanded?.takeIf { it.anchor == head.id }
                     if (head.isStack) {
                         item(key = "stack:" + head.id, contentType = "stack") {
-                            Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).animateContentSize(tween(160))) {
+                            Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).animateContentSize(tween(205, easing = DeepMotion.glide))) {
                                 NotificationCard(head, stackExpanded = stack != null) { viewModel.toggleStack(head.id) }
                                 if (stack != null && !head.isRead) {
                                     TextButton(enabled = !busy, onClick = { viewModel.markStackRead(head.id) },
@@ -247,8 +248,8 @@ fun NotificationScreen(
                     }
                     val rows = if (head.isStack) stack?.items.orEmpty() else listOf(head)
                     items(rows, key = { head.id + ":" + it.id }, contentType = { "notification" }) { notif ->
-                        Box((if (head.isStack) Modifier.animateItem(placementSpec = tween(170)) else
-                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)).padding(start = if (head.isStack) 14.dp else 0.dp)) {
+                        Box((if (head.isStack) Modifier.animateItem(placementSpec = tween(210, easing = DeepMotion.glide)) else
+                            Modifier.animateItem(fadeInSpec = tween(145), fadeOutSpec = null, placementSpec = tween(205, easing = DeepMotion.glide))).padding(start = if (head.isStack) 14.dp else 0.dp)) {
                             SwipeableNotificationCard(
                                 notification = notif,
                                 onClick = {
@@ -265,8 +266,15 @@ fun NotificationScreen(
                             Box(Modifier.animateItem().fillMaxWidth().padding(start = 14.dp),
                                 contentAlignment = Alignment.Center) {
                                 when {
-                                    stack.loading -> GlassProgress(
-                                        Modifier.fillMaxWidth().padding(vertical = 18.dp))
+                                    stack.loading -> Row(
+                                        Modifier.height(42.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        QuietActivityDots(active = true)
+                                        Text("正在加载明细", style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
                                         TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {
                                             Text("通知已变化，刷新列表")
@@ -315,14 +323,16 @@ private fun SwipeableNotificationCard(
     fun settle(target: Float) {
         settling?.cancel()
         settling = coroutineScope.launch {
-            animate(drag, target, animationSpec = tween(165)) { value, _ -> drag = value }
+            animate(drag, target, animationSpec = spring(
+                dampingRatio = .83f, stiffness = 680f, visibilityThreshold = 0.45f
+            )) { value, _ -> drag = value }
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(DeepCorners.Card)
     ) {
         // 底层左右双向操作背景层
         Box(
@@ -391,24 +401,27 @@ private fun SwipeableNotificationCard(
             modifier = Modifier
                 .offset { IntOffset(drag.roundToInt(), 0) }
                 .pointerInput(notification.id, notification.isRead, revealWidth) {
+                    var armed = 0
                     detectHorizontalDragGestures(
-                        onDragStart = { settling?.cancel() },
+                        onDragStart = { settling?.cancel(); armed = 0 },
                         onDragCancel = { settle(0f) },
                         onDragEnd = {
                             // A full swipe scales with the actual card; short swipes reveal a button.
                             when {
                                 drag < -size.width * 0.68f -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.givePulse(Pulse.Hold)
                                     settle(0f)
                                     latestDelete()
                                 }
                                 drag < -revealWidth / 2 -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptic.givePulse(Pulse.Selection)
                                     settle(-revealWidth)
                                 }
                                 drag > revealWidth * 0.7f -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (!notification.isRead) latestRead()
+                                    if (!notification.isRead) {
+                                        haptic.givePulse(Pulse.ToggleOn)
+                                        latestRead()
+                                    }
                                     settle(0f)
                                 }
                                 else -> settle(0f)
@@ -416,6 +429,14 @@ private fun SwipeableNotificationCard(
                         },
                         onHorizontalDrag = { _, delta ->
                             drag = (drag + delta).coerceIn(-size.width.toFloat(), revealWidth * 1.25f)
+                            val stage = when {
+                                drag < -size.width * .68f -> -2
+                                drag < -revealWidth / 2f -> -1
+                                drag > revealWidth * .7f && !notification.isRead -> 1
+                                else -> 0
+                            }
+                            if (stage != armed && stage != 0) haptic.givePulse(Pulse.Tick)
+                            armed = stage
                         }
                     )
                 }

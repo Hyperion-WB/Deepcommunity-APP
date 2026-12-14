@@ -204,7 +204,7 @@ fun HelpCenterScreen(
                                 items(guides, key = { it.id }) { guide ->
                                     GlassBox(
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
+                                        modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null, placementSpec = tween(190))
                                             .fillMaxWidth()
                                             .clickable {
                                                 ThemeManager.hapticIfEnabled(haptic)

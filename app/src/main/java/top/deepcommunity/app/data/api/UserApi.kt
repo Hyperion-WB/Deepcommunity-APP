@@ -1,6 +1,7 @@
 package top.deepcommunity.app.data.api
 
 import okhttp3.MultipartBody
+import kotlinx.serialization.Serializable
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -27,6 +28,9 @@ import top.deepcommunity.app.data.model.OwnReport
 import top.deepcommunity.app.data.model.UserNoticePreferences
 
 interface UserApi {
+    @GET("api/users/me/muted")
+    suspend fun getMutedGroupRooms(): Response<MutedGroupRooms>
+
     @PUT("api/users/me/notification-preferences")
     suspend fun updateNoticePreferences(@Body prefs: UserNoticePreferences): Response<UserNoticePreferences>
 
@@ -101,3 +105,7 @@ interface UserApi {
     @PUT("api/users/me/dnd")
     suspend fun updateDnd(@Body request: UpdateDndRequest): Response<MessageResponse>
 }
+
+/** Ignore private-conversation fields; only group alert eligibility needs this. */
+@Serializable
+data class MutedGroupRooms(val groups: List<String>)

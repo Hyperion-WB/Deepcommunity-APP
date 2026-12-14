@@ -88,6 +88,7 @@ class ChatViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
+    private val groupAlerts: top.deepcommunity.app.core.notification.GroupChatAlerts,
     @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -106,10 +107,12 @@ class ChatViewModel @Inject constructor(
         val currentUser = authRepository.getSavedUser()
         _uiState.update { it.copy(currentUserId = currentUser?.id) }
 
-        chatRepository.connectWebSocket()
         loadHistory()
         listenRealtime()
     }
+
+    internal fun setGroupAlertFocus(focused: Boolean) =
+        groupAlerts.setFocus(this, convId.takeIf { focused })
 
     fun onInputTextChange(text: String) {
         _uiState.update { it.copy(inputText = text) }

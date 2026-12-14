@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import androidx.compose.animation.core.tween
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.foundation.layout.*
@@ -154,7 +155,8 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
         LazyColumn(state = list, modifier = Modifier.weight(1f).navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.rows, key = { it.id }) { hit ->
-                Surface(onClick = { vm.context(hit.id) }, shape = RoundedCornerShape(15.dp)) {
+                Surface(onClick = { vm.context(hit.id) }, shape = RoundedCornerShape(15.dp),
+                    modifier = Modifier.animateItem(fadeInSpec = tween(135), fadeOutSpec = null, placementSpec = tween(185))) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SearchHit(hit)
                     }
@@ -180,7 +182,8 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(state.contextRows, key = { it.id }) { hit ->
                     Surface(color = if (hit.id == match) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(12.dp)) {
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.animateItem(fadeInSpec = tween(135), fadeOutSpec = null, placementSpec = tween(185))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { SearchHit(hit) }
                     }
                 }

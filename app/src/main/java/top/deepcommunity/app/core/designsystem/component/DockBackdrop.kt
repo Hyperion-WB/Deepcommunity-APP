@@ -128,11 +128,16 @@ internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
 }
 
 @Composable
-internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp, dark: Boolean): Modifier {
+internal fun Modifier.dockGlass(
+    state: DockBackdrop?,
+    bottomInset: Dp,
+    dark: Boolean,
+    corner: Dp?
+): Modifier {
     if (state == null || Build.VERSION.SDK_INT < 31) return this
     val sample = rememberGraphicsLayer()
     // Keep the cached render effects across badge changes and finger previews.
-    val glass = remember(state, bottomInset, sample, dark) {
+    val glass = remember(state, bottomInset, sample, dark, corner) {
         Modifier.drawWithCache {
             val page = state.sourceSize
             val w = size.width
@@ -146,7 +151,8 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp, dark: Boo
             val top = h + bottomInset.roundToPx() - page.height
             // One small effect: soft focus and refraction use the same pass.
             val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
-                refractedGlass(target, dark)
+                val cornerPx = minOf(w * .5f, h * .5f, corner?.toPx() ?: h * .5f)
+                refractedGlass(target, cornerPx * minOf(sx, sy), glassSceneProfile(dark))
             }.getOrNull() else null
             sample.clip = true
             sample.renderEffect = lens ?: AndroidEffect.createBlurEffect(
@@ -176,46 +182,53 @@ internal fun Modifier.dockGlass(state: DockBackdrop?, bottomInset: Dp, dark: Boo
 }
 
 @RequiresApi(33)
-private fun refractedGlass(target: DockSample, dark: Boolean): RenderEffect {
-    // A capsule's normal comes from the nearest point on its centre line. Bend
-    // only the rim. A sharp center and feathered shoulders share a single bounded pass.
+private fun refractedGlass(target: DockSample, corner: Float, profile: GlassSceneProfile): RenderEffect {
+    // Analytic rounded-rectangle normal. Surface and sample use the same
+    // corner: a taller composer must not have the optics of a wide capsule.
     val shader = RuntimeShader(
         """
         uniform shader backdrop;
         uniform float2 extent;
-        uniform float neutral;
+        uniform float corner;
+        uniform float4 film;
         half4 main(float2 p) {
             float2 centre = extent * 0.5;
-            float r = min(centre.x, centre.y);
+            float r = clamp(corner, 0.5, min(centre.x, centre.y));
             float2 q = p - centre;
-            float2 v = q - float2(clamp(q.x, r - centre.x, centre.x - r), 0.0);
+            float2 core = max(centre - r, float2(0.0));
+            float2 v = q - clamp(q, -core, core);
             float radius = length(v);
             float2 normal = v / max(radius, 0.001);
             float edge = clamp(radius / r, 0.0, 1.0);
             // Roll the last third of the glass inward. Leave the centre undistorted.
-            float bevel = smoothstep(0.66, 1.0, edge);
-            float2 uv = p - normal * (r * 0.34 * bevel * bevel);
+            float bevel = smoothstep(0.53, 1.0, edge);
+            float2 uv = p - normal * (r * 0.53 * bevel * bevel);
             // The same three taps serve both focus and optical dispersion.
             // Move red and blue by less than one sample texel, along the
             // rounded shoulder only. Never split the foreground icons or text.
-            float2 offset = normal * min(0.82, r * 0.045) * bevel;
+            float2 offset = normal * min(1.20, r * 0.075) * bevel;
             half4 pixel = backdrop.eval(uv);
             half4 inner = backdrop.eval(uv - offset);
             half4 outer = backdrop.eval(uv + offset);
-            float3 split = float3(outer.r, pixel.g, inner.b);
-            float3 rgb = mix(float3(pixel.rgb), split, bevel * 0.47);
+            float3 rgb0 = float3(pixel.rgb);
+            float3 focus = (rgb0 * 2.0 + float3(inner.rgb) + float3(outer.rgb)) * 0.25;
+            float3 split = float3(outer.r, focus.g, inner.b);
+            float3 rgb = mix(focus, split, bevel * film.w);
             float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-            float base = neutral * pixel.a;
-            // Do not let page transitions replace the neutral tone; the actual
-            // detail shows through without painting text at full contrast.
-            float tone = base + clamp(luma - base, -0.29 * pixel.a, 0.29 * pixel.a)
-                       * (0.57 + 0.39 * bevel);
-            rgb = float3(tone) + (rgb - float3(luma)) * (0.32 + 0.30 * bevel);
+            float base = film.x * pixel.a;
+            // Preserve foreground legibility even on saturated covers. Most
+            // optical contrast lives at the rim, not through the label area.
+            float tone = base + clamp(luma - base, -film.y * pixel.a, film.z * pixel.a)
+                       * (0.49 + 0.51 * bevel);
+            float cap = 0.085 * pixel.a;
+            float3 hue = clamp(rgb - float3(luma), float3(-cap), float3(cap));
+            rgb = float3(tone) + hue * (0.32 + 0.45 * bevel);
             return half4(half3(clamp(rgb, float3(0.0), float3(pixel.a))), pixel.a);
         }
         """.trimIndent()
     )
     shader.setFloatUniform("extent", target.width.toFloat(), target.height.toFloat())
-    shader.setFloatUniform("neutral", if (dark) .15f else .945f)
+    shader.setFloatUniform("corner", corner)
+    shader.setFloatUniform("film", profile.base, profile.darkening, profile.brightening, profile.dispersion)
     return AndroidEffect.createRuntimeShaderEffect(shader, "backdrop").asComposeRenderEffect()
 }

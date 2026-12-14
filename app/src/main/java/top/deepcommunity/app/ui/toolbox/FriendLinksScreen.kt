@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import androidx.compose.animation.core.tween
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -120,7 +121,7 @@ fun FriendLinksScreen(
                 items(links, key = { it.id }) { link ->
                     GlassBox(
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
+                        modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null, placementSpec = tween(190))
                             .fillMaxWidth()
                             .clickable {
                                 ThemeManager.hapticIfEnabled(haptic)

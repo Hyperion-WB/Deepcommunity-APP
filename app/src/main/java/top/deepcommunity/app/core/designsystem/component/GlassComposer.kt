@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -329,11 +330,7 @@ private fun ComposerAction(
     val lift by animateFloatAsState(if (rising) 1f else 0f,
         DeepMotion.press(rising), label = "composer-action-lift")
     val colors = MaterialTheme.colorScheme
-    val glass = remember(colors.surface, colors.primary) {
-        Brush.verticalGradient(listOf(
-            colors.surface.copy(alpha = .80f), colors.primary.copy(alpha = .07f), colors.surface.copy(alpha = .46f)
-        ))
-    }
+    val dark = DeepTheme.extended.dark
     Box(modifier.size(48.dp).clickable(
         interactionSource = interactions, indication = null, enabled = enabled,
         role = Role.Button, onClick = onClick
@@ -347,7 +344,8 @@ private fun ComposerAction(
             clip = false
         }, contentAlignment = Alignment.Center) {
             Box(Modifier.matchParentSize().graphicsLayer { alpha = lift.coerceIn(0f, 1f) }
-                .background(glass, CircleShape))
+                .clip(CircleShape).background(glassNeutralBody(GlassPlane.Tool, dark))
+                .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift }))
             content()
             if (focused) Box(Modifier.matchParentSize().border(1.5.dp, colors.primary, CircleShape))
         }

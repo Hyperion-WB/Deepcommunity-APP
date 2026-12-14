@@ -1,0 +1,263 @@
+package top.deepcommunity.app.ui.post
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.composerCanSend
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.designsystem.component.GlassChassis
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassPlane
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+
+/** The reading page stays mounted behind this modal, including its lazy scroll anchor. */
+@OptIn(ExperimentalAnimationApi::class)
+@Composable
+internal fun ArticleCommentEditor(
+    visible: Boolean,
+    state: PostDetailUiState,
+    viewModel: PostDetailViewModel,
+    pickerState: SaveableStateHolder,
+    onDismiss: () -> Unit,
+    onPhoto: () -> Unit
+) {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
+    val requester = remember { FocusRequester() }
+    val panel = state.showStickerPanel
+    val sending = state.isSendingComment
+    val ready = composerCanSend(state.commentInput, state.attachedImageUrl != null,
+        state.isUploadingCommentImage, sending)
+
+    // The VM owns the draft. Keep just the live editing session here, including
+    // Chinese IME composition and a caret that survives switching to the picker.
+    var field by remember { mutableStateOf(TextFieldValue(state.commentInput, TextRange(state.commentInput.length))) }
+    LaunchedEffect(state.commentInput) {
+        val text = viewModel.uiState.value.commentInput
+        if (text != field.text) field = TextFieldValue(text, TextRange(text.length))
+    }
+    fun edit(next: TextFieldValue) {
+        field = next
+        viewModel.onCommentInputChange(next.text)
+    }
+    fun send() {
+        if (ready && visible) {
+            haptic.givePulse(Pulse.Click)
+            viewModel.sendComment()
+        }
+    }
+    fun switchPanel() {
+        if (!panel) {
+            focus.clearFocus()
+            keyboard?.hide()
+        }
+        viewModel.toggleStickerPanel(!panel)
+    }
+    AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+        val glass = rememberArticleGlassContact(enabled = visible)
+        val dark = DeepTheme.extended.dark
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.matchParentSize()
+                    .animateEnterExit(enter = fadeIn(tween(165)), exit = fadeOut(tween(150)))
+                    .background(Color.Black.copy(alpha = if (DeepTheme.extended.dark) .5f else .32f))
+                    .clickable(
+                        indication = null, interactionSource = remember { MutableInteractionSource() },
+                        role = Role.Button, onClickLabel = "收起评论框", onClick = onDismiss
+                    )
+            )
+            BoxWithConstraints(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                val drawerHeight = minOf(260.dp, maxHeight * .52f)
+                Column(
+                    Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                        .semantics { paneTitle = "写评论" }
+                        .animateEnterExit(
+                            enter = fadeIn(tween(130)) + scaleIn(
+                                animationSpec = spring(dampingRatio = .82f, stiffness = 610f, visibilityThreshold = .001f),
+                                initialScale = .90f, transformOrigin = TransformOrigin(.22f, 1f)
+                            ) + slideInVertically(tween(225, easing = DeepMotion.glide)) { it / 6 },
+                            exit = fadeOut(tween(130)) + slideOutVertically(tween(165)) { it / 8 }
+                        )
+                        // Blank glass is not part of the dismissible background.
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                ) {
+                    Box(Modifier.weight(1f, fill = false).fillMaxWidth().observeArticleGlass(glass)) {
+                        val optical = Modifier.matchParentSize().articleGlassDeform(glass, ArticleGlassFace.Editor)
+                        GlassChassis(optical, GlassPlane.Composer, active = visible)
+                        Box(optical.articleGlassGlint(glass, dark, ArticleGlassFace.Editor))
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            // Leave the toolbar reachable in landscape, even for
+                            // a tall reply, a photo and a large-font multiline draft.
+                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                state.replyingToAuthorName?.let { name ->
+                                    Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("回复 @$name", Modifier.weight(1f), maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.primary)
+                                        IconButton(onClick = viewModel::cancelReply, enabled = !sending) {
+                                            Icon(Icons.Default.Close, "取消回复", Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                                // Request focus from the same subcomposition as the editor,
+                                // after BoxWithConstraints has attached the requester.
+                                LaunchedEffect(visible, panel) {
+                                    if (visible && !panel && !sending) {
+                                        requester.requestFocus()
+                                        keyboard?.show()
+                                    }
+                                }
+                                BasicTextField(
+                                    value = field, onValueChange = { edit(it) },
+                                    minLines = 2, maxLines = 5, readOnly = sending || !visible,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth().focusRequester(requester)
+                                        .semantics { contentDescription = "评论内容" }
+                                        .onFocusChanged { if (it.isFocused && panel) viewModel.toggleStickerPanel(false) }
+                                        .onPreviewKeyEvent { key ->
+                                            val shortcut = key.key == Key.Enter && (key.isCtrlPressed || key.isMetaPressed)
+                                            val dismiss = key.key == Key.Escape
+                                            if (key.type == KeyEventType.KeyUp) {
+                                                if (shortcut) send()
+                                                if (dismiss) onDismiss()
+                                            }
+                                            shortcut || dismiss
+                                        },
+                                    decorationBox = { inner ->
+                                        Box(Modifier.padding(horizontal = 9.dp, vertical = 10.dp)) {
+                                            if (field.text.isEmpty()) Text(
+                                                if (state.replyingToCommentId != null) "写回复…" else "写评论…",
+                                                color = DeepTheme.extended.textSecondary, fontSize = 16.sp
+                                            )
+                                            inner()
+                                        }
+                                    }
+                                )
+                                if (state.attachedImageUrl != null || state.isUploadingCommentImage) {
+                                    Row(Modifier.padding(start = 8.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (state.isUploadingCommentImage) {
+                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            Text("正在上传…", Modifier.padding(start = 8.dp), fontSize = 13.sp)
+                                        } else {
+                                            CommentMedia(state.attachedImageUrl, state.attachedImageKind,
+                                                Modifier.size(56.dp).clip(DeepCorners.Media))
+                                            IconButton(onClick = viewModel::removeAttachedImage, enabled = !sending) {
+                                                Icon(Icons.Default.Close, "移除评论配图", Modifier.size(19.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                GlassIconButton(onClick = onPhoto, enabled = !sending && !state.isUploadingCommentImage) {
+                                    Icon(Icons.Outlined.Image, "选择图片", Modifier.size(22.dp))
+                                }
+                                GlassIconButton(onClick = { switchPanel() }, enabled = !sending) {
+                                    Icon(if (panel) Icons.Outlined.Keyboard else Icons.Outlined.Mood,
+                                        if (panel) "切换到键盘" else "选择表情", Modifier.size(23.dp))
+                                }
+                                GlassIconButton(onClick = onDismiss) {
+                                    Icon(Icons.Default.KeyboardArrowDown, "收起评论框", Modifier.size(23.dp))
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Button(
+                                    onClick = { send() }, enabled = ready,
+                                    shape = DeepCorners.Pill, modifier = Modifier.padding(end = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+                                ) {
+                                    if (sending) CircularProgressIndicator(Modifier.size(18.dp)
+                                        .semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp)
+                                    else Text("发送", maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                    // Occupy max(IME, picker), not their sum. The two can overlap
+                    // for several frames as Android animates the keyboard out.
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                        Spacer(Modifier.fillMaxWidth().imePadding())
+                        androidx.compose.animation.AnimatedVisibility(
+                            panel, enter = fadeIn(tween(125)) + slideInVertically(tween(175, easing = DeepMotion.glide)) { it / 8 },
+                            exit = fadeOut(tween(140))
+                        ) {
+                            Box(Modifier.padding(top = 8.dp).height(drawerHeight)) {
+                                CommentStickerDrawer(
+                                    selectedTab = state.stickerTab,
+                                    onTabChange = viewModel::setStickerTab,
+                                    onEmojiClick = { emoji ->
+                                        if (panel && !sending) {
+                                            haptic.givePulse(Pulse.Tick)
+                                            val change = insertCommentEmoji(field.text, field.selection.start, field.selection.end, emoji)
+                                            edit(TextFieldValue(change.text, TextRange(change.cursor)))
+                                        }
+                                    },
+                                    pickerState = pickerState,
+                                    stickers = state.stickers,
+                                    officialStickers = state.officialStickers,
+                                    onStickerClick = {
+                                        if (panel && !sending && !state.isUploadingCommentImage) {
+                                            haptic.givePulse(Pulse.Selection)
+                                            viewModel.attachSticker(it)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

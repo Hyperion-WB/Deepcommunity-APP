@@ -51,6 +51,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,20 +81,26 @@ import top.deepcommunity.app.data.model.BookDetailDto
 import top.deepcommunity.app.data.model.BookItemDto
 
 /**
- * 原生社区书架页面：浏览社区长短篇佳作并直接跳转原帖阅读章节
+ * 原生社区书架页面：作品目录与独立阅读页，保留返回原帖的互动入口。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BookshelfScreen(
     onBackClick: () -> Unit,
     onPostClick: (String) -> Unit,
-    viewModel: ToolboxViewModel = hiltViewModel()
+    viewModel: ToolboxViewModel = hiltViewModel(),
+    reader: NovelReaderViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val focus = LocalFocusManager.current
     val repo = viewModel.communityRepo
+    val accountGeneration by reader.accountGeneration.collectAsState()
+    val readingAccount = remember(accountGeneration) { reader.session() }
+    var readingBookId by rememberSaveable(accountGeneration) { mutableStateOf<String?>(null) }
+    var readingChapterId by rememberSaveable(accountGeneration) { mutableStateOf<String?>(null) }
+    var readingOwner by rememberSaveable(accountGeneration) { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     val chapterList = rememberLazyListState()
 
@@ -252,17 +259,44 @@ fun BookshelfScreen(
         bookDetail = null
     }
 
-    fun readChapter(postId: String) {
+    fun openReader(bookId: String, chapterId: String) {
         focus.clearFocus()
-        returnIndex = chapterList.firstVisibleItemIndex
-        returnOffset = chapterList.firstVisibleItemScrollOffset
-        onPostClick(postId)
+        readingOwner = readingAccount.accountId
+        readingBookId = bookId
+        readingChapterId = chapterId
     }
 
-    // The reader is another navigation entry. Reopen this volume on Back,
-    // refreshing permissions, bookmarks and progress from the normal APIs.
+    fun closeReader() {
+        readingBookId = null
+        readingChapterId = null
+        readingOwner = null
+    }
+
+    fun readChapter(postId: String) {
+        val bookId = selectedBookId ?: return
+        returnIndex = chapterList.firstVisibleItemIndex
+        returnOffset = chapterList.firstVisibleItemScrollOffset
+        openReader(bookId, postId)
+    }
+
+    // Shelf and catalog state stay mounted at this navigation entry while the
+    // reader replaces only the visible content. Account changes close that view.
     LaunchedEffect(Unit) { selectedBookId?.let { loadDetail(it, restoring = true) } }
     LaunchedEffect(selectedTab, applied) { loadBooks(reset = true) }
+    val activeBookId = readingBookId
+    val activeChapterId = readingChapterId
+    if (activeBookId != null && activeChapterId != null && readingOwner == readingAccount.accountId) {
+        NovelReaderScreen(
+            viewModel = reader,
+            account = readingAccount,
+            bookId = activeBookId,
+            chapterId = activeChapterId,
+            onCatalog = ::closeReader,
+            onChapter = { readingChapterId = it },
+            onPost = { postId -> closeReader(); onPostClick(postId) },
+        )
+        return
+    }
 
     ToolboxPageScaffold(title = "社区书架", subtitle = "收藏留给以后，追更只收新章", onBackClick = onBackClick, onRefreshClick = { loadBooks() }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -304,7 +338,7 @@ fun BookshelfScreen(
                         ThemeManager.hapticIfEnabled(haptic)
                         focus.clearFocus()
                         val id = book.latestPostId
-                        if (book.kind == "short" && !id.isNullOrBlank()) onPostClick(id) else loadDetail(book.id)
+                        if (book.kind == "short" && !id.isNullOrBlank()) openReader(book.id, id) else loadDetail(book.id)
                     })
                 }
                 if (hasMore) item(key = "more-books") {
@@ -327,6 +361,7 @@ fun BookshelfScreen(
                     alpha = reveal
                     translationY = 8.dp.toPx() * (1f - reveal)
                 }) {
+                    val localResume = reader.checkpoint(readingAccount, id)
                     Text(detail.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("作者：${detail.authorNickname ?: detail.authorUsername} · 共 ${maxOf(detail.chapterCount, detail.chapters.size)} 章",
                         style = MaterialTheme.typography.bodySmall)
@@ -344,7 +379,10 @@ fun BookshelfScreen(
                                 }
                             }
                         }) { Text(if (detail.following) "已追更" else "追更连载") }
-                        detail.position?.takeIf { it.postId.isNotBlank() }?.let { saved ->
+                        localResume?.let { saved ->
+                            TextButton(onClick = { readChapter(saved.chapterId) }) { Text("继续本机阅读") }
+                        }
+                        detail.position?.takeIf { it.postId.isNotBlank() && it.postId != localResume?.chapterId }?.let { saved ->
                             TextButton(onClick = { readChapter(saved.postId) }) {
                                 Text(saved.number?.let { "续读第 $it 章" } ?: "续读上次章节")
                             }
@@ -375,7 +413,7 @@ fun BookshelfScreen(
                         contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(chapters, key = { it.id }, contentType = { "chapter" }) { chapter ->
                             val marked = chapter.id in chapterMarks
-                            val lastRead = chapter.id == detail.position?.postId
+                            val lastRead = chapter.id == (localResume?.chapterId ?: detail.position?.postId)
                             Surface(onClick = { readChapter(chapter.id) }, enabled = !isCatalogLoading, shape = RoundedCornerShape(14.dp),
                                 color = if (lastRead) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
                                 Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
