@@ -645,16 +645,11 @@ fun HomeScreen(
                     }
                 }
                 val showReturn by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex >= 3 } }
-                AnimatedVisibility(
+                HomeReturnFab(
                     visible = showReturn && !uiState.isSearchActive,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 86.dp),
-                    enter = androidx.compose.animation.scaleIn(DeepMotion.snappy(), initialScale = .84f) + fadeIn(tween(125)),
-                    exit = androidx.compose.animation.scaleOut(tween(140), targetScale = .91f) + fadeOut(tween(115))
-                ) {
-                    GlassFab(onClick = { coroutineScope.launch { listState.animateScrollToItem(0) } }) {
-                        Icon(Icons.Outlined.ArrowUpward, "回到首页顶部")
-                    }
-                }
+                    onClick = { coroutineScope.launch { listState.animateScrollToItem(0) } }
+                )
             }
 
             // 沉浸式专业看图弹层（双指捏合缩放/双击放大/下拉退出/一键保存相册）
@@ -689,6 +684,18 @@ fun HomeScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HomeReturnFab(visible: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = androidx.compose.animation.scaleIn(DeepMotion.snappy(), initialScale = .84f) + fadeIn(tween(125)),
+        exit = androidx.compose.animation.scaleOut(tween(140), targetScale = .91f) + fadeOut(tween(115))
+    ) {
+        GlassFab(onClick = onClick) { Icon(Icons.Outlined.ArrowUpward, "回到首页顶部") }
     }
 }
 
