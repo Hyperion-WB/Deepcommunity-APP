@@ -1,11 +1,11 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,7 +13,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -127,9 +126,8 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(query, { query = it.take(50) }, label = { Text("关键词") }, singleLine = true,
-                    modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submit() }))
+                GlassSearchField(query, { query = it.take(50) }, hint = "关键词",
+                    modifier = Modifier.weight(1f), onSearch = { submit() })
                 Button(enabled = canSearch && !state.busy, onClick = { submit() }) { Text("搜索") }
             }
             if (vm.group) {
@@ -168,7 +166,7 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
         }
     }
     state.contextId?.let { match ->
-        ModalBottomSheet(onDismissRequest = vm::closeContext) {
+        GlassBottomSheet(onDismissRequest = vm::closeContext) {
             Text("消息上下文", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleMedium)
             if (state.contextBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             state.contextError?.let {

@@ -449,6 +449,15 @@ class ChatViewModel @Inject constructor(
             }
         }
     }
+    private var confirmedTail: String? = null
+
+    internal suspend fun confirmVisibleTail(id: String) {
+        val state = _uiState.value
+        val last = state.messages.lastOrNull() ?: return
+        if (last.id != id || confirmedTail == id || state.isLoading) return
+        if (chatRepository.acknowledgeVisible(convId, state.isGroupChat, last)) confirmedTail = id
+    }
+
     private fun loadHistory() {
         viewModelScope.launch {
             checkUnreadForConversation()
@@ -467,7 +476,6 @@ class ChatViewModel @Inject constructor(
                             )
                         }
                         _eventFlow.emit(ChatEvent.InitialScrollToBottom)
-                        chatRepository.markConversationRead(convId).collect {}
                     }
                     is Resource.Error -> {
                         loadGroupHistory()
@@ -496,7 +504,6 @@ class ChatViewModel @Inject constructor(
                         }
                         loadGroupCheckinStatus()
                         _eventFlow.emit(ChatEvent.InitialScrollToBottom)
-                        chatRepository.markGroupRead(convId).collect {}
                     }
                     is Resource.Error -> {
                         _uiState.update { it.copy(isLoading = false) }

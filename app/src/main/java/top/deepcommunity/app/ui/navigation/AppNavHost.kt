@@ -2,6 +2,16 @@ package top.deepcommunity.app.ui.navigation
 
 import top.deepcommunity.app.core.common.InteractionFrames
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.hilt.navigation.compose.hiltViewModel
+import top.deepcommunity.app.core.notification.DeepNotificationHelper
+import top.deepcommunity.app.ui.notification.NotificationScreen
+import top.deepcommunity.app.ui.notification.NotificationViewModel
+import top.deepcommunity.app.ui.notification.InboxCategory
+import top.deepcommunity.app.ui.notification.openTarget
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -58,8 +68,11 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
         }
 
         // 主容器页面（内嵌悬浮浮岛导航栏 + 首页/发现/通知/我的）
-        composable(Screen.Main.route) {
+        composable(Screen.Main.route) { entry ->
+            val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             MainScreen(
+                openInbox = inbox,
+                inboxHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = false },
                 onNavigateToPostDetail = { postId ->
                     navController.navigate(Screen.PostDetail.createRoute(postId))
                 },
@@ -82,6 +95,26 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
                     navController.navigate(Screen.Login.route) {
                         popUpTo(Screen.Main.route) { inclusive = true }
                     }
+                }
+            )
+        }
+
+        // A notification tap while editing opens over the existing page.
+        // Reuse the main inbox, including its single existing refresh timer.
+        composable(Screen.Inbox.route) { entry ->
+            val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
+            val inbox: NotificationViewModel = hiltViewModel(owner)
+            LaunchedEffect(entry) {
+                inbox.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL)
+            }
+            NotificationScreen(
+                viewModel = inbox,
+                onBackClick = { navController.popBackStack() },
+                onNotificationClick = { notice ->
+                    notice.openTarget(
+                        onChat = { navController.navigate(Screen.ChatDetail.createRoute(it)) },
+                        onPost = { navController.navigate(Screen.PostDetail.createRoute(it)) }
+                    )
                 }
             )
         }
@@ -169,6 +202,7 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
         ) {
             ChatScreen(
+                lifecycle = it.lifecycle,
                 onBackClick = { navController.popBackStack() },
                 onSearch = { id, group -> navController.navigate(Screen.ChatHistory.createRoute(id, group)) }
             )

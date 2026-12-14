@@ -33,7 +33,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -276,10 +276,9 @@ fun FeedbackScreen(
         var commentInput by remember { mutableStateOf("") }
         var sendingComment by remember { mutableStateOf(false) }
 
-        ModalBottomSheet(
+        GlassBottomSheet(
             onDismissRequest = { activeFeedback = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.background
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
                 modifier = Modifier

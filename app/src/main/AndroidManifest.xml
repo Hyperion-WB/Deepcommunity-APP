@@ -54,7 +54,7 @@
         <!-- 原生高颜值桌面微件 AppWidget -->
         <receiver
             android:name=".widget.DeepWidgetProvider"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="top.deepcommunity.app.widget.ACTION_REFRESH" />

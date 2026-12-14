@@ -1,6 +1,10 @@
 package top.deepcommunity.app.data.repository
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import top.deepcommunity.app.core.notification.ConfirmedRead
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -160,23 +164,21 @@ class ChatRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun markConversationRead(convId: String): Flow<Resource<Unit>> = flow {
-        try {
-            chatApi.markConversationRead(convId)
-            emit(Resource.Success(Unit))
-        } catch (_: Exception) {
-            emit(Resource.Error("标记失败"))
-        }
-    }.flowOn(Dispatchers.IO)
+    private val readEvents = MutableSharedFlow<ConfirmedRead>(extraBufferCapacity = 8)
+    internal val confirmedReads = readEvents.asSharedFlow()
 
-    fun markGroupRead(roomId: String): Flow<Resource<Unit>> = flow {
-        try {
-            chatApi.markGroupRead(roomId)
-            emit(Resource.Success(Unit))
+    internal suspend fun acknowledgeVisible(id: String, group: Boolean, last: ChatMessageDto): Boolean {
+        val response = try {
+            if (group) chatApi.markGroupRead(id, last.id) else chatApi.markConversationRead(id)
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (_: Exception) {
-            emit(Resource.Error("标记群已读失败"))
+            return false
         }
-    }.flowOn(Dispatchers.IO)
+        if (!response.isSuccessful || response.body()?.success != true) return false
+        readEvents.emit(ConfirmedRead(id, group, last.createdAt))
+        return true
+    }
 
     // 群聊
     fun getGroups(): Flow<Resource<List<GroupRoomDto>>> = flow {

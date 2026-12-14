@@ -48,7 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -572,10 +572,9 @@ fun CreatePostScreen(
 
         // 草稿箱抽屉
         if (uiState.showDraftsSheet) {
-            ModalBottomSheet(
+            GlassBottomSheet(
                 onDismissRequest = { viewModel.toggleDraftsSheet(false) },
-                sheetState = sheetState,
-                containerColor = MaterialTheme.colorScheme.surface
+                sheetState = sheetState
             ) {
                 Column(
                     modifier = Modifier

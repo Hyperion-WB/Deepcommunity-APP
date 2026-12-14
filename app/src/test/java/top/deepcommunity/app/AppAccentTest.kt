@@ -11,9 +11,28 @@ class AppAccentTest {
     @Test fun oldInstallsKeepInkAndKeysRoundTripWithoutDependingOnOrder() {
         assertEquals(AppAccent.INK, AppAccent.fromKey(null))
         assertEquals(AppAccent.INK, AppAccent.fromKey("retired"))
-        assertEquals(AppAccent.PINE, AppAccent.fromKey("pine"))
+        val legacy = listOf(AppAccent.INK, AppAccent.OCEAN, AppAccent.PINE,
+            AppAccent.IRIS, AppAccent.ROSE, AppAccent.AMBER)
+        assertEquals(legacy, listOf("ink", "ocean", "pine", "iris", "rose", "amber").map {
+            AppAccent.fromKey(it)
+        })
+        assertTrue(legacy.none { it.isGradient })
         for (accent in AppAccent.entries) {
             assertEquals(accent, AppAccent.fromKey(accent.key))
+        }
+    }
+
+    @Test fun gradientsHaveTwoDistinctStopsInBothModesAndSolidsStaySolid() {
+        assertTrue(AppAccent.entries.any { it.isGradient })
+        assertEquals(AppAccent.entries.size, AppAccent.entries.distinctBy { it.title }.size)
+        for (dark in listOf(false, true)) {
+            for (accent in AppAccent.entries) {
+                val start = accent.argb(dark)
+                val end = accent.endArgb(dark)
+                assertEquals(255L, start shr 24)
+                assertEquals(255L, end shr 24)
+                assertEquals(accent.isGradient, start != end)
+            }
         }
     }
 
@@ -26,15 +45,20 @@ class AppAccentTest {
             val elevated = if (dark) 0xFF2B2B2B else 0xFFE7E7E7
             val glass = if (dark) 0xFF4D4D4D else 0xFFD8D8D8
             for (accent in AppAccent.entries) {
-                val ink = accent.argb(dark)
-                assertEquals(255L, ink shr 24)
-                val chip = blend(surface, ink, if (dark) 0.16 else 0.10)
-                val label = blend(elevated, ink, 0.12)
-                for (background in listOf(page, surface, elevated, glass, chip, label)) {
-                    val fg = luminance(ink)
-                    val bg = luminance(background)
-                    val ratio = (maxOf(fg, bg) + 0.05) / (minOf(fg, bg) + 0.05)
-                    assertTrue("$accent on ${background.toString(16)}: $ratio", ratio >= 4.5)
+                val start = accent.argb(dark)
+                val end = accent.endArgb(dark)
+                val backgrounds = listOf(page, surface, elevated, glass) + setOf(start, end).flatMap {
+                    listOf(blend(surface, it, if (dark) 0.16 else 0.10), blend(elevated, it, 0.12))
+                }
+                // Two legible endpoints alone need not imply a legible middle.
+                val samples = if (accent.isGradient) 0..100 else 0..0
+                for (step in samples) {
+                    val fg = luminance(blend(start, end, step / 100.0))
+                    for (background in backgrounds) {
+                        val bg = luminance(background)
+                        val ratio = (maxOf(fg, bg) + 0.05) / (minOf(fg, bg) + 0.05)
+                        assertTrue("$accent at $step% on ${background.toString(16)}: $ratio", ratio >= 4.5)
+                    }
                 }
             }
         }

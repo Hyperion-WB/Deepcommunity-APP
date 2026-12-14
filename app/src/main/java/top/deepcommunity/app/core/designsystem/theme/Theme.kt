@@ -14,7 +14,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -33,7 +35,10 @@ data class ExtendedColors(
     val border: Color,
     val dark: Boolean,
     val accent: AppAccent = AppAccent.INK
-)
+) {
+    val accentStart: Color get() = Color(accent.argb(dark))
+    val accentEnd: Color get() = Color(accent.endArgb(dark))
+}
 
 private val LightExtended = ExtendedColors(
     glassBackground = LightGlassBackground,
@@ -89,16 +94,17 @@ private val DarkColorScheme = darkColorScheme(
 private fun ColorScheme.withAccent(accent: AppAccent, dark: Boolean): ColorScheme {
     if (accent == AppAccent.INK) return this
     val ink = Color(accent.argb(dark))
-    val wash = ink.copy(alpha = if (dark) 0.16f else 0.10f).compositeOver(surface)
+    val end = Color(accent.endArgb(dark))
+    val tint = if (dark) 0.16f else 0.10f
     return copy(
         primary = ink,
-        primaryContainer = wash,
+        primaryContainer = ink.copy(alpha = tint).compositeOver(surface),
         onPrimaryContainer = ink,
         inversePrimary = Color(accent.argb(!dark)),
-        secondary = ink,
+        secondary = end,
         onSecondary = onPrimary,
-        secondaryContainer = wash,
-        onSecondaryContainer = ink
+        secondaryContainer = end.copy(alpha = tint).compositeOver(surface),
+        onSecondaryContainer = end
     )
 }
 
@@ -120,7 +126,7 @@ fun DeepCommunityTheme(
             glassBackground = lerp(base.glassBackground,
                 colorScheme.primary.copy(alpha = base.glassBackground.alpha), 0.035f),
             glassBorder = lerp(base.glassBorder,
-                colorScheme.primary.copy(alpha = base.glassBorder.alpha), 0.20f)
+                colorScheme.secondary.copy(alpha = base.glassBorder.alpha), 0.20f)
         )
     }
 
@@ -150,4 +156,18 @@ object DeepTheme {
     val extended: ExtendedColors
         @Composable
         get() = LocalExtendedColors.current
+
+    /** Remember per surface: a shader brush caches the last size it rendered at. */
+    val accentBrush: Brush
+        @Composable get() {
+            val palette = extended
+            return rememberAccentBrush(palette.accent, palette.dark)
+        }
+}
+
+@Composable
+internal fun rememberAccentBrush(accent: AppAccent, dark: Boolean): Brush = remember(accent, dark) {
+    val start = Color(accent.argb(dark))
+    if (accent.isGradient) Brush.linearGradient(listOf(start, Color(accent.endArgb(dark))))
+    else SolidColor(start)
 }

@@ -1,6 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** In logical slots. Contract toward a round lens without moving its centre. */
 internal data class DockTrack(val start: Float, val width: Float)
@@ -13,16 +14,25 @@ internal fun dockTrack(position: Float, width: Float, slots: Int, rtl: Boolean):
 }
 
 /** Uniform visual zoom only. Never resize the layout or its touch coordinate system. */
-internal fun dockZoom(pressure: Float): Float = 1f + .018f * pressure.coerceIn(0f, 1f)
+internal fun dockZoom(pressure: Float): Float = 1f + .028f * pressure.coerceIn(0f, 1.12f)
+
+/** Content width excludes the glass inset. Use the same endpoints for actual
+ * hit slots and optical scaling. Never sacrifice a 48dp hit area to minimize. */
+internal fun dockContentWidth(width: Int, inset: Int, minTouch: Int, compact: Float): Int {
+    val full = (width - inset * 2).coerceAtLeast(0)
+    val icons = maxOf(5 * minTouch, (full * .77f).roundToInt()).coerceAtMost(full)
+    return full - ((full - icons) * compact.coerceIn(0f, 1f)).roundToInt()
+}
 
 /** The lifted lens clears the shell, never changing touch targets. Its centre
  * follows the finger horizontally. The top overhang is at most 1.55 * padding
- * beyond the rail (7.75dp on a dock with a 10dp outer safety margin). */
+ * beyond the rail (7.75dp before pressure zoom, within 18dp headroom). */
 internal data class LensBounds(val x: Float, val y: Float, val width: Float, val height: Float)
 
 internal fun lensBounds(
     position: Float, slots: Int, rtl: Boolean,
-    railWidth: Float, railHeight: Float, padding: Float, lift: Float, zoom: Float = 1f
+    railWidth: Float, railHeight: Float, padding: Float, lift: Float, zoom: Float = 1f,
+    velocity: Float = 0f, compact: Float = 0f
 ): LensBounds {
     val slot = railWidth / slots
     val track = dockTrack(position, 1f, slots, rtl)
@@ -38,7 +48,17 @@ internal fun lensBounds(
     // The surrounding rail scales about its centre in drawing only. Compensate
     // the lens so its midpoint still tracks the real (unscaled) pointer.
     val local = railWidth * .5f + (centre - railWidth * .5f) / zoom
-    return LensBounds(local - slot * .5f - dx, -dy - travel * .85f, slot + 2f * dx, railHeight + 2f * dy)
+    // Deform around the centre, not in place of movement. Velocity is in
+    // slots/s, so the first derivative of the spring drives the shape at any
+    // refresh rate. A contact at either end must not stretch beyond the screen.
+    val speed = abs(velocity)
+    val energy = speed / (speed + 11f)
+    val room = (minOf(local, railWidth - local) - slot * .5f).coerceAtLeast(0f)
+    val stretch = minOf(room, slot * .24f * energy)
+    val squeeze = railHeight * .078f * energy + minOf(padding, railHeight * .15f) * compact.coerceIn(0f, 1f)
+    val halfWidth = slot * .5f + dx + stretch
+    return LensBounds(local - halfWidth, squeeze - dy - travel * .85f,
+        2f * halfWidth, railHeight + 2f * (dy - squeeze))
 }
 
 /** One physical finger location maps to a logical tab. Ignore the compose

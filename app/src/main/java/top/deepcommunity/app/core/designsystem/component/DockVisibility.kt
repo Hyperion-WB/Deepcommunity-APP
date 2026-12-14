@@ -33,10 +33,12 @@ import kotlin.math.abs
 internal class DockVisibility(
     private val density: Float,
     private val accessibility: AccessibilityManager?,
-    private val imeVisible: Boolean
+    private val imeVisible: Boolean,
+    val compactNavigation: Boolean = false
 ) : NestedScrollConnection {
     private val travel = DockTravel()
-    private var touched = false
+    var touched by mutableStateOf(false)
+        private set
     private var focused = false
     var hidden by mutableStateOf(false)
         private set
@@ -45,12 +47,14 @@ internal class DockVisibility(
 
     fun touch(active: Boolean) {
         touched = active
-        if (active) reveal()
+        // A compact dock is still interactive. Expanding on pointer-down
+        // would move the pressed tab. Wait until the captured gesture ends.
+        if ((compactNavigation && !active) || (!compactNavigation && active)) reveal()
     }
 
     fun focus(active: Boolean) {
         focused = active
-        if (active) reveal()
+        if (active && !touched) reveal()
     }
 
     fun reveal() {
@@ -59,7 +63,7 @@ internal class DockVisibility(
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (abs(consumed.y) <= abs(consumed.x)) return Offset.Zero
+        if ((compactNavigation && touched) || abs(consumed.y) <= abs(consumed.x)) return Offset.Zero
         lastMotion = SystemClock.uptimeMillis()
         val pinned = touched || focused || imeVisible || accessibility?.isTouchExplorationEnabled == true
         travel.update(consumed.y / density, lastMotion, source == NestedScrollSource.UserInput, pinned)
@@ -75,7 +79,8 @@ internal fun rememberDockVisibility(tab: MainTab): DockVisibility {
     val context = LocalContext.current
     val ime = WindowInsets.isImeVisible
     return remember(tab, density, context, ime) {
-        DockVisibility(density, context.getSystemService(AccessibilityManager::class.java), ime)
+        DockVisibility(density, context.getSystemService(AccessibilityManager::class.java), ime,
+            compactNavigation = true)
     }
 }
 
@@ -87,6 +92,13 @@ internal fun DockVisibilityFrame(
     modifier: Modifier,
     content: @Composable () -> Unit
 ) {
+    if (state.compactNavigation) {
+        // Only the main navigation has a compact mode. It stays reachable
+        // until an upward scroll, a selection or keyboard focus expands it.
+        Box(modifier.onFocusChanged { state.focus(it.hasFocus) }.focusGroup()) { content() }
+        return
+    }
+    // The article composer continues to slide away and return after idle.
     val hidden = state.hidden
     val shift by animateFloatAsState(
         if (hidden) 1f else 0f,

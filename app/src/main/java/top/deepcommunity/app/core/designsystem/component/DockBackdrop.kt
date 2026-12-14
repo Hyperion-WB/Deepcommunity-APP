@@ -195,13 +195,15 @@ private fun refractedGlass(target: DockSample, dark: Boolean): RenderEffect {
             // Roll the last third of the glass inward. Leave the centre undistorted.
             float bevel = smoothstep(0.66, 1.0, edge);
             float2 uv = p - normal * (r * 0.34 * bevel * bevel);
-            // Keep the center sharp. Only mix in two nearby samples at the
-            // shoulder so busy content doesn't make the glass look frosted.
-            float2 d = float2(0.65, 0.40);
-            half4 centerSample = backdrop.eval(uv);
-            half4 shoulder = (backdrop.eval(uv + d) + backdrop.eval(uv - d)) * 0.5;
-            half4 pixel = mix(centerSample, shoulder, half(0.35 * bevel));
-            float3 rgb = float3(pixel.rgb);
+            // The same three taps serve both focus and optical dispersion.
+            // Move red and blue by less than one sample texel, along the
+            // rounded shoulder only. Never split the foreground icons or text.
+            float2 offset = normal * min(0.82, r * 0.045) * bevel;
+            half4 pixel = backdrop.eval(uv);
+            half4 inner = backdrop.eval(uv - offset);
+            half4 outer = backdrop.eval(uv + offset);
+            float3 split = float3(outer.r, pixel.g, inner.b);
+            float3 rgb = mix(float3(pixel.rgb), split, bevel * 0.47);
             float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
             float base = neutral * pixel.a;
             // Do not let page transitions replace the neutral tone; the actual

@@ -4,6 +4,9 @@ import androidx.activity.viewModels
 import top.deepcommunity.app.ui.update.LocalCheckUpdates
 import top.deepcommunity.app.ui.update.UpdateDialog
 import top.deepcommunity.app.ui.update.UpdateViewModel
+import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.os.Bundle
 import android.os.Build
 import androidx.activity.ComponentActivity
@@ -42,12 +45,19 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     private val updates: UpdateViewModel by viewModels()
+    private var openInbox by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == DeepNotificationHelper.ACTION_INBOX) openInbox = true
+    }
 
     @Inject
     lateinit var tokenManager: TokenManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openInbox = savedInstanceState == null && intent?.action == DeepNotificationHelper.ACTION_INBOX
         enableEdgeToEdge()
         // Each page paints under the status icons; its own controls consume
         // the top inset. Keep icons visible and let the theme choose contrast.
@@ -79,12 +89,25 @@ class MainActivity : ComponentActivity() {
                         val startDestination = if (isLoggedIn) Screen.Main.route else Screen.Login.route
                         val navController = rememberNavController()
 
+                        LaunchedEffect(openInbox) {
+                            if (!openInbox) return@LaunchedEffect
+                            openInbox = false
+                            if (!isLoggedIn) return@LaunchedEffect
+                            val entry = navController.currentBackStackEntry ?: return@LaunchedEffect
+                            if (entry.destination.route == Screen.Main.route) {
+                                entry.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = true
+                            } else if (entry.destination.route != Screen.Login.route) {
+                                // Do not pop an in-progress draft just to show the inbox.
+                                navController.navigate(Screen.Inbox.route) { launchSingleTop = true }
+                            }
+                        }
+
                         LaunchedEffect(intent) {
                             val currentIntent = intent ?: return@LaunchedEffect
                             val targetId = currentIntent.getStringExtra(DeepNotificationHelper.EXTRA_TARGET_ID)
                             val action = currentIntent.action
 
-                            if (isLoggedIn) {
+                            if (isLoggedIn && action != DeepNotificationHelper.ACTION_INBOX) {
                                 when {
                                     !targetId.isNullOrBlank() -> {
                                         navController.navigate(Screen.PostDetail.createRoute(targetId))

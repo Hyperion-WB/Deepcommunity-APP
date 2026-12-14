@@ -80,6 +80,7 @@ fun DeepButton(
         isPrimary -> palette.primary
         else -> DeepTheme.extended.glassBackground
     }
+    val accentFill = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < 0.5f
     // Keep the center optically clear. Lighting is local fill, not a contrasting
     // outline. Primary actions retain contrast even over a busy background.
@@ -112,16 +113,17 @@ fun DeepButton(
             )
             // Keep semantics and the hit rectangle outside the moving face.
             .graphicsLayer {
-                val lift = pressure.coerceIn(0f, 1f)
+                val lift = pressure.coerceIn(-.085f, 1f)
                 this.shape = shape
                 clip = false
                 scaleX = 1f + 0.018f * lift
                 scaleY = 1f + 0.085f * lift
                 translationY = -3.5.dp.toPx() * lift
-                shadowElevation = 9.dp.toPx() * lift
+                shadowElevation = 8.dp.toPx() * lift.coerceAtLeast(0f)
             }
             .clip(shape)
-            .background(fill)
+            .then(if (isPrimary && enabled) Modifier.background(accentFill, alpha = .98f)
+                else Modifier.background(fill))
             .drawWithCache {
                 val key = Brush.radialGradient(
                     listOf(Color.White.copy(alpha = if (isPrimary || dark) .22f else .64f), Color.Transparent),

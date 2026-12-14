@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.farm
 
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -114,7 +115,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
             }
 
             val plot = farm.state.plots.firstOrNull { it.id == ui.selected }
-            if (plot != null) ModalBottomSheet(onDismissRequest = vm::closePlot) {
+            if (plot != null) GlassBottomSheet(onDismissRequest = vm::closePlot) {
                 val sow = ui.sowing
                 if (sow == null) {
                     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 22.dp),
@@ -133,7 +134,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                 }
             }
 
-            if (showBarn) ModalBottomSheet(onDismissRequest = { showBarn = false }) {
+            if (showBarn) GlassBottomSheet(onDismissRequest = { showBarn = false }) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
                     Text("我的仓库", style = MaterialTheme.typography.titleLarge)
                     val barn = farm.state.barn

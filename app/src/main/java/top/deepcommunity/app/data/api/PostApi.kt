@@ -136,7 +136,7 @@ interface PostApi {
     suspend fun markNotificationGroupRead(@Body group: ReadNotificationGroup): Response<okhttp3.ResponseBody>
 
     @GET("api/users/me/notifications/unread-count")
-    suspend fun getNotificationUnreadCount(): Response<UnreadCountDto>
+    suspend fun getNotificationUnreadCount(@Query("refresh") refresh: Int? = null): Response<UnreadCountDto>
 
     @PUT("api/users/me/notifications/read")
     suspend fun markAllNotificationsAsRead(): Response<okhttp3.ResponseBody>

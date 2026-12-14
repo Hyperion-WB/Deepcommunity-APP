@@ -54,6 +54,8 @@ import top.deepcommunity.app.ui.chat.ConversationListViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.ui.home.HomeScreen
 import top.deepcommunity.app.ui.notification.NotificationScreen
+import top.deepcommunity.app.ui.notification.InboxCategory
+import top.deepcommunity.app.ui.notification.openTarget
 import top.deepcommunity.app.ui.notification.NotificationViewModel
 import top.deepcommunity.app.ui.profile.ProfileScreen
 
@@ -65,6 +67,8 @@ fun MainScreen(
     onNavigateToDiscover: () -> Unit = {},
     onNavigateRoute: (String) -> Unit = {},
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
+    openInbox: Boolean = false,
+    inboxHandled: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -86,6 +90,15 @@ fun MainScreen(
     val frames = LocalFrameVotes.current
     val lastChat = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val lastInbox = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(openInbox) {
+        if (openInbox) {
+            lastInbox.longValue = SystemClock.elapsedRealtime()
+            currentTab = MainTab.NOTIFICATION
+            notificationViewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL)
+            if (drawerState.isOpen) drawerState.close()
+            inboxHandled()
+        }
+    }
     LaunchedEffect(tabEntry) {
         if (tabEntry.value != 0f) {
             frames.duringMotion {
@@ -181,18 +194,7 @@ fun MainScreen(
                         MainTab.CREATE -> {} // 浮动发帖按钮
                         MainTab.NOTIFICATION -> NotificationScreen(
                             viewModel = notificationViewModel,
-                            onNotificationClick = { notif ->
-                                val targetId = notif.targetId
-                                if (!targetId.isNullOrBlank()) {
-                                    when (notif.actionType) {
-                                        "chat_message", "group_apply", "group_apply_approved", "group_invite",
-                                        "group_owner_transferred" -> onNavigateToChatDetail(targetId)
-                                        "comment", "reply", "like_post", "like_comment", "accepted_solution",
-                                        "essence_post", "mention", "book_chapter" -> onNavigateToPostDetail(targetId)
-                                        else -> Unit // Not every target id is a post or conversation.
-                                    }
-                                }
-                            }
+                            onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail) }
                         )
                         MainTab.PROFILE -> ProfileScreen(
                             onLogoutSuccess = onLogoutSuccess,

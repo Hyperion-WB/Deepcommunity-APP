@@ -16,28 +16,35 @@ import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.repository.ChatRepository
 import javax.inject.Inject
-import kotlin.math.max
+import top.deepcommunity.app.core.notification.ConfirmedRead
 
 data class ConversationListUiState(
     val selectedTab: Int = 0, // 0: 私聊, 1: 群聊
     val conversations: List<ConversationDto> = emptyList(),
     val groups: List<GroupRoomDto> = emptyList(),
-    val totalUnreadCount: Int = 0,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null
 ) {
     val privateUnreadCount: Int
-        get() = conversations.sumOf { it.unreadCount }
+        get() = conversations.sumOf { it.unreadCount.coerceAtLeast(0) }
 
     val groupUnreadCount: Int
-        get() = groups.sumOf { it.unreadCount }
+        get() = groups.sumOf { it.unreadCount.coerceAtLeast(0) }
 
-    val effectiveTotalUnread: Int
-        get() {
-            val sum = privateUnreadCount + groupUnreadCount
-            return if (totalUnreadCount > 0) max(totalUnreadCount, sum) else sum
-        }
+    // Both endpoints return full lists. Do not max against /unread-count:
+    // that aggregate may still be cached for five seconds after a read.
+    val effectiveTotalUnread: Int get() = privateUnreadCount + groupUnreadCount
+
+    internal fun afterRead(read: ConfirmedRead): ConversationListUiState = if (read.group) {
+        copy(groups = groups.map {
+            if (it.unreadCount > 0 && read.covers(it.id, true, it.lastMessageAt)) it.copy(unreadCount = 0) else it
+        })
+    } else {
+        copy(conversations = conversations.map {
+            if (it.unreadCount > 0 && read.covers(it.id, false, it.lastMessageAt)) it.copy(unreadCount = 0) else it
+        })
+    }
 }
 
 @HiltViewModel
@@ -50,8 +57,15 @@ class ConversationListViewModel @Inject constructor(
 
     private var refreshJob: kotlinx.coroutines.Job? = null
     private var refreshPending = false
+    private var readGeneration = 0L
 
     init {
+        viewModelScope.launch {
+            chatRepository.confirmedReads.collect { read ->
+                readGeneration++
+                _uiState.update { it.afterRead(read) }
+            }
+        }
         refreshAll()
         listenRealtime()
     }
@@ -80,17 +94,21 @@ class ConversationListViewModel @Inject constructor(
                     kotlinx.coroutines.withTimeout(15_000) {
                         val first = _uiState.value.let { it.conversations.isEmpty() && it.groups.isEmpty() }
                         if (first) _uiState.update { it.copy(isLoading = true) }
+                        val generation = readGeneration
                         val privateList = async { chatRepository.getConversations().last() }
                         val groupList = async { chatRepository.getGroups().last() }
-                        val count = async { chatRepository.getChatUnreadCount().last() }
                         val conversations = privateList.await()
                         val groups = groupList.await()
-                        val unread = count.await()
+                        // A response started before the acknowledgement may still
+                        // contain the old red dot. Reconcile once, never display it.
+                        if (generation != readGeneration) {
+                            refreshPending = true
+                            return@withTimeout
+                        }
                         _uiState.update { old ->
                             old.copy(
                                 conversations = if (conversations is Resource.Success) conversations.data else old.conversations,
                                 groups = if (groups is Resource.Success) groups.data else old.groups,
-                                totalUnreadCount = if (unread is Resource.Success) unread.data else old.totalUnreadCount,
                                 isLoading = false,
                                 errorMessage = (conversations as? Resource.Error)?.message ?: (groups as? Resource.Error)?.message
                             )

@@ -9,6 +9,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.PUT
 import top.deepcommunity.app.data.model.ChatMessageDto
+import top.deepcommunity.app.data.model.ChatReadResponse
 import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.DrawGuessBoardListDto
@@ -84,7 +85,8 @@ interface ChatApi {
     suspend fun getMessages(
         @Path("conv_id") convId: String,
         @Query("page") page: Int = 1,
-        @Query("size") size: Int = 50
+        @Query("size") size: Int = 50,
+        @Query("mark_read") markRead: Boolean = false
     ): Response<List<ChatMessageDto>>
 
     @POST("api/chat/{conv_id}/messages")
@@ -97,7 +99,7 @@ interface ChatApi {
     suspend fun recallMessage(@Path("msg_id") msgId: String): Response<MessageResponse>
 
     @POST("api/chat/conversations/{conv_id}/read")
-    suspend fun markConversationRead(@Path("conv_id") convId: String): Response<MessageResponse>
+    suspend fun markConversationRead(@Path("conv_id") convId: String): Response<ChatReadResponse>
 
     @DELETE("api/chat/conversations/{conv_id}")
     suspend fun deleteConversation(@Path("conv_id") convId: String): Response<MessageResponse>
@@ -114,7 +116,10 @@ interface ChatApi {
     ): Response<List<ChatMessageDto>>
 
     @POST("api/chat/groups/{room_id}/read")
-    suspend fun markGroupRead(@Path("room_id") roomId: String): Response<MessageResponse>
+    suspend fun markGroupRead(
+        @Path("room_id") roomId: String,
+        @Query("through_message_id") throughId: String
+    ): Response<ChatReadResponse>
 
     @POST("api/chat/groups/{room_id}/messages")
     suspend fun sendGroupMessage(

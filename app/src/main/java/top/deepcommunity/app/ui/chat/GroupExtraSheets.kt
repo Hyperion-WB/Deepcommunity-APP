@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -32,8 +33,7 @@ internal fun GroupAnnouncementSheet(ui: ChatUiState, vm: ChatViewModel, close: (
     val selected = ui.announcements.firstOrNull { it.id == selection } ?: ui.announcements.firstOrNull()
     val announcementList = rememberLazyListState()
     LaunchedEffect(selected?.id) { if (selected != null) announcementList.scrollToItem(0) }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface) {
+    GlassBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(max = 660.dp).padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("群公告", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)

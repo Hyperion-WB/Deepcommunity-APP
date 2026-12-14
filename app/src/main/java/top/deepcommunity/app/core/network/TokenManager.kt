@@ -87,5 +87,6 @@ class TokenManager @Inject constructor(
         }
         backupPrefs.edit().clear().apply()
         _isLoggedIn.value = false
+        top.deepcommunity.app.core.notification.DeepNotificationHelper.clearInbox(context)
     }
 }

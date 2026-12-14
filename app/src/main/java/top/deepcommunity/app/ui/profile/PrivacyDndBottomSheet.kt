@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -74,7 +75,7 @@ fun PrivacyDndBottomSheet(
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { error = "未能获取当前设置，请重试。" }
     }
-    ModalBottomSheet(
+    GlassBottomSheet(
         onDismissRequest = { if (!saving) onDismissRequest() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {

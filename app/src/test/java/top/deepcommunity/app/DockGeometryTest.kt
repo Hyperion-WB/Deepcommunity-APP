@@ -12,6 +12,7 @@ import org.junit.Test
 import top.deepcommunity.app.core.designsystem.component.DockTrack
 import top.deepcommunity.app.core.designsystem.component.dockTrack
 import top.deepcommunity.app.core.designsystem.component.dockZoom
+import top.deepcommunity.app.core.designsystem.component.dockContentWidth
 import top.deepcommunity.app.core.designsystem.component.lensBounds
 
 class DockGeometryTest {
@@ -156,6 +157,52 @@ class DockGeometryTest {
             }
             assertTrue(centre(359f) > centre(358f))
             assertTrue(centre(0f) < centre(1f))
+        }
+    }
+
+    @Test fun compactDockRetainsAllFiveHitSlotsThroughoutTheMorph() {
+        for (density in 1..4) for (screen in listOf(288, 320, 360, 390, 412, 462)) {
+            val width = (screen - 34) * density
+            val inset = 5 * density
+            val slot = 48 * density
+            var prior = width - 2 * inset
+            for (step in 0..100) {
+                val inner = dockContentWidth(width, inset, slot, step / 100f)
+                assertTrue(inner <= prior && inner >= slot * 5)
+                for (i in 0..4) {
+                    val centre = (i + .5f) * inner / 5
+                    val target = i.takeUnless { it == 2 }
+                    assertEquals(target, scrubSlot(centre, inner, 5, false, 2))
+                    assertEquals(target, scrubSlot(inner - centre, inner, 5, true, 2))
+                }
+                prior = inner
+            }
+            assertTrue(prior < width - 2 * inset)
+            assertEquals(width - 2 * inset, dockContentWidth(width, inset, slot, 0f))
+        }
+        assertEquals(210, dockContentWidth(220, 5, 48, 1f)) // narrow split view: use all space
+    }
+
+    @Test fun springStretchIsSymmetricBoundedAndRecoversAtRest() {
+        for (rtl in listOf(false, true)) for (compact in listOf(0f, .5f, 1f)) {
+            val width = dockContentWidth(350, 5, 48, compact).toFloat()
+            for (i in 0..40) {
+                fun bounds(v: Float) = lensBounds(i / 10f, 5, rtl, width, 54f, 5f,
+                    lift = 0f, velocity = v, compact = compact)
+                val rest = bounds(0f)
+                assertEquals(54f - compact * 10f, rest.height, .0001f)
+                for (v in listOf(1f, 10f, 40f, 320f)) {
+                    val motion = bounds(v)
+                    assertEquals(motion, bounds(-v))
+                    assertEquals(rest.x + rest.width / 2, motion.x + motion.width / 2, .0001f)
+                    assertEquals(27f, motion.y + motion.height / 2, .0001f)
+                    assertTrue(motion.x >= -.0001f && motion.x + motion.width <= width + .0001f)
+                    assertTrue(motion.height in 35f..rest.height)
+                    assertTrue(motion.width <= rest.width * 1.48f)
+                    if (i in 1..39) assertTrue(motion.width > rest.width)
+                }
+                assertEquals(rest, bounds(0f))
+            }
         }
     }
 

@@ -7,6 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +18,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import top.deepcommunity.app.MainActivity
 import top.deepcommunity.app.R
 import top.deepcommunity.app.core.common.Constants
@@ -36,6 +39,10 @@ class DeepWidgetProvider : AppWidgetProvider() {
         const val ACTION_REFRESH_WIDGET = "top.deepcommunity.app.widget.ACTION_REFRESH"
         const val ACTION_CHECKIN_WIDGET = "top.deepcommunity.app.widget.ACTION_CHECKIN"
 
+        // Reflow on legacy launchers without persisting any information or
+        // starting another network request when a widget is resized.
+        @Volatile private var lastCard = WidgetCard.Idle
+
         fun updateAllWidgets(context: Context) {
             try {
                 val appWidgetManager = AppWidgetManager.getInstance(context)
@@ -53,42 +60,68 @@ class DeepWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        // 1. 同步瞬间渲染：确保 Launcher 添加小组件时 0 毫秒完成加载，绝不报“载入出错”
-        val currentTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        for (widgetId in appWidgetIds) {
-            try {
-                val defaultViews = buildRemoteViews(
-                    context = context,
-                    title = "正在探索极客世界，点击查看最新社区讨论…",
-                    author = "@深度社区 · 极客日常",
-                    timeText = "$currentTime 同步"
-                )
-                appWidgetManager.updateAppWidget(widgetId, defaultViews)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-
-        // 2. 异步网络增量更新：拉取后端最新动态并平滑刷新
+        if (appWidgetIds.isEmpty()) return
+        val pending = goAsync()
+        val app = context.applicationContext
         scope.launch {
             try {
-                val latestPost = fetchLatestPostSummary()
-                if (latestPost != null) {
-                    val updateTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                    for (widgetId in appWidgetIds) {
-                        val views = buildRemoteViews(
-                            context = context,
-                            title = latestPost.first,
-                            author = "@${latestPost.second} · 极客热议",
-                            timeText = "$updateTime 更新"
-                        )
-                        appWidgetManager.updateAppWidget(widgetId, views)
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
+                val previous = lastCard
+                val loading = if (previous.time.isNotBlank()) previous.copy(status = "同步中", time = "")
+                    else WidgetCard.Loading
+                publish(app, appWidgetManager, appWidgetIds, loading)
+                val latest = fetchLatestPostSummary()
+                lastCard = latest
+                publish(app, appWidgetManager, appWidgetIds, latest)
+            } catch (_: RuntimeException) {
+                // Do not log the response, account data or launcher payload.
+                Log.w("DeepWidget", "Launcher did not accept the widget update")
+            } finally {
+                pending?.finish()
             }
         }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle
+    ) {
+        // Android 12+ hosts already have all the sizes, including both orientations.
+        if (Build.VERSION.SDK_INT < 31) {
+            try {
+                appWidgetManager.updateAppWidget(appWidgetId, legacyViews(context, lastCard, newOptions, actions(context)))
+            } catch (_: RuntimeException) {
+                Log.w("DeepWidget", "Launcher did not accept the widget size")
+            }
+        }
+    }
+
+    private fun publish(context: Context, manager: AppWidgetManager, ids: IntArray, card: WidgetCard) {
+        // Reuse the same five PendingIntents for every size and instance.
+        val clicks = actions(context)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val sizes = WidgetSize.entries.associate { size ->
+                SizeF(size.width.toFloat(), size.height.toFloat()) to buildRemoteViews(context, card, size, clicks)
+            }
+            manager.updateAppWidget(ids, RemoteViews(sizes))
+        } else {
+            for (id in ids) {
+                manager.updateAppWidget(id, legacyViews(context, card, manager.getAppWidgetOptions(id), clicks))
+            }
+        }
+    }
+
+    private fun legacyViews(
+        context: Context, card: WidgetCard, options: Bundle, clicks: Map<Int, PendingIntent>
+    ): RemoteViews {
+        val portrait = WidgetSize.fit(
+            options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 200),
+            options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 112)
+        )
+        val landscape = WidgetSize.fit(
+            options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 200),
+            options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 80)
+        )
+        val upright = buildRemoteViews(context, card, portrait, clicks)
+        return if (portrait == landscape) upright else RemoteViews(buildRemoteViews(context, card, landscape, clicks), upright)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -114,16 +147,36 @@ class DeepWidgetProvider : AppWidgetProvider() {
     }
 
     private fun buildRemoteViews(
-        context: Context,
-        title: String,
-        author: String,
-        timeText: String
+        context: Context, card: WidgetCard, size: WidgetSize, clicks: Map<Int, PendingIntent>
     ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_deep_community)
-        views.setTextViewText(R.id.widget_post_title, title)
-        views.setTextViewText(R.id.widget_post_author, author)
-        views.setTextViewText(R.id.widget_update_time, timeText)
+        val strip = size == WidgetSize.Strip
+        val wide = size == WidgetSize.Wide || size == WidgetSize.Detail
+        val detailed = size == WidgetSize.Detail
+        val layout = if (strip) R.layout.widget_deep_strip else R.layout.widget_deep_community
+        val views = RemoteViews(context.packageName, layout)
+        views.setContentDescription(R.id.widget_card_body, card.description)
+        if (!strip) {
+            fun show(id: Int, visible: Boolean) =
+                views.setViewVisibility(id, if (visible) View.VISIBLE else View.GONE)
+            views.setTextViewText(R.id.widget_status, card.status)
+            views.setTextViewText(R.id.widget_post_title, card.title)
+            views.setTextViewText(R.id.widget_post_detail, card.title)
+            views.setTextViewText(R.id.widget_post_author, card.author)
+            views.setTextViewText(R.id.widget_update_time, card.time)
+            show(R.id.widget_brand, wide)
+            show(R.id.widget_post_title, !detailed)
+            show(R.id.widget_post_detail, detailed)
+            show(R.id.widget_post_author, detailed && card.author.isNotBlank())
+            show(R.id.widget_label_compose, wide)
+            show(R.id.widget_label_checkin, wide)
+            show(R.id.widget_label_chat, wide)
+        }
 
+        clicks.forEach { (id, intent) -> views.setOnClickPendingIntent(id, intent) }
+        return views
+    }
+
+    private fun actions(context: Context): Map<Int, PendingIntent> {
         val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
@@ -135,14 +188,12 @@ class DeepWidgetProvider : AppWidgetProvider() {
             action = ACTION_CHECKIN_WIDGET
         }
         val checkinPendingIntent = PendingIntent.getBroadcast(context, 4, checkinIntent, flag)
-        views.setOnClickPendingIntent(R.id.widget_btn_checkin, checkinPendingIntent)
 
         // 主体卡片点击：打开应用主页
         val mainIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val mainPendingIntent = PendingIntent.getActivity(context, 0, mainIntent, flag)
-        views.setOnClickPendingIntent(R.id.widget_card_body, mainPendingIntent)
 
         // 快捷发帖点击：打开应用并发帖
         val composeIntent = Intent(context, MainActivity::class.java).apply {
@@ -150,7 +201,6 @@ class DeepWidgetProvider : AppWidgetProvider() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val composePendingIntent = PendingIntent.getActivity(context, 1, composeIntent, flag)
-        views.setOnClickPendingIntent(R.id.widget_btn_compose, composePendingIntent)
 
         // 社群按钮点击：打开主页
         val chatIntent = Intent(context, MainActivity::class.java).apply {
@@ -158,44 +208,45 @@ class DeepWidgetProvider : AppWidgetProvider() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val chatPendingIntent = PendingIntent.getActivity(context, 2, chatIntent, flag)
-        views.setOnClickPendingIntent(R.id.widget_btn_chat, chatPendingIntent)
 
         // 刷新按钮点击：触发更新广播
         val refreshIntent = Intent(context, DeepWidgetProvider::class.java).apply {
             action = ACTION_REFRESH_WIDGET
         }
         val refreshPendingIntent = PendingIntent.getBroadcast(context, 3, refreshIntent, flag)
-        views.setOnClickPendingIntent(R.id.widget_btn_refresh, refreshPendingIntent)
 
-        return views
+        return mapOf(
+            R.id.widget_card_body to mainPendingIntent,
+            R.id.widget_btn_checkin to checkinPendingIntent,
+            R.id.widget_btn_compose to composePendingIntent,
+            R.id.widget_btn_chat to chatPendingIntent,
+            R.id.widget_btn_refresh to refreshPendingIntent
+        )
     }
 
-    private fun fetchLatestPostSummary(): Pair<String, String>? {
+    private fun fetchLatestPostSummary(): WidgetCard {
         return try {
+            // Deliberately unauthenticated. The widget never uses account cookies
+            // for its preview. Bound the whole call to the broadcast lifetime.
             val client = OkHttpClient.Builder()
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .readTimeout(5, TimeUnit.SECONDS)
+                .callTimeout(6, TimeUnit.SECONDS)
                 .build()
             val url = "${Constants.BASE_URL.trimEnd('/')}/api/posts?page=1&size=1&sort_by=latest"
             val request = Request.Builder().url(url).get().build()
-            val response = client.newCall(request).execute()
-            if (response.isSuccessful) {
-                val body = response.body?.string() ?: return null
-                val json = JSONObject(body)
-                val list = json.optJSONArray("items") ?: json.optJSONArray("list") ?: json.optJSONArray("data")
-                if (list != null && list.length() > 0) {
-                    val item = list.getJSONObject(0)
-                    val title = item.optString("title", "最新动态")
-                    val author = item.optString("author_nickname", item.optString("author_username", "极客居民"))
-                    Pair(title, author)
-                } else {
-                    null
+            client.newCall(request).execute().use { response ->
+                when {
+                    response.code == 401 || response.code == 403 -> WidgetCard.Restricted
+                    !response.isSuccessful -> WidgetCard.Offline
+                    else -> WidgetCard.parse(
+                        response.body?.string().orEmpty(),
+                        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    )
                 }
-            } else {
-                null
             }
-        } catch (e: Exception) {
-            null
+        } catch (_: Exception) {
+            WidgetCard.Offline
         }
     }
 

@@ -4,8 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.filled.Close
@@ -13,12 +11,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.Job
 import top.deepcommunity.app.data.model.BookChapterDto
 import androidx.compose.foundation.background
@@ -50,7 +46,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -271,15 +268,14 @@ fun BookshelfScreen(
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(draft, { draft = it.take(60) }, modifier = Modifier.weight(1f), singleLine = true,
-                    trailingIcon = {
-                        if (draft.isNotEmpty() || applied.isNotEmpty()) IconButton(onClick = {
-                            draft = ""
-                            if (applied.isNotEmpty()) searchBooks()
-                        }) { Icon(Icons.Filled.Close, "清除书架搜索") }
-                    },
-                    label = { Text("搜索作品或作者") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { searchBooks() }))
+                GlassSearchField(
+                    draft, { draft = it.take(60) }, hint = "搜索作品或作者", modifier = Modifier.weight(1f),
+                    onSearch = { searchBooks() }, showClear = draft.isNotEmpty() || applied.isNotEmpty(),
+                    onClear = {
+                        draft = ""
+                        if (applied.isNotEmpty()) searchBooks()
+                    }
+                )
                 TextButton(enabled = !isLoading, onClick = { searchBooks() }) { Text("搜索") }
             }
             GlassTabs(
@@ -319,7 +315,7 @@ fun BookshelfScreen(
     }
 
     selectedBookId?.let { id ->
-        ModalBottomSheet(onDismissRequest = { closeDetail() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        GlassBottomSheet(onDismissRequest = { closeDetail() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 220.dp, max = 630.dp).padding(horizontal = 20.dp)) {
                 val detail = bookDetail
                 val reveal by animateFloatAsState(if (detail == null) 0f else 1f, tween(170), label = "bookDetail")
@@ -355,15 +351,12 @@ fun BookshelfScreen(
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(chapterDraft, { chapterDraft = it.take(60) }, modifier = Modifier.weight(1f),
-                            singleLine = true, trailingIcon = {
-                                if (chapterDraft.isNotEmpty() || chapterQuery.isNotEmpty()) IconButton(onClick = {
-                                    chapterDraft = ""
-                                    focus.clearFocus()
-                                    loadChapters(id, 1, "")
-                                }) { Icon(Icons.Filled.Close, "清除章节搜索") }
-                            }, label = { Text("章节名或章号") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); loadChapters(id, 1, chapterDraft.trim()) }))
+                        GlassSearchField(
+                            chapterDraft, { chapterDraft = it.take(60) }, hint = "章节名或章号", modifier = Modifier.weight(1f),
+                            showClear = chapterDraft.isNotEmpty() || chapterQuery.isNotEmpty(),
+                            onSearch = { focus.clearFocus(); loadChapters(id, 1, chapterDraft.trim()) },
+                            onClear = { chapterDraft = ""; focus.clearFocus(); loadChapters(id, 1, "") }
+                        )
                         TextButton(enabled = !isCatalogLoading, onClick = { focus.clearFocus(); loadChapters(id, 1, chapterDraft.trim()) }) { Text("查找") }
                     }
                     if (isCatalogLoading) LinearProgressIndicator(Modifier.fillMaxWidth())

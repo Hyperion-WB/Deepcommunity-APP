@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
 /** Toolbar only: a feathered glass backing with no per-button backdrop sampler. */
 @Composable
@@ -36,6 +37,7 @@ internal fun GlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    prominent: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -45,6 +47,7 @@ internal fun GlassIconButton(
         if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "toolbar-glass-lift"
     )
     val palette = MaterialTheme.colorScheme
+    val accent = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < .5f
     val feedback = LocalHapticFeedback.current
     Box(modifier.size(48.dp).clickable(
@@ -55,10 +58,10 @@ internal fun GlassIconButton(
         onClick = { feedback.givePulse(Pulse.Click); onClick() }
     ), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(35.dp).graphicsLayer {
+            Modifier.size(if (prominent) 52.dp else 35.dp).graphicsLayer {
                 val p = pressure.coerceIn(0f, 1.15f)
-                scaleX = 1f + .13f * p
-                scaleY = 1f + .13f * p
+                scaleX = 1f + .115f * p
+                scaleY = 1f + .17f * p
                 translationY = -2.5.dp.toPx() * p
                 shape = CircleShape
                 clip = false
@@ -72,8 +75,8 @@ internal fun GlassIconButton(
                     radius = (size.width * .77f).coerceAtLeast(1f)
                 )
                 onDrawBehind {
-                    drawCircle(body)
-                    drawCircle(glint, alpha = .61f + .27f * pressure.coerceIn(0f, 1f))
+                    if (prominent) drawCircle(accent, alpha = .96f) else drawCircle(body)
+                    drawCircle(glint, alpha = (if (prominent) .28f else .52f) + .26f * pressure.coerceIn(0f, 1f))
                     if (focused) {
                         val line = 1.5.dp.toPx()
                         drawCircle(palette.primary, radius = (size.minDimension - line) / 2f, style = Stroke(line))
@@ -82,7 +85,7 @@ internal fun GlassIconButton(
             },
             contentAlignment = Alignment.Center
         ) {
-            CompositionLocalProvider(LocalContentColor provides palette.onSurface) { content() }
+            CompositionLocalProvider(LocalContentColor provides if (prominent) palette.onPrimary else palette.onSurface) { content() }
         }
     }
 }

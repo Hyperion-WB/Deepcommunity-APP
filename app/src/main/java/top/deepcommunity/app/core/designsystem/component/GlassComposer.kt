@@ -5,7 +5,6 @@ import android.app.ActivityManager
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
@@ -106,6 +105,7 @@ internal fun GlassComposer(
     val contact = remember { ComposerContact() }
     val allowMotion = rememberComposerMotionPolicy()
     var editing by remember { mutableStateOf(false) }
+    val bottomAir = 10.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     fun tap() = haptic.givePulse(Pulse.Click)
     fun send() {
@@ -116,9 +116,9 @@ internal fun GlassComposer(
     }
 
     BackHandler(enabled = panelOpen) { onPanelChange(false) }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = bottomAir), contentAlignment = Alignment.Center) {
         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().observeContact(contact, allowMotion)) {
-            ComposerSurface(Modifier.matchParentSize(), contact, backdrop, navInset + 8.dp, editing || panelOpen)
+            ComposerSurface(Modifier.matchParentSize(), contact, backdrop, navInset + bottomAir, editing || panelOpen)
             Row(
                 Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -181,13 +181,15 @@ internal fun GlassComposer(
                         }
                     }
                 )
-                val fill by animateColorAsState(
-                    if (ready) colors.primary else colors.onSurface.copy(alpha = .08f), tween(150), label = "composer-fill"
+                val sendTint = DeepTheme.accentBrush
+                val sendAvailability by animateFloatAsState(
+                    if (ready) 1f else 0f, tween(145), label = "composer-fill"
                 )
                 val lift by animateFloatAsState(if (ready) 1f else .92f, DeepMotion.snappy(), label = "composer-send")
                 ComposerAction(onClick = { send() }, allowMotion = allowMotion, enabled = ready) {
                     // Only the artwork scales. The hit target is a stable 48dp.
-                    Box(Modifier.size(38.dp).graphicsLayer { scaleX = lift; scaleY = lift }.background(fill, CircleShape),
+                    Box(Modifier.size(38.dp).graphicsLayer { scaleX = lift; scaleY = lift }.background(colors.onSurface.copy(alpha = .08f), CircleShape)
+                        .background(sendTint, CircleShape, alpha = sendAvailability.coerceIn(0f, 1f)),
                         contentAlignment = Alignment.Center) {
                         if (sending) CircularProgressIndicator(
                             Modifier.size(18.dp).semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp
@@ -281,16 +283,21 @@ private fun ComposerSurface(
         val r = minOf(28.dp.toPx(), size.minDimension / 2f)
         val corner = CornerRadius(r)
         val caustic = Brush.radialGradient(
-            listOf(Color.White.copy(alpha = if (dark) .19f else .62f), Color.Transparent),
+            listOf(Color.White.copy(alpha = if (dark) .24f else .70f), Color.Transparent),
             center = Offset.Zero, radius = 72.dp.toPx()
         )
         val reflection = Brush.radialGradient(
             listOf(accent.copy(alpha = .06f), accent.copy(alpha = 0f)),
             center = Offset(r * 1.6f, size.height * 1.25f), radius = 84.dp.toPx()
         )
+        val endReflection = Brush.radialGradient(
+            listOf(Color.White.copy(alpha = if (dark) .17f else .36f), Color.Transparent),
+            center = Offset(size.width - r * .6f, size.height * .96f), radius = (r * 1.9f).coerceAtLeast(1f)
+        )
         onDrawWithContent {
             drawContent()
             if (backdrop == null) drawRoundRect(reflection, cornerRadius = corner)
+            drawRoundRect(endReflection, cornerRadius = corner, alpha = .78f)
             val strength = pressure.value.coerceIn(0f, 1f)
             if (strength > 0f) {
                 // Slide the cached highlight under the rounded silhouette.

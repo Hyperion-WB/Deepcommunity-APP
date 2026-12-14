@@ -2,6 +2,8 @@ package top.deepcommunity.app.ui.chat
 
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.common.messageIndex
+import top.deepcommunity.app.core.notification.initialMessageIndex
+import kotlinx.coroutines.flow.first
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -33,7 +35,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
@@ -106,7 +107,7 @@ import androidx.compose.material3.Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -115,6 +116,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.conflate
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -168,6 +173,7 @@ private val DEFAULT_EMOJIS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
+    lifecycle: Lifecycle,
     onBackClick: () -> Unit,
     onSearch: (String, Boolean) -> Unit = { _, _ -> },
     viewModel: ChatViewModel = hiltViewModel()
@@ -227,6 +233,24 @@ fun ChatScreen(
         }
     }
 
+    // Confirm only a visible latest message in the resumed chat. Loading
+    // history, reading older messages or receiving events behind another
+    // screen must not silently clear new private/group messages.
+    LaunchedEffect(viewModel, listState, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                val newest = uiState.messages.lastOrNull()?.id
+                val visible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key
+                newest?.takeIf { it == visible && isStrictlyAtBottom && !uiState.isLoading }
+            }.conflate().collect { id ->
+                if (id != null) {
+                    viewModel.confirmVisibleTail(id)
+                    delay(500) // conflate a busy thread without polling
+                }
+            }
+        }
+    }
+
     LaunchedEffect(key1 = true) {
         viewModel.eventFlow.collect { event ->
             when (event) {
@@ -242,8 +266,14 @@ fun ChatScreen(
                     }
                 }
                 is ChatEvent.InitialScrollToBottom -> {
-                    if (uiState.messages.isNotEmpty() && uiState.unreadAtEntry == 0) {
-                        listState.scrollToItem(messageRow(uiState.messages.lastIndex))
+                    // The event can precede Compose laying out the first page.
+                    if (viewModel.uiState.value.messages.isNotEmpty()) {
+                        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+                        val loaded = viewModel.uiState.value
+                        val index = initialMessageIndex(loaded.messages.size, loaded.unreadAtEntry)
+                        if (index != null && !loaded.isJumpingToUnread && !listState.isScrollInProgress) {
+                            listState.scrollToItem(messageIndex(index, loaded.hasMoreHistory || loaded.isLoadingOlder))
+                        }
                     }
                 }
                 is ChatEvent.SelfSentScrollToBottom -> {
@@ -794,10 +824,9 @@ fun ChatScreen(
 
         // 群信息半屏抽屉
         if (uiState.showGroupInfoSheet) {
-            ModalBottomSheet(
+            GlassBottomSheet(
                 onDismissRequest = { viewModel.toggleGroupInfoSheet(false) },
-                sheetState = sheetState,
-                containerColor = MaterialTheme.colorScheme.surface
+                sheetState = sheetState
             ) {
                 GroupInfoSheetContent(
                     roomTitle = uiState.chatTitle,

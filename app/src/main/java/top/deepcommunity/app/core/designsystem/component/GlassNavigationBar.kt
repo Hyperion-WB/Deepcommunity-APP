@@ -1,6 +1,9 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,12 +29,13 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -43,6 +47,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,12 +59,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
-import top.deepcommunity.app.core.designsystem.theme.AccentError
-import androidx.compose.animation.core.tween
+import top.deepcommunity.app.core.common.LocalFrameVotes
+import top.deepcommunity.app.core.common.duringMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import kotlin.math.roundToInt
 
 enum class MainTab { HOME, CHAT, CREATE, NOTIFICATION, PROFILE }
 
-private val DockInset = 10.dp
+private val DockInset = 12.dp
 
 /**
  * A floating dock with stationary hit targets.
@@ -80,16 +88,28 @@ internal fun GlassFloatingNavigationBar(
     val highlighted = if (scrub.held) scrub.preview else currentTab.ordinal
     val pressure = animateFloatAsState(
         if (scrub.held) 1f else 0f,
-        tween(if (scrub.held) 115 else 180), label = "dock-pressure"
+        spring(dampingRatio = .64f, stiffness = if (scrub.held) 915f else 610f), label = "dock-pressure"
     )
+    val frames = LocalFrameVotes.current
+    val collapse = remember { Animatable(0f) }
+    val compact = collapse.asState()
+    val pressed = visibility.touched
+    val minimized = visibility.hidden
+    LaunchedEffect(minimized, pressed, frames) {
+        // Touching a moving dock freezes the exact geometry under the finger.
+        // It remains a real, five-button bar, not a second hidden click target.
+        if (pressed) return@LaunchedEffect
+        val target = if (minimized) 1f else 0f
+        if (collapse.value != target) frames.duringMotion {
+            collapse.animateTo(target, tween(if (minimized) 205 else 245))
+        }
+    }
     val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
-            .widthIn(max = 490.dp)
+            .widthIn(max = 462.dp)
             .fillMaxWidth()
-            // Extra headroom inside DockVisibilityFrame's clip. Only the top
-            // padding grows, so the resting position and backdrop stay fixed.
-            .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = DockInset)
+            .padding(start = 17.dp, end = 17.dp, top = 18.dp, bottom = DockInset)
             .drawWithContent {
                 // Transform a retained drawing, not the pointer-input node.
                 // Scaling the latter changes the coordinates under a still finger.
@@ -101,12 +121,32 @@ internal fun GlassFloatingNavigationBar(
             }
             .graphicsLayer { clip = false }
     ) {
-        GlassChassis(Modifier.matchParentSize(), GlassPlane.Dock, backdrop, DockInset, scrub.held)
+        // Leave sampling dimensions fixed: rebuilding a shader on every
+        // scroll animation frame would be more costly than the motion itself.
+        GlassChassis(Modifier.matchParentSize().graphicsLayer {
+            val amount = compact.value
+            val inset = 5.dp.roundToPx()
+            val inner = dockContentWidth(size.width.roundToInt(), inset, 48.dp.roundToPx(), amount)
+            transformOrigin = TransformOrigin(.5f, 1f)
+            scaleX = ((inner + 2f * inset) / size.width.coerceAtLeast(1f)).coerceIn(.5f, 1f)
+            scaleY = (1f - 2f * inset * amount / size.height.coerceAtLeast(1f)).coerceIn(.5f, 1f)
+        }, GlassPlane.Dock, backdrop, DockInset, scrub.held)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .zIndex(1f)
-                .padding(5.dp)
+                // Resize the five actual slots with the glass. The parent
+                // overlay keeps constant dimensions, so the list never reflows.
+                .layout { measurable, constraints ->
+                    val inset = 5.dp.roundToPx()
+                    val width = constraints.maxWidth
+                    val amount = compact.value
+                    val inner = dockContentWidth(width, inset, 48.dp.roundToPx(), amount)
+                    val child = measurable.measure(constraints.copy(minWidth = inner, maxWidth = inner))
+                    layout(width, (child.height + 2 * inset).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                        child.placeRelative((width - inner) / 2, inset + (inset * amount).roundToInt())
+                    }
+                }
                 .glassSelection(
                     selected = currentTab.ordinal,
                     count = MainTab.entries.size,
@@ -114,22 +154,23 @@ internal fun GlassFloatingNavigationBar(
                     onSelect = { onTabSelected(MainTab.entries[it]) },
                     excluded = MainTab.CREATE.ordinal,
                     visibility = visibility,
-                    dockPressure = pressure
+                    dockPressure = pressure,
+                    compact = compact
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DockAction(Modifier.weight(1f), "首页", Icons.Outlined.Home, Icons.Filled.Home,
+            DockAction(Modifier.weight(1f), compact, "首页", Icons.Outlined.Home, Icons.Filled.Home,
                 currentTab == MainTab.HOME, accent,
                 highlighted = highlighted == MainTab.HOME.ordinal, lifting = scrub.held) { onTabSelected(MainTab.HOME) }
-            DockAction(Modifier.weight(1f), "会话", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble,
+            DockAction(Modifier.weight(1f), compact, "会话", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble,
                 currentTab == MainTab.CHAT, accent, unreadMessageCount,
                 highlighted = highlighted == MainTab.CHAT.ordinal, lifting = scrub.held) { onTabSelected(MainTab.CHAT) }
-            DockAction(Modifier.weight(1f), "发布", Icons.Filled.Add, Icons.Filled.Add,
+            DockAction(Modifier.weight(1f), compact, "发布", Icons.Filled.Add, Icons.Filled.Add,
                 false, accent, compose = true, onClick = onCreateClick)
-            DockAction(Modifier.weight(1f), "通知", Icons.Outlined.Notifications, Icons.Filled.Notifications,
+            DockAction(Modifier.weight(1f), compact, "通知", Icons.Outlined.Notifications, Icons.Filled.Notifications,
                 currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount,
                 highlighted = highlighted == MainTab.NOTIFICATION.ordinal, lifting = scrub.held) { onTabSelected(MainTab.NOTIFICATION) }
-            DockAction(Modifier.weight(1f), "我的", Icons.Outlined.Person, Icons.Filled.Person,
+            DockAction(Modifier.weight(1f), compact, "我的", Icons.Outlined.Person, Icons.Filled.Person,
                 currentTab == MainTab.PROFILE, accent,
                 highlighted = highlighted == MainTab.PROFILE.ordinal, lifting = scrub.held) { onTabSelected(MainTab.PROFILE) }
         }
@@ -139,6 +180,7 @@ internal fun GlassFloatingNavigationBar(
 @Composable
 private fun DockAction(
     modifier: Modifier,
+    compact: State<Float>,
     label: String,
     outline: ImageVector,
     filled: ImageVector,
@@ -160,22 +202,16 @@ private fun DockAction(
             highlighted -> 1.08f
             else -> 1f
         },
-        animationSpec = tween(if (pressed || (lifting && highlighted)) 85 else 145),
+        animationSpec = spring(dampingRatio = .59f, stiffness = if (pressed || (lifting && highlighted)) 1260f else 780f),
         label = "dock-icon-scale"
     )
     val raised = (highlighted && lifting) || (compose && pressed)
     val height by animateFloatAsState(if (raised) 1f else 0f,
-        tween(if (raised) 90 else 170), label = "dock-label-lift")
+        spring(dampingRatio = .66f, stiffness = if (raised) 1100f else 760f), label = "dock-label-lift")
     // Keep the label's metrics stable. Animate only the isolated icon layer.
     val color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface
     val composeFace = if (compose) {
-        val face = remember(accent) {
-            Brush.verticalGradient(
-                0f to accent.copy(alpha = .84f),
-                .40f to accent.copy(alpha = .96f),
-                1f to accent.copy(alpha = .91f)
-            )
-        }
+        val face = DeepTheme.accentBrush
         Modifier.background(face, CircleShape)
             .drawWithCache {
                 val gleam = Brush.radialGradient(
@@ -205,11 +241,14 @@ private fun DockAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
-        BadgedBox(badge = {
-            if (count > 0) Badge(containerColor = AccentError, contentColor = Color.White) {
-                Text(if (count > 99) "99+" else count.toString(), fontSize = 9.sp, maxLines = 1)
-            }
-        }) {
+        BadgedBox(
+            modifier = Modifier.graphicsLayer {
+                // Move the whole icon/badge unit to the optical centre as the
+                // label fades. Retain the text node for keyboard / TalkBack.
+                translationY = (14.sp.toPx() + 2.dp.toPx()) * .5f * compact.value
+            },
+            badge = { UnreadCountBadge(count) }
+        ) {
             Icon(
                 imageVector = if (highlighted) filled else outline,
                 contentDescription = null,
@@ -224,6 +263,10 @@ private fun DockAction(
             )
         }
         Text(
+            modifier = Modifier.graphicsLayer {
+                alpha = (1f - compact.value * 1.5f).coerceIn(0f, 1f)
+                translationY = 2.dp.toPx() * compact.value
+            },
             text = label, color = color, maxLines = 1, fontSize = 11.sp, lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold
         )

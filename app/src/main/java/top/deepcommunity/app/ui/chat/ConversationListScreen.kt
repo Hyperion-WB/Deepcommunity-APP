@@ -41,14 +41,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
-import top.deepcommunity.app.core.designsystem.theme.AccentError
+import top.deepcommunity.app.core.designsystem.component.UnreadCountBadge
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
@@ -222,6 +221,8 @@ private fun ConversationItemCard(
             ) {
                 Text(
                     text = conversation.displayName,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -260,23 +261,7 @@ private fun ConversationItemCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                if (conversation.unreadCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(AccentError),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (conversation.unreadCount > 99) ".." else conversation.unreadCount.toString(),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
+                UnreadCountBadge(conversation.unreadCount, Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -328,6 +313,8 @@ private fun GroupItemCard(
             ) {
                 Text(
                     text = group.name,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -363,23 +350,7 @@ private fun GroupItemCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                if (group.unreadCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(AccentError),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (group.unreadCount > 99) ".." else group.unreadCount.toString(),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
+                UnreadCountBadge(group.unreadCount, Modifier.padding(start = 8.dp))
             }
         }
     }

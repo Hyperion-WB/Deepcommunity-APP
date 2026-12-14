@@ -2,12 +2,12 @@ package top.deepcommunity.app.core.designsystem.component
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -47,31 +51,38 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemeMode
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.rememberAccentBrush
 import top.deepcommunity.app.ui.navigation.Screen
 
 @Composable
@@ -107,7 +118,7 @@ fun CommunitySettingsDrawer(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(DeepTheme.accentBrush),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -162,13 +173,6 @@ fun CommunitySettingsDrawer(
             style = MaterialTheme.typography.bodySmall)
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "主题色",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = DeepTheme.extended.textSecondary
-        )
-        Spacer(modifier = Modifier.height(8.dp))
         AccentPicker { ThemeManager.setAccent(context, it) }
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -359,7 +363,7 @@ fun CommunitySettingsDrawer(
             val versionName = remember(context) {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull() ?: "2.0.4"
+                }.getOrNull() ?: "2.0.5"
             }
             Text(
                 text = "深度社区 Android v$versionName",
@@ -370,53 +374,100 @@ fun CommunitySettingsDrawer(
     }
 }
 
-/** Two rows keep all six choices visible without squeezing the touch targets. */
+/** One compact entry in the drawer. Only compose the full palette while it is open. */
 @Composable
 private fun AccentPicker(onSelect: (AppAccent) -> Unit) {
     val palette = DeepTheme.extended
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AppAccent.entries.chunked(3).forEach { accents ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                accents.forEach { accent ->
-                    val selected = accent == palette.accent
-                    val ink = Color(accent.argb(palette.dark))
-                    val fill = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else palette.surfaceElevated.copy(alpha = 0.52f)
-                    Row(
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            .clip(shape)
-                            .background(fill)
-                            .border(1.dp, if (selected) ink.copy(alpha = 0.6f) else palette.border, shape)
-                            .selectable(selected = selected, role = Role.RadioButton) {
-                                if (!selected) {
-                                    haptic.givePulse(Pulse.Selection)
-                                    onSelect(accent)
-                                }
-                            }
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(22.dp).background(ink, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (selected) Icon(Icons.Outlined.Check, contentDescription = null,
-                                modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                        }
-                        Text(
-                            text = accent.title,
-                            modifier = Modifier.weight(1f, fill = false),
-                            color = if (selected) ink else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        )
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceElevated)
+            .clickable(role = Role.Button, onClickLabel = "选择主题色") {
+                haptic.givePulse(Pulse.Click)
+                open = true
+            }
+            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(Modifier.size(22.dp).background(DeepTheme.accentBrush, CircleShape))
+        Text("主题色", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+        Text(palette.accent.title, color = palette.accentStart, style = MaterialTheme.typography.labelLarge)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+            modifier = Modifier.size(18.dp), tint = palette.textTertiary)
+    }
+    if (!open) return
+
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val sections = remember {
+        listOf("纯色" to AppAccent.entries.filterNot { it.isGradient },
+            "渐变" to AppAccent.entries.filter { it.isGradient })
+    }
+    GlassBottomSheet(onDismissRequest = { open = false }, sheetState = sheet) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("主题色", Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            TextButton(onClick = {
+                haptic.givePulse(Pulse.Click)
+                scope.launch {
+                    sheet.hide()
+                    if (!sheet.isVisible) open = false
+                }
+            }) { Text("完成") }
+        }
+        // Never squeeze large text or turn swatches into tiny targets on narrow screens.
+        val cellWidth = 44.dp + 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = cellWidth),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            sections.forEach { (title, colors) ->
+                item(key = title, span = { GridItemSpan(maxLineSpan) }) {
+                    Text(title, Modifier.padding(top = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
+                }
+                items(colors, key = { it.key }) { accent ->
+                    AccentSwatch(accent, selected = accent == palette.accent) {
+                        haptic.givePulse(Pulse.Selection)
+                        onSelect(accent)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AccentSwatch(accent: AppAccent, selected: Boolean, onSelect: () -> Unit) {
+    val palette = DeepTheme.extended
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+            .then(if (selected) Modifier.background(colors.primaryContainer) else Modifier)
+            .selectable(selected = selected, role = Role.RadioButton) {
+                if (!selected) onSelect()
+            }
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
+    ) {
+        Box(
+            Modifier.size(width = 58.dp, height = 30.dp)
+                .background(rememberAccentBrush(accent, palette.dark), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) Icon(Icons.Outlined.Check, contentDescription = null,
+                modifier = Modifier.size(18.dp), tint = colors.onPrimary)
+        }
+        Text(accent.title, color = if (selected) colors.primary else colors.onSurface,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 

@@ -43,8 +43,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -139,40 +138,11 @@ fun DiscoverScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         // 极客搜索框
-        OutlinedTextField(
+        GlassSearchField(
             value = uiState.searchQuery,
             onValueChange = viewModel::onSearchQueryChange,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("搜索技术话题、文章或关键词…", fontSize = 13.sp, color = DeepTheme.extended.textTertiary) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = DeepTheme.extended.textTertiary
-                )
-            },
-            trailingIcon = {
-                if (uiState.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "清空",
-                            tint = DeepTheme.extended.textTertiary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = CircleShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = DeepTheme.extended.glassBackground,
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = DeepTheme.extended.border,
-                focusedTextColor = MaterialTheme.colorScheme.onBackground,
-                unfocusedTextColor = MaterialTheme.colorScheme.onBackground
-            )
+            hint = "搜索技术话题、文章或关键词…"
         )
 
         Spacer(modifier = Modifier.height(14.dp))

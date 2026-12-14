@@ -20,6 +20,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
+import top.deepcommunity.app.core.notification.InboxSignals
+import top.deepcommunity.app.core.network.TokenManager
+import top.deepcommunity.app.data.repository.ChatRepository
 import top.deepcommunity.app.data.api.PostApi
 import top.deepcommunity.app.data.model.NotificationDto
 import top.deepcommunity.app.data.repository.PostRepository
@@ -65,6 +68,8 @@ data class NotificationUiState(
 class NotificationViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val postApi: PostApi,
+    private val chatRepository: ChatRepository,
+    private val session: TokenManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(NotificationUiState())
@@ -103,11 +108,23 @@ class NotificationViewModel @Inject constructor(
         }
     }
 
-    private var lastUnread: Int? = null
-    private var lastNotifiedId: String? = null
+    private val signals = InboxSignals()
 
     init {
         loadNotifications()
+        viewModelScope.launch {
+            chatRepository.confirmedReads.collect { read ->
+                // Only the private-chat read endpoint also marks inbox entries.
+                if (!read.group) requests.withLock {
+                    val state = _uiState.value
+                    val hasRow = state.notifications.any {
+                        it.actionType == "chat_message" && it.targetId == read.id && !it.isRead
+                    }
+                    if (hasRow && state.expanded == null) fetchPage(state.page)
+                    if (hasRow || state.unreadCount > 0) refreshUnread(force = true)
+                }
+            }
+        }
         viewModelScope.launch {
             while (isActive) {
                 delay(20_000)
@@ -157,6 +174,7 @@ class NotificationViewModel @Inject constructor(
                 _uiState.update { it.copy(errorMessage = "加载通知失败，请重试", retryPage = page, retryCategory = category) }
                 return
             }
+            if (page == 1 && category == InboxCategory.ALL) signals.observedHead(notices.firstOrNull()?.id)
             detailJob?.cancel()
             _uiState.update {
                 it.copy(
@@ -178,33 +196,31 @@ class NotificationViewModel @Inject constructor(
         }
     }
 
-    private suspend fun refreshUnread(announce: Boolean = false) {
+    private suspend fun refreshUnread(announce: Boolean = false, force: Boolean = false) {
         try {
-            val response = postApi.getNotificationUnreadCount()
-            val count = response.body()?.effectiveCount ?: return
-            if (!response.isSuccessful) return
-            val previous = lastUnread
-            lastUnread = count
-            val arrived = previous != null && count > previous
-            _uiState.update { it.copy(unreadCount = count, hasNew = it.hasNew || arrived) }
-            if (announce && arrived) {
-                val response = postApi.getNotifications(1, 1)
-                val latest = response.body()?.firstOrNull()
-                if (response.isSuccessful && latest != null && !latest.isRead && latest.id != lastNotifiedId) {
-                    lastNotifiedId = latest.id
-                    // The global count honors quiet hours and notification preferences.
-                    // Do not expose a possibly muted message's body or IDs in the OS alert.
-                    DeepNotificationHelper.showNotification(context, "深度社区新提醒", "有新的社区通知")
-                }
+            val response = postApi.getNotificationUnreadCount(if (force) 1 else null)
+            val count = response.body()?.effectiveCount?.coerceAtLeast(0) ?: return
+            if (!response.isSuccessful || !session.isLoggedIn.value) return
+            val arrived = announce && signals.increased(count)
+            _uiState.update { it.copy(unreadCount = count, hasNew = count > 0 && (it.hasNew || arrived)) }
+            val head = if (arrived) {
+                // Preserve the existing lightweight head check and quiet-hours
+                // semantics. Never send body text, IDs or targets to Android.
+                val latest = postApi.getNotifications(1, 1)
+                latest.body()?.firstOrNull()?.takeIf { latest.isSuccessful && !it.isRead }?.id
+            } else null
+            if (session.isLoggedIn.value) {
+                DeepNotificationHelper.syncInbox(context, count, signals.accept(count, head))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // The current list and badge remain useful; the next refresh retries.
+            // Keep the previous count on transport errors. No extra polling.
         }
     }
 
-    private fun updateInbox(operation: Flow<Resource<Unit>>, refreshPage: Boolean = false, onSuccess: (NotificationUiState) -> NotificationUiState) {
+    private fun updateInbox(operation: Flow<Resource<Unit>>, refreshPage: Boolean = false,
+        clearsAll: Boolean = false, onSuccess: (NotificationUiState) -> NotificationUiState) {
         if (_uiState.value.isUpdating || _uiState.value.requested != null) return
         _uiState.update { it.copy(isUpdating = true, actionError = null) }
         viewModelScope.launch {
@@ -214,6 +230,10 @@ class NotificationViewModel @Inject constructor(
                         when (result) {
                             is Resource.Success -> {
                                 _uiState.update(onSuccess)
+                                if (clearsAll) {
+                                    signals.accept(0)
+                                    DeepNotificationHelper.clearInbox(context)
+                                }
                                 if (refreshPage) {
                                     val current = _uiState.value
                                     fetchPage(if (current.notifications.isEmpty()) (current.page - 1).coerceAtLeast(1) else current.page)
@@ -235,8 +255,8 @@ class NotificationViewModel @Inject constructor(
         state.copy(expanded = null, notifications = state.notifications.map { if (it.id == anchor) it.readCopy() else it })
     }
 
-    fun markAllAsRead() = updateInbox(postRepository.markAllNotificationsAsRead(), refreshPage = true) { state ->
-        state.copy(expanded = null, notifications = state.notifications.map { it.readCopy() }, unreadCount = 0)
+    fun markAllAsRead() = updateInbox(postRepository.markAllNotificationsAsRead(), refreshPage = true, clearsAll = true) { state ->
+        state.copy(expanded = null, notifications = state.notifications.map { it.readCopy() }, unreadCount = 0, hasNew = false)
     }
 
     fun markSingleAsRead(id: String) = updateInbox(postRepository.markSingleNotificationRead(id), refreshPage = true) { state ->
@@ -247,7 +267,7 @@ class NotificationViewModel @Inject constructor(
         state.copy(expanded = null, notifications = state.notifications.filterNot { it.id == id && !it.isStack })
     }
 
-    fun clearAllNotifications() = updateInbox(postRepository.clearAllNotifications()) {
+    fun clearAllNotifications() = updateInbox(postRepository.clearAllNotifications(), clearsAll = true) {
         NotificationUiState(category = it.category, isUpdating = true)
     }
 

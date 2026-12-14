@@ -43,6 +43,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -81,8 +83,18 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.NotificationDto
 import kotlin.math.roundToInt
 
+internal fun NotificationDto.openTarget(onChat: (String) -> Unit, onPost: (String) -> Unit) {
+    val id = targetId?.takeIf { it.isNotBlank() } ?: return
+    when (actionType) {
+        "chat_message", "group_apply", "group_apply_approved", "group_invite", "group_owner_transferred" -> onChat(id)
+        "comment", "reply", "like_post", "like_comment", "accepted_solution",
+        "essence_post", "mention", "book_chapter" -> onPost(id)
+    }
+}
+
 @Composable
 fun NotificationScreen(
+    onBackClick: (() -> Unit)? = null,
     onNotificationClick: (NotificationDto) -> Unit = {},
     viewModel: NotificationViewModel = hiltViewModel()
 ) {
@@ -146,6 +158,9 @@ fun NotificationScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onBackClick != null) GlassIconButton(onClick = onBackClick) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
             Text(
                 text = "消息提醒",
                 modifier = Modifier.weight(1f),

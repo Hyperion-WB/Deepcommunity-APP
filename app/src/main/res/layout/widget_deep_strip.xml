@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_widget_glass"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:padding="6dp">
+
+    <ImageView
+            android:id="@+id/widget_card_body"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:padding="5dp"
+            android:background="@drawable/bg_widget_btn"
+            android:src="@drawable/ic_widget_community"
+            android:tint="@color/widget_ink"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/widget_open" />
+    <include
+        layout="@layout/widget_quick_actions"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="3"
+        android:layout_marginStart="2dp"
+        android:layout_marginEnd="2dp" />
+    <ImageView
+            android:id="@+id/widget_btn_refresh"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:padding="5dp"
+            android:background="@drawable/bg_widget_btn"
+            android:src="@drawable/ic_widget_refresh"
+            android:tint="@color/widget_ink"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/widget_refresh" />
+</LinearLayout>
