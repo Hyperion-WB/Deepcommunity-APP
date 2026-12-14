@@ -96,12 +96,17 @@ import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.MarkdownContent
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.DraftItemDto
+import top.deepcommunity.app.ui.navigation.ExternalLaunch
+import top.deepcommunity.app.ui.navigation.LaunchRequest
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CreatePostScreen(
+internal fun CreatePostScreen(
     onBackClick: () -> Unit,
     onPostSuccess: () -> Unit,
+    active: Boolean,
+    share: LaunchRequest?,
+    resolveShare: (Long, (String) -> Boolean) -> Unit,
     viewModel: CreatePostViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -115,8 +120,8 @@ fun CreatePostScreen(
         if (uiState.busy) return
         if (uiState.hasContent) confirmExit = true else onBackClick()
     }
-    BackHandler(enabled = !uiState.showDraftsSheet) { requestExit() }
-    if (confirmExit || replacement != null) {
+    BackHandler(enabled = active && !uiState.showDraftsSheet) { requestExit() }
+    if (active && (confirmExit || replacement != null)) {
         val draft = replacement
         AlertDialog(
             onDismissRequest = { confirmExit = false; replacement = null },
@@ -135,6 +140,45 @@ fun CreatePostScreen(
         )
     }
 
+    val shared = share?.launch as? ExternalLaunch.Share
+    val sharePlan = if (shared != null && !confirmExit && replacement == null) {
+        uiState.sharedTextPlan(shared.text)
+    } else ShareImportPlan.WAIT
+
+    LaunchedEffect(share?.id, sharePlan) {
+        if (share != null && sharePlan == ShareImportPlan.PREFILL) {
+            resolveShare(share.id) { text ->
+                viewModel.importSharedText(text, appendConfirmed = false).also { if (it) editorTab = 0 }
+            }
+        }
+    }
+    if (share != null && (sharePlan == ShareImportPlan.CONFIRM_APPEND || sharePlan == ShareImportPlan.TOO_LONG)) {
+        val discard = { resolveShare(share.id) { true } }
+        AlertDialog(
+            onDismissRequest = discard,
+            title = { Text("导入分享的文本？") },
+            text = {
+                Text(
+                    if (sharePlan == ShareImportPlan.TOO_LONG) "追加后会超过正文上限，原稿不会改动。"
+                    else "当前有正在编辑的草稿。追加会把分享放在正文末尾，不会保存或发布。"
+                )
+            },
+            dismissButton = { TextButton(onClick = discard) { Text("忽略分享") } },
+            confirmButton = {
+                if (sharePlan == ShareImportPlan.CONFIRM_APPEND) {
+                    TextButton(onClick = {
+                        resolveShare(share.id) { text ->
+                            viewModel.importSharedText(text, appendConfirmed = true).also { if (it) editorTab = 0 }
+                        }
+                    }) { Text("追加到正文") }
+                }
+            }
+        )
+    }
+    LaunchedEffect(active, uiState.postSubmitted) {
+        if (active && uiState.postSubmitted) onPostSuccess()
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri ->
@@ -147,7 +191,6 @@ fun CreatePostScreen(
     LaunchedEffect(key1 = true) {
         viewModel.eventFlow.collect { event ->
             when (event) {
-                is CreatePostEvent.PostSuccess -> onPostSuccess()
                 is CreatePostEvent.ShowToast -> snackbarHostState.showSnackbar(event.message)
             }
         }

@@ -32,7 +32,18 @@ internal class AppHaptics(private val view: View) : HapticFeedback {
     }
 
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
-        play(if (hapticFeedbackType == HapticFeedbackType.LongPress) Pulse.Hold else Pulse.Click)
+        val pulse = when (hapticFeedbackType) {
+            HapticFeedbackType.LongPress, HapticFeedbackType.ContextClick -> Pulse.Hold
+            HapticFeedbackType.Confirm, HapticFeedbackType.GestureEnd -> Pulse.Selection
+            HapticFeedbackType.GestureThresholdActivate, HapticFeedbackType.SegmentTick,
+            HapticFeedbackType.SegmentFrequentTick, HapticFeedbackType.TextHandleMove,
+            HapticFeedbackType.KeyboardTap -> Pulse.Tick
+            HapticFeedbackType.ToggleOn -> Pulse.ToggleOn
+            HapticFeedbackType.ToggleOff -> Pulse.ToggleOff
+            HapticFeedbackType.Reject -> Pulse.Reject
+            else -> Pulse.Click
+        }
+        play(pulse)
     }
 
     fun play(pulse: Pulse) {
@@ -53,6 +64,8 @@ internal class AppHaptics(private val view: View) : HapticFeedback {
     private fun platformEffect(pulse: Pulse): Boolean {
         val effect = when (pulse) {
             Pulse.Hold -> HapticFeedbackConstants.LONG_PRESS
+            Pulse.Reject -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT
+                else HapticFeedbackConstants.LONG_PRESS
             Pulse.Click -> HapticFeedbackConstants.VIRTUAL_KEY
             Pulse.Selection -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
                 else HapticFeedbackConstants.VIRTUAL_KEY

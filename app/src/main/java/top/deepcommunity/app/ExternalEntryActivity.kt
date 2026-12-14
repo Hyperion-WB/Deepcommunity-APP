@@ -1,0 +1,43 @@
+package top.deepcommunity.app
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import top.deepcommunity.app.ui.navigation.ACTION_CHAT
+import top.deepcommunity.app.ui.navigation.ACTION_CREATE_POST
+import top.deepcommunity.app.ui.navigation.SharedText
+import top.deepcommunity.app.ui.navigation.prepareSharedText
+
+/** Use an isolated task for launcher flags; re-enter the existing app task without clearing it. */
+class ExternalEntryActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            if (savedInstanceState != null) return
+            val source = intent ?: return
+            val target = Intent(this, MainActivity::class.java).setAction(source.action)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            when (source.action) {
+                ACTION_CHAT, ACTION_CREATE_POST -> startActivity(target)
+                Intent.ACTION_SEND -> when (val payload = source.readSharedText()) {
+                    is SharedText.Ready -> startActivity(target.setType("text/plain").putExtra(Intent.EXTRA_TEXT, payload.text))
+                    SharedText.TooLong -> Toast.makeText(this, "分享的文本太长，正文最多 20 万字", Toast.LENGTH_SHORT).show()
+                    SharedText.Missing -> Unit
+                }
+            }
+        } finally {
+            finish()
+        }
+    }
+}
+
+/** Read neither stream/ClipData nor HTML; unsafe or malformed extras are not imported. */
+internal fun Intent.readSharedText(): SharedText {
+    if (action != Intent.ACTION_SEND || !type.equals("text/plain", ignoreCase = true)) return SharedText.Missing
+    return try {
+        prepareSharedText(getCharSequenceExtra(Intent.EXTRA_TEXT))
+    } catch (_: RuntimeException) {
+        SharedText.Missing
+    }
+}

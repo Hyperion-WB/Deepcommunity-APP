@@ -85,7 +85,8 @@ data class PostItemDto(
     @SerialName("poll_id")
     val pollId: String? = null,
     @SerialName("created_at")
-    val createdAt: String
+    val createdAt: String,
+    val status: String? = null
 ) {
     val finalAvatarUrl: String?
         get() = authorAvatar?.takeIf { it.isNotBlank() }

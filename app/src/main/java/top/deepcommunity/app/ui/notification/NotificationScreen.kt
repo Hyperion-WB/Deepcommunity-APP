@@ -6,6 +6,8 @@ import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
+import top.deepcommunity.app.core.designsystem.component.contentWave
+import top.deepcommunity.app.core.designsystem.component.rememberContentWave
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
@@ -115,6 +117,11 @@ fun NotificationScreen(
         displayedCategory = uiState.category.name
     }
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
+    val inboxWave = rememberContentWave(
+        active = true,
+        contentReady = uiState.notifications.isNotEmpty(),
+        key = uiState.category to uiState.page
+    )
 
     // 全部已读确认弹窗 (统一极简液态质感)
     if (showMarkAllReadDialog) {
@@ -235,11 +242,11 @@ fun NotificationScreen(
                 contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                uiState.notifications.forEach { head ->
+                uiState.notifications.forEachIndexed { position, head ->
                     val stack = uiState.expanded?.takeIf { it.anchor == head.id }
                     if (head.isStack) {
                         item(key = "stack:" + head.id, contentType = "stack") {
-                            Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).animateContentSize(tween(205, easing = DeepMotion.glide))) {
+                            Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).contentWave(inboxWave, position).animateContentSize(tween(205, easing = DeepMotion.glide))) {
                                 NotificationCard(head, stackExpanded = stack != null) { viewModel.toggleStack(head.id) }
                                 if (stack != null && !head.isRead) {
                                     TextButton(enabled = !busy, onClick = { viewModel.markStackRead(head.id) },
@@ -248,10 +255,22 @@ fun NotificationScreen(
                             }
                         }
                     }
+                    if (stack != null && stack.loading && stack.items.isEmpty()) {
+                        item(key = "warming:" + head.id, contentType = "stack-warming") {
+                            Column(
+                                Modifier.animateItem(fadeInSpec = tween(135), fadeOutSpec = tween(115))
+                                    .fillMaxWidth().padding(start = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                repeat(2) { index -> NotificationDetailPlaceholder(index == 0) }
+                            }
+                        }
+                    }
                     val rows = if (head.isStack) stack?.items.orEmpty() else listOf(head)
                     items(rows, key = { head.id + ":" + it.id }, contentType = { "notification" }) { notif ->
-                        Box((if (head.isStack) Modifier.animateItem(placementSpec = tween(210, easing = DeepMotion.glide)) else
-                            Modifier.animateItem(fadeInSpec = tween(145), fadeOutSpec = null, placementSpec = tween(205, easing = DeepMotion.glide))).padding(start = if (head.isStack) 14.dp else 0.dp)) {
+                        Box((if (head.isStack) Modifier.animateItem(fadeInSpec = tween(180),
+                                fadeOutSpec = tween(135), placementSpec = spring(dampingRatio = .94f, stiffness = 565f)) else
+                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(205, easing = DeepMotion.glide)).contentWave(inboxWave, position)).padding(start = if (head.isStack) 14.dp else 0.dp)) {
                             SwipeableNotificationCard(
                                 notification = notif,
                                 onClick = {
@@ -458,12 +477,30 @@ private fun SwipeableNotificationCard(
 }
 
 @Composable
+private fun NotificationDetailPlaceholder(leading: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().height(58.dp).communityRow().padding(horizontal = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val neutral = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .10f)
+        Box(Modifier.size(30.dp).clip(CircleShape).background(neutral))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.fillMaxWidth(if (leading) .72f else .51f).height(7.dp)
+                .clip(CircleShape).background(neutral))
+            Box(Modifier.fillMaxWidth(.30f).height(5.dp).clip(CircleShape).background(neutral))
+        }
+    }
+}
+
+@Composable
 private fun NotificationCard(
     notification: NotificationDto,
     stackExpanded: Boolean? = null,
     onClick: () -> Unit = {}
 ) {
     val contact = remember { MutableInteractionSource() }
+    val feedback = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -475,7 +512,10 @@ private fun NotificationCard(
             .clickable(
                 interactionSource = contact, indication = androidx.compose.foundation.LocalIndication.current,
                 onClickLabel = stackExpanded?.let { if (it) "收起通知组" else "展开通知组" },
-                onClick = onClick
+                onClick = {
+                    if (stackExpanded != null) feedback.givePulse(Pulse.Selection)
+                    onClick()
+                }
             )
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically

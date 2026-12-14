@@ -9,7 +9,7 @@
         <intent
             android:action="top.deepcommunity.app.ACTION_CREATE_POST"
             android:targetPackage="top.deepcommunity.app"
-            android:targetClass="top.deepcommunity.app.MainActivity" />
+            android:targetClass="top.deepcommunity.app.ExternalEntryActivity" />
     </shortcut>
     <shortcut
         android:shortcutId="shortcut_chat"
@@ -20,6 +20,6 @@
         <intent
             android:action="top.deepcommunity.app.ACTION_CHAT"
             android:targetPackage="top.deepcommunity.app"
-            android:targetClass="top.deepcommunity.app.MainActivity" />
+            android:targetClass="top.deepcommunity.app.ExternalEntryActivity" />
     </shortcut>
 </shortcuts>

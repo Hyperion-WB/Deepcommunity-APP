@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.os.Bundle
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,14 +22,18 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import top.deepcommunity.app.core.common.AppHaptics
@@ -38,15 +43,24 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCommunityTheme
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
 import top.deepcommunity.app.core.notification.GroupChatAlerts
-import kotlinx.coroutines.flow.first
+import top.deepcommunity.app.ui.navigation.ACTION_CHAT
+import top.deepcommunity.app.ui.navigation.ACTION_CREATE_POST
 import top.deepcommunity.app.ui.navigation.AppNavHost
+import top.deepcommunity.app.ui.navigation.ExternalLaunch
+import top.deepcommunity.app.ui.navigation.ExternalLaunchViewModel
+import top.deepcommunity.app.ui.navigation.LaunchDestination
+import top.deepcommunity.app.ui.navigation.LaunchStep
+import top.deepcommunity.app.ui.navigation.REQUEST_CHAT_TAB
 import top.deepcommunity.app.ui.navigation.Screen
+import top.deepcommunity.app.ui.navigation.SharedText
+import top.deepcommunity.app.ui.navigation.nextLaunchStep
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val updates: UpdateViewModel by viewModels()
+    private val launches: ExternalLaunchViewModel by viewModels()
     private var openInbox by mutableStateOf(false)
     private var openGroupChats by mutableStateOf(false)
 
@@ -54,17 +68,37 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == DeepNotificationHelper.ACTION_INBOX) openInbox = true
-        if (intent.action == DeepNotificationHelper.ACTION_GROUP_CHATS) openGroupChats = true
+        receiveLaunch(intent)
     }
 
     @Inject
     lateinit var tokenManager: TokenManager
 
+    private fun receiveLaunch(source: Intent?) {
+        source ?: return
+        // Capture the session before reading an external payload; logout invalidates it.
+        val generation = tokenManager.chatSessionGeneration.value
+        when (source.action) {
+            DeepNotificationHelper.ACTION_INBOX -> openInbox = true
+            DeepNotificationHelper.ACTION_GROUP_CHATS -> openGroupChats = true
+            ACTION_CREATE_POST -> launches.offer(ExternalLaunch.CreatePost, generation)
+            ACTION_CHAT -> launches.offer(ExternalLaunch.Chats, generation)
+            Intent.ACTION_SEND -> (source.readSharedText() as? SharedText.Ready)?.let {
+                launches.offer(ExternalLaunch.Share(it.text), generation)
+                if (!tokenManager.isLoggedIn.value) {
+                    Toast.makeText(this, "登录后可导入分享的文本", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        openInbox = savedInstanceState == null && intent?.action == DeepNotificationHelper.ACTION_INBOX
-        openGroupChats = savedInstanceState == null && intent?.action == DeepNotificationHelper.ACTION_GROUP_CHATS
+        if (savedInstanceState == null) receiveLaunch(intent)
+        if (intent?.action == Intent.ACTION_SEND) {
+            // The original text doesn't need to remain in this Activity's current Intent.
+            setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+        }
         groupAlerts.start()
         enableEdgeToEdge()
         // Each page paints under the status icons; its own controls consume
@@ -93,64 +127,116 @@ class MainActivity : ComponentActivity() {
                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        val isLoggedIn by tokenManager.isLoggedIn.collectAsState()
-                        val startDestination = if (isLoggedIn) Screen.Main.route else Screen.Login.route
-                        val navController = rememberNavController()
-
-                        LaunchedEffect(openInbox) {
-                            if (!openInbox) return@LaunchedEffect
-                            openInbox = false
-                            if (!isLoggedIn) return@LaunchedEffect
-                            val entry = navController.currentBackStackEntry ?: return@LaunchedEffect
-                            if (entry.destination.route == Screen.Main.route) {
-                                entry.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = true
-                            } else if (entry.destination.route != Screen.Login.route) {
-                                // Do not pop an in-progress draft just to show the inbox.
-                                navController.navigate(Screen.Inbox.route) { launchSingleTop = true }
-                            }
-                        }
-
-                        LaunchedEffect(openGroupChats, isLoggedIn) {
-                            if (!openGroupChats) return@LaunchedEffect
-                            if (isLoggedIn) {
-                                val entry = navController.currentBackStackEntryFlow.first()
-                                if (entry.destination.route == Screen.Main.route) {
-                                    entry.savedStateHandle[DeepNotificationHelper.REQUEST_GROUP_CHATS] = true
-                                } else if (entry.destination.route != Screen.Login.route) {
-                                    // Keep editing/reading state underneath the group list.
-                                    navController.navigate(Screen.GroupChats.route) { launchSingleTop = true }
-                                }
-                            }
-                            openGroupChats = false
-                        }
-
-                        LaunchedEffect(intent) {
-                            val currentIntent = intent ?: return@LaunchedEffect
-                            val targetId = currentIntent.getStringExtra(DeepNotificationHelper.EXTRA_TARGET_ID)
-                            val action = currentIntent.action
-
-                            if (isLoggedIn && action != DeepNotificationHelper.ACTION_INBOX) {
-                                when {
-                                    !targetId.isNullOrBlank() -> {
-                                        navController.navigate(Screen.PostDetail.createRoute(targetId))
-                                    }
-                                    action == "top.deepcommunity.app.ACTION_CREATE_POST" || action == android.content.Intent.ACTION_SEND -> {
-                                        navController.navigate(Screen.CreatePost.route)
-                                    }
-                                    action == "top.deepcommunity.app.ACTION_CHAT" -> {
-                                        navController.navigate(Screen.Main.route)
-                                    }
-                                }
-                            }
-                        }
-
-                        AppNavHost(
-                            navController = navController,
-                            startDestination = startDestination
-                        )
+                        AppContent()
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun AppContent() {
+        val isLoggedIn by tokenManager.isLoggedIn.collectAsState()
+        val generation by tokenManager.chatSessionGeneration.collectAsState()
+        val request by launches.request.collectAsState()
+        LaunchedEffect(generation) { launches.discardStale(tokenManager.chatSessionGeneration.value) }
+
+        val navController = rememberNavController()
+        val startDestination = rememberSaveable {
+            if (tokenManager.isLoggedIn.value) Screen.Main.route else Screen.Login.route
+        }
+        val entry by navController.currentBackStackEntryAsState()
+        val route = entry?.destination?.route
+        var routedGeneration by rememberSaveable { mutableLongStateOf(generation) }
+        val eligible = request?.takeIf { it.generation == generation && routedGeneration == generation && isLoggedIn }
+
+        LaunchedEffect(generation, isLoggedIn, route) {
+            if (route == null) return@LaunchedEffect
+            if (generation != routedGeneration || (!isLoggedIn && route != Screen.Login.route)) {
+                // Remove the old entries and their ViewModels, including imported editor text.
+                val fresh = if (tokenManager.isLoggedIn.value) Screen.Main.route else Screen.Login.route
+                navController.navigate(fresh) {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                    launchSingleTop = true
+                }
+                routedGeneration = generation
+            }
+        }
+
+        LaunchedEffect(openInbox, route, isLoggedIn) {
+            if (!openInbox) return@LaunchedEffect
+            if (!isLoggedIn) {
+                openInbox = false
+                return@LaunchedEffect
+            }
+            val current = entry ?: return@LaunchedEffect
+            openInbox = false
+            if (route == Screen.Main.route) {
+                current.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = true
+            } else if (route != Screen.Login.route) {
+                // Do not pop an in-progress draft just to show the inbox.
+                navController.navigate(Screen.Inbox.route) { launchSingleTop = true }
+            }
+        }
+
+        LaunchedEffect(openGroupChats, route, isLoggedIn) {
+            if (!openGroupChats) return@LaunchedEffect
+            if (!isLoggedIn) {
+                openGroupChats = false
+                return@LaunchedEffect
+            }
+            val current = entry ?: return@LaunchedEffect
+            openGroupChats = false
+            if (route == Screen.Main.route) {
+                current.savedStateHandle[DeepNotificationHelper.REQUEST_GROUP_CHATS] = true
+            } else if (route != Screen.Login.route) {
+                navController.navigate(Screen.GroupChats.route) { launchSingleTop = true }
+            }
+        }
+
+        fun complete(id: Long, accept: (ExternalLaunch) -> Boolean) {
+            launches.complete(id, tokenManager.chatSessionGeneration.value, tokenManager.isLoggedIn.value, accept)
+        }
+
+        LaunchedEffect(eligible?.id, entry) {
+            val pending = eligible ?: return@LaunchedEffect
+            if (launches.request.value?.id != pending.id ||
+                tokenManager.chatSessionGeneration.value != pending.generation ||
+                navController.currentBackStackEntry != entry
+            ) return@LaunchedEffect
+            val destination = when (route) {
+                null -> null
+                Screen.Login.route -> LaunchDestination.SIGN_IN
+                Screen.Main.route -> LaunchDestination.MAIN
+                Screen.CreatePost.route -> LaunchDestination.COMPOSER
+                Screen.CommunityChats.route, Screen.GroupChats.route -> LaunchDestination.CHATS
+                else -> LaunchDestination.OTHER
+            }
+            when (nextLaunchStep(pending.launch, tokenManager.isLoggedIn.value, destination)) {
+                LaunchStep.WAIT, LaunchStep.OFFER_IN_COMPOSER -> Unit
+                LaunchStep.OPEN_COMPOSER -> {
+                    navController.navigate(Screen.CreatePost.route) { launchSingleTop = true }
+                    if (pending.launch === ExternalLaunch.CreatePost) complete(pending.id) { true }
+                }
+                LaunchStep.SHOW_CHAT_TAB -> complete(pending.id) {
+                    entry?.savedStateHandle?.set(REQUEST_CHAT_TAB, true)
+                    true
+                }
+                LaunchStep.OPEN_CHATS -> complete(pending.id) {
+                    navController.navigate(Screen.CommunityChats.route) { launchSingleTop = true }
+                    true
+                }
+                LaunchStep.COMPLETE -> complete(pending.id) { true }
+            }
+        }
+
+        AppNavHost(
+            navController = navController,
+            startDestination = startDestination,
+            composerShare = eligible?.takeIf { route == Screen.CreatePost.route && it.launch is ExternalLaunch.Share },
+            resolveComposerShare = { id, accept ->
+                complete(id) { launch -> launch is ExternalLaunch.Share && accept(launch.text) }
+            }
+        )
     }
 }

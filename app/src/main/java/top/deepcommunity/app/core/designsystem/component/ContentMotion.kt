@@ -29,12 +29,14 @@ import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 /** One clock for all visible rows; no extra animators or relayout per row. */
 @Composable
 internal fun rememberContentWave(active: Boolean, contentReady: Boolean, key: Any? = null): State<Float> {
-    val clock = remember { Animatable(0f) }
+    val end = ContentWaveTiming.duration.toFloat()
+    val clock = remember { Animatable(if (active && contentReady) 0f else end) }
     LaunchedEffect(active, contentReady, key) {
-        if (!active || !contentReady) clock.snapTo(0f)
+        // Settling an outgoing page must not dim or displace it before the pager leaves.
+        if (!active || !contentReady) clock.snapTo(end)
         else {
             clock.snapTo(0f)
-            clock.animateTo(ContentWaveTiming.duration.toFloat(),
+            clock.animateTo(end,
                 tween(ContentWaveTiming.duration, easing = LinearEasing))
         }
     }

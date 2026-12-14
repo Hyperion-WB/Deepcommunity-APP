@@ -51,16 +51,17 @@ class InteractionPolicyTest {
     }
 
     @Test fun aDeliberateClickUsesOnlyOneSuccessfulTouchChannel() {
-        for (sdk in 26..35) for (pulse in Pulse.entries) {
+        for (sdk in 26..36) for (pulse in Pulse.entries) {
             val attempts = mutableListOf<String>()
             dispatchPulse(sdk, pulse, { attempts += "view"; true }, { attempts += "touch"; true })
-            val custom = pulse != Pulse.Hold && pulse != Pulse.Tick
-            assertEquals(listOf(if (custom && sdk >= 33) "touch" else "view"), attempts)
+            val custom = pulse != Pulse.Hold && pulse != Pulse.Tick && pulse != Pulse.Reject
+            val preferTouch = sdk >= 33 && pulse == Pulse.Click
+            assertEquals(listOf(if (preferTouch) "touch" else "view"), attempts)
             attempts.clear()
             dispatchPulse(sdk, pulse, { attempts += "view"; false }, { attempts += "touch"; false })
             val expected = when {
                 sdk < 29 || !custom -> listOf("view")
-                sdk >= 33 -> listOf("touch", "view")
+                preferTouch -> listOf("touch", "view")
                 else -> listOf("view", "touch")
             }
             assertEquals(expected, attempts)

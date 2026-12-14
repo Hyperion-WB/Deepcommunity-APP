@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +39,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +57,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,6 +188,32 @@ private fun visibleNovelAnchor(list: LazyListState, signatures: List<String>): N
     return NovelAnchor(index, NovelReaderPolicy.fraction(list.firstVisibleItemScrollOffset, row.size), hash)
 }
 
+@Composable
+private fun NovelScreenAwakeLease(optedIn: Boolean, chapterReady: Boolean) {
+    if (!optedIn || !chapterReady) return
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // A dedicated, noninteractive View contributes its screen-on flag only
+    // while attached. Never change the Activity window flag (other screens may own it).
+    val lease = remember(context) {
+        View(context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+    }
+    DisposableEffect(lifecycle, lease) {
+        val observer = LifecycleEventObserver { _, _ ->
+            lease.keepScreenOn = NovelReaderPolicy.keepScreenOn(optedIn, chapterReady,
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        }
+        lifecycle.addObserver(observer)
+        lease.keepScreenOn = NovelReaderPolicy.keepScreenOn(optedIn, chapterReady,
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        onDispose {
+            lifecycle.removeObserver(observer)
+            lease.keepScreenOn = false
+        }
+    }
+    AndroidView(factory = { lease }, modifier = Modifier.size(1.dp))
+}
+
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 private fun NovelReaderChapter(
@@ -263,75 +298,78 @@ private fun NovelReaderChapter(
     }
 
     val headingWave = rememberContentWave(active = true, contentReady = blocks != null, key = chapterId)
-    Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        AnimatedVisibility(visible = !focused,
-            enter = expandVertically(tween(205, easing = DeepMotion.glide)) + fadeIn(tween(160)),
-            exit = shrinkVertically(tween(185, easing = DeepMotion.glide)) + fadeOut(tween(120))
+    Box(Modifier.fillMaxSize()) {
+        NovelScreenAwakeLease(optedIn = preferences.keepAwake, chapterReady = !blocks.isNullOrEmpty())
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column {
+            AnimatedVisibility(visible = !focused,
+                enter = expandVertically(tween(205, easing = DeepMotion.glide)) + fadeIn(tween(160)),
+                exit = shrinkVertically(tween(185, easing = DeepMotion.glide)) + fadeOut(tween(120))
+            ) {
+                Column {
+                    Row(
+                        Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { checkpoint(); onCatalog() }) { Text(if (page.book.kind == "long") "目录" else "书架") }
+                        Text(
+                            page.book.title, Modifier.weight(1f).padding(horizontal = 4.dp),
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(onClick = { showSettings = true }) { Text("排版") }
+                        TextButton(onClick = { focused = true }) { Text("专注") }
+                    }
+                    HorizontalDivider(color = colors.outlineVariant)
+                }
+            }
+
+            if (blocks == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            } else {
+                val reading = remember(preferences.size, preferences.spacing) {
+                    ArticleReadingTypography(preferences.size, preferences.lineMultiplier)
+                }
+                LazyColumn(
+                    state = list, modifier = Modifier.widthIn(max = 690.dp).fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
+                ) {
+                    item(key = "chapter-heading") {
+                        Column(Modifier.fillMaxWidth().then(if (resume == null) Modifier.contentWave(headingWave, 0) else Modifier)
+                            .padding(bottom = 12.dp)) {
+                            if (page.book.kind == "long") {
+                                Text("第 " + page.chapter.number + " 章", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                        }
+                    }
+                    itemsIndexed(blocks, key = { index, _ -> "prose:$index" }, contentType = { _, block -> block.content::class }) { _, block ->
+                        ArticleBlockView(block, reading = reading) { preview = it }
+                    }
+                    if (blocks.isEmpty()) item(key = "empty-content") {
+                        Text("暂无正文。", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 14.dp))
+                    }
+                }
+            }
+            if (focused) {
+                TextButton(onClick = { focused = false }) { Text("显示阅读工具") }
+            } else {
+                HorizontalDivider(color = colors.outlineVariant)
                 Row(
                     Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(onClick = { checkpoint(); onCatalog() }) { Text(if (page.book.kind == "long") "目录" else "书架") }
-                    Text(
-                        page.book.title, Modifier.weight(1f).padding(horizontal = 4.dp),
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    TextButton(onClick = { showSettings = true }) { Text("排版") }
-                    TextButton(onClick = { focused = true }) { Text("专注") }
+                    TextButton(enabled = page.previous != null, onClick = {
+                        page.previous?.let { checkpoint(); onChapter(it.id) }
+                    }) { Text("上一章") }
+                    TextButton(onClick = { checkpoint(); onPost() }) { Text("查看原帖") }
+                    TextButton(enabled = page.next != null, onClick = {
+                        page.next?.let { checkpoint(); onChapter(it.id) }
+                    }) { Text("下一章") }
                 }
-                HorizontalDivider(color = colors.outlineVariant)
-            }
-        }
-
-        if (blocks == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        } else {
-            val reading = remember(preferences.size, preferences.spacing) {
-                ArticleReadingTypography(preferences.size, preferences.lineMultiplier)
-            }
-            LazyColumn(
-                state = list, modifier = Modifier.widthIn(max = 690.dp).fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
-            ) {
-                item(key = "chapter-heading") {
-                    Column(Modifier.fillMaxWidth().then(if (resume == null) Modifier.contentWave(headingWave, 0) else Modifier)
-                        .padding(bottom = 12.dp)) {
-                        if (page.book.kind == "long") {
-                            Text("第 " + page.chapter.number + " 章", style = MaterialTheme.typography.labelMedium, color = colors.primary)
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                    }
-                }
-                itemsIndexed(blocks, key = { index, _ -> "prose:$index" }, contentType = { _, block -> block.content::class }) { _, block ->
-                    ArticleBlockView(block, reading = reading) { preview = it }
-                }
-                if (blocks.isEmpty()) item(key = "empty-content") {
-                    Text("暂无正文。", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 14.dp))
-                }
-            }
-        }
-        if (focused) {
-            TextButton(onClick = { focused = false }) { Text("显示阅读工具") }
-        } else {
-            HorizontalDivider(color = colors.outlineVariant)
-            Row(
-                Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton(enabled = page.previous != null, onClick = {
-                    page.previous?.let { checkpoint(); onChapter(it.id) }
-                }) { Text("上一章") }
-                TextButton(onClick = { checkpoint(); onPost() }) { Text("查看原帖") }
-                TextButton(enabled = page.next != null, onClick = {
-                    page.next?.let { checkpoint(); onChapter(it.id) }
-                }) { Text("下一章") }
             }
         }
     }
@@ -374,7 +412,21 @@ private fun NovelReaderSettings(preferences: NovelReaderPreferences, onChange: (
                         label = { Text(paper.label) })
                 }
             }
-            TextButton(onClick = { onChange(NovelReaderPreferences()) }) { Text("恢复默认排版") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("阅读时保持亮屏", Modifier.weight(1f))
+                Switch(
+                    checked = preferences.keepAwake, onCheckedChange = { onChange(preferences.copy(keepAwake = it)) },
+                    modifier = Modifier.semantics { contentDescription = "阅读时保持亮屏" },
+                )
+            }
+            AnimatedVisibility(visible = preferences.keepAwake,
+                enter = expandVertically(tween(180, easing = DeepMotion.glide)) + fadeIn(tween(150)),
+                exit = shrinkVertically(tween(160, easing = DeepMotion.glide)) + fadeOut(tween(120)),
+            ) {
+                Text("仅在章节正文打开且应用处于前台时保持亮屏。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { onChange(NovelReaderPreferences(keepAwake = preferences.keepAwake)) }) { Text("恢复默认排版") }
             Spacer(Modifier.height(8.dp))
         }
     }

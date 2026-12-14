@@ -1,12 +1,16 @@
 package top.deepcommunity.app.ui.chat
 
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.common.messageIndex
 import top.deepcommunity.app.core.notification.initialMessageIndex
 import kotlinx.coroutines.flow.first
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import android.content.Intent
 import android.net.Uri
 import java.util.regex.Pattern
@@ -145,8 +149,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -684,8 +686,17 @@ fun ChatScreen(
                         onRecallClick = { viewModel.recallMessage(msg) },
                         onCopyClick = { copyText ->
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("chat_msg", copyText))
-                            scope.launch { snackbarHostState.showSnackbar("已复制到剪贴板") }
+                            val clip = ClipData.newPlainText("聊天消息", copyText)
+                            if (Build.VERSION.SDK_INT >= 33) {
+                                // The system confirms the copy without showing the conversation text.
+                                clip.description.extras = PersistableBundle().apply {
+                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                }
+                            }
+                            clipboard.setPrimaryClip(clip)
+                            if (Build.VERSION.SDK_INT < 33) {
+                                scope.launch { snackbarHostState.showSnackbar("已复制到剪贴板") }
+                            }
                         },
                         onImageClick = { previewChatImageUrl = it },
                         onCollectSticker = viewModel::collectSticker,
@@ -1242,6 +1253,7 @@ private fun ChatMessageBubble(
     }
 
     var showMenu by remember { mutableStateOf(false) }
+    var confirmRecall by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
 
@@ -1336,6 +1348,7 @@ private fun ChatMessageBubble(
                 Column(
                     modifier = Modifier
                         .widthIn(max = 280.dp)
+                        .surfacePress(bubbleInteractionSource)
                         .clip(
                             if (parsed.envelope != null) DeepCorners.Card else RoundedCornerShape(
                                 topStart = 16.dp,
@@ -1351,11 +1364,10 @@ private fun ChatMessageBubble(
                         .combinedClickable(
                             interactionSource = bubbleInteractionSource,
                             indication = null,
-                            onClick = {},
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showMenu = true
-                            }
+                            onClickLabel = "消息操作",
+                            onClick = { showMenu = true },
+                            onLongClickLabel = "消息操作",
+                            onLongClick = { showMenu = true }
                         )
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
@@ -1716,108 +1728,60 @@ private fun ChatMessageBubble(
                     }
                 }
 
-                // 高质感长按浮动操作条
-                if (showMenu) {
-                    Popup(
-                        alignment = if (isMe) Alignment.TopEnd else Alignment.TopStart,
-                        onDismissRequest = { showMenu = false },
-                        properties = PopupProperties(focusable = true)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            // 回复
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        showMenu = false
-                                        onReplyClick()
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Reply,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("回复", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            }
-
-                            if (parsed.pureText.isNotBlank()) {
-                                // 复制文字
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            showMenu = false
-                                            onCopyClick(parsed.envelope?.preview ?: message.content)
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("复制", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                }
-                            }
-
-                            // 收藏表情（如果含有图片）
-                            if (parsed.imageUrls.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            showMenu = false
-                                            onCollectSticker(parsed.imageUrls.first())
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("⭐️", fontSize = 12.sp)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("存为表情", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                }
-                            }
-
-                            if (isMe) {
-                                // 撤回
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            showMenu = false
-                                            onRecallClick()
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Undo,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("撤回", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
+                // The platform popup tracks available space (including the IME);
+                // its own transition scales from the bubble rather than reflowing messages.
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    modifier = Modifier.widthIn(min = 155.dp, max = 224.dp)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("回复") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
+                        onClick = { showMenu = false; onReplyClick() }
+                    )
+                    if (isGroup && !isMe) {
+                        DropdownMenuItem(
+                            text = { Text("@这位成员") },
+                            leadingIcon = { Text("@", fontWeight = FontWeight.Bold) },
+                            onClick = { showMenu = false; onAvatarLongClick() }
+                        )
                     }
+                    if (parsed.pureText.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("复制文字") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onCopyClick(parsed.envelope?.preview ?: parsed.pureText)
+                            }
+                        )
+                    }
+                    if (parsed.imageUrls.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("存为表情") },
+                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                            onClick = { showMenu = false; onCollectSticker(parsed.imageUrls.first()) }
+                        )
+                    }
+                    if (isMe) {
+                        val danger = MaterialTheme.colorScheme.error
+                        DropdownMenuItem(
+                            text = { Text("撤回", color = danger) },
+                            leadingIcon = { Icon(Icons.Default.Undo, contentDescription = null, tint = danger) },
+                            onClick = { showMenu = false; confirmRecall = true }
+                        )
+                    }
+                }
+                if (confirmRecall) {
+                    DeepConfirmDialog(
+                        title = "撤回这条消息？",
+                        message = "撤回后，会话成员将看到撤回提示。",
+                        confirmText = "撤回",
+                        isDanger = true,
+                        onConfirm = { confirmRecall = false; onRecallClick() },
+                        onDismissRequest = { confirmRecall = false }
+                    )
                 }
             }
         }

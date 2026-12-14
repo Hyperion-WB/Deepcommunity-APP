@@ -27,7 +27,6 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed interface CreatePostEvent {
-    data object PostSuccess : CreatePostEvent
     data class ShowToast(val message: String) : CreatePostEvent
 }
 
@@ -65,7 +64,7 @@ class CreatePostViewModel @Inject constructor(
         }
     }
 
-    fun setCategory(id: Int) { _uiState.update { it.copy(categoryId = id) } }
+    fun setCategory(id: Int) { _uiState.update { it.copy(categoryId = id, categoryChanged = true) } }
     fun setTags(text: String) { _uiState.update { it.copy(tagsText = text) } }
     fun setDeclaration(value: String) { _uiState.update { it.copy(declaration = value) } }
     fun setMaxChoices(value: Int) { _uiState.update { it.copy(pollMaxChoices = value) } }
@@ -77,6 +76,15 @@ class CreatePostViewModel @Inject constructor(
 
     fun onContentChange(text: String) {
         _uiState.update { it.copy(content = text) }
+    }
+
+    /** A local editor operation. The only publishing/saving paths remain explicit buttons. */
+    internal fun importSharedText(text: String, appendConfirmed: Boolean): Boolean {
+        _uiState.update { state ->
+            state.importSharedText(text, appendConfirmed) ?: return false
+        }
+        toast(if (appendConfirmed) "分享内容已追加到正文" else "分享内容已填入正文")
+        return true
     }
 
     // 随帖投票逻辑
@@ -144,6 +152,7 @@ class CreatePostViewModel @Inject constructor(
         val state = _uiState.value
         if (state.busy) return
         state.validationError(publish = false)?.let { return toast(it) }
+        _uiState.update { it.copy(isSavingDraft = true) }
         viewModelScope.launch {
             postRepository.saveDraft(state.draftRequest()).collect { result ->
                 when (result) {
@@ -224,11 +233,12 @@ class CreatePostViewModel @Inject constructor(
         val state = _uiState.value
         if (state.busy) return
         state.validationError(publish = true)?.let { return toast(it) }
+        _uiState.update { it.copy(isSubmitting = true) }
         viewModelScope.launch {
             postRepository.createPost(state.publishRequest(), state.currentDraftId).collect { result ->
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isSubmitting = true) }
-                    is Resource.Success -> _eventFlow.emit(CreatePostEvent.PostSuccess)
+                    is Resource.Success -> _uiState.update { it.copy(isSubmitting = false, postSubmitted = true) }
                     is Resource.Error -> {
                         _uiState.update { it.copy(isSubmitting = false) }
                         toast(result.message)

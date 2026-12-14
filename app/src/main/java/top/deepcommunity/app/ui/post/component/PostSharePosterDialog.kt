@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.post.component
 
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,9 +41,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +70,9 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.communityPostLink
+import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.data.model.PostItemDto
 
@@ -77,6 +85,8 @@ fun PostSharePosterDialog(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedback = LocalHapticFeedback.current
+    val publicLink = remember(post.id, post.status) { communityPostLink(post.id, post.status) }
     var isGenerating by remember { mutableStateOf(false) }
 
     Dialog(
@@ -93,6 +103,7 @@ fun PostSharePosterDialog(
         ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = 540.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -112,6 +123,30 @@ fun PostSharePosterDialog(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
+
+                if (publicLink != null) {
+                    TextButton(
+                        onClick = {
+                            feedback.givePulse(Pulse.Click)
+                            val share = Intent(Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .putExtra(Intent.EXTRA_TITLE, post.title)
+                                .putExtra(Intent.EXTRA_TEXT, publicLink)
+                            try {
+                                context.startActivity(Intent.createChooser(share, null))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "当前设备无法打开系统分享", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(.92f)
+                    ) {
+                        Icon(Icons.Outlined.Link, contentDescription = null, tint = Color.White,
+                            modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("分享帖子链接", color = Color.White)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
 
                 // 极客海报预览卡片 (Apple 液态玻璃黑白极简风格)
                 Box(
@@ -380,7 +415,7 @@ fun PostSharePosterDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "系统分享",
+                                text = "分享海报",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White

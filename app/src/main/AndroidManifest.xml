@@ -31,6 +31,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.DeepCommunity"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -38,6 +39,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 原生桌面 App Shortcuts 快捷方式 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Launcher shortcuts can set CLEAR_TASK; isolate that flag from the app task. -->
+        <activity
+            android:name=".ExternalEntryActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <!-- 接收系统文本与链接分享直接填入发帖 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -45,10 +60,6 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- 原生桌面 App Shortcuts 快捷方式 -->
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- 原生高颜值桌面微件 AppWidget -->

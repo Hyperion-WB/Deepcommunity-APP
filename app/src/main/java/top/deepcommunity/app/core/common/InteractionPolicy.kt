@@ -1,6 +1,6 @@
 package top.deepcommunity.app.core.common
 
-internal enum class Pulse { Click, Hold, Selection, Tick, ToggleOn, ToggleOff }
+internal enum class Pulse { Click, Hold, Selection, Tick, ToggleOn, ToggleOff, Reject }
 
 /** Shared across controls on the same view. Fast drags should feel like detents,
  * not a continuous buzz; don't stack a click on a just-crossed boundary. */
@@ -43,8 +43,8 @@ internal inline fun dispatchPulse(
     sdk: Int, pulse: Pulse, platform: () -> Boolean, preset: () -> Boolean
 ) {
     when {
-        sdk < 29 || pulse == Pulse.Tick || pulse == Pulse.Hold -> platform()
-        sdk >= 33 -> if (!preset()) platform()
+        sdk < 29 || pulse == Pulse.Tick || pulse == Pulse.Hold || pulse == Pulse.Reject -> platform()
+        sdk >= 33 && pulse == Pulse.Click -> if (!preset()) platform()
         else -> if (!platform()) preset()
     }
 }

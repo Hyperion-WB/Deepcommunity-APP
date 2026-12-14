@@ -8,6 +8,7 @@ internal data class NovelReaderPreferences(
     val size: Int = 20,
     val spacing: Int = 1,
     val paper: NovelPaper = NovelPaper.System,
+    val keepAwake: Boolean = false,
 ) {
     val lineMultiplier: Float get() = LINE_MULTIPLIERS[spacing.coerceIn(LINE_MULTIPLIERS.indices)]
     fun normalized() = copy(size = size.coerceIn(MIN_SIZE, MAX_SIZE), spacing = spacing.coerceIn(LINE_MULTIPLIERS.indices))
@@ -28,6 +29,9 @@ internal object NovelReaderPolicy {
     private val simpleId = Regex("[A-Za-z0-9_-]{1,80}")
     private val shortSignature = Regex("[0-9a-f]{8}")
     const val MAX_FRACTION = 999
+
+    fun keepScreenOn(optedIn: Boolean, chapterReady: Boolean, resumed: Boolean): Boolean =
+        optedIn && chapterReady && resumed
 
     fun slotKey(owner: String?, book: String): String? {
         if (owner == null || !simpleId.matches(owner) || !simpleId.matches(book)) return null

@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
 import top.deepcommunity.app.ui.notification.NotificationScreen
@@ -22,6 +23,7 @@ import top.deepcommunity.app.ui.notification.InboxCategory
 import top.deepcommunity.app.ui.notification.openTarget
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
@@ -48,13 +50,15 @@ import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun AppNavHost(
+internal fun AppNavHost(
     navController: NavHostController,
-    startDestination: String
+    startDestination: String,
+    composerShare: LaunchRequest?,
+    resolveComposerShare: (Long, (String) -> Boolean) -> Unit,
 ) {
     InteractionFrames(navController) {
         SharedTransitionLayout(Modifier.fillMaxSize()) {
-            CommunityGraph(navController, startDestination, this)
+            CommunityGraph(navController, startDestination, this, composerShare, resolveComposerShare)
         }
     }
 }
@@ -65,7 +69,12 @@ private fun CommunityGraph(
     navController: NavHostController,
     startDestination: String,
     sharedScope: SharedTransitionScope,
+    composerShare: LaunchRequest?,
+    resolveComposerShare: (Long, (String) -> Boolean) -> Unit,
 ) {
+    // Keep the graph builder stable; a new incoming share is data, not a new graph.
+    val currentShare = rememberUpdatedState(composerShare)
+    val currentShareResolver = rememberUpdatedState(resolveComposerShare)
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -89,8 +98,11 @@ private fun CommunityGraph(
         composable(Screen.Main.route) { entry ->
             val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
+            val chats by entry.savedStateHandle.getStateFlow(REQUEST_CHAT_TAB, false).collectAsState()
             CompositionLocalProvider(LocalPostCardMotion provides PostCardMotionScope(sharedScope, this)) {
                 MainScreen(
+                    openChats = chats,
+                    chatsHandled = { entry.savedStateHandle[REQUEST_CHAT_TAB] = false },
                     openGroupChats = groupChats,
                     groupChatsHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_GROUP_CHATS] = false },
                     openInbox = inbox,
@@ -144,17 +156,19 @@ private fun CommunityGraph(
             )
         }
 
-        composable(Screen.GroupChats.route) { entry ->
-            val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
-            val conversations: ConversationListViewModel = hiltViewModel(owner)
-            ConversationListScreen(
-                viewModel = conversations,
-                startInGroups = true,
-                onBack = { navController.popBackStack() },
-                onConversationClick = {
-                    navController.navigate(Screen.ChatDetail.createRoute(it)) { launchSingleTop = true }
-                }
-            )
+        for (screen in listOf(Screen.CommunityChats, Screen.GroupChats)) {
+            composable(screen.route) { entry ->
+                val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
+                val conversations: ConversationListViewModel = hiltViewModel(owner)
+                ConversationListScreen(
+                    viewModel = conversations,
+                    startInGroups = screen == Screen.GroupChats,
+                    onBack = { navController.popBackStack() },
+                    onConversationClick = {
+                        navController.navigate(Screen.ChatDetail.createRoute(it)) { launchSingleTop = true }
+                    }
+                )
+            }
         }
 
         // 帖子详情页面
@@ -175,10 +189,17 @@ private fun CommunityGraph(
         }
 
         // 发帖页面：采用底部上滑模态弹出与向下收起动效
-        composable(Screen.CreatePost.route) {
+        composable(Screen.CreatePost.route) { entry ->
+            val top by navController.currentBackStackEntryAsState()
+            val active = top == entry
             CreatePostScreen(
-                onBackClick = { navController.popBackStack() },
-                onPostSuccess = { navController.popBackStack() }
+                onBackClick = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                onPostSuccess = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                active = active,
+                share = currentShare.value.takeIf { active },
+                resolveShare = { id, accept ->
+                    if (navController.currentBackStackEntry == entry) currentShareResolver.value(id, accept)
+                },
             )
         }
 

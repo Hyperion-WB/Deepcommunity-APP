@@ -69,7 +69,7 @@ class NovelReaderViewModel @Inject constructor(
         val size = prefs.getInt("$key:size", 20)
         val spacing = prefs.getInt("$key:spacing", 1)
         val paper = NovelPaper.entries.find { it.name == prefs.getString("$key:paper", null) } ?: NovelPaper.System
-        return NovelReaderPreferences(size, spacing, paper).normalized()
+        return NovelReaderPreferences(size, spacing, paper, prefs.getBoolean("$key:keep_awake", false)).normalized()
     }
 
     internal fun setPreferences(account: NovelSession, settings: NovelReaderPreferences) {
@@ -77,7 +77,7 @@ class NovelReaderViewModel @Inject constructor(
         if (account != session()) return
         val value = settings.normalized()
         prefs.edit().putInt("$key:size", value.size).putInt("$key:spacing", value.spacing)
-            .putString("$key:paper", value.paper.name).apply()
+            .putString("$key:paper", value.paper.name).putBoolean("$key:keep_awake", value.keepAwake).apply()
     }
 
     private fun preferencesKey(account: NovelSession): String? =

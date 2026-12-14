@@ -64,6 +64,8 @@ fun MainScreen(
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     openInbox: Boolean = false,
     inboxHandled: () -> Unit = {},
+    openChats: Boolean = false,
+    chatsHandled: () -> Unit = {},
     openGroupChats: Boolean = false,
     groupChatsHandled: () -> Unit = {},
     onLogoutSuccess: () -> Unit
@@ -86,13 +88,14 @@ fun MainScreen(
     val frames = LocalFrameVotes.current
     val lastChat = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val lastInbox = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(openGroupChats) {
-        if (openGroupChats) {
+    LaunchedEffect(openChats, openGroupChats) {
+        if (openChats || openGroupChats) {
             if (currentTab != MainTab.CHAT) {
                 entryDirection = if (MainTab.CHAT.ordinal > currentTab.ordinal) 1f else -1f
                 currentTab = MainTab.CHAT
             }
             settingsOpen = false
+            if (openChats) chatsHandled()
         }
     }
     LaunchedEffect(openInbox) {

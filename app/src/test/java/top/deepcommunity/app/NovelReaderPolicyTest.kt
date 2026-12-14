@@ -1,6 +1,7 @@
 package top.deepcommunity.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -13,6 +14,14 @@ import top.deepcommunity.app.ui.toolbox.NovelReaderPreferences
 
 class NovelReaderPolicyTest {
     private val policy = NovelReaderPolicy
+
+    @Test fun screenAwakeRequiresOptInReadyChapterAndActiveReader() {
+        assertFalse(NovelReaderPreferences().keepAwake)
+        assertTrue(NovelReaderPreferences(keepAwake = true).normalized().keepAwake)
+        for (optedIn in listOf(false, true)) for (ready in listOf(false, true)) for (resumed in listOf(false, true)) {
+            assertEquals(optedIn && ready && resumed, NovelReaderPolicy.keepScreenOn(optedIn, ready, resumed))
+        }
+    }
 
     @Test fun clampsSettingsAndLendsTheSameOptionsToFixedAndNewChapters() {
         assertEquals(NovelReaderPreferences(16, 0, NovelPaper.Night),
