@@ -1,0 +1,90 @@
+name: Retire confirmed Android releases once
+
+on:
+  push:
+    branches: ["maintenance/retire-android-2.0.0-to-2.0.5-after-2.0.6"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retire-android-2.0.0-to-2.0.5
+  cancel-in-progress: false
+
+jobs:
+  retire:
+    if: github.repository == 'Hyperion-WB/Deepcommunity-APP' && github.ref_name == 'maintenance/retire-android-2.0.0-to-2.0.5-after-2.0.6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the replacement and remove exactly the approved Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPLACEMENT_SHA: 8b6cb0587990c8965bd2203fff5041767a7651a1
+        run: |
+          set -eu
+          node --input-type=module <<'JS'
+          const { GITHUB_REPOSITORY, GH_TOKEN, REPLACEMENT_SHA } = process.env
+          if (GITHUB_REPOSITORY !== 'Hyperion-WB/Deepcommunity-APP' || !GH_TOKEN ||
+              !/^[a-f0-9]{40}$/.test(REPLACEMENT_SHA)) throw Error('Unexpected repository or replacement')
+          const permitted = [
+            ['v2.0.5', 480935210], ['v2.0.4', 480911977],
+            ['v2.0.3', 480663612], ['v2.0.2', 480641486],
+            ['v2.0.1', 480618599], ['v2.0.0', 480578557]
+          ]
+          const root = 'https://api.github.com/repos/' + GITHUB_REPOSITORY
+          const headers = { 'Authorization': 'Bearer ' + GH_TOKEN, 'Accept': 'application/vnd.github+json',
+                            'User-Agent': 'DeepCommunity-Android-release-maintenance' }
+          const call = (path, method = 'GET') => fetch(root + path, {
+            method, headers, redirect: 'error', signal: AbortSignal.timeout(18000)
+          })
+          async function json(path) {
+            const r = await call(path)
+            if (r.status !== 200) throw Error(path + ' unexpectedly returned HTTP ' + r.status)
+            return r.json()
+          }
+          async function checkedLatest() {
+            const v = await json('/releases/latest')
+            if (v.tag_name !== 'v2.0.6' || v.draft || v.prerelease ||
+                v.target_commitish !== REPLACEMENT_SHA ||
+                !['DeepCommunity.apk', 'DeepCommunity.apk.sha256'].every(n =>
+                  v.assets.some(a => a.name === n && a.state === 'uploaded' && a.size > 0)))
+              throw Error('The verified replacement release is not the latest')
+            const ref = await json('/git/ref/tags/v2.0.6')
+            if (ref.object.sha !== REPLACEMENT_SHA) throw Error('Replacement tag has moved')
+            return v.id
+          }
+          const currentId = await checkedLatest()
+          const oldTagRefs = new Map(), removable = []
+          for (const [tag, id] of permitted) {
+            if (id === currentId) throw Error('Refusing to delete latest')
+            oldTagRefs.set(tag, (await json('/git/ref/tags/' + tag)).object.sha)
+            const direct = await call('/releases/' + id)
+            if (direct.status === 404) {
+              if ((await call('/releases/tags/' + tag)).status !== 404)
+                throw Error('Unexpected replacement for retired release ' + tag)
+              continue
+            }
+            if (direct.status !== 200) throw Error('Could not verify ' + tag + ': ' + direct.status)
+            const old = await direct.json()
+            if (old.id !== id || old.tag_name !== tag || old.draft || old.prerelease || old.immutable)
+              throw Error('Release does not exactly match the approved list: ' + tag)
+            removable.push([tag, id])
+          }
+          if (await checkedLatest() !== currentId) throw Error('Latest changed')
+          for (const [tag, id] of removable) {
+            const result = await call('/releases/' + id, 'DELETE')
+            if (result.status !== 204) throw Error('Delete failed for ' + tag + ': ' + result.status)
+            console.log('Deleted confirmed Release and assets: ' + tag)
+          }
+          for (const [tag] of permitted) {
+            if ((await call('/releases/tags/' + tag)).status !== 404)
+              throw Error('Release still visible: ' + tag)
+            if ((await json('/git/ref/tags/' + tag)).object.sha !== oldTagRefs.get(tag))
+              throw Error('Tag changed externally: ' + tag)
+          }
+          if (await checkedLatest() !== currentId) throw Error('Latest changed')
+          console.log('Verified six Releases absent; tags and v2.0.6 preserved.')
+          JS
