@@ -37,6 +37,8 @@ import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.DeepCommunityTheme
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
+import top.deepcommunity.app.core.notification.GroupChatAlerts
+import kotlinx.coroutines.flow.first
 import top.deepcommunity.app.ui.navigation.AppNavHost
 import top.deepcommunity.app.ui.navigation.Screen
 import javax.inject.Inject
@@ -46,10 +48,14 @@ class MainActivity : ComponentActivity() {
 
     private val updates: UpdateViewModel by viewModels()
     private var openInbox by mutableStateOf(false)
+    private var openGroupChats by mutableStateOf(false)
+
+    @Inject lateinit var groupAlerts: GroupChatAlerts
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == DeepNotificationHelper.ACTION_INBOX) openInbox = true
+        if (intent.action == DeepNotificationHelper.ACTION_GROUP_CHATS) openGroupChats = true
     }
 
     @Inject
@@ -58,6 +64,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openInbox = savedInstanceState == null && intent?.action == DeepNotificationHelper.ACTION_INBOX
+        openGroupChats = savedInstanceState == null && intent?.action == DeepNotificationHelper.ACTION_GROUP_CHATS
+        groupAlerts.start()
         enableEdgeToEdge()
         // Each page paints under the status icons; its own controls consume
         // the top inset. Keep icons visible and let the theme choose contrast.
@@ -100,6 +108,20 @@ class MainActivity : ComponentActivity() {
                                 // Do not pop an in-progress draft just to show the inbox.
                                 navController.navigate(Screen.Inbox.route) { launchSingleTop = true }
                             }
+                        }
+
+                        LaunchedEffect(openGroupChats, isLoggedIn) {
+                            if (!openGroupChats) return@LaunchedEffect
+                            if (isLoggedIn) {
+                                val entry = navController.currentBackStackEntryFlow.first()
+                                if (entry.destination.route == Screen.Main.route) {
+                                    entry.savedStateHandle[DeepNotificationHelper.REQUEST_GROUP_CHATS] = true
+                                } else if (entry.destination.route != Screen.Login.route) {
+                                    // Keep editing/reading state underneath the group list.
+                                    navController.navigate(Screen.GroupChats.route) { launchSingleTop = true }
+                                }
+                            }
+                            openGroupChats = false
                         }
 
                         LaunchedEffect(intent) {

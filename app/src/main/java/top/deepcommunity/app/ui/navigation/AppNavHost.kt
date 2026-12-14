@@ -19,6 +19,8 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import top.deepcommunity.app.ui.auth.LoginScreen
 import top.deepcommunity.app.ui.chat.ChatScreen
+import top.deepcommunity.app.ui.chat.ConversationListScreen
+import top.deepcommunity.app.ui.chat.ConversationListViewModel
 import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
@@ -70,7 +72,10 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
         // 主容器页面（内嵌悬浮浮岛导航栏 + 首页/发现/通知/我的）
         composable(Screen.Main.route) { entry ->
             val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
+            val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
             MainScreen(
+                openGroupChats = groupChats,
+                groupChatsHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_GROUP_CHATS] = false },
                 openInbox = inbox,
                 inboxHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = false },
                 onNavigateToPostDetail = { postId ->
@@ -80,7 +85,7 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
                     navController.navigate(Screen.CreatePost.route)
                 },
                 onNavigateToChatDetail = { convId ->
-                    navController.navigate(Screen.ChatDetail.createRoute(convId))
+                    navController.navigate(Screen.ChatDetail.createRoute(convId)) { launchSingleTop = true }
                 },
                 onNavigateToDiscover = {
                     navController.navigate(Screen.Discover.route)
@@ -115,6 +120,19 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
                         onChat = { navController.navigate(Screen.ChatDetail.createRoute(it)) },
                         onPost = { navController.navigate(Screen.PostDetail.createRoute(it)) }
                     )
+                }
+            )
+        }
+
+        composable(Screen.GroupChats.route) { entry ->
+            val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
+            val conversations: ConversationListViewModel = hiltViewModel(owner)
+            ConversationListScreen(
+                viewModel = conversations,
+                startInGroups = true,
+                onBack = { navController.popBackStack() },
+                onConversationClick = {
+                    navController.navigate(Screen.ChatDetail.createRoute(it)) { launchSingleTop = true }
                 }
             )
         }
@@ -200,11 +218,21 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
         composable(
             route = Screen.ChatDetail.route,
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
-        ) {
+        ) { entry ->
             ChatScreen(
-                lifecycle = it.lifecycle,
-                onBackClick = { navController.popBackStack() },
-                onSearch = { id, group -> navController.navigate(Screen.ChatHistory.createRoute(id, group)) }
+                lifecycle = entry.lifecycle,
+                // The outgoing toolbar is still drawn during pop. A second
+                // tap (or a late "leave group" callback) must not pop Main.
+                onBackClick = {
+                    if (navController.currentBackStackEntry == entry) navController.popBackStack()
+                },
+                onSearch = { id, group ->
+                    if (navController.currentBackStackEntry == entry) {
+                        navController.navigate(Screen.ChatHistory.createRoute(id, group)) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
             )
         }
 

@@ -25,7 +25,10 @@ object DeepNotificationHelper {
     const val EXTRA_TARGET_ID = "extra_target_id"
     const val ACTION_INBOX = "top.deepcommunity.app.ACTION_OPEN_INBOX"
     const val REQUEST_INBOX = "open_inbox_once"
+    const val ACTION_GROUP_CHATS = "top.deepcommunity.app.ACTION_GROUP_CHATS"
+    const val REQUEST_GROUP_CHATS = "open_group_chats_once"
     private const val SUMMARY_ID = 0x444349
+    private const val GROUP_CHATS_ID = 0x444347
 
     /**
      * 在 App 启动时注册原生通知渠道
@@ -45,6 +48,55 @@ object DeepNotificationHelper {
 
     fun clearInbox(context: Context) {
         NotificationManagerCompat.from(context).cancel(SUMMARY_ID)
+    }
+
+    fun clearGroupChats(context: Context) {
+        NotificationManagerCompat.from(context).cancel(GROUP_CHATS_ID)
+    }
+
+    internal fun canNotify(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED) return false
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        val importance = context.getSystemService(NotificationManager::class.java)
+            ?.getNotificationChannel(CHANNEL_ID)?.importance ?: return false
+        return importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    internal fun syncGroupChats(context: Context, count: Int, action: InboxAction) {
+        if (action == InboxAction.NONE) return
+        if (count <= 0 || action == InboxAction.CANCEL) {
+            clearGroupChats(context)
+            return
+        }
+        if (!canNotify(context)) return
+        val silent = action == InboxAction.SYNC_ACTIVE
+        try {
+            if (silent && context.getSystemService(NotificationManager::class.java)
+                    ?.activeNotifications?.none { it.id == GROUP_CHATS_ID } != false) return
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                this.action = ACTION_GROUP_CHATS
+            }
+            val pending = PendingIntent.getActivity(context, GROUP_CHATS_ID, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            // Don't include a group name, sender, snippet, or internal ID on
+            // the lock screen or in data visible to notification listeners.
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_inbox)
+                .setContentTitle("深度社区")
+                .setContentText("有 " + unreadLabel(count) + " 条未读群聊消息，点按查看")
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setOnlyAlertOnce(true)
+                .setNumber(count)
+                .setAutoCancel(true)
+                .setContentIntent(pending)
+            if (silent) builder.setSilent(true)
+            NotificationManagerCompat.from(context).notify(GROUP_CHATS_ID, builder.build())
+        } catch (_: SecurityException) {
+            // The grant may have changed since canNotify().
+        }
     }
 
     /** One privacy-safe summary for the existing channel. Count reductions

@@ -434,7 +434,7 @@ private fun SettingsList(
             val versionName = remember(context) {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull() ?: "2.0.8"
+                }.getOrNull() ?: "2.0.9"
             }
             Text(
                 text = "深度社区 Android v$versionName",

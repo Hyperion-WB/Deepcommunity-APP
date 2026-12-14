@@ -97,6 +97,8 @@ internal fun ArticleCommentEditor(
         viewModel.toggleStickerPanel(!panel)
     }
     AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+        val glass = rememberArticleGlassContact(enabled = visible)
+        val dark = DeepTheme.extended.dark
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.matchParentSize()
@@ -126,8 +128,10 @@ internal fun ArticleCommentEditor(
                         // Blank glass is not part of the dismissible background.
                         .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                 ) {
-                    Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
-                        GlassChassis(Modifier.matchParentSize(), GlassPlane.Composer, active = visible)
+                    Box(Modifier.weight(1f, fill = false).fillMaxWidth().observeArticleGlass(glass)) {
+                        val optical = Modifier.matchParentSize().articleGlassDeform(glass, ArticleGlassFace.Editor)
+                        GlassChassis(optical, GlassPlane.Composer, active = visible)
+                        Box(optical.articleGlassGlint(glass, dark, ArticleGlassFace.Editor))
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {

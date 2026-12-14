@@ -64,6 +64,8 @@ fun MainScreen(
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     openInbox: Boolean = false,
     inboxHandled: () -> Unit = {},
+    openGroupChats: Boolean = false,
+    groupChatsHandled: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -84,6 +86,15 @@ fun MainScreen(
     val frames = LocalFrameVotes.current
     val lastChat = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val lastInbox = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(openGroupChats) {
+        if (openGroupChats) {
+            if (currentTab != MainTab.CHAT) {
+                entryDirection = if (MainTab.CHAT.ordinal > currentTab.ordinal) 1f else -1f
+                currentTab = MainTab.CHAT
+            }
+            settingsOpen = false
+        }
+    }
     LaunchedEffect(openInbox) {
         if (openInbox) {
             lastInbox.longValue = SystemClock.elapsedRealtime()
@@ -162,7 +173,9 @@ fun MainScreen(
                     )
                     MainTab.CHAT -> ConversationListScreen(
                         onConversationClick = onNavigateToChatDetail,
-                        viewModel = conversationViewModel
+                        viewModel = conversationViewModel,
+                        openGroupChats = openGroupChats,
+                        groupChatsHandled = groupChatsHandled
                     )
                     MainTab.CREATE -> {} // 浮动发帖按钮
                     MainTab.NOTIFICATION -> NotificationScreen(

@@ -67,10 +67,6 @@ class ChatRepository @Inject constructor(
     // 监听 WebSocket 推送消息
     val incomingRealtime: Flow<String> = webSocketManager.incomingMessages
 
-    fun connectWebSocket() {
-        webSocketManager.connect()
-    }
-
     // 私聊
     fun getConversations(): Flow<Resource<List<ConversationDto>>> = flow {
         emit(Resource.Loading)

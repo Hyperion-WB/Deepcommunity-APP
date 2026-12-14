@@ -1,6 +1,7 @@
 package top.deepcommunity.app.ui.post
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -94,8 +95,13 @@ internal fun ArticleCommentDock(
                 .coerceAtMost((maxWidth - 48.dp - gap).coerceAtLeast(0.dp))
             val input = (maxWidth - actions - gap).coerceAtLeast(0.dp)
             val stacked = actions < 216.dp || density.fontScale > 1.18f
-            GlassChassis(Modifier.width(input).fillMaxHeight().align(Alignment.CenterStart), GlassPlane.Composer)
-            GlassChassis(Modifier.width(actions).fillMaxHeight().align(Alignment.CenterEnd), GlassPlane.Composer)
+            val writeTouch = rememberArticleGlassContact(enabled = !writing)
+            val actionsTouch = rememberArticleGlassContact(enabled = !writing)
+            val dark = DeepTheme.extended.dark
+            val writePill = Modifier.width(input).fillMaxHeight().align(Alignment.CenterStart)
+            val actionsPill = Modifier.width(actions).fillMaxHeight().align(Alignment.CenterEnd)
+            GlassChassis(writePill.articleGlassDeform(writeTouch, ArticleGlassFace.Rail), GlassPlane.Composer)
+            GlassChassis(actionsPill.articleGlassDeform(actionsTouch, ArticleGlassFace.Rail), GlassPlane.Composer)
             if (backdrop != null) {
                 // Sample once across both pills. Two independent centered samples
                 // would duplicate the middle of the page in two unrelated places.
@@ -110,9 +116,18 @@ internal fun ArticleCommentDock(
                         addRoundRect(RoundRect(Rect(size.width - second, 0f, size.width, size.height), r))
                     }
                 }
-                Box(Modifier.matchParentSize().clip(mask).dockGlass(backdrop, nav + 10.dp, DeepTheme.extended.dark))
+                Box(Modifier.matchParentSize().clip(mask).dockGlass(backdrop, nav + 10.dp, dark))
             }
-            RailButton(writeLabel, Modifier.width(input).align(Alignment.CenterStart), onWrite, Pulse.Selection) {
+            // Keep the sampled pixels and hit rectangles steady; the material
+            // and white light on top are free to bulge under either capsule.
+            Box(writePill.articleGlassDeform(writeTouch, ArticleGlassFace.Rail)
+                .articleGlassGlint(writeTouch, dark, ArticleGlassFace.Rail))
+            Box(actionsPill.articleGlassDeform(actionsTouch, ArticleGlassFace.Rail)
+                .articleGlassGlint(actionsTouch, dark, ArticleGlassFace.Rail))
+            RailButton(
+                writeLabel, writePill.observeArticleGlass(writeTouch),
+                if (writing) null else onWrite, Pulse.Selection
+            ) {
                 Icon(Icons.Outlined.Edit, null, Modifier.size(19.dp), tint = ink)
                 if (input >= 82.dp) {
                     Spacer(Modifier.width(6.dp))
@@ -123,28 +138,31 @@ internal fun ArticleCommentDock(
                 }
             }
             Row(
-                Modifier.width(actions).align(Alignment.CenterEnd),
+                actionsPill.observeArticleGlass(actionsTouch),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val liked = post.isLiked
                 val saved = post.isCollected
                 RailButton(
                     (if (liked) "取消点赞" else "点赞") + "，${post.likeCount} 个赞",
-                    Modifier.weight(if (stacked) 1f else 1.2f), onLike
+                    Modifier.weight(if (stacked) 1f else 1.2f),
+                    if (writing) null else onLike, if (liked) Pulse.ToggleOff else Pulse.ToggleOn
                 ) {
                     CountGlyph(
                         if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         post.likeCount, if (liked) AccentLike else ink, stacked
                     )
                 }
-                RailButton("跳到评论区，$count 条评论", Modifier.weight(if (stacked) 1f else 1.2f), onComments) {
+                RailButton("跳到评论区，$count 条评论", Modifier.weight(if (stacked) 1f else 1.2f),
+                    if (writing) null else onComments, Pulse.Selection) {
                     CountGlyph(Icons.Outlined.ChatBubbleOutline, count, ink, stacked)
                 }
-                RailButton(if (saved) "取消收藏" else "收藏", Modifier.weight(1f), onCollect) {
+                RailButton(if (saved) "取消收藏" else "收藏", Modifier.weight(1f),
+                    if (writing) null else onCollect, if (saved) Pulse.ToggleOff else Pulse.ToggleOn) {
                     Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                         null, Modifier.size(22.dp), tint = if (saved) AccentCollect else ink)
                 }
-                RailButton("分享海报", Modifier.weight(1f), onShare) {
+                RailButton("分享海报", Modifier.weight(1f), if (writing) null else onShare) {
                     Icon(Icons.Outlined.Share, null, Modifier.size(21.dp), tint = ink)
                 }
             }
@@ -177,8 +195,9 @@ private fun RailButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val lift by animateFloatAsState(if (pressed) 1f else 0f,
-        DeepMotion.press(pressed), label = "article-touch")
+    val pressure by animateFloatAsState(if (pressed) 1f else 0f,
+        if (pressed) tween(78) else spring(dampingRatio = .59f, stiffness = 460f, visibilityThreshold = .003f),
+        label = "article-button-settle")
     val haptics = LocalHapticFeedback.current
     Box(
         modifier.fillMaxHeight().clickable(
@@ -191,9 +210,10 @@ private fun RailButton(
     ) {
         Row(
             Modifier.clearAndSetSemantics { contentDescription = label }.graphicsLayer {
-                scaleX = 1f + .115f * lift
-                scaleY = scaleX
-                translationY = -2.dp.toPx() * lift
+                val depth = pressure.coerceIn(-.22f, 1f)
+                scaleX = 1f - .12f * depth
+                scaleY = 1f - .15f * depth
+                translationY = 1.65.dp.toPx() * depth
                 alpha = if (onClick == null) .5f else 1f
             },
             verticalAlignment = Alignment.CenterVertically

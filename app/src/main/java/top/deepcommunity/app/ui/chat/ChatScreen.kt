@@ -186,7 +186,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val composerHaptic = LocalHapticFeedback.current
     var showPrivateMenu by remember { mutableStateOf(false) }
     var showBlockConfirmDialog by remember { mutableStateOf(false) }
@@ -239,7 +239,19 @@ fun ChatScreen(
     // Confirm only a visible latest message in the resumed chat. Loading
     // history, reading older messages or receiving events behind another
     // screen must not silently clear new private/group messages.
-    LaunchedEffect(viewModel, listState, lifecycle) {
+    LaunchedEffect(viewModel, lifecycle, listState) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                // History readers are not at the tail; a new message can still
+                // notify. Only a resumed view of this exact group is suppressed.
+                snapshotFlow { uiState.isGroupChat && !uiState.isLoading && isStrictlyAtBottom }
+                    .collect { viewModel.setGroupAlertFocus(it) }
+            } finally {
+                viewModel.setGroupAlertFocus(false)
+            }
+        }
+    }
+    LaunchedEffect(viewModel, listState, lifecycle, "acknowledge-visible") {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
                 val newest = uiState.messages.lastOrNull()?.id
@@ -822,6 +834,22 @@ fun ChatScreen(
 
         // 群信息半屏抽屉
         if (uiState.showGroupInfoSheet) {
+            var dismissing by remember { mutableStateOf(false) }
+            fun afterGroupSheet(action: () -> Unit) {
+                if (dismissing) return
+                dismissing = true
+                scope.launch {
+                    try {
+                        sheetState.hide()
+                        if (!sheetState.isVisible) {
+                            viewModel.toggleGroupInfoSheet(false)
+                            action()
+                        }
+                    } finally {
+                        dismissing = false
+                    }
+                }
+            }
             GlassBottomSheet(
                 onDismissRequest = { viewModel.toggleGroupInfoSheet(false) },
                 sheetState = sheetState
@@ -829,7 +857,7 @@ fun ChatScreen(
                 GroupInfoSheetContent(
                     roomTitle = uiState.chatTitle,
                     announcement = uiState.groupAnnouncement,
-                    openAnnouncements = { viewModel.toggleGroupInfoSheet(false); openAnnouncements() },
+                    openAnnouncements = { afterGroupSheet { openAnnouncements() } },
                     members = uiState.groupMembers,
                     isLoading = uiState.isLoadingGroupMembers,
                     myRole = uiState.myRole,
@@ -837,8 +865,7 @@ fun ChatScreen(
                     groupCheckinStatus = uiState.groupCheckinStatus,
                     onMemberClick = { member ->
                         val atUsername = member.username.takeIf { it.isNotBlank() } ?: member.displayName
-                        viewModel.appendText("@$atUsername ")
-                        viewModel.toggleGroupInfoSheet(false)
+                        afterGroupSheet { viewModel.appendText("@$atUsername ") }
                     },
                     onKickMember = viewModel::kickMember,
                     onUpdateRole = viewModel::updateMemberRole,
@@ -846,8 +873,7 @@ fun ChatScreen(
                     onUnmuteMember = viewModel::unmuteMember,
                     onOpenRequests = { showGroupRequestsSheet = true },
                     onLeaveGroup = {
-                        viewModel.toggleGroupInfoSheet(false)
-                        viewModel.leaveCurrentGroup(onBackClick)
+                        afterGroupSheet { viewModel.leaveCurrentGroup(onBackClick) }
                     }
                 )
             }

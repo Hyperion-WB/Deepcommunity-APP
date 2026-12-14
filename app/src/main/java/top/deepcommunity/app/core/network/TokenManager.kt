@@ -8,6 +8,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import top.deepcommunity.app.core.common.Constants
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,6 +42,8 @@ class TokenManager @Inject constructor(
 
     private val _isLoggedIn = MutableStateFlow(!getAccessToken().isNullOrBlank())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
+    private val _chatSessionGeneration = MutableStateFlow(0L)
+    internal val chatSessionGeneration = _chatSessionGeneration.asStateFlow()
 
     fun getAccessToken(): String? {
         val primary = try {
@@ -87,6 +90,10 @@ class TokenManager @Inject constructor(
         }
         backupPrefs.edit().clear().apply()
         _isLoggedIn.value = false
+        // StateFlow may conflate a rapid false/true account switch. The
+        // monotonic generation also invalidates any in-flight batch.
+        _chatSessionGeneration.update { it + 1 }
         top.deepcommunity.app.core.notification.DeepNotificationHelper.clearInbox(context)
+        top.deepcommunity.app.core.notification.DeepNotificationHelper.clearGroupChats(context)
     }
 }

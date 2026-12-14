@@ -61,6 +61,8 @@ data class GroupRoomDto(
     val isPublic: Boolean = true,
     @SerialName("member_count")
     val memberCount: Int = 0,
+    @SerialName("is_member")
+    val isMember: Boolean = false,
     val announcement: String? = null,
     @SerialName("creator_username")
     val creatorUsername: String? = null,

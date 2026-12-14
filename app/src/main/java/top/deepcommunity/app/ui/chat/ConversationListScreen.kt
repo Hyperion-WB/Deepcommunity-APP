@@ -1,12 +1,26 @@
 package top.deepcommunity.app.ui.chat
 
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
+import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -56,10 +70,24 @@ import top.deepcommunity.app.data.model.GroupRoomDto
 @Composable
 fun ConversationListScreen(
     onConversationClick: (String) -> Unit,
-    viewModel: ConversationListViewModel = hiltViewModel()
+    viewModel: ConversationListViewModel = hiltViewModel(),
+    openGroupChats: Boolean = false,
+    groupChatsHandled: () -> Unit = {},
+    startInGroups: Boolean = false,
+    onBack: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val pagerState = rememberPagerState(initialPage = uiState.selectedTab) { 2 }
+    // Retain independent anchors across pager recompositions, loading and
+    // returning from a conversation, even if a branch is temporarily empty.
+    val privateList = rememberLazyListState()
+    val groupList = rememberLazyListState()
+    val pagerState = rememberPagerState(initialPage = if (startInGroups) 1 else uiState.selectedTab) { 2 }
+    LaunchedEffect(openGroupChats) {
+        if (openGroupChats) {
+            pagerState.scrollToPage(1)
+            groupChatsHandled()
+        }
+    }
 
     // The pager is the source of truth. Swiping across the midpoint must
     // not launch another animation or request data for a canceled gesture.
@@ -75,13 +103,17 @@ fun ConversationListScreen(
     ) {
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 顶部标题
-        Text(
-            text = "会话",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            onBack?.let {
+                GlassBackButton(onClick = it)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                text = "会话",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -115,11 +147,13 @@ fun ConversationListScreen(
                 when (page) {
                     0 -> PrivateChatList(
                         conversations = uiState.conversations,
+                        listState = privateList,
                         isLoading = uiState.isLoading,
                         onConversationClick = onConversationClick
                     )
                     1 -> GroupChatList(
                         groups = uiState.groups,
+                        listState = groupList,
                         isLoading = uiState.isLoading,
                         onGroupClick = onConversationClick
                     )
@@ -129,9 +163,11 @@ fun ConversationListScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PrivateChatList(
     conversations: List<ConversationDto>,
+    listState: LazyListState,
     isLoading: Boolean,
     onConversationClick: (String) -> Unit
 ) {
@@ -147,6 +183,7 @@ private fun PrivateChatList(
         }
     } else {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -154,6 +191,8 @@ private fun PrivateChatList(
             items(conversations, key = { it.id }, contentType = { "conversation" }) { conv ->
                 ConversationItemCard(
                     conversation = conv,
+                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
+                        placementSpec = tween(205, easing = DeepMotion.glide)),
                     onClick = { onConversationClick(conv.id) }
                 )
             }
@@ -161,9 +200,11 @@ private fun PrivateChatList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupChatList(
     groups: List<GroupRoomDto>,
+    listState: LazyListState,
     isLoading: Boolean,
     onGroupClick: (String) -> Unit
 ) {
@@ -179,12 +220,16 @@ private fun GroupChatList(
         }
     } else {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(groups, key = { it.id }, contentType = { "group" }) { group ->
-                GroupItemCard(group = group, onClick = { onGroupClick(group.id) })
+                GroupItemCard(group = group,
+                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
+                        placementSpec = tween(205, easing = DeepMotion.glide)),
+                    onClick = { onGroupClick(group.id) })
             }
         }
     }
@@ -193,15 +238,16 @@ private fun GroupChatList(
 @Composable
 private fun ConversationItemCard(
     conversation: ConversationDto,
+    modifier: Modifier,
     onClick: () -> Unit
 ) {
     val lastMsg = conversation.lastMessage
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .conversationPress(onClick)
             .communityRow()
-            .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -270,13 +316,14 @@ private fun ConversationItemCard(
 @Composable
 private fun GroupItemCard(
     group: GroupRoomDto,
+    modifier: Modifier,
     onClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .conversationPress(onClick)
             .communityRow()
-            .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -353,5 +400,23 @@ private fun GroupItemCard(
                 UnreadCountBadge(group.unreadCount, Modifier.padding(start = 8.dp))
             }
         }
+    }
+}
+
+/** Animate the painted card, never the click target or the containing list. */
+@Composable
+private fun Modifier.conversationPress(onClick: () -> Unit): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val squeeze by animateFloatAsState(if (pressed) 1f else 0f,
+        DeepMotion.press(pressed), label = "conversation-press")
+    val haptic = LocalHapticFeedback.current
+    return clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+        haptic.givePulse(Pulse.Selection)
+        onClick()
+    }.graphicsLayer {
+        val p = squeeze.coerceIn(-.10f, 1f)
+        scaleX = 1f - .015f * p
+        scaleY = 1f - .026f * p
     }
 }
