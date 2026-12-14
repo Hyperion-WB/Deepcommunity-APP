@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.post
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +57,7 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 @Composable
 internal fun ArticleCommentEditor(
     visible: Boolean,
+    composerMotion: Transition<Boolean>,
     state: PostDetailUiState,
     viewModel: PostDetailViewModel,
     pickerState: SaveableStateHolder,
@@ -96,13 +97,13 @@ internal fun ArticleCommentEditor(
         }
         viewModel.toggleStickerPanel(!panel)
     }
-    AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+    composerMotion.AnimatedVisibility(visible = { it }, enter = EnterTransition.None, exit = ExitTransition.None) {
         val glass = rememberArticleGlassContact(enabled = visible)
         val dark = DeepTheme.extended.dark
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.matchParentSize()
-                    .animateEnterExit(enter = fadeIn(tween(165)), exit = fadeOut(tween(150)))
+                    .animateEnterExit(enter = fadeIn(tween(185, easing = DeepMotion.glide)), exit = fadeOut(tween(165)))
                     .background(Color.Black.copy(alpha = if (DeepTheme.extended.dark) .5f else .32f))
                     .clickable(
                         indication = null, interactionSource = remember { MutableInteractionSource() },
@@ -119,11 +120,14 @@ internal fun ArticleCommentEditor(
                     Modifier.widthIn(max = 680.dp).fillMaxWidth()
                         .semantics { paneTitle = "写评论" }
                         .animateEnterExit(
-                            enter = fadeIn(tween(130)) + scaleIn(
-                                animationSpec = spring(dampingRatio = .82f, stiffness = 610f, visibilityThreshold = .001f),
-                                initialScale = .90f, transformOrigin = TransformOrigin(.22f, 1f)
-                            ) + slideInVertically(tween(225, easing = DeepMotion.glide)) { it / 6 },
-                            exit = fadeOut(tween(130)) + slideOutVertically(tween(165)) { it / 8 }
+                            enter = fadeIn(tween(175, easing = DeepMotion.glide)) + scaleIn(
+                                animationSpec = tween(240, easing = DeepMotion.glide),
+                                initialScale = .82f, transformOrigin = TransformOrigin(.2f, 1f)
+                            ) + slideInVertically(tween(240, easing = DeepMotion.glide)) { it / 5 },
+                            exit = fadeOut(tween(160, easing = DeepMotion.glide)) + scaleOut(
+                                animationSpec = tween(190, easing = DeepMotion.glide),
+                                targetScale = .88f, transformOrigin = TransformOrigin(.2f, 1f)
+                            ) + slideOutVertically(tween(190, easing = DeepMotion.glide)) { it / 7 }
                         )
                         // Blank glass is not part of the dismissible background.
                         .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
@@ -152,6 +156,9 @@ internal fun ArticleCommentEditor(
                                 // after BoxWithConstraints has attached the requester.
                                 LaunchedEffect(visible, panel) {
                                     if (visible && !panel && !sending) {
+                                        // Submit focus after the first editor frame so the rail can
+                                        // start its morph before IME insets begin to animate.
+                                        withFrameNanos { }
                                         requester.requestFocus()
                                         keyboard?.show()
                                     }

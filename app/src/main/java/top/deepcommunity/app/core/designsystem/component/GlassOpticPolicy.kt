@@ -43,7 +43,7 @@ internal data class GlassSceneProfile(
 /** Parameters for Backdrop's colorControls transform. Neutralize busy photo
  * detail without tinting the stationary glass body or processing the glyphs. */
 internal fun glassSceneProfile(dark: Boolean): GlassSceneProfile = if (dark) {
-    GlassSceneProfile(brightness = -.27f, contrast = .25f, saturation = .42f)
+    GlassSceneProfile(brightness = -.31f, contrast = .31f, saturation = .48f)
 } else {
-    GlassSceneProfile(brightness = .39f, contrast = .20f, saturation = .44f)
+    GlassSceneProfile(brightness = .44f, contrast = .30f, saturation = .48f)
 }

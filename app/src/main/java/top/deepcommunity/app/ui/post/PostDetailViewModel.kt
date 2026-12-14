@@ -43,7 +43,6 @@ import javax.inject.Inject
 data class PostDetailUiState(
     val post: PostItemDto? = null,
     val comments: List<CommentDto> = emptyList(),
-    val commentTotal: Int? = null,
     val commentPage: Int = 0,
     val hasMoreComments: Boolean = false,
     val loadingComments: Boolean = false,
@@ -68,7 +67,9 @@ data class PostDetailUiState(
     val postReactions: ReactionSummaryDto = ReactionSummaryDto(),
     val commentReactions: Map<String, ReactionSummaryDto> = emptyMap(),
     val errorMessage: String? = null
-)
+) {
+    val discussionCount: Int get() = articleDiscussionTotal(post?.commentCount ?: 0)
+}
 
 sealed interface PostDetailEvent {
     data class ShowToast(val message: String) : PostDetailEvent
@@ -89,6 +90,8 @@ class PostDetailViewModel @Inject constructor(
     val chatRepo: ChatRepository get() = chatRepository
 
     private val postId: String = checkNotNull(savedStateHandle["postId"])
+    private var discussionWriteRevision = 0L
+    private var discussionDeleteRevision = 0L
 
     private val _uiState = MutableStateFlow(PostDetailUiState())
     val uiState: StateFlow<PostDetailUiState> = _uiState.asStateFlow()
@@ -136,11 +139,18 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun loadPostDetail() {
+        val startingRevision = discussionWriteRevision
         viewModelScope.launch {
             postRepository.getPostDetail(postId).collect { result ->
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isLoading = true) }
-                    is Resource.Success -> _uiState.update { it.copy(post = result.data, isLoading = false) }
+                    is Resource.Success -> _uiState.update { state ->
+                        val changedAfterFetch = startingRevision != discussionWriteRevision
+                        val locallyUpdated = state.post
+                        val detail = if (changedAfterFetch && locallyUpdated != null)
+                            result.data.copy(commentCount = locallyUpdated.commentCount) else result.data
+                        state.copy(post = detail, isLoading = false)
+                    }
                     is Resource.Error -> _uiState.update { it.copy(isLoading = false, errorMessage = result.message) }
                 }
             }
@@ -202,6 +212,7 @@ class PostDetailViewModel @Inject constructor(
         if (append && _uiState.value.loadingComments) return
         commentJob?.cancel()
         val page = if (append) _uiState.value.commentPage + 1 else 1
+        val atRequest = _uiState.value.comments
         commentJob = viewModelScope.launch {
             postRepository.getComments(postId, page).collect { result ->
                 when (result) {
@@ -211,8 +222,10 @@ class PostDetailViewModel @Inject constructor(
                         val rows = result.data.items
                         _uiState.update { state ->
                             state.copy(
-                                comments = if (append) (state.comments + rows).distinctBy { it.id } else rows,
-                                commentPage = page, commentTotal = result.data.total,
+                                // GET's total is root comments only. Its hasMore remains paginated.
+                                comments = if (append) (state.comments + rows).distinctBy { it.id } else
+                                    mergeArticleRoots(atRequest, state.comments, rows),
+                                commentPage = page,
                                 hasMoreComments = result.data.hasMore, loadingComments = false
                             )
                         }
@@ -225,6 +238,8 @@ class PostDetailViewModel @Inject constructor(
 
     fun expandReplies(id: String) {
         if (id in _uiState.value.loadingReplies) return
+        val atRequest = _uiState.value.comments.firstOrNull { it.id == id }?.replies.orEmpty()
+        val startingDeleteRevision = discussionDeleteRevision
         viewModelScope.launch {
             postRepository.getReplies(id).collect { result ->
                 when (result) {
@@ -234,12 +249,16 @@ class PostDetailViewModel @Inject constructor(
                         _eventFlow.emit(PostDetailEvent.ShowToast(result.message))
                     }
                     is Resource.Success -> _uiState.update { state ->
-                        state.copy(
-                            loadingReplies = state.loadingReplies - id,
-                            comments = state.comments.map {
-                                if (it.id == id) it.copy(replies = result.data, replyTotal = result.data.size) else it
-                            }
-                        )
+                        val settled = state.copy(loadingReplies = state.loadingReplies - id)
+                        // A reply response started before a delete must not bring
+                        // the deleted row back after the canonical root refresh.
+                        if (startingDeleteRevision != discussionDeleteRevision) settled
+                        else settled.copy(comments = state.comments.map {
+                            if (it.id == id) {
+                                val replies = mergeAcknowledgedReplies(atRequest, it.replies, result.data)
+                                it.copy(replies = replies, replyTotal = replies.size)
+                            } else it
+                        })
                     }
                 }
             }
@@ -278,7 +297,9 @@ class PostDetailViewModel @Inject constructor(
                         }
                     }
                     is Resource.Error -> {
-                        _uiState.update { it.copy(post = currentPost) }
+                        _uiState.update { state ->
+                            state.copy(post = state.post?.copy(isLiked = currentPost.isLiked, likeCount = currentPost.likeCount))
+                        }
                         _eventFlow.emit(PostDetailEvent.ShowToast("点赞失败: ${result.message}"))
                     }
                     else -> {}
@@ -309,7 +330,9 @@ class PostDetailViewModel @Inject constructor(
                         }
                     }
                     is Resource.Error -> {
-                        _uiState.update { it.copy(post = currentPost) }
+                        _uiState.update { state ->
+                            state.copy(post = state.post?.copy(isCollected = currentPost.isCollected))
+                        }
                         _eventFlow.emit(PostDetailEvent.ShowToast("收藏失败: ${result.message}"))
                     }
                     else -> {}
@@ -511,8 +534,15 @@ class PostDetailViewModel @Inject constructor(
             postRepository.deleteComment(commentId).collect { result ->
                 when (result) {
                     is Resource.Success -> {
-                        _eventFlow.emit(PostDetailEvent.ShowToast("评论已删除"))
+                        discussionWriteRevision++
+                        discussionDeleteRevision++
+                        _uiState.update { state ->
+                            state.copy(post = state.post?.let { post ->
+                                post.copy(commentCount = articleDiscussionTotal(post.commentCount, delta = -1))
+                            })
+                        }
                         loadComments()
+                        _eventFlow.emit(PostDetailEvent.ShowToast("评论已删除"))
                     }
                     is Resource.Error -> _eventFlow.emit(PostDetailEvent.ShowToast(result.message))
                     else -> {}
@@ -543,9 +573,15 @@ class PostDetailViewModel @Inject constructor(
                 when (result) {
                     is Resource.Loading -> Unit
                     is Resource.Success -> {
+                        discussionWriteRevision++
                         _uiState.update {
                             val sameReply = it.replyingToCommentId == draft.replyingToCommentId
+                            val receipt = result.data
                             it.copy(
+                                post = it.post?.let { post ->
+                                    post.copy(commentCount = articleDiscussionTotal(post.commentCount, delta = 1))
+                                },
+                                comments = insertAcknowledgedComment(it.comments, receipt),
                                 isSendingComment = false,
                                 commentInput = if (it.commentInput == draft.commentInput) "" else it.commentInput,
                                 replyingToCommentId = if (sameReply) null else it.replyingToCommentId,
@@ -555,7 +591,12 @@ class PostDetailViewModel @Inject constructor(
                                 showStickerPanel = false
                             )
                         }
-                        loadComments()
+                        // The server receipt is enough for visible roots. Reload only when
+                        // a simultaneous refresh removed the target thread from this page.
+                        val receipt = result.data
+                        if (receipt.parentId != null && _uiState.value.comments.none { root ->
+                                root.replies.any { it.id == receipt.id }
+                            }) loadComments()
                         _eventFlow.emit(PostDetailEvent.CommentSent)
                     }
                     is Resource.Error -> {

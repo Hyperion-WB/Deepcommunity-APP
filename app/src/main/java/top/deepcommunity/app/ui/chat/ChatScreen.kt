@@ -109,8 +109,8 @@ import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
 import top.deepcommunity.app.core.designsystem.component.DeepActionDialog
 import top.deepcommunity.app.core.designsystem.component.DialogActionItem
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
+import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
@@ -376,15 +376,15 @@ fun ChatScreen(
                                     tint = MaterialTheme.colorScheme.onBackground
                                 )
                             }
-                            DropdownMenu(
+                            GlassContextMenu(
                                 expanded = showPrivateMenu,
-                                onDismissRequest = { showPrivateMenu = false }
+                                onDismissRequest = { showPrivateMenu = false },
+                                title = "会话操作"
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text("加入黑名单 / 屏蔽消息", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                                    },
+                                GlassContextAction(
+                                    text = "加入黑名单 / 屏蔽消息",
+                                    icon = { Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    destructive = true,
                                     onClick = {
                                         showPrivateMenu = false
                                         showBlockConfirmDialog = true
@@ -1728,29 +1728,27 @@ private fun ChatMessageBubble(
                     }
                 }
 
-                // The platform popup tracks available space (including the IME);
-                // its own transition scales from the bubble rather than reflowing messages.
-                DropdownMenu(
+                GlassContextMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
-                    modifier = Modifier.widthIn(min = 155.dp, max = 224.dp)
+                    title = "消息操作"
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("回复") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
+                    GlassContextAction(
+                        text = "回复",
+                        icon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         onClick = { showMenu = false; onReplyClick() }
                     )
                     if (isGroup && !isMe) {
-                        DropdownMenuItem(
-                            text = { Text("@这位成员") },
-                            leadingIcon = { Text("@", fontWeight = FontWeight.Bold) },
+                        GlassContextAction(
+                            text = "@这位成员",
+                            icon = { Text("@", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
                             onClick = { showMenu = false; onAvatarLongClick() }
                         )
                     }
                     if (parsed.pureText.isNotBlank()) {
-                        DropdownMenuItem(
-                            text = { Text("复制文字") },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                        GlassContextAction(
+                            text = "复制文字",
+                            icon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 showMenu = false
                                 onCopyClick(parsed.envelope?.preview ?: parsed.pureText)
@@ -1758,17 +1756,18 @@ private fun ChatMessageBubble(
                         )
                     }
                     if (parsed.imageUrls.isNotEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("存为表情") },
-                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                        GlassContextAction(
+                            text = "存为表情",
+                            icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = { showMenu = false; onCollectSticker(parsed.imageUrls.first()) }
                         )
                     }
                     if (isMe) {
-                        val danger = MaterialTheme.colorScheme.error
-                        DropdownMenuItem(
-                            text = { Text("撤回", color = danger) },
-                            leadingIcon = { Icon(Icons.Default.Undo, contentDescription = null, tint = danger) },
+                        GlassContextAction(
+                            text = "撤回",
+                            icon = { Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            destructive = true,
+                            separate = true,
                             onClick = { showMenu = false; confirmRecall = true }
                         )
                     }

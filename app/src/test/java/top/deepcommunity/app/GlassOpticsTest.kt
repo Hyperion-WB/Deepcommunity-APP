@@ -1,7 +1,9 @@
 package top.deepcommunity.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.deepcommunity.app.core.common.dockTextureAlpha
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.glassOpticProfile
 import top.deepcommunity.app.core.designsystem.component.glassSceneProfile
@@ -25,6 +27,14 @@ class GlassOpticsTest {
                 assertTrue(material.shadowLobe in 0f..1f)
             }
         }
+    }
+
+    @Test fun strongerRefractionStillLeavesTheGlassShellInControl() {
+        assertEquals(0f, dockTextureAlpha(-1f), .0001f)
+        assertEquals(.315f, dockTextureAlpha(.5f), .0001f)
+        assertEquals(.63f, dockTextureAlpha(2f), .0001f)
+        assertTrue(glassSceneProfile(true).contrast * dockTextureAlpha(1f) > .18f)
+        assertTrue(glassSceneProfile(false).contrast * dockTextureAlpha(1f) > .18f)
     }
 
     @Test fun centerToneDoesNotFollowBrightOrDarkBackgroundAllTheWay() {

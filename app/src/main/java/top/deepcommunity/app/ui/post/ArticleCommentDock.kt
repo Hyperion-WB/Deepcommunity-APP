@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.post
 
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -36,7 +38,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,7 @@ internal fun ArticleCommentDock(
     hasDraft: Boolean,
     replying: Boolean,
     writing: Boolean,
+    composerMotion: Transition<Boolean>,
     backdrop: DockBackdrop?,
     onWrite: () -> Unit,
     onLike: () -> Unit,
@@ -69,10 +71,10 @@ internal fun ArticleCommentDock(
     onShare: () -> Unit
 ) {
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val visibility by animateFloatAsState(
-        if (writing) 0f else 1f, tween(if (writing) 95 else 180, easing = DeepMotion.glide),
+    val visibility by composerMotion.animateFloat(
+        transitionSpec = { tween(if (targetState) 145 else 205, easing = DeepMotion.glide) },
         label = "article-rail"
-    )
+    ) { active -> if (active) 0f else 1f }
     val density = LocalDensity.current
     val ink = MaterialTheme.colorScheme.onSurface
     val writeLabel = when {
@@ -94,7 +96,6 @@ internal fun ArticleCommentDock(
             val actions = (maxWidth * .61f).coerceIn(192.dp, 256.dp)
                 .coerceAtMost((maxWidth - 48.dp - gap).coerceAtLeast(0.dp))
             val input = (maxWidth - actions - gap).coerceAtLeast(0.dp)
-            val stacked = actions < 216.dp || density.fontScale > 1.18f
             val writeTouch = rememberArticleGlassContact(enabled = !writing)
             val actionsTouch = rememberArticleGlassContact(enabled = !writing)
             val dark = DeepTheme.extended.dark
@@ -145,43 +146,44 @@ internal fun ArticleCommentDock(
                 val saved = post.isCollected
                 RailButton(
                     (if (liked) "取消点赞" else "点赞") + "，${post.likeCount} 个赞",
-                    Modifier.weight(if (stacked) 1f else 1.2f),
+                    Modifier.weight(1f),
                     if (writing) null else onLike, if (liked) Pulse.ToggleOff else Pulse.ToggleOn
                 ) {
                     CountGlyph(
                         if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        post.likeCount, if (liked) AccentLike else ink, stacked
+                        post.likeCount, if (liked) AccentLike else ink
                     )
                 }
-                RailButton("跳到评论区，$count 条评论", Modifier.weight(if (stacked) 1f else 1.2f),
+                RailButton("跳到评论区，$count 条评论", Modifier.weight(1f),
                     if (writing) null else onComments, Pulse.Selection) {
-                    CountGlyph(Icons.Outlined.ChatBubbleOutline, count, ink, stacked)
+                    CountGlyph(Icons.Outlined.ChatBubbleOutline, count, ink)
                 }
                 RailButton(if (saved) "取消收藏" else "收藏", Modifier.weight(1f),
                     if (writing) null else onCollect, if (saved) Pulse.ToggleOff else Pulse.ToggleOn) {
-                    Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        null, Modifier.size(22.dp), tint = if (saved) AccentCollect else ink)
+                    CountGlyph(
+                        if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        null, if (saved) AccentCollect else ink
+                    )
                 }
                 RailButton("分享海报", Modifier.weight(1f), if (writing) null else onShare) {
-                    Icon(Icons.Outlined.Share, null, Modifier.size(21.dp), tint = ink)
+                    CountGlyph(Icons.Outlined.Share, null, ink)
                 }
             }
         }
     }
 }
 
+/** Every action has the same icon slot and the same count slot, including actions without a count. */
 @Composable
-private fun CountGlyph(icon: ImageVector, count: Int, ink: Color, stacked: Boolean) {
-    val label = if (count > 999) "999+" else count.coerceAtLeast(0).toString()
-    if (stacked || label.length > 2) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, Modifier.size(20.dp), tint = ink)
-            Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = ink, maxLines = 1)
-        }
-    } else {
+private fun CountGlyph(icon: ImageVector, count: Int?, ink: Color) {
+    val label = count?.let { if (it > 999) "999+" else it.coerceAtLeast(0).toString() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(21.dp), tint = ink)
-        Spacer(Modifier.width(3.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
+        Text(
+            label ?: "0", fontSize = 10.sp, lineHeight = 13.sp,
+            color = if (label == null) Color.Transparent else ink,
+            maxLines = 1, overflow = TextOverflow.Clip, softWrap = false
+        )
     }
 }
 

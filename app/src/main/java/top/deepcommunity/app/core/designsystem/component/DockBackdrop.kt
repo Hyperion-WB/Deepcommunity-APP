@@ -217,8 +217,8 @@ internal fun Modifier.dockGlass(
                         if (sdk >= 33) {
                             try {
                                 lens(
-                                    refractionHeight = minOf(size.height * .45f, 13.dp.toPx() * ratio),
-                                    refractionAmount = 25.dp.toPx() * ratio,
+                                    refractionHeight = minOf(size.height * .43f, 15.dp.toPx() * ratio),
+                                    refractionAmount = 31.dp.toPx() * ratio,
                                     depthEffect = true,
                                     chromaticAberration = true
                                 )

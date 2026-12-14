@@ -285,6 +285,7 @@ data class CommentDto(
     val isAccepted: Boolean = false,
     @SerialName("is_featured")
     val isFeatured: Boolean = false,
+    @SerialName("is_deleted") val isDeleted: Boolean = false,
     @SerialName("reply_total") val replyTotal: Int = 0,
     val replies: List<CommentDto> = emptyList(),
     @SerialName("created_at")

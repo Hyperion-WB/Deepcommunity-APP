@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,7 +35,9 @@ import top.deepcommunity.app.core.designsystem.component.DockVisibilityFrame
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,13 +79,16 @@ import top.deepcommunity.app.ui.post.component.PostSharePosterDialog
 import top.deepcommunity.app.ui.post.component.QaBountyCard
 import top.deepcommunity.app.ui.post.component.ReportDialog
 import top.deepcommunity.app.ui.profile.UserProfileBottomSheet
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import top.deepcommunity.app.core.designsystem.component.GlassContextAction
+import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.material3.IconButton
@@ -106,6 +113,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -137,6 +145,7 @@ fun PostDetailScreen(
     val uiState by viewModel.uiState.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var writing by rememberSaveable { mutableStateOf(false) }
+    val composerMotion = updateTransition(targetState = writing, label = "article-dock-to-editor")
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val receiptFeedback = LocalHapticFeedback.current
@@ -177,9 +186,10 @@ fun PostDetailScreen(
     // The editor is a sibling, not Scaffold's bottom bar. IME, sticker drawer and
     // multiline growth never change the reading viewport or its trailing padding.
     Box(Modifier.fillMaxSize()) {
-        PostDetailPage(uiState, viewModel, snackbar, writing, onBackClick, onWrite = { writing = true })
+        PostDetailPage(uiState, viewModel, snackbar, writing, composerMotion, onBackClick, onWrite = { writing = true })
         ArticleCommentEditor(
             visible = writing,
+            composerMotion = composerMotion,
             state = uiState,
             viewModel = viewModel,
             pickerState = pickerState,
@@ -202,6 +212,7 @@ private fun PostDetailPage(
     viewModel: PostDetailViewModel,
     snackbarHostState: SnackbarHostState,
     writing: Boolean,
+    composerMotion: Transition<Boolean>,
     onBackClick: () -> Unit,
     onWrite: () -> Unit
 ) {
@@ -268,11 +279,12 @@ private fun PostDetailPage(
             if (post != null) DockVisibilityFrame(composer, Modifier.fillMaxWidth()) {
                 ArticleCommentDock(
                     post = post,
-                    count = uiState.commentTotal ?: maxOf(uiState.comments.size, post.commentCount),
+                    count = uiState.discussionCount,
                     hasDraft = uiState.commentInput.isNotEmpty() || uiState.attachedImageUrl != null ||
                         uiState.isUploadingCommentImage,
                     replying = uiState.replyingToCommentId != null,
                     writing = writing,
+                    composerMotion = composerMotion,
                     backdrop = commentGlass,
                     onWrite = onWrite,
                     onLike = viewModel::toggleLike,
@@ -502,12 +514,18 @@ private fun PostDetailPage(
                     }
                     // Independent target so the jump skips a tall gallery or ballot.
                     item(key = "comments:${post.id}") {
-                        Text(
-                            text = "评论 (${uiState.commentTotal ?: maxOf(uiState.comments.size, post.commentCount)})",
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            HorizontalDivider(color = DeepTheme.extended.border.copy(alpha = .55f))
+                            Row(
+                                Modifier.padding(top = 17.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("评论", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onBackground)
+                                Text("${uiState.discussionCount} 条", style = MaterialTheme.typography.labelMedium,
+                                    color = DeepTheme.extended.textSecondary)
+                            }
+                        }
                     }
 
                     // 评论列表
@@ -552,6 +570,12 @@ private fun PostDetailPage(
                                     retry -> "评论加载失败，点此重试"
                                     else -> "加载更多评论"
                                 })
+                            }
+                        } else if (uiState.comments.isEmpty()) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                                Text("还没有评论", style = MaterialTheme.typography.bodyMedium,
+                                    color = DeepTheme.extended.textSecondary)
+                                TextButton(onClick = onWrite) { Text("写第一条评论") }
                             }
                         }
                     }
@@ -620,13 +644,13 @@ private fun PostDetailPage(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CommentItem(
     comment: CommentDto,
+    reactions: ReactionSummaryDto? = null,
     loadingReplies: Boolean,
     onExpand: () -> Unit,
-    reactions: ReactionSummaryDto? = null,
     onReplyClick: (String, String) -> Unit,
     onCommentLikeClick: (String) -> Unit,
     onCommentReactionClick: (String) -> Unit = {},
@@ -637,470 +661,231 @@ private fun CommentItem(
     onFeatureClick: (String) -> Unit,
     onReportClick: (String, String) -> Unit
 ) {
-    var isRepliesExpanded by remember { mutableStateOf(false) }
+    var shownReplies by rememberSaveable(comment.id) { mutableStateOf(2) }
     var isMenuExpanded by remember { mutableStateOf(false) }
     var showReactionPicker by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-    val authorName = comment.displayAuthorName
-    val targetUsername = comment.authorUsername?.takeIf { it.isNotBlank() } ?: authorName
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = DeepTheme.extended.textSecondary
+    val targetName = if (comment.isAnonymous) comment.displayAuthorName
+        else comment.effectiveAuthorUsername ?: comment.displayAuthorName
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val avatarInteractionSource = remember { MutableInteractionSource() }
-            val isAvatarPressed by avatarInteractionSource.collectIsPressedAsState()
-            val avatarScale by animateFloatAsState(
-                targetValue = if (isAvatarPressed) 0.90f else 1f,
-                animationSpec = DeepMotion.bouncy(),
-                label = "comment_avatar_press"
-            )
-
-            // 圆形头像点击唤起他人主页，长按快捷 @
-            Box(
-                modifier = Modifier
-                    .scale(avatarScale)
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        interactionSource = avatarInteractionSource,
-                        indication = null,
-                        onClick = {
-                            onUserClick(comment.effectiveAuthorUsername, comment.effectiveAuthorId)
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onAvatarLongClick(targetUsername)
-                        }
-                    )
-            ) {
-                UserAvatar(
-                    avatarUrl = comment.displayAuthorAvatar,
-                    displayName = authorName,
-                    size = 30.dp
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = authorName,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    if (comment.isAccepted) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFFFFB300).copy(alpha = 0.15f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "最佳采纳",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFF8F00)
-                            )
-                        }
-                    }
-                    if (comment.isFeatured) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFF8E24AA).copy(alpha = 0.12f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "精选置顶",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF8E24AA)
-                            )
-                        }
-                    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        if (comment.isDeleted) {
+            Text("该评论已删除", Modifier.padding(vertical = 12.dp), color = muted,
+                style = MaterialTheme.typography.bodySmall)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CommentAvatar(comment, 38, onUserClick, onAvatarLongClick)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(comment.displayAuthorName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val timestamp = comment.createdAt.take(16).replace("T", " ")
+                    val note = listOfNotNull(timestamp.takeIf { it.isNotBlank() },
+                        "已采纳".takeIf { comment.isAccepted }, "置顶".takeIf { comment.isFeatured }).joinToString(" · ")
+                    if (note.isNotEmpty()) Text(note, fontSize = 11.sp, color = muted,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text(
-                    text = comment.createdAt.take(16).replace("T", " "),
-                    fontSize = 10.sp,
-                    color = DeepTheme.extended.textTertiary
-                )
-            }
-
-            // 点赞按钮
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
+                Box {
+                    IconButton(onClick = { isMenuExpanded = true }) {
+                        Icon(Icons.Outlined.MoreVert, "更多评论操作", tint = muted, modifier = Modifier.size(18.dp))
+                    }
+                    GlassContextMenu(
+                        expanded = isMenuExpanded, onDismissRequest = { isMenuExpanded = false }, title = "评论操作"
                     ) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onCommentLikeClick(comment.id)
+                        GlassContextAction("设为最佳答案",
+                            icon = { Icon(Icons.Filled.CheckCircle, null, Modifier.size(16.dp)) },
+                            onClick = {
+                                isMenuExpanded = false
+                                onAcceptClick(comment.id)
+                            })
+                        GlassContextAction("精选置顶该评论",
+                            icon = { Icon(Icons.Outlined.BookmarkBorder, null, Modifier.size(16.dp)) },
+                            onClick = {
+                                isMenuExpanded = false
+                                onFeatureClick(comment.id)
+                            })
+                        GlassContextAction("举报违规评论",
+                            icon = { Icon(Icons.Outlined.Flag, null, Modifier.size(16.dp)) }, separate = true,
+                            onClick = {
+                                isMenuExpanded = false
+                                onReportClick(comment.id, comment.content)
+                            })
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    imageVector = if (comment.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = "赞",
-                    tint = if (comment.isLiked) AccentLike else DeepTheme.extended.textTertiary,
-                    modifier = Modifier.size(14.dp)
-                )
-                if (comment.likeCount > 0) {
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = "${comment.likeCount}",
-                        fontSize = 11.sp,
-                        color = if (comment.isLiked) AccentLike else DeepTheme.extended.textTertiary
-                    )
                 }
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
-
-            // 回复按钮
-            Text(
-                text = "回复",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onReplyClick(comment.id, targetUsername) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            )
-
-            // 态度表情按钮
-            Text(
-                text = "态度",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = DeepTheme.extended.textSecondary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { showReactionPicker = !showReactionPicker }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            )
-
-            // 更多操作下拉菜单（采纳/置顶/举报）
-            Box {
-                IconButton(
-                    onClick = { isMenuExpanded = true },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "操作",
-                        tint = DeepTheme.extended.textTertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
+            Column(Modifier.fillMaxWidth().padding(start = 46.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (comment.content.isNotBlank()) {
+                    Text(comment.content, fontSize = 15.sp, lineHeight = 23.sp, color = ink)
                 }
-
-                DropdownMenu(
-                    expanded = isMenuExpanded,
-                    onDismissRequest = { isMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("设为最佳答案", fontSize = 12.sp) },
-                        onClick = {
-                            isMenuExpanded = false
-                            onAcceptClick(comment.id)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("精选置顶该评论", fontSize = 12.sp) },
-                        onClick = {
-                            isMenuExpanded = false
-                            onFeatureClick(comment.id)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("举报违规评论", fontSize = 12.sp) },
-                        onClick = {
-                            isMenuExpanded = false
-                            onReportClick(comment.id, comment.content)
-                        }
-                    )
+                CommentMedia(comment.imageUrl, comment.imageKind,
+                    Modifier.padding(top = 4.dp).size(if (comment.imageKind == "sticker") 88.dp else 120.dp)
+                        .clip(DeepCorners.Media), onImageClick)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
+                    CommentAction("回复", MaterialTheme.colorScheme.primary) { onReplyClick(comment.id, targetName) }
+                    CommentLikeAction(comment, onCommentLikeClick)
+                    CommentAction(if (showReactionPicker) "收起态度" else "态度", muted) {
+                        showReactionPicker = !showReactionPicker
+                    }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        if (comment.content.isNotBlank()) {
-            Text(
-                text = comment.content,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 40.dp)
-            )
-        }
-
-        CommentMedia(
-            comment.imageUrl, comment.imageKind,
-            Modifier.padding(start = 40.dp, top = 6.dp).size(90.dp).clip(RoundedCornerShape(8.dp)),
-            onImageClick
-        )
-
-        // 评论快捷表情选择器
-        AnimatedVisibility(visible = showReactionPicker) {
-            Row(
-                modifier = Modifier
-                    .padding(start = 40.dp, top = 6.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(DeepTheme.extended.surfaceElevated)
-                    .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("👍", "❤️", "🚀", "💡", "🎉", "🔥").forEach { emoji ->
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                androidx.compose.animation.AnimatedVisibility(visible = showReactionPicker) {
+                    FlowRow(
+                        Modifier.clip(DeepCorners.Card).background(DeepTheme.extended.surfaceElevated)
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf("👍", "❤️", "🚀", "💡", "🎉", "🔥").forEach { emoji ->
+                            CommentAction(emoji, ink) {
+                                haptic.givePulse(Pulse.Selection)
                                 onCommentReactionClick(emoji)
                                 showReactionPicker = false
                             }
-                            .padding(4.dp)
-                    ) {
-                        Text(text = emoji, fontSize = 14.sp)
+                        }
                     }
                 }
-            }
-        }
-
-        // 评论已获得的表情统计胶囊列表
-        if (reactions != null && reactions.counts.any { it.value > 0 }) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.padding(start = 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                reactions.counts.filter { it.value > 0 }.forEach { (emoji, count) ->
-                    val isUserVoted = reactions.userReactions.contains(emoji)
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isUserVoted) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                else MaterialTheme.colorScheme.surface
-                            )
-                            .border(
-                                0.8.dp,
-                                if (isUserVoted) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                                else DeepTheme.extended.border.copy(alpha = 0.5f),
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (reactions != null && reactions.counts.any { it.value > 0 }) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        reactions.counts.filter { it.value > 0 }.forEach { (emoji, count) ->
+                            CommentAction("$emoji $count",
+                                if (emoji in reactions.userReactions) MaterialTheme.colorScheme.primary else muted) {
+                                haptic.givePulse(Pulse.Selection)
                                 onCommentReactionClick(emoji)
                             }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(text = emoji, fontSize = 11.sp)
-                            Text(
-                                text = "$count",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isUserVoted) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
-                            )
                         }
                     }
                 }
             }
         }
 
-        // 二级楼中楼树状回复列表
-        if (comment.replies.isNotEmpty() || comment.replyTotal > 0) {
-            Spacer(modifier = Modifier.height(8.dp))
-            val visibleReplies = if (isRepliesExpanded) comment.replies else comment.replies.take(2)
-
+        val available = comment.replies.size
+        val needsFetch = comment.replyTotal > available
+        if (available > 0 || needsFetch) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 32.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.6f))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth().padding(start = 30.dp, bottom = 10.dp)
+                    .clip(DeepCorners.Card).background(DeepTheme.extended.surfaceElevated.copy(alpha = .68f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                visibleReplies.forEach { subComment ->
-                    SubCommentItem(
-                        subComment = subComment,
-                        onReplyClick = onReplyClick,
-                        onCommentLikeClick = onCommentLikeClick,
-                        onImageClick = onImageClick,
-                        onAvatarLongClick = onAvatarLongClick
-                    )
+                comment.replies.take(shownReplies).forEachIndexed { index, reply ->
+                    if (index > 0) HorizontalDivider(color = DeepTheme.extended.border.copy(alpha = .36f))
+                    SubCommentItem(reply, onReplyClick, onCommentLikeClick, onImageClick, onUserClick, onAvatarLongClick)
                 }
-
-                val needsFetch = comment.replyTotal > comment.replies.size
-                if (needsFetch || comment.replies.size > 2) {
-                    Text(
-                        text = when {
-                            loadingReplies -> "正在加载回复…"
-                            needsFetch -> "展开全部 ${comment.replyTotal} 条回复 ▾"
-                            isRepliesExpanded -> "收起回复 ▴"
-                            else -> "展开全部 ${comment.replies.size} 条回复 ▾"
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clickable(enabled = !loadingReplies) {
-                                if (needsFetch) {
-                                    isRepliesExpanded = true
+                if (loadingReplies || needsFetch || available > shownReplies || shownReplies > 2) {
+                    val hiddenLoaded = (available - shownReplies).coerceAtLeast(0)
+                    TextButton(
+                        enabled = !loadingReplies, onClick = {
+                            when {
+                                hiddenLoaded > 0 -> shownReplies += minOf(10, hiddenLoaded)
+                                needsFetch -> {
+                                    shownReplies = maxOf(shownReplies, 10)
                                     onExpand()
-                                } else isRepliesExpanded = !isRepliesExpanded
+                                }
+                                else -> shownReplies = 2
                             }
-                            .padding(vertical = 4.dp)
-                    )
+                        }
+                    ) {
+                        Text(when {
+                            loadingReplies -> "正在加载回复…"
+                            hiddenLoaded > 0 -> "查看更多回复（$hiddenLoaded）"
+                            needsFetch -> "展开回复 · ${comment.replyTotal} 条"
+                            else -> "收起回复"
+                        })
+                    }
                 }
             }
         }
+        HorizontalDivider(color = DeepTheme.extended.border.copy(alpha = .42f))
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SubCommentItem(
-    subComment: CommentDto,
-    onReplyClick: (String, String) -> Unit,
-    onCommentLikeClick: (String) -> Unit,
-    onImageClick: (String) -> Unit,
+private fun CommentAvatar(
+    comment: CommentDto, diameter: Int,
+    onUserClick: (username: String?, userId: String?) -> Unit,
     onAvatarLongClick: (String) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val authorName = subComment.displayAuthorName
-    val targetUsername = subComment.authorUsername?.takeIf { it.isNotBlank() } ?: authorName
-    val avatarInteractionSource = remember { MutableInteractionSource() }
-    val isAvatarPressed by avatarInteractionSource.collectIsPressedAsState()
-    val avatarScale by animateFloatAsState(
-        targetValue = if (isAvatarPressed) 0.90f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "sub_avatar_press"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onReplyClick(subComment.id, targetUsername) },
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .scale(avatarScale)
-                .clip(CircleShape)
-                .combinedClickable(
-                    interactionSource = avatarInteractionSource,
-                    indication = null,
-                    onClick = {},
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onAvatarLongClick(targetUsername)
+    val target = comment.effectiveAuthorUsername
+    val hasProfile = !comment.isAnonymous && !comment.isDeleted &&
+        (target != null || comment.effectiveAuthorId != null)
+    Box(
+        modifier = if (hasProfile) Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            .clip(CircleShape).combinedClickable(
+                onClickLabel = "查看 ${comment.displayAuthorName} 的主页",
+                onClick = { onUserClick(target, comment.effectiveAuthorId) },
+                onLongClick = target?.let { username ->
+                    {
+                        haptic.givePulse(Pulse.Selection)
+                        onAvatarLongClick(username)
                     }
-                )
-        ) {
-            UserAvatar(
-                avatarUrl = subComment.displayAuthorAvatar,
-                displayName = authorName,
-                size = 22.dp
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = authorName,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 子评论点赞
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onCommentLikeClick(subComment.id)
-                            }
-                            .padding(end = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (subComment.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "赞",
-                            tint = if (subComment.isLiked) AccentLike else DeepTheme.extended.textTertiary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        if (subComment.likeCount > 0) {
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = "${subComment.likeCount}",
-                                fontSize = 9.sp,
-                                color = if (subComment.isLiked) AccentLike else DeepTheme.extended.textTertiary
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = subComment.createdAt.take(10),
-                        fontSize = 9.sp,
-                        color = DeepTheme.extended.textTertiary
-                    )
                 }
-            }
+            ) else Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        UserAvatar(comment.displayAuthorAvatar, comment.displayAuthorName, size = diameter.dp)
+    }
+}
 
-            Spacer(modifier = Modifier.height(2.dp))
+@Composable
+private fun CommentAction(label: String, tint: Color, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+        Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = tint)
+    }
+}
 
-            if (subComment.content.isNotBlank()) {
-                Text(
-                    text = subComment.content,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+@Composable
+private fun CommentLikeAction(comment: CommentDto, onLike: (String) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val tint = if (comment.isLiked) AccentLike else DeepTheme.extended.textSecondary
+    TextButton(
+        onClick = {
+            haptic.givePulse(if (comment.isLiked) Pulse.ToggleOff else Pulse.ToggleOn)
+            onLike(comment.id)
+        }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        Icon(if (comment.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            if (comment.isLiked) "取消赞" else "点赞", tint = tint, modifier = Modifier.size(16.dp))
+        if (comment.likeCount > 0) Text(
+            " ${if (comment.likeCount > 999) "999+" else comment.likeCount.toString()}", fontSize = 11.sp, color = tint
+        )
+    }
+}
 
-            CommentMedia(
-                subComment.imageUrl, subComment.imageKind,
-                Modifier.padding(top = 4.dp).size(70.dp).clip(RoundedCornerShape(6.dp)),
-                onImageClick
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SubCommentItem(
+    subComment: CommentDto, onReplyClick: (String, String) -> Unit, onCommentLikeClick: (String) -> Unit,
+    onImageClick: (String) -> Unit, onUserClick: (username: String?, userId: String?) -> Unit,
+    onAvatarLongClick: (String) -> Unit
+) {
+    if (subComment.isDeleted) {
+        Text("该回复已删除", Modifier.padding(vertical = 8.dp), color = DeepTheme.extended.textSecondary,
+            style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        CommentAvatar(subComment, 28, onUserClick, onAvatarLongClick)
+        Column(Modifier.weight(1f).padding(start = 5.dp, top = 8.dp)) {
+            Text(subComment.displayAuthorName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subComment.content.isNotBlank()) Text(
+                subComment.content, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface
             )
+            CommentMedia(subComment.imageUrl, subComment.imageKind,
+                Modifier.padding(top = 4.dp).size(if (subComment.imageKind == "sticker") 68.dp else 95.dp)
+                    .clip(DeepCorners.Media), onImageClick)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                CommentAction("回复", MaterialTheme.colorScheme.primary) {
+                    val name = if (subComment.isAnonymous) subComment.displayAuthorName
+                        else subComment.effectiveAuthorUsername ?: subComment.displayAuthorName
+                    onReplyClick(subComment.id, name)
+                }
+                CommentLikeAction(subComment, onCommentLikeClick)
+            }
         }
     }
 }

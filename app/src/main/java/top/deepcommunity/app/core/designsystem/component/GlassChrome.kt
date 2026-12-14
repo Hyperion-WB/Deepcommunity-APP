@@ -1,7 +1,13 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -129,9 +135,21 @@ internal fun GlassSearchField(
                     }
                 }
             )
-            if (showClear) GlassIconButton(onClick = { if (onClear != null) onClear() else onValueChange("") }) {
-                Icon(Icons.Outlined.Close, "清空搜索", Modifier.size(18.dp))
-            } else Box(Modifier.size(14.dp))
+            // Keep the editor width and caret fixed as the clear affordance appears.
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                AnimatedVisibility(
+                    visible = showClear,
+                    enter = fadeIn(tween(125)) + scaleIn(tween(155), initialScale = .82f),
+                    exit = fadeOut(tween(95)) + scaleOut(tween(102), targetScale = .91f)
+                ) {
+                    GlassIconButton(
+                        enabled = showClear,
+                        onClick = { if (onClear != null) onClear() else onValueChange("") }
+                    ) {
+                        Icon(Icons.Outlined.Close, "清空搜索", Modifier.size(18.dp))
+                    }
+                }
+            }
         }
     }
 }
