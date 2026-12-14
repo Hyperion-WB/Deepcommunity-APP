@@ -1,0 +1,4 @@
+Kyant0 AndroidLiquidGlass (Backdrop) 1.0.1
+https://github.com/Kyant0/AndroidLiquidGlass/tree/1.0.1
+Released under the Apache License, Version 2.0.
+The license accompanying this dependency is provided in kyant-backdrop-LICENSE.txt.

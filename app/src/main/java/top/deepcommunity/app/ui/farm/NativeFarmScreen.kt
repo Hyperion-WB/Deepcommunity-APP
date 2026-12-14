@@ -2,9 +2,14 @@ package top.deepcommunity.app.ui.farm
 
 import androidx.compose.animation.core.tween
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.contentWave
+import top.deepcommunity.app.core.designsystem.component.rememberContentWave
+import top.deepcommunity.app.core.designsystem.component.surfacePress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,6 +52,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
         } else {
             val ripe = farm.state.plots.count { farm.state.unlocked(it) && it.ready && (!it.tea || "tea_shears" in farm.state.equipment) }
             val locked = farm.jail?.case != null
+            val zoneWave = rememberContentWave(active = true, contentReady = true, key = zone)
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -76,9 +82,12 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                     }
                 }
                 val visible = farm.state.plots.filter { it.zone == zone && farm.state.unlocked(it) }.sortedBy { it.id }
-                items(visible, key = { it.id }, contentType = { "farm-plot" }) { plot ->
+                itemsIndexed(visible, key = { _, plot -> plot.id }, contentType = { _, _ -> "farm-plot" }) { index, plot ->
+                    val contact = remember(plot.id) { MutableInteractionSource() }
                     Surface(onClick = { vm.select(plot.id) }, enabled = !ui.busy,
-                        modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null, placementSpec = tween(190)),
+                        interactionSource = contact,
+                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(190))
+                            .contentWave(zoneWave, index).surfacePress(contact, enabled = !ui.busy),
                         shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {

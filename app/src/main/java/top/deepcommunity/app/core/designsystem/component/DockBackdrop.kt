@@ -10,12 +10,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.RuntimeShader
-import android.graphics.Shader
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
-import androidx.annotation.RequiresApi
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,11 +23,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -37,17 +36,25 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
+import com.kyant.backdrop.effects.lens
 import kotlinx.coroutines.delay
 import top.deepcommunity.app.core.common.DockSample
 import top.deepcommunity.app.core.common.supportsBackdrop
-import android.graphics.RenderEffect as AndroidEffect
 
 /**
  * The page and the dock are siblings. Record the page once as GPU drawing commands,
@@ -127,6 +134,12 @@ internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
     }
 }
 
+/**
+ * Put Kyant0's real Backdrop/AAR lens on a deliberately tiny optical sibling.
+ * The caller supplies a matchParentSize backing Box with no text or semantics.
+ * The lens samples a retained page display list and is composited back into the
+ * stable clip. All taps, drag targets and glyphs stay outside the texture.
+ */
 @Composable
 internal fun Modifier.dockGlass(
     state: DockBackdrop?,
@@ -135,100 +148,95 @@ internal fun Modifier.dockGlass(
     corner: Dp?
 ): Modifier {
     if (state == null || Build.VERSION.SDK_INT < 31) return this
-    val sample = rememberGraphicsLayer()
-    // Keep the cached render effects across badge changes and finger previews.
-    val glass = remember(state, bottomInset, sample, dark, corner) {
-        Modifier.drawWithCache {
-            val page = state.sourceSize
-            val w = size.width
-            val h = size.height
-            if (page == IntSize.Zero || w < 1f || h < 1f) return@drawWithCache onDrawBehind { }
-            val target = DockSample.fit(w.toInt(), h.toInt())
-            val bounds = IntSize(target.width, target.height)
-            val sx = target.width / w
-            val sy = target.height / h
-            val left = (w - page.width) / 2f
-            val top = h + bottomInset.roundToPx() - page.height
-            // One small effect: soft focus and refraction use the same pass.
-            val lens = if (Build.VERSION.SDK_INT >= 33) runCatching {
-                val cornerPx = minOf(w * .5f, h * .5f, corner?.toPx() ?: h * .5f)
-                refractedGlass(target, cornerPx * minOf(sx, sy), glassSceneProfile(dark))
-            }.getOrNull() else null
-            sample.clip = true
-            sample.renderEffect = lens ?: AndroidEffect.createBlurEffect(
-                1.2.dp.toPx() * sx, 1.2.dp.toPx() * sy, Shader.TileMode.CLAMP
-            ).asComposeRenderEffect()
-            var linked = false
-            onDrawBehind {
-                val alpha = dockTextureAlpha(state.texture.value) * if (lens == null) .47f else 1f
-                if (alpha <= 0f) return@onDrawBehind
-                // Retain a reference to the same source layer. Changing the
-                // blend never re-records the page or the sample commands.
-                if (!linked) {
-                    if (state.moving) return@onDrawBehind
-                    sample.record(this, layoutDirection, bounds) {
-                        scale(sx, sy, pivot = Offset.Zero) {
-                            translate(left, top) { drawLayer(state.source) }
-                        }
-                    }
-                    linked = true
+    val hostSize = remember { mutableStateOf(IntSize.Zero) }
+    val sdk = Build.VERSION.SDK_INT
+    val effect = remember(state, hostSize, bottomInset, corner, dark, sdk) {
+        // Use Kyant's public Backdrop contract to inject our bounded projection.
+        // We own how the source is captured; Kyant owns lens/blur and sampling.
+        val scene = object : Backdrop {
+            override val isCoordinatesDependent = false
+
+            override fun DrawScope.drawBackdrop(
+                density: Density,
+                coordinates: LayoutCoordinates?,
+                layerBlock: (GraphicsLayerScope.() -> Unit)?
+            ) {
+                val host = hostSize.value
+                val page = state.sourceSize
+                if (host == IntSize.Zero || page == IntSize.Zero ||
+                    size.width <= 0f || size.height <= 0f) return
+                val x = (host.width - page.width) * .5f
+                val y = host.height + bottomInset.toPx() - page.height
+                scale(size.width / host.width, size.height / host.height, pivot = Offset.Zero) {
+                    translate(x, y) { drawLayer(state.source) }
                 }
-                sample.alpha = alpha
-                scale(1f / sx, 1f / sy, pivot = Offset.Zero) { drawLayer(sample) }
             }
         }
+        val film = glassSceneProfile(dark)
+        Modifier.onSizeChanged { hostSize.value = it }
+            .layout { measurable, constraints ->
+                // Every caller uses matchParentSize, so these are the fixed,
+                // unscaled dimensions of the visible glass surface.
+                val w = constraints.maxWidth
+                val h = constraints.maxHeight
+                if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight || w == 0 || h == 0) {
+                    val child = measurable.measure(constraints)
+                    layout(child.width, child.height) { child.place(0, 0) }
+                } else {
+                    val sample = DockSample.fit(w, h)
+                    val child = measurable.measure(Constraints.fixed(sample.width, sample.height))
+                    layout(w, h) {
+                        child.placeWithLayer(0, 0) {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = w.toFloat() / sample.width
+                            scaleY = h.toFloat() / sample.height
+                            alpha = dockTextureAlpha(state.texture.value) * if (sdk >= 33) 1f else .47f
+                        }
+                    }
+                }
+            }
+            .drawPlainBackdrop(
+                backdrop = scene,
+                shape = {
+                    val host = hostSize.value
+                    if (corner == null || host.width <= 0 || host.height <= 0) CircleShape
+                    else {
+                        val sample = DockSample.fit(host.width, host.height)
+                        RoundedCornerShape(corner * minOf(sample.width.toFloat() / host.width,
+                            sample.height.toFloat() / host.height))
+                    }
+                },
+                effects = {
+                    val host = hostSize.value
+                    // The modifier may attach before layout. Avoid doing any
+                    // shader work until both measured bounds are valid.
+                    if (host.width > 0 && host.height > 0 && size.width.isFinite() && size.height.isFinite() &&
+                        size.width > 0f && size.height > 0f
+                    ) {
+                        val ratio = minOf(size.width / host.width, size.height / host.height)
+                        if (sdk >= 33) {
+                            try {
+                                lens(
+                                    refractionHeight = minOf(size.height * .45f, 13.dp.toPx() * ratio),
+                                    refractionAmount = 25.dp.toPx() * ratio,
+                                    depthEffect = true,
+                                    chromaticAberration = true
+                                )
+                            } catch (_: IllegalArgumentException) {
+                                blur(1.7.dp.toPx() * ratio)
+                            } catch (_: IllegalStateException) {
+                                blur(1.7.dp.toPx() * ratio)
+                            }
+                        } else {
+                            blur(1.7.dp.toPx() * ratio)
+                        }
+                        colorControls(film.brightness, film.contrast, film.saturation)
+                    }
+                },
+                onDrawBackdrop = { draw ->
+                    if (state.texture.value > 0f && state.sourceSize != IntSize.Zero) draw()
+                }
+            )
     }
-    return then(glass)
-}
-
-@RequiresApi(33)
-private fun refractedGlass(target: DockSample, corner: Float, profile: GlassSceneProfile): RenderEffect {
-    // Analytic rounded-rectangle normal. Surface and sample use the same
-    // corner: a taller composer must not have the optics of a wide capsule.
-    val shader = RuntimeShader(
-        """
-        uniform shader backdrop;
-        uniform float2 extent;
-        uniform float corner;
-        uniform float4 film;
-        half4 main(float2 p) {
-            float2 centre = extent * 0.5;
-            float r = clamp(corner, 0.5, min(centre.x, centre.y));
-            float2 q = p - centre;
-            float2 core = max(centre - r, float2(0.0));
-            float2 v = q - clamp(q, -core, core);
-            float radius = length(v);
-            float2 normal = v / max(radius, 0.001);
-            float edge = clamp(radius / r, 0.0, 1.0);
-            // Roll the last third of the glass inward. Leave the centre undistorted.
-            float bevel = smoothstep(0.53, 1.0, edge);
-            float2 uv = p - normal * (r * 0.53 * bevel * bevel);
-            // The same three taps serve both focus and optical dispersion.
-            // Move red and blue by less than one sample texel, along the
-            // rounded shoulder only. Never split the foreground icons or text.
-            float2 offset = normal * min(1.20, r * 0.075) * bevel;
-            half4 pixel = backdrop.eval(uv);
-            half4 inner = backdrop.eval(uv - offset);
-            half4 outer = backdrop.eval(uv + offset);
-            float3 rgb0 = float3(pixel.rgb);
-            float3 focus = (rgb0 * 2.0 + float3(inner.rgb) + float3(outer.rgb)) * 0.25;
-            float3 split = float3(outer.r, focus.g, inner.b);
-            float3 rgb = mix(focus, split, bevel * film.w);
-            float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-            float base = film.x * pixel.a;
-            // Preserve foreground legibility even on saturated covers. Most
-            // optical contrast lives at the rim, not through the label area.
-            float tone = base + clamp(luma - base, -film.y * pixel.a, film.z * pixel.a)
-                       * (0.49 + 0.51 * bevel);
-            float cap = 0.085 * pixel.a;
-            float3 hue = clamp(rgb - float3(luma), float3(-cap), float3(cap));
-            rgb = float3(tone) + hue * (0.32 + 0.45 * bevel);
-            return half4(half3(clamp(rgb, float3(0.0), float3(pixel.a))), pixel.a);
-        }
-        """.trimIndent()
-    )
-    shader.setFloatUniform("extent", target.width.toFloat(), target.height.toFloat())
-    shader.setFloatUniform("corner", corner)
-    shader.setFloatUniform("film", profile.base, profile.darkening, profile.brightening, profile.dispersion)
-    return AndroidEffect.createRuntimeShaderEffect(shader, "backdrop").asComposeRenderEffect()
+    return then(effect)
 }

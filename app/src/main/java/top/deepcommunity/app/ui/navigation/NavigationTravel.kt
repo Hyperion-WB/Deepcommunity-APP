@@ -1,13 +1,14 @@
 package top.deepcommunity.app.ui.navigation
 
-internal enum class PageMotionStyle { Standard, Conversation, Composer, Web }
+internal enum class PageMotionStyle { Standard, Article, Conversation, Composer, Web }
 
 internal data class PageTravel(
     val durationMillis: Int,
     val frontFraction: Float,
     val backFraction: Float,
     val arrivalAlpha: Float,
-    val dissolveOnPop: Boolean
+    val dissolveOnPop: Boolean,
+    val underlyingScale: Float = 1f
 )
 
 /** A short slide cannot remove an opaque foreground. Fade that layer on
@@ -19,8 +20,11 @@ internal fun pageTravel(style: PageMotionStyle, returning: Boolean): PageTravel 
     PageMotionStyle.Composer -> PageTravel(
         if (returning) 245 else 285, 1f, 0f, 1f, false
     )
+    PageMotionStyle.Article -> PageTravel(
+        if (returning) 295 else 310, .16f, .042f, .96f, true, .975f
+    )
     PageMotionStyle.Web -> PageTravel(210, .30f, .08f, 1f, true)
     PageMotionStyle.Standard -> PageTravel(
-        if (returning) 235 else 265, .30f, .08f, .94f, true
+        if (returning) 235 else 265, .30f, .08f, .94f, true, .983f
     )
 }

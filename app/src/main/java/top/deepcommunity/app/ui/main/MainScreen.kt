@@ -159,8 +159,15 @@ fun MainScreen(
             // Only transform the retained drawing commands. Reading the animation
             // inside drawWithContent would re-record the full dock source on each tick.
             Modifier.fillMaxSize().nestedScroll(dock).graphicsLayer {
-                val shift = minOf(14.dp.toPx(), size.width * 0.04f)
-                translationX = (if (rtl) -shift else shift) * tabEntry.value
+                val shift = minOf(18.dp.toPx(), size.width * 0.046f)
+                val phase = tabEntry.value
+                val distance = kotlin.math.abs(phase).coerceAtMost(1f)
+                translationX = (if (rtl) -shift else shift) * phase
+                translationY = 5.dp.toPx() * distance
+                // A small lift on the retained layer keeps scroll position and the
+                // background recording stable; the dock itself never shrinks.
+                scaleX = 1f - 0.01f * distance
+                scaleY = scaleX
             }.dockSource(backdrop)
         ) {
             tabState.SaveableStateProvider(currentTab.name) {

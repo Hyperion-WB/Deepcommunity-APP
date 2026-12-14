@@ -35,15 +35,15 @@ internal fun glassOpticProfile(plane: GlassPlane, dark: Boolean): GlassOpticProf
 }
 
 internal data class GlassSceneProfile(
-    val base: Float,
-    val darkening: Float,
-    val brightening: Float,
-    val dispersion: Float
+    val brightness: Float,
+    val contrast: Float,
+    val saturation: Float
 )
 
+/** Parameters for Backdrop's colorControls transform. Neutralize busy photo
+ * detail without tinting the stationary glass body or processing the glyphs. */
 internal fun glassSceneProfile(dark: Boolean): GlassSceneProfile = if (dark) {
-    // Real detail can show through the rim, but not replace the body's tone.
-    GlassSceneProfile(.16f, .115f, .175f, .47f)
+    GlassSceneProfile(brightness = -.27f, contrast = .25f, saturation = .42f)
 } else {
-    GlassSceneProfile(.944f, .218f, .056f, .42f)
+    GlassSceneProfile(brightness = .39f, contrast = .20f, saturation = .44f)
 }

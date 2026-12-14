@@ -1,10 +1,12 @@
 package top.deepcommunity.app.ui.notification
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
+import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.core.animateFloatAsState
@@ -461,14 +463,17 @@ private fun NotificationCard(
     stackExpanded: Boolean? = null,
     onClick: () -> Unit = {}
 ) {
+    val contact = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .surfacePress(contact)
             .communityRow()
             .semantics {
                 if (stackExpanded != null) stateDescription = if (stackExpanded) "已展开" else "已折叠"
             }
             .clickable(
+                interactionSource = contact, indication = androidx.compose.foundation.LocalIndication.current,
                 onClickLabel = stackExpanded?.let { if (it) "收起通知组" else "展开通知组" },
                 onClick = onClick
             )
@@ -528,7 +533,7 @@ private fun NotificationCard(
 
         if (stackExpanded != null) {
             val angle by animateFloatAsState(
-                targetValue = if (stackExpanded) 180f else 0f, animationSpec = tween(170), label = "notificationDisclosure"
+                targetValue = if (stackExpanded) 180f else 0f, animationSpec = DeepMotion.snappy(), label = "notificationDisclosure"
             )
             Icon(Icons.Default.KeyboardArrowDown, contentDescription = null,
                 tint = DeepTheme.extended.textSecondary,

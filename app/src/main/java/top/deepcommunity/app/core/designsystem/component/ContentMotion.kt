@@ -1,12 +1,15 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.progressSemantics
@@ -14,18 +17,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.ContentWaveTiming
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 
 /** One clock for all visible rows; no extra animators or relayout per row. */
 @Composable
-internal fun rememberContentWave(active: Boolean, contentReady: Boolean): State<Float> {
+internal fun rememberContentWave(active: Boolean, contentReady: Boolean, key: Any? = null): State<Float> {
     val clock = remember { Animatable(0f) }
-    LaunchedEffect(active, contentReady) {
+    LaunchedEffect(active, contentReady, key) {
         if (!active || !contentReady) clock.snapTo(0f)
         else {
             clock.snapTo(0f)
@@ -40,6 +45,16 @@ internal fun Modifier.contentWave(phase: State<Float>, rank: Int): Modifier = gr
     val amount = ContentWaveTiming.visibility(phase.value, rank)
     translationY = 10.dp.toPx() * (1f - amount)
     alpha = 0.82f + 0.18f * amount
+}
+
+/** The interaction source owns touch and accessibility; only the drawn
+ * content lifts or compresses, never the hit region or adjacent rows. */
+@Composable
+internal fun Modifier.surfacePress(source: MutableInteractionSource, enabled: Boolean = true): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val amount by animateFloatAsState(if (pressed && enabled) .981f else 1f,
+        animationSpec = DeepMotion.press(pressed && enabled), label = "surface-contact")
+    return graphicsLayer { scaleX = amount; scaleY = amount }
 }
 
 /** An inline waiting mark; no separate progress track or global strip. */

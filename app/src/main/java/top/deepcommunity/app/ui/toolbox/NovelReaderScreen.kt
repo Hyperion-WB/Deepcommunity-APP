@@ -1,6 +1,12 @@
 package top.deepcommunity.app.ui.toolbox
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +72,9 @@ import top.deepcommunity.app.core.designsystem.component.ArticleReadingTypograph
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
 import top.deepcommunity.app.core.designsystem.component.rememberArticleBlocks
+import top.deepcommunity.app.core.designsystem.component.contentWave
+import top.deepcommunity.app.core.designsystem.component.rememberContentWave
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 
 @Composable
 internal fun NovelReaderScreen(
@@ -253,24 +262,30 @@ private fun NovelReaderChapter(
         }
     }
 
+    val headingWave = rememberContentWave(active = true, contentReady = blocks != null, key = chapterId)
     Column(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (!focused) {
-            Row(
-                Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { checkpoint(); onCatalog() }) { Text(if (page.book.kind == "long") "目录" else "书架") }
-                Text(
-                    page.book.title, Modifier.weight(1f).padding(horizontal = 4.dp),
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                TextButton(onClick = { showSettings = true }) { Text("排版") }
-                TextButton(onClick = { focused = true }) { Text("专注") }
+        AnimatedVisibility(visible = !focused,
+            enter = expandVertically(tween(205, easing = DeepMotion.glide)) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(185, easing = DeepMotion.glide)) + fadeOut(tween(120))
+        ) {
+            Column {
+                Row(
+                    Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { checkpoint(); onCatalog() }) { Text(if (page.book.kind == "long") "目录" else "书架") }
+                    Text(
+                        page.book.title, Modifier.weight(1f).padding(horizontal = 4.dp),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = { showSettings = true }) { Text("排版") }
+                    TextButton(onClick = { focused = true }) { Text("专注") }
+                }
+                HorizontalDivider(color = colors.outlineVariant)
             }
-            HorizontalDivider(color = colors.outlineVariant)
         }
 
         if (blocks == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -284,7 +299,8 @@ private fun NovelReaderChapter(
                 contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
             ) {
                 item(key = "chapter-heading") {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    Column(Modifier.fillMaxWidth().then(if (resume == null) Modifier.contentWave(headingWave, 0) else Modifier)
+                        .padding(bottom = 12.dp)) {
                         if (page.book.kind == "long") {
                             Text("第 " + page.chapter.number + " 章", style = MaterialTheme.typography.labelMedium, color = colors.primary)
                             Spacer(Modifier.height(6.dp))

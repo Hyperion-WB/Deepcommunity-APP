@@ -30,12 +30,13 @@ class GlassOpticsTest {
     @Test fun centerToneDoesNotFollowBrightOrDarkBackgroundAllTheWay() {
         val night = glassSceneProfile(true)
         val day = glassSceneProfile(false)
-        // Conservative sRGB envelopes for the shader centre. Even a fully
-        // saturated backdrop cannot turn the centre into the opposite theme.
-        val maxNight = night.base + night.brightening * .49f + .085f * .32f
-        val minDay = day.base - day.darkening * .49f - .085f * .32f
-        assertTrue(maxNight < .28f)
-        assertTrue(minDay > .80f)
-        assertTrue(night.dispersion < .50f && day.dispersion < .50f)
+        // Backdrop's colorControls maps a black/white channel through
+        // contrast around its centre, then shifts brightness. Bright photos
+        // must not turn the dock into the opposite theme.
+        val maxNight = .5f + night.contrast * .5f + night.brightness
+        val minDay = .5f - day.contrast * .5f + day.brightness
+        assertTrue(maxNight < .36f)
+        assertTrue(minDay > .78f)
+        assertTrue(night.saturation < .50f && day.saturation < .50f)
     }
 }

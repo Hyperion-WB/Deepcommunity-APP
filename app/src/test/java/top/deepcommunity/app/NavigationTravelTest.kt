@@ -27,4 +27,13 @@ class NavigationTravelTest {
         assertTrue(compose.frontFraction == 1f && compose.backFraction == 0f)
         assertFalse(compose.dissolveOnPop)
     }
+    @Test fun articleHasItsOwnTravelAndKeepsUnderlyingDepthSubtle() {
+        val article = pageTravel(PageMotionStyle.Article, false)
+        val normal = pageTravel(PageMotionStyle.Standard, false)
+        assertTrue(article.frontFraction < normal.frontFraction)
+        assertTrue(article.backFraction < normal.backFraction)
+        assertTrue(article.underlyingScale in .97f.. .995f)
+        val back = pageTravel(PageMotionStyle.Article, true)
+        assertTrue(back.dissolveOnPop && back.durationMillis <= article.durationMillis)
+    }
 }

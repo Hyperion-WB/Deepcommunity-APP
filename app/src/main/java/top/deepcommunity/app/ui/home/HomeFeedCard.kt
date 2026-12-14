@@ -1,5 +1,18 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.ui.navigation.postCardSharedMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -116,6 +129,16 @@ internal fun HomeFeedCard(
     imageMotion: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val interaction = remember(post.id) { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        if (pressed) CompactFeedPolicy.PRESS_SCALE else 1f,
+        animationSpec = DeepMotion.press(pressed),
+        label = "feed-card-press"
+    )
+    val palette = MaterialTheme.colorScheme
+    val paper = palette.surfaceVariant
+    val accent = palette.primary
     val context = LocalContext.current
     val url = remember(post.coverImage, post.displayImage, post.imageUrls) {
         val source = post.imageUrls?.firstOrNull { it.isNotBlank() }
@@ -138,7 +161,23 @@ internal fun HomeFeedCard(
         }
     }
     Layout(
-        modifier = modifier.fillMaxWidth().communityRow().clickable(role = Role.Button, onClick = onPost)
+        modifier = modifier.fillMaxWidth().postCardSharedMotion(post.id)
+            // The hit bounds, nested actions and shared origin stay fixed;
+            // only the drawn card reacts to the press.
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onPost)
+            .graphicsLayer { scaleX = press; scaleY = press }
+            .communityRow()
+            .drawWithCache {
+                val gleam = Brush.linearGradient(
+                    listOf(Color.White, Color.Transparent, accent.copy(alpha = .4f)),
+                    end = Offset(size.width, size.height)
+                )
+                onDrawWithContent {
+                    drawContent()
+                    val strength = CompactFeedPolicy.sheen(press)
+                    if (strength > 0f) drawRect(gleam, alpha = strength)
+                }
+            }
             .padding(12.dp),
         content = {
             if (thumbnail != null && url != null) {
@@ -153,16 +192,28 @@ internal fun HomeFeedCard(
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
+            } else if (compact) {
+                // No fake image or second click target: a readable editorial
+                // tile uses the identical space as a photo.
+                Box(
+                    Modifier.clip(DeepCorners.Media).background(
+                        Brush.linearGradient(listOf(accent.copy(alpha = .13f), paper))
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Article, null, Modifier.size(30.dp), tint = accent.copy(alpha = .76f))
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable { onAuthor(post.effectiveAuthorUsername, post.effectiveAuthorId) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 30.dp else 0.dp)
+                        .clickable(role = Role.Button) { onAuthor(post.effectiveAuthorUsername, post.effectiveAuthorId) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     UserAvatar(post.finalAvatarUrl, authorName, size = 20.dp)
                     Text(authorName, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 18.sp)
                     if (!compact) Text(post.createdAt.take(10), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, fontSize = 10.sp)
                 }
@@ -172,7 +223,7 @@ internal fun HomeFeedCard(
                     else -> post.categoryName.orEmpty()
                 }
                 if (badge.isNotBlank()) Text(badge, color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, lineHeight = 16.sp)
                 Text(
                     post.title, color = MaterialTheme.colorScheme.onSurface,
                     fontSize = if (compact) 15.sp else 18.sp,
@@ -183,7 +234,12 @@ internal fun HomeFeedCard(
                     fontSize = if (compact) 12.sp else 14.sp,
                     lineHeight = if (compact) 17.sp else 20.sp,
                     maxLines = if (compact) 2 else 3, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (compact) Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier.heightIn(min = if (compact) 40.dp else 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(Modifier.clip(DeepCorners.Detail).clickable(role = Role.Button) {
                         ThemeManager.hapticIfEnabled(haptic)
                         onLike()
@@ -194,12 +250,12 @@ internal fun HomeFeedCard(
                             if (post.isLiked) "取消点赞" else "点赞",
                             Modifier.size(15.dp), tint = if (post.isLiked) AccentLike else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(post.likeCount.toString(), maxLines = 1, fontSize = 11.sp)
+                        Text(post.likeCount.toString(), maxLines = 1, fontSize = 11.sp, lineHeight = 16.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.ChatBubbleOutline, "评论", Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(post.commentCount.toString(), maxLines = 1, fontSize = 11.sp)
+                        Text(post.commentCount.toString(), maxLines = 1, fontSize = 11.sp, lineHeight = 16.sp)
                     }
                 }
             }
@@ -211,9 +267,12 @@ internal fun HomeFeedCard(
             measurables[0].measure(Constraints.fixed(geometry.width.roundToInt().coerceIn(1, width.coerceAtLeast(1)),
                 geometry.height.roundToInt().coerceAtLeast(1)))
         } else null
-        val gap = if (picture == null) 0 else 9.dp.roundToPx()
+        val gap = if (picture == null) 0 else CompactFeedPolicy.GUTTER_DP.dp.roundToPx()
         val copyWidth = if (compact || picture == null) width else (width - picture.width - gap).coerceAtLeast(0)
-        val copy = measurables.last().measure(Constraints.fixedWidth(copyWidth))
+        val copyConstraints = if (compact) {
+            Constraints.fixed(copyWidth, CompactFeedPolicy.bodyHeightDp(fontScale).dp.roundToPx())
+        } else Constraints.fixedWidth(copyWidth)
+        val copy = measurables.last().measure(copyConstraints)
         val height = if (compact && picture != null) picture.height + gap + copy.height
             else maxOf(copy.height, picture?.height ?: 0)
         layout(width, height) {

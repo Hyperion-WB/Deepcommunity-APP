@@ -1,5 +1,13 @@
 package top.deepcommunity.app.ui.navigation
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+
 import top.deepcommunity.app.core.common.InteractionFrames
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,18 +46,26 @@ import top.deepcommunity.app.ui.toolbox.RulesScreen
 import top.deepcommunity.app.ui.toolbox.NoticePreferencesScreen
 import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AppNavHost(
     navController: NavHostController,
     startDestination: String
 ) {
     InteractionFrames(navController) {
-        CommunityGraph(navController, startDestination)
+        SharedTransitionLayout(Modifier.fillMaxSize()) {
+            CommunityGraph(navController, startDestination, this)
+        }
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun CommunityGraph(navController: NavHostController, startDestination: String) {
+private fun CommunityGraph(
+    navController: NavHostController,
+    startDestination: String,
+    sharedScope: SharedTransitionScope,
+) {
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -73,35 +89,39 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
         composable(Screen.Main.route) { entry ->
             val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
-            MainScreen(
-                openGroupChats = groupChats,
-                groupChatsHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_GROUP_CHATS] = false },
-                openInbox = inbox,
-                inboxHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = false },
-                onNavigateToPostDetail = { postId ->
-                    navController.navigate(Screen.PostDetail.createRoute(postId))
-                },
-                onNavigateToCreatePost = {
-                    navController.navigate(Screen.CreatePost.route)
-                },
-                onNavigateToChatDetail = { convId ->
-                    navController.navigate(Screen.ChatDetail.createRoute(convId)) { launchSingleTop = true }
-                },
-                onNavigateToDiscover = {
-                    navController.navigate(Screen.Discover.route)
-                },
-                onNavigateRoute = { route ->
-                    navController.navigate(route)
-                },
-                onOpenWebPage = { url, title ->
-                    navController.navigate(Screen.WebView.createRoute(url, title))
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.Login.route) {
-                        popUpTo(Screen.Main.route) { inclusive = true }
+            CompositionLocalProvider(LocalPostCardMotion provides PostCardMotionScope(sharedScope, this)) {
+                MainScreen(
+                    openGroupChats = groupChats,
+                    groupChatsHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_GROUP_CHATS] = false },
+                    openInbox = inbox,
+                    inboxHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = false },
+                    onNavigateToPostDetail = { postId ->
+                        if (navController.currentBackStackEntry == entry) {
+                            navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
+                        }
+                    },
+                    onNavigateToCreatePost = {
+                        navController.navigate(Screen.CreatePost.route)
+                    },
+                    onNavigateToChatDetail = { convId ->
+                        navController.navigate(Screen.ChatDetail.createRoute(convId)) { launchSingleTop = true }
+                    },
+                    onNavigateToDiscover = {
+                        navController.navigate(Screen.Discover.route)
+                    },
+                    onNavigateRoute = { route ->
+                        navController.navigate(route)
+                    },
+                    onOpenWebPage = { url, title ->
+                        navController.navigate(Screen.WebView.createRoute(url, title))
+                    },
+                    onLogoutSuccess = {
+                        navController.navigate(Screen.Login.route) {
+                            popUpTo(Screen.Main.route) { inclusive = true }
+                        }
                     }
-                }
-            )
+                )
+            }
         }
 
         // A notification tap while editing opens over the existing page.
@@ -141,10 +161,17 @@ private fun CommunityGraph(navController: NavHostController, startDestination: S
         composable(
             route = Screen.PostDetail.route,
             arguments = listOf(navArgument("postId") { type = NavType.StringType })
-        ) {
-            PostDetailScreen(
-                onBackClick = { navController.popBackStack() }
-            )
+        ) { entry ->
+            val postId = entry.arguments?.getString("postId").orEmpty()
+            CompositionLocalProvider(LocalPostCardMotion provides PostCardMotionScope(sharedScope, this)) {
+                Box(Modifier.postCardSharedMotion(postId).fillMaxSize()) {
+                    PostDetailScreen(
+                        onBackClick = {
+                            if (navController.currentBackStackEntry == entry) navController.popBackStack()
+                        }
+                    )
+                }
+            }
         }
 
         // 发帖页面：采用底部上滑模态弹出与向下收起动效

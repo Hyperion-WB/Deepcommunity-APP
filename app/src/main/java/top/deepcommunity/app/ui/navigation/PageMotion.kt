@@ -7,6 +7,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.navigation.NavBackStackEntry
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import kotlin.math.roundToInt
@@ -17,6 +19,7 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.foregroundStyle(ba
     when ((if (back) initialState else targetState).destination.route) {
         Screen.WebView.route -> PageMotionStyle.Web
         Screen.CreatePost.route -> PageMotionStyle.Composer
+        Screen.PostDetail.route -> PageMotionStyle.Article
         Screen.ChatDetail.route, Screen.ChatHistory.route -> PageMotionStyle.Conversation
         else -> PageMotionStyle.Standard
     }
@@ -34,9 +37,11 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(
         style == PageMotionStyle.Composer -> SlideDirection.Up
         else -> SlideDirection.Start
     }
+    val clock = tween<Float>(travel.durationMillis, easing = DeepMotion.glide)
     val slide = slideIntoContainer(direction, tween(travel.durationMillis, easing = DeepMotion.glide)) {
         (it * (if (back) travel.backFraction else travel.frontFraction)).roundToInt()
     }
+    if (back && travel.underlyingScale < 1f) return slide + scaleIn(clock, initialScale = travel.underlyingScale)
     return if (!back && travel.arrivalAlpha < 1f) slide + fadeIn(
         animationSpec = tween(travel.durationMillis, easing = DeepMotion.glide),
         initialAlpha = travel.arrivalAlpha
@@ -59,6 +64,9 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(
     val slide = slideOutOfContainer(direction, tween(travel.durationMillis, easing = DeepMotion.glide)) {
         (it * (if (back) travel.frontFraction else travel.backFraction)).roundToInt()
     }
+    if (!back && travel.underlyingScale < 1f) return slide + scaleOut(
+        tween(travel.durationMillis, easing = DeepMotion.glide), targetScale = travel.underlyingScale
+    )
     return if (back && travel.dissolveOnPop) slide + fadeOut(
         animationSpec = tween(travel.durationMillis, easing = DeepMotion.glide),
         targetAlpha = 0f

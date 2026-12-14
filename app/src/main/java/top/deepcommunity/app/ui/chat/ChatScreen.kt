@@ -21,6 +21,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -413,12 +415,19 @@ fun ChatScreen(
                     .imePadding()
             ) {
                 // 引用回复预览横条（智能折叠图片路径，绝不裸露原始地址）
-                AnimatedVisibility(
-                    visible = uiState.replyingToMessage != null,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    val replyMsg = uiState.replyingToMessage
+                // Keep the old quote during its exit instead of removing its
+                // content first; the bottom input keeps its own focus and draft.
+                AnimatedContent(
+                    targetState = uiState.replyingToMessage,
+                    transitionSpec = {
+                        (fadeIn(androidx.compose.animation.core.tween(160, easing = DeepMotion.glide)) +
+                            slideInVertically(androidx.compose.animation.core.tween(220, easing = DeepMotion.glide)) { it / 4 }) togetherWith
+                            (fadeOut(androidx.compose.animation.core.tween(125)) +
+                                slideOutVertically(androidx.compose.animation.core.tween(170, easing = DeepMotion.glide)) { it / 5 })
+                    },
+                    contentKey = { it?.id },
+                    label = "reply-preview"
+                ) { replyMsg ->
                     if (replyMsg != null) {
                         val parsed = remember(replyMsg) {
                             ChatContentParser.parse(replyMsg.content, replyMsg.msgType)

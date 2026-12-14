@@ -44,7 +44,7 @@ internal object FeedReflow {
         val pictureWidth = if (compact) innerWidth else minOf(98f * dp, innerWidth * 0.33f)
         return FeedFrame(
             if (compact || rtl) inset else cardWidth - inset - pictureWidth,
-            inset, pictureWidth, if (compact) 92f * dp else 78f * dp
+            inset, pictureWidth, if (compact) CompactFeedPolicy.MEDIA_DP * dp else 78f * dp
         )
     }
 
