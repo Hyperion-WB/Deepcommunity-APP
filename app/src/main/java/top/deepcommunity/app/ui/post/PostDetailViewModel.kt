@@ -72,6 +72,7 @@ data class PostDetailUiState(
 
 sealed interface PostDetailEvent {
     data class ShowToast(val message: String) : PostDetailEvent
+    data object CommentSent : PostDetailEvent
 }
 
 @HiltViewModel
@@ -376,10 +377,6 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
-    fun appendEmoji(emoji: String) {
-        _uiState.update { it.copy(commentInput = it.commentInput + emoji) }
-    }
-
     fun canAddAttachment(): Boolean {
         val state = _uiState.value
         if (state.isUploadingCommentImage || state.isSendingComment) return false
@@ -559,6 +556,7 @@ class PostDetailViewModel @Inject constructor(
                             )
                         }
                         loadComments()
+                        _eventFlow.emit(PostDetailEvent.CommentSent)
                     }
                     is Resource.Error -> {
                         _uiState.update { it.copy(isSendingComment = false) }

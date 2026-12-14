@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassFab
 import top.deepcommunity.app.core.designsystem.component.GlassPillAction
@@ -187,7 +188,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(2.dp))
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(DeepCorners.Detail)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 coroutineScope.launch {
@@ -335,7 +336,7 @@ fun HomeScreen(
                 // 刷新指示器 / 点击刷新
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(DeepCorners.Control)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             coroutineScope.launch {
@@ -427,9 +428,9 @@ fun HomeScreen(
                                 searchHistory.take(5).forEach { item ->
                                     Row(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(DeepCorners.Detail)
                                             .background(DeepTheme.extended.surfaceElevated)
-                                            .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(8.dp))
+                                            .border(1.dp, DeepTheme.extended.border, DeepCorners.Detail)
                                             .clickable { viewModel.commitSearch(item) }
                                             .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -487,9 +488,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(DeepCorners.Control)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                        .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), DeepCorners.Control)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -583,9 +584,9 @@ fun HomeScreen(
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clip(DeepCorners.Detail)
                                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                                                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), DeepCorners.Detail)
                                                     .clickable { viewModel.loadPosts(isRefresh = true) }
                                                     .padding(horizontal = 14.dp, vertical = 6.dp)
                                             )
@@ -738,7 +739,7 @@ private fun FilterChipsRow(
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(DeepCorners.Pill)
                     .background(bgColor)
                     .clickable { onFilterSelected(key) }
                     .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -762,7 +763,7 @@ private fun FilterChipsRow(
             Box {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(DeepCorners.Pill)
                         .background(catBgColor)
                         .clickable { isCategoryDropdownExpanded = true }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -788,7 +789,7 @@ private fun FilterChipsRow(
                     onDismissRequest = { isCategoryDropdownExpanded = false },
                     modifier = Modifier
                         .background(DeepTheme.extended.surfaceElevated)
-                        .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
+                        .border(1.dp, DeepTheme.extended.border, DeepCorners.Media)
                 ) {
                     // 全部板块选项
                     DropdownMenuItem(
@@ -1030,7 +1031,7 @@ fun PostCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(160.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(DeepCorners.Control)
                         .clickable { onImageClick(fullUrl) },
                     contentScale = ContentScale.Crop
                 )
@@ -1160,7 +1161,7 @@ private fun PostImageGrid(
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(if (columns == 1) 1.6f else 1f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(DeepCorners.Detail)
                             .background(DeepTheme.extended.surfaceElevated)
                             .clickable { onImageClick(fullUrl) },
                         contentScale = ContentScale.Crop

@@ -1,10 +1,10 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -24,22 +24,22 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 @Composable
 fun GlassBox(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = DeepCorners.Panel,
     backgroundColor: Color = DeepTheme.extended.glassBackground,
     borderColor: Color? = null,
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 0.65.dp,
     elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val edge = DeepTheme.extended.glassBorder
     val glass = if (backgroundColor == DeepTheme.extended.glassBackground) {
-        backgroundColor.copy(alpha = if (dark) 0.70f else 0.62f)
+        backgroundColor.copy(alpha = if (dark) 0.67f else 0.58f)
     } else backgroundColor
     // Pre-composite the lighting into a single fill. Even repeated GlassBoxes
     // in secondary pages never capture a backdrop or animate during scrolling.
     val fill = remember(dark, glass) {
-        val keyLight = Color.White.copy(alpha = if (dark) 0.18f else 0.68f)
+        val keyLight = Color.White.copy(alpha = if (dark) 0.20f else 0.60f)
         val bounce = if (dark) Color(0x14FFFFFF) else Color(0x0B333333)
         Brush.verticalGradient(
             0f to keyLight.compositeOver(glass),
@@ -50,9 +50,9 @@ fun GlassBox(
     }
     val rim = remember(dark, edge) {
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.72f else 1f),
+            0f to Color.White.copy(alpha = if (dark) 0.37f else 0.83f),
             0.34f to edge.copy(alpha = if (dark) 0.18f else 0.11f),
-            0.76f to edge,
+            0.76f to edge.copy(alpha = edge.alpha * 0.54f),
             1f to Color.White.copy(alpha = if (dark) 0.32f else 0.82f)
         )
     }
@@ -85,7 +85,7 @@ fun Modifier.communityCanvas(): Modifier {
     return background(wash)
 }
 
-private val RowShape = RoundedCornerShape(20.dp)
+private val RowShape = DeepCorners.Card
 
 /** List rows deliberately skip gradients, shadows and per-row press animations. */
 @Composable

@@ -7,8 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -24,6 +22,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 
 internal enum class GlassPlane { Dock, Composer, Segments, Search }
 
@@ -45,16 +44,16 @@ internal fun GlassChassis(
     val composer = plane == GlassPlane.Composer
     val segment = plane == GlassPlane.Segments
     val search = plane == GlassPlane.Search
-    val radius = if (composer) 28.dp else null
-    val shape = if (radius != null) RoundedCornerShape(radius) else CircleShape
+    val radius = if (composer) DeepCorners.PanelRadius else null
+    val shape = if (composer) DeepCorners.Panel else DeepCorners.Pill
     val response = animateFloatAsState(if (active) 1f else 0f,
         spring(dampingRatio = .79f, stiffness = 520f), label = "glass-focus")
     val body = when {
         search -> if (dark) Color(0xB235353A) else Color(0xAAF7F7FA)
         segment -> if (dark) Color(0x892E2E32) else Color(0x85DFDFE3)
-        backdrop != null -> if (dark) Color(0xBB1C1C20) else Color(0xBBF9F9FB)
-        dark -> Color(0xC7232327)
-        else -> Color(0xC7FAFAFC)
+        backdrop != null -> if (dark) Color(0xAE1C1C20) else Color(0xABF9F9FB)
+        dark -> Color(0xBC232327)
+        else -> Color(0xBEFAFAFC)
     }
     val accelerated = LocalView.current.isHardwareAccelerated
     // A single small, input-free shader for the two floating rails. No backdrop
@@ -118,8 +117,10 @@ private fun curvedHighlight(): (Float, Float, Float) -> Brush {
             float shoulder = smoothstep(0.18, 0.86, abs(n.x));
             float key = max(side, 0.0) * (0.43 + 0.57 * shoulder) + 0.24 * max(-side, 0.0);
             float window = 1.0 - smoothstep(0.0, 0.22, abs(uv.y - uv.x * 0.27 - 0.06));
-            float falloff = smoothstep(0.64, 0.99, t) * (1.0 - 0.58 * smoothstep(0.96, 1.0, t));
-            float shine = clamp(key * falloff * (0.40 + 0.37 * window), 0.0, 1.0);
+            float shoulderLight = smoothstep(0.68, 0.98, t) * (1.0 - 0.67 * smoothstep(0.97, 1.0, t));
+            float glint = 1.0 - smoothstep(0.016, 0.075, abs(t - 0.935));
+            float shine = clamp(key * (shoulderLight * (0.24 + 0.24 * window)
+                        + glint * window * 0.33), 0.0, 1.0);
             // A whisper of red/cyan separation, only on the curved shoulder.
             float split = shoulder * (0.025 + 0.055 * window);
             float3 spectrum = mix(float3(1.0, 0.78, 0.68), float3(0.68, 0.86, 1.0), n.x * 0.5 + 0.5);

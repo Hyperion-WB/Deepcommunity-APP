@@ -4,13 +4,14 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.navigation.NavBackStackEntry
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import kotlin.math.roundToInt
 
 // One clock for both planes, no crossfade, blur or translucent full-page layer.
 // Navigation Compose drives interruptions, system duration scale and back progress.
-private val pageCurve = CubicBezierEasing(0.25f, 0.63f, 0.29f, 1f)
+
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.foreground(back: Boolean) =
     (if (back) initialState else targetState).destination.route
@@ -32,8 +33,8 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(
         modal -> SlideDirection.Up
         else -> SlideDirection.Start
     }
-    return slideIntoContainer(direction, tween(duration(front, back), easing = pageCurve)) {
-        if (back) it / 7 else it
+    return slideIntoContainer(direction, tween(duration(front, back), easing = DeepMotion.glide)) {
+        if (modal) it else (it * (if (back) .08f else .32f)).roundToInt()
     }
 }
 
@@ -48,7 +49,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(
         modal -> SlideDirection.Down
         else -> SlideDirection.End
     }
-    return slideOutOfContainer(direction, tween(duration(front, back), easing = pageCurve)) {
-        if (back) it else it / 7
+    return slideOutOfContainer(direction, tween(duration(front, back), easing = DeepMotion.glide)) {
+        if (modal) it else (it * (if (back) .32f else .08f)).roundToInt()
     }
 }

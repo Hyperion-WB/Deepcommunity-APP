@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
@@ -32,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -261,7 +261,7 @@ private fun SettingsList(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(DeepCorners.Control)
                 .background(DeepTheme.extended.surfaceElevated)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -304,7 +304,7 @@ private fun SettingsList(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(DeepCorners.Control)
                 .background(DeepTheme.extended.surfaceElevated)
                 .clickable(enabled = cacheSizeText != null, role = Role.Button) {
                     clearImageCache(context)
@@ -359,7 +359,7 @@ private fun SettingsList(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(DeepCorners.Control)
                 .background(DeepTheme.extended.surfaceElevated)
         ) {
             DrawerActionItem(icon = Icons.Outlined.NotificationsNone, title = "通知偏好", onClick = { onNavigateRoute(Screen.NoticePreferences.route) })
@@ -434,7 +434,7 @@ private fun SettingsList(
             val versionName = remember(context) {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull() ?: "2.0.7"
+                }.getOrNull() ?: "2.0.8"
             }
             Text(
                 text = "深度社区 Android v$versionName",
@@ -450,7 +450,7 @@ private fun AccentPicker(onOpen: () -> Unit) {
     val palette = DeepTheme.extended
     val haptic = LocalHapticFeedback.current
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.fillMaxWidth().clip(DeepCorners.Control)
             .background(palette.surfaceElevated)
             .clickable(role = Role.Button, onClickLabel = "选择主题色") {
                 haptic.givePulse(Pulse.Click)
@@ -506,7 +506,7 @@ private fun AccentSwatch(accent: AppAccent, selected: Boolean, onSelect: () -> U
     val palette = DeepTheme.extended
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(DeepCorners.Control)
             .then(if (selected) Modifier.background(colors.primaryContainer) else Modifier)
             .selectable(selected = selected, role = Role.RadioButton) {
                 if (!selected) onSelect()

@@ -12,7 +12,8 @@ data class ParsedChatContent(
     val isChain: Boolean = false,
     val isFortune: Boolean = false,
     val isPoll: Boolean = false,
-    val isFeihua: Boolean = false
+    val isFeihua: Boolean = false,
+    val envelope: FireworksEnvelope? = null
 )
 
 object ChatContentParser {
@@ -31,6 +32,14 @@ object ChatContentParser {
      */
     fun parse(content: String, msgType: String = "text"): ParsedChatContent {
         val trimmed = content.trim()
+
+        if (msgType == FireworksEnvelope.TYPE) {
+            val envelope = FireworksEnvelope.parse(trimmed)
+            return ParsedChatContent(
+                pureText = envelope.preview, imageUrls = emptyList(), isPureImage = false,
+                isDice = false, isCheckin = false, envelope = envelope
+            )
+        }
 
         if (msgType == "dice") {
             val matcher = DICE_POINTS_REGEX.matcher(trimmed)
@@ -109,11 +118,12 @@ object ChatContentParser {
     /**
      * 将引用内容转换为干净的人类可读文本，将图片地址折叠为 [图片]，绝对不显示裸露路径
      */
-    fun formatReplySnippet(snippet: String?, rawContent: String? = null): String {
+    fun formatReplySnippet(snippet: String?, rawContent: String? = null, isGroup: Boolean = false): String {
         val target = snippet?.takeIf { it.isNotBlank() } ?: rawContent?.takeIf { it.isNotBlank() } ?: ""
         if (target.isBlank()) return ""
 
         val trimmed = target.trim()
+        if (isGroup) FireworksEnvelope.groupSnapshot(trimmed)?.let { return it }
         if (trimmed.startsWith("{") && trimmed.contains("\"text\"")) {
             val m = JSON_TEXT_REGEX.matcher(trimmed)
             if (m.find()) {

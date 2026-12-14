@@ -94,6 +94,9 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.deepcommunity.app.ui.chat.component.DiceCube
+import top.deepcommunity.app.ui.chat.component.EnvelopeCard
+import top.deepcommunity.app.ui.chat.component.envelopeSurface
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.data.model.OfficialStickerSeries
 import java.time.Instant
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
@@ -405,11 +408,12 @@ fun ChatScreen(
                 ) {
                     val replyMsg = uiState.replyingToMessage
                     if (replyMsg != null) {
-                        val replySnippetText = remember(replyMsg) {
-                            ChatContentParser.formatReplySnippet(replyMsg.replySnippet, replyMsg.content)
-                        }
                         val parsed = remember(replyMsg) {
                             ChatContentParser.parse(replyMsg.content, replyMsg.msgType)
+                        }
+                        // Reply to the selected message, not to its own parent.
+                        val replySnippetText = remember(replyMsg) {
+                            parsed.envelope?.preview ?: ChatContentParser.formatReplySnippet(null, replyMsg.content)
                         }
 
                         Row(
@@ -657,9 +661,9 @@ fun ChatScreen(
                         },
                         onReplyClick = { viewModel.setReplyMessage(msg) },
                         onRecallClick = { viewModel.recallMessage(msg) },
-                        onCopyClick = {
+                        onCopyClick = { copyText ->
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("chat_msg", msg.content))
+                            clipboard.setPrimaryClip(ClipData.newPlainText("chat_msg", copyText))
                             scope.launch { snackbarHostState.showSnackbar("已复制到剪贴板") }
                         },
                         onImageClick = { previewChatImageUrl = it },
@@ -1176,7 +1180,7 @@ private fun ChatMessageBubble(
     onQuoteClick: (String) -> Unit,
     onReplyClick: () -> Unit,
     onRecallClick: () -> Unit,
-    onCopyClick: () -> Unit,
+    onCopyClick: (String) -> Unit,
     onImageClick: (String) -> Unit = {},
     onCollectSticker: (String) -> Unit = {},
     onChainClick: () -> Unit = {},
@@ -1298,15 +1302,16 @@ private fun ChatMessageBubble(
                     modifier = Modifier
                         .widthIn(max = 280.dp)
                         .clip(
-                            RoundedCornerShape(
+                            if (parsed.envelope != null) DeepCorners.Card else RoundedCornerShape(
                                 topStart = 16.dp,
                                 topEnd = 16.dp,
                                 bottomStart = if (isMe) 16.dp else 4.dp,
                                 bottomEnd = if (isMe) 4.dp else 16.dp
                             )
                         )
-                        .background(
-                            if (isMe) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated
+                        .then(
+                            if (parsed.envelope != null) Modifier.background(envelopeSurface)
+                            else Modifier.background(if (isMe) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
                         )
                         .combinedClickable(
                             interactionSource = bubbleInteractionSource,
@@ -1320,8 +1325,8 @@ private fun ChatMessageBubble(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     // 若有被引用的回复快照（智能折叠图片，绝不暴露裸露地址）
-                    val replySnippetFormatted = remember(message.replySnippet) {
-                        ChatContentParser.formatReplySnippet(message.replySnippet)
+                    val replySnippetFormatted = remember(message.replySnippet, isGroup) {
+                        ChatContentParser.formatReplySnippet(message.replySnippet, isGroup = isGroup)
                     }
                     if (replySnippetFormatted.isNotBlank() || message.replySender.isNotBlank()) {
                         Row(
@@ -1346,7 +1351,9 @@ private fun ChatMessageBubble(
                     }
 
                     // 1. 摇骰子结果卡片（物理 3D 滚动动画与象牙骨质感）
-                    if (parsed.isDice) {
+                    if (parsed.envelope != null) {
+                        EnvelopeCard(parsed.envelope)
+                    } else if (parsed.isDice) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp)
@@ -1718,7 +1725,7 @@ private fun ChatMessageBubble(
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             showMenu = false
-                                            onCopyClick()
+                                            onCopyClick(parsed.envelope?.preview ?: message.content)
                                         }
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically

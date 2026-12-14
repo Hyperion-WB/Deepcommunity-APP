@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.discover
 
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import android.widget.Toast
@@ -25,7 +26,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.outlined.AutoStories
@@ -174,7 +174,7 @@ fun DiscoverScreen(
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(DeepCorners.Detail)
                                 .clickable { viewModel.clearFilter() }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
