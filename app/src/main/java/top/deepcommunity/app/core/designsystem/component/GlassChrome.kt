@@ -135,20 +135,22 @@ internal fun GlassSearchField(
                     }
                 }
             )
-            // Keep the editor width and caret fixed as the clear affordance appears.
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                AnimatedVisibility(
-                    visible = showClear,
-                    enter = fadeIn(tween(125)) + scaleIn(tween(155), initialScale = .82f),
-                    exit = fadeOut(tween(95)) + scaleOut(tween(102), targetScale = .91f)
-                ) {
-                    GlassIconButton(
-                        enabled = showClear,
-                        onClick = { if (onClear != null) onClear() else onValueChange("") }
-                    ) {
-                        Icon(Icons.Outlined.Close, "清空搜索", Modifier.size(18.dp))
-                    }
-                }
+            SearchClearAffordance(showClear) { if (onClear != null) onClear() else onValueChange("") }
+        }
+    }
+}
+
+/** Keep editor width and caret fixed; this fade/scale has no RowScope resize. */
+@Composable
+private fun SearchClearAffordance(visible: Boolean, onClear: () -> Unit) {
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(125)) + scaleIn(tween(155), initialScale = .82f),
+            exit = fadeOut(tween(95)) + scaleOut(tween(102), targetScale = .91f)
+        ) {
+            GlassIconButton(enabled = visible, onClick = onClear) {
+                Icon(Icons.Outlined.Close, "清空搜索", Modifier.size(18.dp))
             }
         }
     }
