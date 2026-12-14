@@ -1,6 +1,9 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -11,18 +14,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -35,6 +40,7 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material.icons.outlined.Explore
@@ -51,9 +57,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,9 +79,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemeMode
 import top.deepcommunity.app.core.common.Pulse
@@ -84,6 +93,7 @@ import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.core.designsystem.theme.rememberAccentBrush
 import top.deepcommunity.app.ui.navigation.Screen
+import top.deepcommunity.app.ui.update.LocalCheckUpdates
 
 @Composable
 fun CommunitySettingsDrawer(
@@ -94,60 +104,120 @@ fun CommunitySettingsDrawer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val currentThemeMode by ThemeManager.themeMode.collectAsState()
-    val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
-    var cacheSizeText by remember { mutableStateOf(getCacheSize(context)) }
-    var cacheClearedToast by remember { mutableStateOf(false) }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val checkUpdates = LocalCheckUpdates.current
+    val settingsScroll = rememberScrollState()
+    val paletteScroll = rememberLazyGridState()
+    var choosingColor by rememberSaveable { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(310.dp)
-            .background(MaterialTheme.colorScheme.surface)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-    ) {
-        // 顶部品牌区
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 16.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(DeepTheme.accentBrush),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "深",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "深度极客社区",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "deepcommunity.top",
-                    fontSize = 11.sp,
-                    color = DeepTheme.extended.textTertiary
-                )
+    // Do not navigate through a moving dialog or enqueue a second route on a double tap.
+    fun closeThen(action: () -> Unit = {}) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            try {
+                sheet.hide()
+                if (!sheet.isVisible) {
+                    onCloseDrawer()
+                    action()
+                }
+            } finally {
+                closing = false
             }
         }
+    }
 
-        HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.6.dp)
+    GlassBottomSheet(onDismissRequest = onCloseDrawer, sheetState = sheet) {
+        BackHandler(enabled = choosingColor) { choosingColor = false }
+        // The header and sheet anchor stay put when switching to the shorter palette.
+        Column(modifier.fillMaxWidth().fillMaxHeight(.90f).navigationBarsPadding()) {
+            SettingsHeader(choosingColor, onBack = { choosingColor = false }, onClose = { closeThen() })
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.6.dp)
+            Crossfade(
+                targetState = choosingColor,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                animationSpec = tween(145),
+                label = "settings-content"
+            ) { showColors ->
+                if (showColors) {
+                    AccentGrid(paletteScroll) { ThemeManager.setAccent(context, it) }
+                } else {
+                    SettingsList(
+                        modifier = Modifier.fillMaxSize().verticalScroll(settingsScroll),
+                        onOpenColors = { choosingColor = true },
+                        onOpenDiscover = { closeThen(onOpenDiscover) },
+                        onNavigateRoute = { route -> closeThen { onNavigateRoute(route) } },
+                        onCheckUpdates = { closeThen(checkUpdates) }
+                    )
+                }
+            }
+        }
+    }
+}
 
-        Spacer(modifier = Modifier.height(20.dp))
+@Composable
+private fun SettingsHeader(choosingColor: Boolean, onBack: () -> Unit, onClose: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, bottom = 10.dp)
+    ) {
+        if (choosingColor) {
+            GlassBackButton(onClick = onBack, label = "返回设置")
+        } else {
+            Box(
+                modifier = Modifier.size(42.dp).background(DeepTheme.accentBrush, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "深", color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (choosingColor) "主题色" else "深度极客社区",
+                modifier = Modifier.semantics { heading() },
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (choosingColor) DeepTheme.extended.accent.title else "deepcommunity.top",
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = DeepTheme.extended.textTertiary
+            )
+        }
+        GlassIconButton(onClick = onClose) {
+            Icon(Icons.Outlined.Close, contentDescription = "关闭设置", modifier = Modifier.size(20.dp))
+        }
+    }
+}
 
+@Composable
+private fun SettingsList(
+    modifier: Modifier,
+    onOpenColors: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    onNavigateRoute: (String) -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    val context = LocalContext.current
+    val currentThemeMode by ThemeManager.themeMode.collectAsState()
+    val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
+    var cacheSizeText by remember { mutableStateOf<String?>(null) }
+    var cacheClearedToast by remember { mutableStateOf(false) }
+
+    // Walking a large cache on the UI thread would block the entrance animation.
+    LaunchedEffect(context) {
+        cacheSizeText = withContext(Dispatchers.IO) { getCacheSize(context) }
+    }
+    Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
         // 外观与主题设置
         Text(
             text = "外观与主题",
@@ -173,7 +243,7 @@ fun CommunitySettingsDrawer(
             style = MaterialTheme.typography.bodySmall)
 
         Spacer(modifier = Modifier.height(16.dp))
-        AccentPicker { ThemeManager.setAccent(context, it) }
+        AccentPicker(onOpenColors)
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -196,7 +266,7 @@ fun CommunitySettingsDrawer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Outlined.Vibration,
                     contentDescription = null,
@@ -235,7 +305,7 @@ fun CommunitySettingsDrawer(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(DeepTheme.extended.surfaceElevated)
-                .clickable {
+                .clickable(enabled = cacheSizeText != null, role = Role.Button) {
                     clearImageCache(context)
                     cacheSizeText = "0.0 MB"
                     cacheClearedToast = true
@@ -244,7 +314,7 @@ fun CommunitySettingsDrawer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Outlined.CleaningServices,
                     contentDescription = null,
@@ -259,7 +329,7 @@ fun CommunitySettingsDrawer(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "已占用 $cacheSizeText",
+                        text = cacheSizeText?.let { "已占用 $it" } ?: "正在统计…",
                         fontSize = 11.sp,
                         color = DeepTheme.extended.textTertiary
                     )
@@ -343,7 +413,7 @@ fun CommunitySettingsDrawer(
         DrawerActionItem(
             icon = Icons.Outlined.Info,
             title = "检查更新",
-            onClick = top.deepcommunity.app.ui.update.LocalCheckUpdates.current
+            onClick = onCheckUpdates
         )
 
         // 底部关于
@@ -363,7 +433,7 @@ fun CommunitySettingsDrawer(
             val versionName = remember(context) {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull() ?: "2.0.5"
+                }.getOrNull() ?: "2.0.6"
             }
             Text(
                 text = "深度社区 Android v$versionName",
@@ -374,18 +444,16 @@ fun CommunitySettingsDrawer(
     }
 }
 
-/** One compact entry in the drawer. Only compose the full palette while it is open. */
 @Composable
-private fun AccentPicker(onSelect: (AppAccent) -> Unit) {
+private fun AccentPicker(onOpen: () -> Unit) {
     val palette = DeepTheme.extended
     val haptic = LocalHapticFeedback.current
-    var open by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(palette.surfaceElevated)
             .clickable(role = Role.Button, onClickLabel = "选择主题色") {
                 haptic.givePulse(Pulse.Click)
-                open = true
+                onOpen()
             }
             .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -397,46 +465,35 @@ private fun AccentPicker(onSelect: (AppAccent) -> Unit) {
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
             modifier = Modifier.size(18.dp), tint = palette.textTertiary)
     }
-    if (!open) return
+}
 
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
+@Composable
+private fun AccentGrid(scroll: LazyGridState, onSelect: (AppAccent) -> Unit) {
+    val palette = DeepTheme.extended
+    val haptic = LocalHapticFeedback.current
     val sections = remember {
         listOf("纯色" to AppAccent.entries.filterNot { it.isGradient },
             "渐变" to AppAccent.entries.filter { it.isGradient })
     }
-    GlassBottomSheet(onDismissRequest = { open = false }, sheetState = sheet) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("主题色", Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            TextButton(onClick = {
-                haptic.givePulse(Pulse.Click)
-                scope.launch {
-                    sheet.hide()
-                    if (!sheet.isVisible) open = false
-                }
-            }) { Text("完成") }
-        }
-        // Never squeeze large text or turn swatches into tiny targets on narrow screens.
-        val cellWidth = 44.dp + 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = cellWidth),
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            sections.forEach { (title, colors) ->
-                item(key = title, span = { GridItemSpan(maxLineSpan) }) {
-                    Text(title, Modifier.padding(top = 8.dp).semantics { heading() },
-                        style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
-                }
-                items(colors, key = { it.key }) { accent ->
-                    AccentSwatch(accent, selected = accent == palette.accent) {
-                        haptic.givePulse(Pulse.Selection)
-                        onSelect(accent)
-                    }
+    // Never squeeze large text or turn swatches into tiny targets on narrow screens.
+    val cellWidth = 44.dp + 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = cellWidth),
+        state = scroll,
+        modifier = Modifier.fillMaxSize().selectableGroup(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        sections.forEach { (title, colors) ->
+            item(key = title, span = { GridItemSpan(maxLineSpan) }) {
+                Text(title, Modifier.padding(top = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
+            }
+            items(colors, key = { it.key }) { accent ->
+                AccentSwatch(accent, selected = accent == palette.accent) {
+                    haptic.givePulse(Pulse.Selection)
+                    onSelect(accent)
                 }
             }
         }
@@ -480,12 +537,13 @@ private fun DrawerActionItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,

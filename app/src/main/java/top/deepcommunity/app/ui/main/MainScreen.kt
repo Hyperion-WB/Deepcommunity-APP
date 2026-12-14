@@ -41,11 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.designsystem.component.CommunitySettingsDrawer
 import top.deepcommunity.app.core.designsystem.component.GlassFloatingNavigationBar
 import top.deepcommunity.app.core.designsystem.component.MainTab
@@ -72,8 +67,7 @@ fun MainScreen(
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     val backdrop = rememberDockBackdrop()
     val dock = rememberDockVisibility(currentTab)
@@ -95,7 +89,7 @@ fun MainScreen(
             lastInbox.longValue = SystemClock.elapsedRealtime()
             currentTab = MainTab.NOTIFICATION
             notificationViewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL)
-            if (drawerState.isOpen) drawerState.close()
+            settingsOpen = false
             inboxHandled()
         }
     }
@@ -141,97 +135,81 @@ fun MainScreen(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            CommunitySettingsDrawer(
-                onCloseDrawer = {
-                    coroutineScope.launch { drawerState.close() }
-                },
-                onOpenDiscover = {
-                    coroutineScope.launch { drawerState.close() }
-                    onNavigateToDiscover()
-                },
-                onNavigateRoute = { route ->
-                    coroutineScope.launch { drawerState.close() }
-                    onNavigateRoute(route)
-                },
-                onOpenWebPage = { url, title ->
-                    coroutineScope.launch { drawerState.close() }
-                    onOpenWebPage(url, title)
-                }
-            )
-        }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .communityCanvas()
+            .navigationBarsPadding()
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .communityCanvas()
-                .navigationBarsPadding()
+            // Only transform the retained drawing commands. Reading the animation
+            // inside drawWithContent would re-record the full dock source on each tick.
+            Modifier.fillMaxSize().nestedScroll(dock).graphicsLayer {
+                val shift = minOf(14.dp.toPx(), size.width * 0.04f)
+                translationX = (if (rtl) -shift else shift) * tabEntry.value
+            }.dockSource(backdrop)
         ) {
-            Box(
-                // Only transform the retained drawing commands. Reading the animation
-                // inside drawWithContent would re-record the full dock source on each tick.
-                Modifier.fillMaxSize().nestedScroll(dock).graphicsLayer {
-                    val shift = minOf(14.dp.toPx(), size.width * 0.04f)
-                    translationX = (if (rtl) -shift else shift) * tabEntry.value
-                }.dockSource(backdrop)
-            ) {
-                tabState.SaveableStateProvider(currentTab.name) {
-                    when (currentTab) {
-                        MainTab.HOME -> HomeScreen(
-                            onPostClick = onNavigateToPostDetail,
-                            onOpenDrawer = {
-                                coroutineScope.launch { drawerState.open() }
-                            },
-                            onOpenDiscover = onNavigateToDiscover,
-                            refreshTrigger = homeRefreshTrigger
-                        )
-                        MainTab.CHAT -> ConversationListScreen(
-                            onConversationClick = onNavigateToChatDetail,
-                            viewModel = conversationViewModel
-                        )
-                        MainTab.CREATE -> {} // 浮动发帖按钮
-                        MainTab.NOTIFICATION -> NotificationScreen(
-                            viewModel = notificationViewModel,
-                            onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail) }
-                        )
-                        MainTab.PROFILE -> ProfileScreen(
-                            onLogoutSuccess = onLogoutSuccess,
-                            onPostClick = onNavigateToPostDetail
-                        )
-                    }
+            tabState.SaveableStateProvider(currentTab.name) {
+                when (currentTab) {
+                    MainTab.HOME -> HomeScreen(
+                        onPostClick = onNavigateToPostDetail,
+                        onOpenDrawer = { settingsOpen = true },
+                        onOpenDiscover = onNavigateToDiscover,
+                        refreshTrigger = homeRefreshTrigger
+                    )
+                    MainTab.CHAT -> ConversationListScreen(
+                        onConversationClick = onNavigateToChatDetail,
+                        viewModel = conversationViewModel
+                    )
+                    MainTab.CREATE -> {} // 浮动发帖按钮
+                    MainTab.NOTIFICATION -> NotificationScreen(
+                        viewModel = notificationViewModel,
+                        onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail) }
+                    )
+                    MainTab.PROFILE -> ProfileScreen(
+                        onLogoutSuccess = onLogoutSuccess,
+                        onPostClick = onNavigateToPostDetail
+                    )
                 }
             }
-            DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter)) {
-                // Badge updates invalidate only the dock, not the page or its view models.
-                val notificationCount by remember(notificationViewModel) {
-                    notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
-                }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
-                val conversationCount by remember(conversationViewModel) {
-                    conversationViewModel.uiState.map { it.effectiveTotalUnread }.distinctUntilChanged()
-                }.collectAsState(initial = conversationViewModel.uiState.value.effectiveTotalUnread)
-                GlassFloatingNavigationBar(
-                    currentTab = currentTab,
-                    backdrop = backdrop,
-                    unreadMessageCount = conversationCount,
-                    unreadNotificationCount = notificationCount,
-                    onTabSelected = { tab ->
-                        if (tab != MainTab.CREATE) {
-                            if (currentTab == MainTab.HOME && tab == MainTab.HOME) {
-                                // 再次点击首页主图/Tab，回到顶部并强制刷新
-                                homeRefreshTrigger = System.currentTimeMillis()
-                            }
-                            if (tab != currentTab) {
-                                entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
-                                currentTab = tab
-                            }
-                        }
-                    },
-                    onCreateClick = onNavigateToCreatePost,
-                    visibility = dock
-                )
-            }
         }
+        DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter)) {
+            // Badge updates invalidate only the dock, not the page or its view models.
+            val notificationCount by remember(notificationViewModel) {
+                notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
+            }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
+            val conversationCount by remember(conversationViewModel) {
+                conversationViewModel.uiState.map { it.effectiveTotalUnread }.distinctUntilChanged()
+            }.collectAsState(initial = conversationViewModel.uiState.value.effectiveTotalUnread)
+            GlassFloatingNavigationBar(
+                currentTab = currentTab,
+                backdrop = backdrop,
+                unreadMessageCount = conversationCount,
+                unreadNotificationCount = notificationCount,
+                onTabSelected = { tab ->
+                    if (tab != MainTab.CREATE) {
+                        if (currentTab == MainTab.HOME && tab == MainTab.HOME) {
+                            // 再次点击首页主图/Tab，回到顶部并强制刷新
+                            homeRefreshTrigger = System.currentTimeMillis()
+                        }
+                        if (tab != currentTab) {
+                            entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
+                            currentTab = tab
+                        }
+                    }
+                },
+                onCreateClick = onNavigateToCreatePost,
+                visibility = dock
+            )
+        }
+    }
+
+    if (settingsOpen) {
+        CommunitySettingsDrawer(
+            onCloseDrawer = { settingsOpen = false },
+            onOpenDiscover = onNavigateToDiscover,
+            onNavigateRoute = onNavigateRoute,
+            onOpenWebPage = onOpenWebPage
+        )
     }
 }

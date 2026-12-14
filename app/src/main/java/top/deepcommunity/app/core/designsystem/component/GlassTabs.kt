@@ -271,7 +271,8 @@ internal fun Modifier.glassSelection(
     visibility: DockVisibility? = null,
     pagerState: PagerState? = null,
     dockPressure: State<Float>? = null,
-    compact: State<Float>? = null
+    compact: State<Float>? = null,
+    interactive: Boolean = true
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
@@ -283,10 +284,11 @@ internal fun Modifier.glassSelection(
     )
     val position = rememberGlassPosition(scrub, selected, pagerState, liquidTravel = visibility != null)
     val feedback = LocalHapticFeedback.current
-    return selectableGroup().glassGesture(selected, count, scrub, { index ->
+    val rail = if (interactive) selectableGroup().glassGesture(selected, count, scrub, { index ->
         feedback.givePulse(Pulse.Selection)
         onSelect(index)
-    }, excluded, visibility).drawWithCache {
+    }, excluded, visibility) else this
+    return rail.drawWithCache {
         val inset = if (visibility != null) 5.dp.toPx() else 4.dp.toPx()
         val w = size.width / count
         val h = size.height
@@ -316,24 +318,29 @@ internal fun Modifier.glassSelection(
         )
         val shadow = if (dark) .19f else .08f
         onDrawBehind {
+            // As the active lens meets the outer ball, blend its edge
+            // into that one surface instead of leaving two concentric rims.
+            val contraction = compact?.value ?: 0f
+            val opacity = 1f - contraction * contraction
+            if (opacity <= 0f) return@onDrawBehind
             val raised = lift.coerceIn(0f, 1f)
             val bounds = lensBounds(position(), count, rtl, size.width, size.height, inset, raised,
                 zoom = dockZoom(dockPressure?.value ?: 0f), velocity = position.velocity(),
-                compact = compact?.value ?: 0f)
+                compact = contraction, ballDiameter = DockBallSize.toPx())
             translate(bounds.x, bounds.y) {
                 scale(bounds.width / w, bounds.height / h, pivot = Offset.Zero) {
                     if (raised > 0f) {
                         drawRoundRect(Color.Black, Offset(0f, 4.5.dp.toPx()), pill, radius,
-                            alpha = shadow * raised * .56f)
+                            alpha = shadow * raised * .56f * opacity)
                     }
                     drawRoundRect(Color.Black, Offset(0f, 1.dp.toPx() * (1f + raised)), pill, radius,
-                        alpha = shadow)
-                    drawRoundRect(surface, size = pill, cornerRadius = radius)
-                    drawRoundRect(accent, size = pill, cornerRadius = radius, alpha = .035f + .02f * raised)
-                    drawRoundRect(key, size = pill, cornerRadius = radius, alpha = .55f + .45f * raised)
-                    drawRoundRect(bounce, size = pill, cornerRadius = radius, alpha = .65f + .35f * raised)
+                        alpha = shadow * opacity)
+                    drawRoundRect(surface, size = pill, cornerRadius = radius, alpha = opacity)
+                    drawRoundRect(accent, size = pill, cornerRadius = radius, alpha = (.035f + .02f * raised) * opacity)
+                    drawRoundRect(key, size = pill, cornerRadius = radius, alpha = (.55f + .45f * raised) * opacity)
+                    drawRoundRect(bounce, size = pill, cornerRadius = radius, alpha = (.65f + .35f * raised) * opacity)
                     if (visibility != null) {
-                        drawRoundRect(glint, size = pill, cornerRadius = radius, alpha = .65f + .35f * raised)
+                        drawRoundRect(glint, size = pill, cornerRadius = radius, alpha = (.65f + .35f * raised) * opacity)
                     }
                 }
             }

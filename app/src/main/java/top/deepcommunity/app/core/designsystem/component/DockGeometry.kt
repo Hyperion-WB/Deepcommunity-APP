@@ -1,7 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** In logical slots. Contract toward a round lens without moving its centre. */
 internal data class DockTrack(val start: Float, val width: Float)
@@ -16,13 +15,31 @@ internal fun dockTrack(position: Float, width: Float, slots: Int, rtl: Boolean):
 /** Uniform visual zoom only. Never resize the layout or its touch coordinate system. */
 internal fun dockZoom(pressure: Float): Float = 1f + .028f * pressure.coerceIn(0f, 1.12f)
 
-/** Content width excludes the glass inset. Use the same endpoints for actual
- * hit slots and optical scaling. Never sacrifice a 48dp hit area to minimize. */
-internal fun dockContentWidth(width: Int, inset: Int, minTouch: Int, compact: Float): Int {
-    val full = (width - inset * 2).coerceAtLeast(0)
-    val icons = maxOf(5 * minTouch, (full * .77f).roundToInt()).coerceAtMost(full)
-    return full - ((full - icons) * compact.coerceIn(0f, 1f)).roundToInt()
+/** All coordinates are physical. The rail is centred on a tablet but the
+ * final ball still lands against the screen's left inset, even in RTL. */
+internal fun dockLeft(margin: Float, compact: Float) =
+    margin.coerceAtLeast(0f) * (1f - compact.coerceIn(0f, 1f))
+
+internal fun dockMorph(from: Float, to: Float, compact: Float): Float =
+    from + (to - from) * compact.coerceIn(0f, 1f)
+
+/** The visible glass, click target and moving icon share one animation.
+ * Uniformly scale the cached material, clipping the rest of the rail away.
+ * Squashing its entire width into the ball would flatten both shoulders. */
+internal data class DockSurface(val width: Float, val height: Float, val scale: Float) {
+    val clipRight: Float get() = width / scale
 }
+
+internal fun dockSurface(width: Float, height: Float, diameter: Float, compact: Float): DockSurface {
+    val d = minOf(diameter, width, height).coerceAtLeast(0f)
+    val h = dockMorph(height, d, compact)
+    return DockSurface(dockMorph(width, d, compact), h, if (h > 0f) h / height else 1f)
+}
+
+/** During a morph the visible surface only expands, never activates a
+ * partially hidden tab, the compose action, or Home's refresh-on-reselect. */
+internal fun dockTabsEnabled(minimized: Boolean, compact: Float) =
+    !minimized && compact <= .005f
 
 /** The lifted lens clears the shell, never changing touch targets. Its centre
  * follows the finger horizontally. The top overhang is at most 1.55 * padding
@@ -32,7 +49,7 @@ internal data class LensBounds(val x: Float, val y: Float, val width: Float, val
 internal fun lensBounds(
     position: Float, slots: Int, rtl: Boolean,
     railWidth: Float, railHeight: Float, padding: Float, lift: Float, zoom: Float = 1f,
-    velocity: Float = 0f, compact: Float = 0f
+    velocity: Float = 0f, compact: Float = 0f, ballDiameter: Float = 0f
 ): LensBounds {
     val slot = railWidth / slots
     val track = dockTrack(position, 1f, slots, rtl)
@@ -55,10 +72,18 @@ internal fun lensBounds(
     val energy = speed / (speed + 11f)
     val room = (minOf(local, railWidth - local) - slot * .5f).coerceAtLeast(0f)
     val stretch = minOf(room, slot * .24f * energy)
-    val squeeze = railHeight * .078f * energy + minOf(padding, railHeight * .15f) * compact.coerceIn(0f, 1f)
+    val squeeze = railHeight * .078f * energy
     val halfWidth = slot * .5f + dx + stretch
-    return LensBounds(local - halfWidth, squeeze - dy - travel * .85f,
-        2f * halfWidth, railHeight + 2f * (dy - squeeze))
+    val x = local - halfWidth
+    val y = squeeze - dy - travel * .85f
+    val width = 2f * halfWidth
+    val height = railHeight + 2f * (dy - squeeze)
+    if (compact <= 0f || ballDiameter <= 0f) return LensBounds(x, y, width, height)
+    val inner = (ballDiameter - 2f * padding).coerceIn(0f, minOf(railWidth, railHeight))
+    return LensBounds(
+        dockMorph(x, 0f, compact), dockMorph(y, (railHeight - inner) / 2f, compact),
+        dockMorph(width, inner, compact), dockMorph(height, inner, compact)
+    )
 }
 
 /** One physical finger location maps to a logical tab. Ignore the compose
@@ -117,6 +142,11 @@ internal class DockDrag(
 
     fun release(selected: Int): Int? = target?.takeIf { phase == Phase.Drag && it != selected }
 }
+
+/** At the very top a list can no longer consume a reverse swipe. Count
+ * that remainder only towards revealing a ball, never towards collapsing. */
+internal fun dockScrollDelta(consumed: Float, available: Float, ball: Boolean): Float =
+    if (ball && consumed >= 0f && available > 0f) consumed + available else consumed
 
 /** Scroll distances are in dp. Only direct user deltas can switch direction;
  * anchor corrections, IME changes and settling flings cannot start a hide. */

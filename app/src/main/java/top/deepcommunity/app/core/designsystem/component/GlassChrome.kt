@@ -63,7 +63,7 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 @Composable
 internal fun GlassBottomSheet(
     onDismissRequest: () -> Unit,
-    sheetState: SheetState = rememberModalBottomSheetState(),
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     dragHandle: (@Composable () -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -87,7 +87,7 @@ internal fun GlassBottomSheet(
     }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).clip(shape).then(glass),
+        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp).clip(shape).then(glass),
         sheetState = sheetState,
         shape = shape,
         containerColor = Color.Transparent,

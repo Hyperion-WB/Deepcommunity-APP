@@ -168,7 +168,7 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize().communityCanvas(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 760.dp).fillMaxSize().statusBarsPadding()) {
             val compact = LocalConfiguration.current.screenWidthDp < 390 || LocalConfiguration.current.fontScale > 1.2f
-            // 顶部 Header 状态（支持呼出侧边栏设置、搜索与全站榜单）
+            // 首页工具栏：底部设置面板、搜索与全站榜单
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -180,7 +180,7 @@ fun HomeScreen(
                     GlassIconButton(onClick = onOpenDrawer) {
                         Icon(
                             imageVector = Icons.Default.Menu,
-                            contentDescription = "打开设置侧边栏",
+                            contentDescription = "打开设置",
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }

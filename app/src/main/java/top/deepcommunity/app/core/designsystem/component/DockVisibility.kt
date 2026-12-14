@@ -47,9 +47,9 @@ internal class DockVisibility(
 
     fun touch(active: Boolean) {
         touched = active
-        // A compact dock is still interactive. Expanding on pointer-down
-        // would move the pressed tab. Wait until the captured gesture ends.
-        if ((compactNavigation && !active) || (!compactNavigation && active)) reveal()
+        // The ball owns its own expand-only action. A canceled scrub should
+        // never count as a tap, but should reset the hide threshold.
+        if (compactNavigation != active) reveal()
     }
 
     fun focus(active: Boolean) {
@@ -63,10 +63,13 @@ internal class DockVisibility(
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if ((compactNavigation && touched) || abs(consumed.y) <= abs(consumed.x)) return Offset.Zero
+        val ball = compactNavigation && hidden
+        val delta = dockScrollDelta(consumed.y, available.y, ball)
+        val horizontal = if (ball) abs(consumed.x) + abs(available.x) else abs(consumed.x)
+        if ((compactNavigation && touched) || abs(delta) <= horizontal) return Offset.Zero
         lastMotion = SystemClock.uptimeMillis()
         val pinned = touched || focused || imeVisible || accessibility?.isTouchExplorationEnabled == true
-        travel.update(consumed.y / density, lastMotion, source == NestedScrollSource.UserInput, pinned)
+        travel.update(delta / density, lastMotion, source == NestedScrollSource.UserInput, pinned)
         if (hidden != travel.hidden) hidden = travel.hidden
         return Offset.Zero
     }
@@ -94,7 +97,7 @@ internal fun DockVisibilityFrame(
 ) {
     if (state.compactNavigation) {
         // Only the main navigation has a compact mode. It stays reachable
-        // until an upward scroll, a selection or keyboard focus expands it.
+        // until an upward scroll, a ball tap or keyboard focus expands it.
         Box(modifier.onFocusChanged { state.focus(it.hasFocus) }.focusGroup()) { content() }
         return
     }

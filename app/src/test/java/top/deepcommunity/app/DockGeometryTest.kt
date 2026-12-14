@@ -12,7 +12,11 @@ import org.junit.Test
 import top.deepcommunity.app.core.designsystem.component.DockTrack
 import top.deepcommunity.app.core.designsystem.component.dockTrack
 import top.deepcommunity.app.core.designsystem.component.dockZoom
-import top.deepcommunity.app.core.designsystem.component.dockContentWidth
+import top.deepcommunity.app.core.designsystem.component.dockSurface
+import top.deepcommunity.app.core.designsystem.component.dockScrollDelta
+import top.deepcommunity.app.core.designsystem.component.dockMorph
+import top.deepcommunity.app.core.designsystem.component.dockLeft
+import top.deepcommunity.app.core.designsystem.component.dockTabsEnabled
 import top.deepcommunity.app.core.designsystem.component.lensBounds
 
 class DockGeometryTest {
@@ -160,37 +164,81 @@ class DockGeometryTest {
         }
     }
 
-    @Test fun compactDockRetainsAllFiveHitSlotsThroughoutTheMorph() {
-        for (density in 1..4) for (screen in listOf(288, 320, 360, 390, 412, 462)) {
-            val width = (screen - 34) * density
-            val inset = 5 * density
-            val slot = 48 * density
-            var prior = width - 2 * inset
-            for (step in 0..100) {
-                val inner = dockContentWidth(width, inset, slot, step / 100f)
-                assertTrue(inner <= prior && inner >= slot * 5)
-                for (i in 0..4) {
-                    val centre = (i + .5f) * inner / 5
-                    val target = i.takeUnless { it == 2 }
-                    assertEquals(target, scrubSlot(centre, inner, 5, false, 2))
-                    assertEquals(target, scrubSlot(inner - centre, inner, 5, true, 2))
+    @Test fun morphFromEveryTabEndsOnOnePhysicalLeftBallEvenInRtlAndOnTablet() {
+        for (screen in listOf(220, 320, 390, 460, 700, 1090)) for (height in listOf(64f, 85f)) {
+            val width = minOf(screen - 34f, 428f)
+            val margin = (screen - 34f - width) / 2f
+            for (rtl in listOf(false, true)) for (i in listOf(0, 1, 3, 4)) {
+                val centre = 5f + ((if (rtl) 4 - i else i) + .5f) * (width - 10f) / 5f
+                var previous = width
+                for (step in 0..100) {
+                    val t = step / 100f
+                    val glass = dockSurface(width, height, 56f, t)
+                    val lens = lensBounds(i.toFloat(), 5, rtl, width - 10f, height - 10f,
+                        5f, 0f, compact = t, ballDiameter = 56f)
+                    val left = 17f + dockLeft(margin, t)
+                    val icon = dockMorph(centre, 28f, t)
+                    assertEquals(icon, 5f + lens.x + lens.width / 2f, .0001f)
+                    assertEquals(height * .5f, 5f + lens.y + lens.height / 2f, .0001f)
+                    assertTrue(glass.width in 56f..previous)
+                    assertTrue(glass.height in 56f..height)
+                    assertEquals(glass.width, glass.scale * glass.clipRight, .0001f)
+                    assertTrue(lens.x >= -.0001f && 10f + lens.x + lens.width <= glass.width + .0001f)
+                    if (step == 0) assertEquals(screen * .5f, left + glass.width / 2f, .0001f)
+                    if (step == 100) {
+                        assertEquals(56f, glass.height, 0f)
+                        assertEquals(glass.height, glass.width, 0f)
+                        assertEquals(17f, left, 0f)
+                        assertEquals(45f, left + icon, 0f)
+                    }
+                    previous = glass.width
                 }
-                prior = inner
             }
-            assertTrue(prior < width - 2 * inset)
-            assertEquals(width - 2 * inset, dockContentWidth(width, inset, slot, 0f))
         }
-        assertEquals(210, dockContentWidth(220, 5, 48, 1f)) // narrow split view: use all space
+    }
+
+    @Test fun compactAndMovingDockNeverRefreshesHomeOrActivatesHiddenButtons() {
+        assertTrue(dockTabsEnabled(false, 0f))
+        for (step in 0..100) {
+            val t = step / 100f
+            assertFalse(dockTabsEnabled(true, t))
+            if (step > 0) assertFalse(dockTabsEnabled(false, t))
+        }
+        assertEquals(dockSurface(370f, 64f, 56f, 1f), dockSurface(370f, 64f, 56f, 1.04f))
+        assertEquals(dockSurface(370f, 64f, 56f, 0f), dockSurface(370f, 64f, 56f, -.02f))
+    }
+
+    @Test fun reverseSwipeAtListTopCanExpandBallButOverscrollCannotCollapseIt() {
+        val travel = DockTravel()
+        fun delta(consumed: Float, remainder: Float, time: Long, user: Boolean = true) {
+            travel.update(dockScrollDelta(consumed, remainder, travel.hidden), time, user)
+        }
+        delta(0f, -60f, 10L)
+        assertFalse(travel.hidden)
+        delta(-31f, 0f, 15L)
+        assertTrue(travel.hidden)
+        delta(0f, 60f, 19L, user = false)
+        assertTrue(travel.hidden)
+        delta(3f, 8f, 22L)
+        assertTrue(travel.hidden)
+        delta(0f, 1f, 25L)
+        assertFalse(travel.hidden)
+        delta(-35f, 0f, 32L)
+        assertTrue(travel.hidden)
+        travel.show() // tap on the left ball
+        assertFalse(travel.hidden)
+        delta(-29f, 0f, 35L)
+        assertFalse(travel.hidden)
+        assertEquals(4f, dockScrollDelta(4f, 50f, false), 0f) // composer unaffected
     }
 
     @Test fun springStretchIsSymmetricBoundedAndRecoversAtRest() {
-        for (rtl in listOf(false, true)) for (compact in listOf(0f, .5f, 1f)) {
-            val width = dockContentWidth(350, 5, 48, compact).toFloat()
+        for (rtl in listOf(false, true)) for (width in listOf(246f, 340f, 418f)) {
             for (i in 0..40) {
                 fun bounds(v: Float) = lensBounds(i / 10f, 5, rtl, width, 54f, 5f,
-                    lift = 0f, velocity = v, compact = compact)
+                    lift = 0f, velocity = v)
                 val rest = bounds(0f)
-                assertEquals(54f - compact * 10f, rest.height, .0001f)
+                assertEquals(54f, rest.height, .0001f)
                 for (v in listOf(1f, 10f, 40f, 320f)) {
                     val motion = bounds(v)
                     assertEquals(motion, bounds(-v))

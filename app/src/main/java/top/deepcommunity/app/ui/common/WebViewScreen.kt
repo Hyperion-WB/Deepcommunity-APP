@@ -23,7 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
@@ -170,14 +170,12 @@ fun WebViewScreen(
                 Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { back() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回 APP")
-                }
+                GlassBackButton(onClick = { back() }, label = "返回 APP")
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("社区网页 · deepcommunity.top", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { retry++ }, enabled = first != null && (!loading || error != null)) {
+                GlassIconButton(onClick = { retry++ }, enabled = first != null && (!loading || error != null)) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "重新连接网页会话")
                 }
                 IconButton(onClick = {
