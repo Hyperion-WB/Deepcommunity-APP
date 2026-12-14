@@ -1,16 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,15 +9,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubble
@@ -37,281 +25,354 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.deepcommunity.app.core.common.ThemeManager
-import top.deepcommunity.app.core.designsystem.theme.AccentError
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.common.LocalFrameVotes
+import top.deepcommunity.app.core.common.watchMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import kotlin.math.roundToInt
 
-enum class MainTab {
-    HOME, CHAT, CREATE, NOTIFICATION, PROFILE
+enum class MainTab { HOME, CHAT, CREATE, NOTIFICATION, PROFILE }
+
+private val DockInset = 12.dp
+internal val DockBallSize = 56.dp
+
+private data class DockMask(val right: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val radius = minOf(right, size.height) * .5f
+        return Outline.Rounded(RoundRect(0f, 0f, right, size.height, CornerRadius(radius)))
+    }
 }
 
 /**
- * 苹果灵动岛 (Dynamic Island) 风格液态玻璃悬浮导航栏
- * 严格 5 项对称布局：[首页] [聊天会话] 【+ 加号居中】 [通知提醒] [我的]
- * 支持手势滑动收起/展开（纯 GPU graphicsLayer 变换，120Hz 零重绘开销）
+ * A floating dock with stationary hit targets.
+ * Keep the background and visual effects behind the interactive content.
  */
 @Composable
-fun GlassFloatingNavigationBar(
+internal fun GlassFloatingNavigationBar(
     currentTab: MainTab,
+    visibility: DockVisibility,
     onTabSelected: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
-    isVisible: Boolean = true,
+    backdrop: DockBackdrop? = null,
     unreadMessageCount: Int = 0,
     unreadNotificationCount: Int = 0,
     onCreateClick: () -> Unit = {}
 ) {
-    val offsetY by animateDpAsState(
-        targetValue = if (isVisible) 0.dp else 120.dp,
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "island_offset_y"
+    val scrub = remember { GlassScrub() }
+    // Crossing the independent create button should not flash the old tab.
+    val highlighted = if (scrub.held) scrub.preview else currentTab.ordinal
+    val pressure = animateFloatAsState(
+        if (scrub.held) 1f else 0f,
+        spring(dampingRatio = .64f, stiffness = if (scrub.held) 915f else 610f), label = "dock-pressure"
     )
-
-    val islandScale by animateFloatAsState(
-        targetValue = if (isVisible) 1f else 0.86f,
-        animationSpec = spring(
-            dampingRatio = 0.70f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "island_scale"
+    val frames = LocalFrameVotes.current
+    val minimized = visibility.hidden
+    val motion = animateFloatAsState(
+        if (minimized) 1f else 0f,
+        spring(dampingRatio = if (minimized) .82f else .77f, stiffness = if (minimized) 480f else 415f),
+        visibilityThreshold = .0005f, label = "dock-to-ball"
     )
-
-    val islandAlpha by animateFloatAsState(
-        targetValue = if (isVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
-        label = "island_alpha"
-    )
-
+    // One reversible spring. Read every pixel of it in placement / drawing;
+    // only handoff between the two sets of semantics needs a recomposition.
+    val compact = remember(motion) { derivedStateOf { motion.value.coerceIn(0f, 1f) } }
+    val tabsEnabled by remember(visibility, compact) {
+        derivedStateOf { dockTabsEnabled(visibility.hidden, compact.value) }
+    }
+    LaunchedEffect(motion, frames) {
+        frames?.watchMotion(snapshotFlow { motion.value != 0f && motion.value != 1f })
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    val expandSource = remember { MutableInteractionSource() }
+    val pressingBall by expandSource.collectIsPressedAsState()
+    val pulse = animateFloatAsState(if (pressingBall) 1f else 0f,
+        spring(dampingRatio = .62f, stiffness = 860f), label = "dock-ball-touch")
     Box(
         modifier = modifier
-            .graphicsLayer {
-                translationY = offsetY.toPx()
-                scaleX = islandScale
-                scaleY = islandScale
-                alpha = islandAlpha
-            }
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 18.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        GlassBox(
-            shape = RoundedCornerShape(36.dp),
-            elevation = 12.dp,
-            blurRadius = 24.dp,
-            modifier = Modifier.height(64.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 1. 首页
-                NavItem(
-                    selected = currentTab == MainTab.HOME,
-                    outlineIcon = Icons.Outlined.Home,
-                    filledIcon = Icons.Filled.Home,
-                    contentDescription = "首页",
-                    onClick = { onTabSelected(MainTab.HOME) }
-                )
-
-                // 2. 聊天会话（私聊与群聊大厅）
-                NavItem(
-                    selected = currentTab == MainTab.CHAT,
-                    outlineIcon = Icons.Outlined.ChatBubbleOutline,
-                    filledIcon = Icons.Filled.ChatBubble,
-                    badgeCount = unreadMessageCount,
-                    contentDescription = "会话",
-                    onClick = { onTabSelected(MainTab.CHAT) }
-                )
-
-                // 3. 【正中间】苹果质感悬浮加号发帖键
-                CenterCreateButton(onClick = onCreateClick)
-
-                // 4. 通知提醒
-                NavItem(
-                    selected = currentTab == MainTab.NOTIFICATION,
-                    outlineIcon = Icons.Outlined.Notifications,
-                    filledIcon = Icons.Filled.Notifications,
-                    badgeCount = unreadNotificationCount,
-                    contentDescription = "提醒",
-                    onClick = { onTabSelected(MainTab.NOTIFICATION) }
-                )
-
-                // 5. 我的主页
-                NavItem(
-                    selected = currentTab == MainTab.PROFILE,
-                    outlineIcon = Icons.Outlined.Person,
-                    filledIcon = Icons.Filled.Person,
-                    contentDescription = "我的",
-                    onClick = { onTabSelected(MainTab.PROFILE) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NavItem(
-    selected: Boolean,
-    outlineIcon: ImageVector,
-    filledIcon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    badgeCount: Int = 0
-) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = when {
-            isPressed -> 0.80f
-            selected -> 1.08f
-            else -> 1f
-        },
-        animationSpec = DeepMotion.bouncy(),
-        label = "nav_item_scale"
-    )
-
-    val iconColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else DeepTheme.extended.textTertiary,
-        animationSpec = tween(durationMillis = 180),
-        label = "nav_item_color"
-    )
-
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .scale(scale)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    ThemeManager.hapticIfEnabled(haptic)
-                    onClick()
+            .padding(start = 17.dp, end = 17.dp, top = 18.dp, bottom = DockInset)
+            .layout { measurable, constraints ->
+                // Centre the expanded dock on a tablet. Move the same retained
+                // layer to the physical left without relaying out page content.
+                val width = constraints.maxWidth
+                val rail = minOf(width, 428.dp.roundToPx())
+                val child = measurable.measure(constraints.copy(minWidth = rail, maxWidth = rail))
+                layout(width, child.height) {
+                    child.place(dockLeft((width - rail) * .5f, compact.value).roundToInt(), 0)
                 }
-            ),
-        contentAlignment = Alignment.Center
+            }
+            .drawWithContent {
+                // Keep the hit area fixed even when the pressed icon lifts.
+                val amount = pressure.value
+                val zoom = dockZoom(amount)
+                val swell = 1f + pulse.value * .075f
+                val centre = Offset(DockBallSize.toPx() * .5f, size.height * .5f)
+                translate(0f, -4.dp.toPx() * amount - 2.dp.toPx() * pulse.value) {
+                    scale(swell, swell, pivot = centre) {
+                        scale(zoom, zoom) { this@drawWithContent.drawContent() }
+                    }
+                }
+            }
+            .graphicsLayer { clip = false }
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            BadgedBox(
-                badge = {
-                    if (badgeCount > 0) {
-                        Badge(
-                            containerColor = AccentError,
-                            contentColor = Color.White
-                        ) {
-                            Text(
-                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                fontSize = 9.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                            )
+        // Clip a shrinking, always-round window onto the same optical layer.
+        // Never reallocate a backdrop shader or replace the glass with a FAB.
+        GlassChassis(
+            Modifier.matchParentSize().graphicsLayer {
+                val surface = dockSurface(size.width, size.height, DockBallSize.toPx(), compact.value)
+                transformOrigin = TransformOrigin(0f, .5f)
+                scaleX = surface.scale
+                scaleY = surface.scale
+                shape = DockMask(surface.clipRight)
+                clip = true
+                shadowElevation = 7.dp.toPx()
+                ambientShadowColor = Color(0x24000000)
+                spotShadowColor = Color(0x43000000)
+            }.drawWithCache {
+                val r = size.height * .5f
+                val edge = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = .30f), Color.Transparent),
+                    center = Offset(r * 1.73f, r * 1.78f), radius = (r * .8f).coerceAtLeast(1f)
+                )
+                onDrawWithContent {
+                    drawContent()
+                    val t = compact.value
+                    if (t > 0f) {
+                        val surface = dockSurface(size.width, size.height, DockBallSize.toPx(), t)
+                        translate(surface.clipRight - 2f * r, 0f) {
+                            drawCircle(edge, r, Offset(r, r), alpha = t)
+                            drawCircle(accent, r, Offset(r, r), alpha = .043f * t * t)
                         }
                     }
                 }
-            ) {
-                Icon(
-                    imageVector = if (selected) filledIcon else outlineIcon,
-                    contentDescription = contentDescription,
-                    tint = iconColor,
-                    modifier = Modifier.size(23.dp)
-                )
+            }, GlassPlane.Dock, backdrop, DockInset, scrub.held || pressingBall
+        )
+        val selected = currentTab.ordinal
+        Layout(
+            modifier = Modifier.fillMaxWidth().zIndex(1f).padding(5.dp)
+                .then(if (tabsEnabled) Modifier else Modifier.clearAndSetSemantics { })
+                .glassSelection(
+                    selected = selected,
+                    count = MainTab.entries.size,
+                    scrub = scrub,
+                    onSelect = { onTabSelected(MainTab.entries[it]) },
+                    excluded = MainTab.CREATE.ordinal,
+                    visibility = visibility,
+                    dockPressure = pressure,
+                    compact = compact,
+                    interactive = tabsEnabled
+                ),
+            content = {
+                DockAction(tabsEnabled, compact, "首页", Icons.Outlined.Home, Icons.Filled.Home,
+                    currentTab == MainTab.HOME, accent,
+                    highlighted = highlighted == MainTab.HOME.ordinal, lifting = scrub.held) { onTabSelected(MainTab.HOME) }
+                DockAction(tabsEnabled, compact, "会话", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble,
+                    currentTab == MainTab.CHAT, accent, unreadMessageCount,
+                    highlighted = highlighted == MainTab.CHAT.ordinal, lifting = scrub.held) { onTabSelected(MainTab.CHAT) }
+                DockAction(tabsEnabled, compact, "发布", Icons.Filled.Add, Icons.Filled.Add,
+                    false, accent, compose = true, onClick = onCreateClick)
+                DockAction(tabsEnabled, compact, "通知", Icons.Outlined.Notifications, Icons.Filled.Notifications,
+                    currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount,
+                    highlighted = highlighted == MainTab.NOTIFICATION.ordinal, lifting = scrub.held) { onTabSelected(MainTab.NOTIFICATION) }
+                DockAction(tabsEnabled, compact, "我的", Icons.Outlined.Person, Icons.Filled.Person,
+                    currentTab == MainTab.PROFILE, accent,
+                    highlighted = highlighted == MainTab.PROFILE.ordinal, lifting = scrub.held) { onTabSelected(MainTab.PROFILE) }
             }
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // 选中状态微小指示圆点
-            AnimatedVisibility(
-                visible = selected,
-                enter = scaleIn(animationSpec = DeepMotion.snappy()) + fadeIn(tween(150)),
-                exit = scaleOut(animationSpec = DeepMotion.snappy()) + fadeOut(tween(120))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                )
+        ) { actions, constraints ->
+            val width = constraints.maxWidth
+            val count = actions.size
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            val cells = actions.mapIndexed { i, action ->
+                val slot = if (rtl) count - 1 - i else i
+                val left = slot * width / count
+                val w = (slot + 1) * width / count - left
+                left to action.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = 0))
             }
+            val height = cells.maxOf { it.second.height }.coerceIn(constraints.minHeight, constraints.maxHeight)
+            val ballCentre = DockBallSize.toPx() * .5f - 5.dp.roundToPx()
+            layout(width, height) {
+                cells.forEachIndexed { index, (left, item) ->
+                    val current = index == selected
+                    val offset = ballCentre - (left + item.width * .5f)
+                    item.placeWithLayer(left, (height - item.height) / 2, if (current) 1f else 0f) {
+                        val t = compact.value
+                        translationX = offset * t
+                        // Fade inactive symbols before their paths converge.
+                        // Only one persistent icon and its real badge remain.
+                        if (!current) alpha = (1f - 3.25f * t).coerceIn(0f, 1f)
+                    }
+                }
+            }
+        }
+        if (!tabsEnabled) {
+            val haptic = LocalHapticFeedback.current
+            val label = when (currentTab) {
+                MainTab.HOME -> "首页"
+                MainTab.CHAT -> "会话"
+                MainTab.NOTIFICATION -> "通知"
+                MainTab.PROFILE -> "我的"
+                MainTab.CREATE -> "发布"
+            }
+            val unread = when (currentTab) {
+                MainTab.CHAT -> unreadMessageCount
+                MainTab.NOTIFICATION -> unreadNotificationCount
+                else -> 0
+            }
+            // Only the actual glass area handles touches; the old four slots
+            // are free for scrolling and tapping the content underneath.
+            Box(Modifier.matchParentSize().zIndex(2f)
+                .layout { measurable, constraints ->
+                    val w = constraints.maxWidth
+                    val h = constraints.maxHeight
+                    val surface = dockSurface(w.toFloat(), h.toFloat(), DockBallSize.toPx(), compact.value)
+                    val target = measurable.measure(Constraints.fixed(
+                        surface.width.roundToInt(), surface.height.roundToInt()
+                    ))
+                    layout(w, h) { target.place(0, (h - target.height) / 2) }
+                }
+                .semantics { contentDescription = if (unread > 0) "$label，未读 $unread 条" else label }
+                .clickable(expandSource, indication = null, role = Role.Button, onClickLabel = "展开导航栏") {
+                    haptic.givePulse(Pulse.Click)
+                    visibility.reveal()
+                })
         }
     }
 }
 
 @Composable
-private fun CenterCreateButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun DockAction(
+    enabled: Boolean,
+    compact: State<Float>,
+    label: String,
+    outline: ImageVector,
+    filled: ImageVector,
+    selected: Boolean,
+    accent: Color,
+    count: Int = 0,
+    compose: Boolean = false,
+    highlighted: Boolean = selected,
+    lifting: Boolean = false,
+    onClick: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
+    val feedback = LocalHapticFeedback.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.84f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "create_btn_scale"
+        targetValue = when {
+            highlighted && lifting -> 1.18f
+            pressed && compose -> 1.16f
+            highlighted -> 1.08f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = .59f, stiffness = if (pressed || (lifting && highlighted)) 1260f else 780f),
+        label = "dock-icon-scale"
     )
-
-    val rotation by animateFloatAsState(
-        targetValue = if (isPressed) 45f else 0f,
-        animationSpec = DeepMotion.snappy(),
-        label = "create_btn_rotation"
-    )
-
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                rotationZ = rotation
+    val raised = (highlighted && lifting) || (compose && pressed)
+    val height by animateFloatAsState(if (raised) 1f else 0f,
+        spring(dampingRatio = .66f, stiffness = if (raised) 1100f else 760f), label = "dock-label-lift")
+    // Keep the label's metrics stable. Animate only the isolated icon layer.
+    val color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface
+    val composeFace = if (compose) {
+        val face = DeepTheme.accentBrush
+        Modifier.background(face, CircleShape)
+            .drawWithCache {
+                val gleam = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = .28f), Color.Transparent),
+                    center = Offset(size.width * .33f, size.height * .02f),
+                    radius = size.minDimension.coerceAtLeast(1f) * .48f
+                )
+                onDrawBehind { drawCircle(gleam) }
             }
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    ThemeManager.hapticIfEnabled(haptic, HapticFeedbackType.LongPress)
-                    onClick()
-                }
-            ),
-        contentAlignment = Alignment.Center
+            .padding(2.dp)
+    } else Modifier
+    val click = {
+        feedback.givePulse(if (compose || selected) Pulse.Click else Pulse.Selection)
+        onClick()
+    }
+    val action = if (!enabled) Modifier else if (compose) {
+        Modifier.clickable(source, indication = null, role = Role.Button, onClick = click)
+    } else {
+        Modifier.selectable(selected, source, indication = null, role = Role.Tab, onClick = click)
+    }
+    Column(
+        modifier = Modifier.heightIn(min = 54.dp).then(action).graphicsLayer {
+            translationY = -4.25.dp.toPx() * height
+            scaleX = 1f + .045f * height
+            scaleY = scaleX
+        }.padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
-        Icon(
-            imageVector = Icons.Default.Add,
-            contentDescription = "发布动态",
-            tint = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(26.dp)
+        BadgedBox(
+            modifier = Modifier.graphicsLayer {
+                // Move the whole icon/badge unit to the optical centre as the
+                // label fades. Retain the text node for keyboard / TalkBack.
+                translationY = (14.sp.toPx() + 2.dp.toPx()) * .5f * compact.value
+            },
+            badge = { UnreadCountBadge(count) }
+        ) {
+            Icon(
+                imageVector = if (highlighted) filled else outline,
+                contentDescription = null,
+                tint = if (compose) MaterialTheme.colorScheme.onPrimary else color,
+                modifier = Modifier.size(24.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        if (compose) rotationZ = (scale - 1f) * 70f
+                    }
+                    .then(composeFace)
+            )
+        }
+        Text(
+            modifier = Modifier.graphicsLayer {
+                alpha = (1f - compact.value * 3f).coerceIn(0f, 1f)
+                translationY = 2.dp.toPx() * compact.value
+            },
+            text = label, color = color, maxLines = 1, fontSize = 11.sp, lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }

@@ -41,7 +41,11 @@ data class UserDto(
     @SerialName("followers_count")
     val followersCount: Int = 0,
     @SerialName("following_count")
-    val followingCount: Int = 0
+    val followingCount: Int = 0,
+    @SerialName("notification_prefs")
+    val notificationPrefs: UserNoticePreferences? = null,
+    @SerialName("hide_favorites") val hideFavorites: Boolean? = null,
+    @SerialName("dnd_enabled") val dndEnabled: Boolean? = null
 )
 
 @Serializable

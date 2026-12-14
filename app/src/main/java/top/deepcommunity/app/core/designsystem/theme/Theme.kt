@@ -2,6 +2,7 @@ package top.deepcommunity.app.core.designsystem.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -9,11 +10,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import top.deepcommunity.app.core.common.AppAccent
+import top.deepcommunity.app.core.common.ThemeManager
 
 @Immutable
 data class ExtendedColors(
@@ -22,19 +32,35 @@ data class ExtendedColors(
     val textSecondary: Color,
     val textTertiary: Color,
     val surfaceElevated: Color,
-    val border: Color
+    val border: Color,
+    val dark: Boolean,
+    val accent: AppAccent = AppAccent.INK
+) {
+    val accentStart: Color get() = Color(accent.argb(dark))
+    val accentEnd: Color get() = Color(accent.endArgb(dark))
+}
+
+private val LightExtended = ExtendedColors(
+    glassBackground = LightGlassBackground,
+    glassBorder = LightGlassBorder,
+    textSecondary = LightTextSecondary,
+    textTertiary = LightTextTertiary,
+    surfaceElevated = LightSurfaceElevated,
+    border = LightBorder,
+    dark = false
 )
 
-val LocalExtendedColors = staticCompositionLocalOf {
-    ExtendedColors(
-        glassBackground = LightGlassBackground,
-        glassBorder = LightGlassBorder,
-        textSecondary = LightTextSecondary,
-        textTertiary = LightTextTertiary,
-        surfaceElevated = LightSurfaceElevated,
-        border = LightBorder
-    )
-}
+private val DarkExtended = ExtendedColors(
+    glassBackground = DarkGlassBackground,
+    glassBorder = DarkGlassBorder,
+    textSecondary = DarkTextSecondary,
+    textTertiary = DarkTextTertiary,
+    surfaceElevated = DarkSurfaceElevated,
+    border = DarkBorder,
+    dark = true
+)
+
+val LocalExtendedColors = staticCompositionLocalOf { LightExtended }
 
 private val LightColorScheme = lightColorScheme(
     primary = LightTextPrimary,          // 纯黑
@@ -64,29 +90,43 @@ private val DarkColorScheme = darkColorScheme(
     outline = DarkBorder
 )
 
+/** Accent actions, links and selected states, never the reading surface or status colors. */
+private fun ColorScheme.withAccent(accent: AppAccent, dark: Boolean): ColorScheme {
+    if (accent == AppAccent.INK) return this
+    val ink = Color(accent.argb(dark))
+    val end = Color(accent.endArgb(dark))
+    val tint = if (dark) 0.16f else 0.10f
+    return copy(
+        primary = ink,
+        primaryContainer = ink.copy(alpha = tint).compositeOver(surface),
+        onPrimaryContainer = ink,
+        inversePrimary = Color(accent.argb(!dark)),
+        secondary = end,
+        onSecondary = onPrimary,
+        secondaryContainer = end.copy(alpha = tint).compositeOver(surface),
+        onSecondaryContainer = end
+    )
+}
+
 @Composable
 fun DeepCommunityTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val extendedColors = if (darkTheme) {
-        ExtendedColors(
-            glassBackground = DarkGlassBackground,
-            glassBorder = DarkGlassBorder,
-            textSecondary = DarkTextSecondary,
-            textTertiary = DarkTextTertiary,
-            surfaceElevated = DarkSurfaceElevated,
-            border = DarkBorder
-        )
-    } else {
-        ExtendedColors(
-            glassBackground = LightGlassBackground,
-            glassBorder = LightGlassBorder,
-            textSecondary = LightTextSecondary,
-            textTertiary = LightTextTertiary,
-            surfaceElevated = LightSurfaceElevated,
-            border = LightBorder
+    val accent by ThemeManager.accent.collectAsState()
+    // Rebuild once per preference change, not for scrolling or tab transition frames.
+    val colorScheme = remember(darkTheme, accent) {
+        val base = if (darkTheme) DarkColorScheme else LightColorScheme
+        base.withAccent(accent, darkTheme)
+    }
+    val extendedColors = remember(darkTheme, accent) {
+        val base = if (darkTheme) DarkExtended else LightExtended
+        if (accent == AppAccent.INK) base else base.copy(
+            accent = accent,
+            glassBackground = lerp(base.glassBackground,
+                colorScheme.primary.copy(alpha = base.glassBackground.alpha), 0.035f),
+            glassBorder = lerp(base.glassBorder,
+                colorScheme.secondary.copy(alpha = base.glassBorder.alpha), 0.20f)
         )
     }
 
@@ -116,4 +156,18 @@ object DeepTheme {
     val extended: ExtendedColors
         @Composable
         get() = LocalExtendedColors.current
+
+    /** Remember per surface: a shader brush caches the last size it rendered at. */
+    val accentBrush: Brush
+        @Composable get() {
+            val palette = extended
+            return rememberAccentBrush(palette.accent, palette.dark)
+        }
+}
+
+@Composable
+internal fun rememberAccentBrush(accent: AppAccent, dark: Boolean): Brush = remember(accent, dark) {
+    val start = Color(accent.argb(dark))
+    if (accent.isGradient) Brush.linearGradient(listOf(start, Color(accent.endArgb(dark))))
+    else SolidColor(start)
 }

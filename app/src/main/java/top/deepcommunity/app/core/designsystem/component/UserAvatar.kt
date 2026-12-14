@@ -1,5 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -11,15 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
-import coil.request.ImageRequest
+import coil.compose.AsyncImage
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
@@ -35,7 +36,8 @@ fun UserAvatar(
     size: Dp = 38.dp,
     borderWidth: Dp = 0.5.dp
 ) {
-    val fullUrl = rememberFullAvatarUrl(avatarUrl)
+    val fullUrl = remember(avatarUrl) { fullAvatarUrl(avatarUrl) }
+    var loaded by remember(fullUrl) { mutableStateOf(false) }
     val initial = (displayName?.trim()?.firstOrNull() ?: 'D').uppercaseChar().toString()
 
     Box(
@@ -46,47 +48,31 @@ fun UserAvatar(
             .background(DeepTheme.extended.surfaceElevated),
         contentAlignment = Alignment.Center
     ) {
+        if (!loaded) DefaultFallbackAvatar(initial, size)
         if (!fullUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(fullUrl)
-                    .crossfade(300)
-                    .build(),
+            AsyncImage(
+                model = fullUrl,
                 contentDescription = displayName,
-                modifier = Modifier.size(size).clip(CircleShape),
+                modifier = Modifier.size(size),
                 contentScale = ContentScale.Crop,
-                loading = {
-                    DefaultFallbackAvatar(initial = initial, size = size)
-                },
-                error = {
-                    DefaultFallbackAvatar(initial = initial, size = size)
-                }
+                onSuccess = { loaded = true },
+                onError = { loaded = false }
             )
-        } else {
-            DefaultFallbackAvatar(initial = initial, size = size)
         }
     }
 }
 
 @Composable
 private fun DefaultFallbackAvatar(initial: String, size: Dp) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = initial,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            fontSize = (size.value * 0.44f).sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
+    Text(
+        text = initial,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+        fontSize = (size.value * 0.44f).sp,
+        fontWeight = FontWeight.Bold
+    )
 }
 
-private fun rememberFullAvatarUrl(url: String?): String? {
+private fun fullAvatarUrl(url: String?): String? {
     if (url.isNullOrBlank()) return null
     return if (url.startsWith("http://") || url.startsWith("https://")) {
         url

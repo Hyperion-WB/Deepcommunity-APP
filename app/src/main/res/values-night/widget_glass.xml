@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface_top">#EB393939</color>
+    <color name="widget_surface_middle">#DE151515</color>
+    <color name="widget_surface_bottom">#EC202020</color>
+    <color name="widget_rim">#90FFFFFF</color>
+    <color name="widget_seam">#74000000</color>
+    <color name="widget_ink">#FFFFFF</color>
+    <color name="widget_subtle">#E1E1E1</color>
+    <color name="widget_pill_top">#31FFFFFF</color>
+    <color name="widget_pill_bottom">#0EFFFFFF</color>
+    <color name="widget_pill_seam">#48FFFFFF</color>
+    <color name="widget_ripple">#35FFFFFF</color>
+</resources>

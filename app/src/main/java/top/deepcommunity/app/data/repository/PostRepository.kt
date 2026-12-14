@@ -314,24 +314,10 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun createComment(
-        postId: String,
-        content: String,
-        parentId: String? = null,
-        imageUrl: String? = null,
-        imageKind: String? = null
-    ): Flow<Resource<CommentDto>> = flow {
+    fun createComment(request: CreateCommentRequest): Flow<Resource<CommentDto>> = flow {
         emit(Resource.Loading)
         try {
-            val response = postApi.createComment(
-                CreateCommentRequest(
-                    postId = postId,
-                    content = content,
-                    parentId = parentId,
-                    imageUrl = imageUrl,
-                    imageKind = imageKind
-                )
-            )
+            val response = postApi.createComment(request)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
             } else {
@@ -367,6 +353,20 @@ class PostRepository @Inject constructor(
         } catch (_: Exception) {
             emit(Resource.Error("标记失败"))
         }
+    }.flowOn(Dispatchers.IO)
+
+    fun markNotificationGroupRead(id: String): Flow<Resource<Unit>> = flow {
+        val response = try {
+            postApi.markNotificationGroupRead(top.deepcommunity.app.data.model.ReadNotificationGroup(id))
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            emit(Resource.Error("网络异常，请重试"))
+            return@flow
+        }
+        response.body()?.close()
+        if (response.isSuccessful) emit(Resource.Success(Unit))
+        else emit(Resource.Error(if (response.code() == 409) "通知已变化，请刷新" else "整组标记失败"))
     }.flowOn(Dispatchers.IO)
 
     fun markSingleNotificationRead(id: String): Flow<Resource<Unit>> = flow {

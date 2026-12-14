@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
@@ -34,7 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
@@ -47,7 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -165,13 +166,7 @@ fun CreatePostScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { requestExit() }, enabled = !uiState.busy) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
+                    GlassBackButton(onClick = { requestExit() }, enabled = !uiState.busy)
                     Text(
                         text = "发布动态",
                         style = MaterialTheme.typography.titleMedium,
@@ -249,76 +244,16 @@ fun CreatePostScreen(
             )
             Spacer(Modifier.height(14.dp))
 
-            // 模式切换胶囊 [ ✍️ 源码编辑 ] [ 👁️ 实时预览 ]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DeepTheme.extended.surfaceElevated)
-                    .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // 编辑按钮
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (editorTab == 0) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .clickable { editorTab = 0 }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            tint = if (editorTab == 0) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "源码编辑",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (editorTab == 0) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary
-                        )
-                    }
-                }
-
-                // 实时预览按钮
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (editorTab == 1) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .clickable { editorTab = 1 }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = null,
-                            tint = if (editorTab == 1) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "实时预览",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (editorTab == 1) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary
-                        )
-                    }
-                }
-            }
-
+            GlassTabs(
+                tabs = listOf("源码编辑", "实时预览"),
+                selectedIndex = editorTab,
+                onSelect = { editorTab = it }
+            )
             Spacer(modifier = Modifier.height(10.dp))
 
             if (editorTab == 0) {
                 // Markdown 快捷语法插入工具条
-                MarkdownQuickToolbar(
+                if (uiState.contentType != "plain") MarkdownQuickToolbar(
                     onInsertSyntax = { prefix, suffix ->
                         val current = uiState.content
                         viewModel.onContentChange(current + prefix + suffix)
@@ -334,7 +269,7 @@ fun CreatePostScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp),
-                    placeholder = { Text("记录日常，分享热爱（支持 Markdown 语法与代码块）…", fontSize = 14.sp, color = DeepTheme.extended.textTertiary) },
+                    placeholder = { Text(if (uiState.contentType == "plain") "纯文本草稿，保留换行与原文…" else "记录日常，分享热爱（支持 Markdown 语法与代码块）…", fontSize = 14.sp, color = DeepTheme.extended.textTertiary) },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -364,7 +299,7 @@ fun CreatePostScreen(
                     }
 
                     if (uiState.content.isNotBlank()) {
-                        MarkdownContent(markdown = uiState.content)
+                        MarkdownContent(markdown = uiState.content, contentType = uiState.contentType)
                     } else {
                         Text(
                             text = "暂无正文内容，可以在「源码编辑」中输入 Markdown 文本或代码…",
@@ -631,10 +566,9 @@ fun CreatePostScreen(
 
         // 草稿箱抽屉
         if (uiState.showDraftsSheet) {
-            ModalBottomSheet(
+            GlassBottomSheet(
                 onDismissRequest = { viewModel.toggleDraftsSheet(false) },
-                sheetState = sheetState,
-                containerColor = MaterialTheme.colorScheme.surface
+                sheetState = sheetState
             ) {
                 Column(
                     modifier = Modifier

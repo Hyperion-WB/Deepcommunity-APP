@@ -15,8 +15,8 @@ android {
         applicationId = "top.deepcommunity.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.6"
+        versionCode = 14
+        versionName = "2.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -24,13 +24,33 @@ android {
         }
     }
 
+    val releaseKeystore = providers.environmentVariable("DC_ANDROID_KEYSTORE").orNull
+    if (!releaseKeystore.isNullOrBlank()) {
+        signingConfigs.create("production") {
+            storeFile = file(releaseKeystore)
+            storePassword = providers.environmentVariable("DC_ANDROID_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("DC_ANDROID_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("DC_ANDROID_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            signingConfig = signingConfigs.findByName("production")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            isDebuggable = false
+            isMinifyEnabled = true
+            signingConfig = signingConfigs.getByName("debug") // CI test APK only, not release signing
+            matchingFallbacks += listOf("release")
         }
     }
     compileOptions {
@@ -50,6 +70,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            merges += "META-INF/LICENSE.txt"
         }
     }
 }
@@ -82,8 +103,20 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 
+    // Tink references these annotation types; supply them to the preview shrinker.
+    add("previewImplementation", "com.google.errorprone:error_prone_annotations:2.27.0")
+    add("releaseImplementation", "com.google.errorprone:error_prone_annotations:2.27.0")
+
+    // Native article parsing only. CommonMark extensions ship the same license.
+    implementation("org.commonmark:commonmark:0.33.0")
+    implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.33.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.33.0")
+    implementation("org.jsoup:jsoup:1.24.1")
+    implementation("org.jspecify:jspecify:1.0.0")
+
     // Image, Storage & Security
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.datastore.preferences)
 

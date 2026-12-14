@@ -1,12 +1,17 @@
 package top.deepcommunity.app.ui.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import top.deepcommunity.app.core.common.InteractionFrames
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.hilt.navigation.compose.hiltViewModel
+import top.deepcommunity.app.core.notification.DeepNotificationHelper
+import top.deepcommunity.app.ui.notification.NotificationScreen
+import top.deepcommunity.app.ui.notification.NotificationViewModel
+import top.deepcommunity.app.ui.notification.InboxCategory
+import top.deepcommunity.app.ui.notification.openTarget
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -14,8 +19,11 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import top.deepcommunity.app.ui.auth.LoginScreen
 import top.deepcommunity.app.ui.chat.ChatScreen
+import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
+import top.deepcommunity.app.ui.farm.NativeFarmScreen
+import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.ui.main.MainScreen
 import top.deepcommunity.app.ui.post.CreatePostScreen
 import top.deepcommunity.app.ui.post.PostDetailScreen
@@ -25,43 +33,28 @@ import top.deepcommunity.app.ui.toolbox.FriendLinksScreen
 import top.deepcommunity.app.ui.toolbox.HabitCheckinScreen
 import top.deepcommunity.app.ui.toolbox.HelpCenterScreen
 import top.deepcommunity.app.ui.toolbox.RulesScreen
+import top.deepcommunity.app.ui.toolbox.NoticePreferencesScreen
+import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
 @Composable
 fun AppNavHost(
     navController: NavHostController,
     startDestination: String
 ) {
-    val slideSpring = spring<IntOffset>(dampingRatio = 0.88f, stiffness = 360f)
+    InteractionFrames(navController) {
+        CommunityGraph(navController, startDestination)
+    }
+}
 
+@Composable
+private fun CommunityGraph(navController: NavHostController, startDestination: String) {
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        enterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = slideSpring
-            ) + fadeIn(animationSpec = tween(220))
-        },
-        exitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = slideSpring,
-                targetOffset = { it / 4 }
-            ) + fadeOut(animationSpec = tween(180))
-        },
-        popEnterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = slideSpring,
-                initialOffset = { it / 4 }
-            ) + fadeIn(animationSpec = tween(220))
-        },
-        popExitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = slideSpring
-            ) + fadeOut(animationSpec = tween(200))
-        }
+        enterTransition = { pageEnter() },
+        exitTransition = { pageExit() },
+        popEnterTransition = { pageEnter(back = true) },
+        popExitTransition = { pageExit(back = true) }
     ) {
         // 登录页面
         composable(Screen.Login.route) {
@@ -75,8 +68,11 @@ fun AppNavHost(
         }
 
         // 主容器页面（内嵌悬浮浮岛导航栏 + 首页/发现/通知/我的）
-        composable(Screen.Main.route) {
+        composable(Screen.Main.route) { entry ->
+            val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             MainScreen(
+                openInbox = inbox,
+                inboxHandled = { entry.savedStateHandle[DeepNotificationHelper.REQUEST_INBOX] = false },
                 onNavigateToPostDetail = { postId ->
                     navController.navigate(Screen.PostDetail.createRoute(postId))
                 },
@@ -103,6 +99,26 @@ fun AppNavHost(
             )
         }
 
+        // A notification tap while editing opens over the existing page.
+        // Reuse the main inbox, including its single existing refresh timer.
+        composable(Screen.Inbox.route) { entry ->
+            val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
+            val inbox: NotificationViewModel = hiltViewModel(owner)
+            LaunchedEffect(entry) {
+                inbox.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL)
+            }
+            NotificationScreen(
+                viewModel = inbox,
+                onBackClick = { navController.popBackStack() },
+                onNotificationClick = { notice ->
+                    notice.openTarget(
+                        onChat = { navController.navigate(Screen.ChatDetail.createRoute(it)) },
+                        onPost = { navController.navigate(Screen.PostDetail.createRoute(it)) }
+                    )
+                }
+            )
+        }
+
         // 帖子详情页面
         composable(
             route = Screen.PostDetail.route,
@@ -114,27 +130,7 @@ fun AppNavHost(
         }
 
         // 发帖页面：采用底部上滑模态弹出与向下收起动效
-        composable(
-            route = Screen.CreatePost.route,
-            enterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Up,
-                    animationSpec = slideSpring
-                ) + fadeIn(animationSpec = tween(220))
-            },
-            exitTransition = {
-                fadeOut(animationSpec = tween(160))
-            },
-            popEnterTransition = {
-                fadeIn(animationSpec = tween(180))
-            },
-            popExitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Down,
-                    animationSpec = slideSpring
-                ) + fadeOut(animationSpec = tween(200))
-            }
-        ) {
+        composable(Screen.CreatePost.route) {
             CreatePostScreen(
                 onBackClick = { navController.popBackStack() },
                 onPostSuccess = { navController.popBackStack() }
@@ -155,6 +151,19 @@ fun AppNavHost(
                     navController.navigate(Screen.WebView.createRoute(url, title))
                 }
             )
+        }
+
+        composable(Screen.NoticePreferences.route) {
+            NoticePreferencesScreen(onBackClick = { navController.popBackStack() })
+        }
+        composable(Screen.OwnReports.route) {
+            OwnReportsScreen(onBackClick = { navController.popBackStack() }, openPost = { navController.navigate(Screen.PostDetail.createRoute(it)) })
+        }
+
+        composable(Screen.NativeFarm.route) {
+            NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
+                navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
+            })
         }
 
         // 原生社区百宝箱页面
@@ -182,13 +191,20 @@ fun AppNavHost(
             RulesScreen(onBackClick = { navController.popBackStack() })
         }
 
+        composable(route = Screen.ChatHistory.route, arguments = listOf(
+            navArgument("conversation") { type = NavType.StringType },
+            navArgument("group") { type = NavType.BoolType }
+        )) { HistorySearchScreen(onBackClick = { navController.popBackStack() }) }
+
         // 私信会话页面
         composable(
             route = Screen.ChatDetail.route,
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
         ) {
             ChatScreen(
-                onBackClick = { navController.popBackStack() }
+                lifecycle = it.lifecycle,
+                onBackClick = { navController.popBackStack() },
+                onSearch = { id, group -> navController.navigate(Screen.ChatHistory.createRoute(id, group)) }
             )
         }
 

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface_top">#F6FFFFFF</color>
+    <color name="widget_surface_middle">#DFF6F6F6</color>
+    <color name="widget_surface_bottom">#EAECECEC</color>
+    <color name="widget_rim">#E6FFFFFF</color>
+    <color name="widget_seam">#42000000</color>
+    <color name="widget_ink">#181818</color>
+    <color name="widget_subtle">#454545</color>
+    <color name="widget_pill_top">#EFFFFFFF</color>
+    <color name="widget_pill_bottom">#86FFFFFF</color>
+    <color name="widget_pill_seam">#32000000</color>
+    <color name="widget_ripple">#25111111</color>
+
+    <string name="widget_description">公开动态、签到与发布快捷入口</string>
+    <string name="widget_open">打开深度社区</string>
+    <string name="widget_refresh">刷新公开动态</string>
+    <string name="widget_checkin">签到</string>
+    <string name="widget_compose">发布</string>
+    <string name="widget_chat">社群</string>
+    <string name="widget_preview_title">查看最新公开动态</string>
+    <string name="widget_badge">动态</string>
+</resources>

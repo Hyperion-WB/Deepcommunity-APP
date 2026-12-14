@@ -14,12 +14,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.data.model.CommentDto
+import top.deepcommunity.app.data.model.CreateCommentRequest
+import top.deepcommunity.app.data.model.OfficialStickerCatalog
+import top.deepcommunity.app.data.model.StickerListResponse
+import top.deepcommunity.app.data.model.commentImagePath
+import top.deepcommunity.app.data.model.safeStickers
+import top.deepcommunity.app.data.model.uploadedPhotoPath
+import top.deepcommunity.app.data.model.validationError
 import top.deepcommunity.app.data.model.PollDetailDto
 import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.model.QaQuestionStateDto
@@ -28,7 +38,6 @@ import top.deepcommunity.app.data.model.StickerItemDto
 import top.deepcommunity.app.data.repository.ChatRepository
 import top.deepcommunity.app.data.repository.PostRepository
 import top.deepcommunity.app.data.repository.UserRepository
-import java.io.InputStream
 import javax.inject.Inject
 
 data class PostDetailUiState(
@@ -51,7 +60,8 @@ data class PostDetailUiState(
     val replyingToAuthorName: String? = null,
     val showStickerPanel: Boolean = false,
     val stickerTab: Int = 0,
-    val stickers: List<StickerItemDto> = emptyList(),
+    val stickers: Resource<StickerListResponse>? = null,
+    val officialStickers: Resource<OfficialStickerCatalog>? = null,
     val attachedImageUrl: String? = null,
     val attachedImageKind: String? = null, // "photo" 或 "sticker"
     val qaState: QaQuestionStateDto? = null,
@@ -328,20 +338,39 @@ class PostDetailViewModel @Inject constructor(
     fun toggleStickerPanel(show: Boolean? = null) {
         val next = show ?: !_uiState.value.showStickerPanel
         _uiState.update { it.copy(showStickerPanel = next) }
-        if (next && _uiState.value.stickers.isEmpty()) {
-            loadStickers()
-        }
+        if (next) loadSelectedStickers()
     }
 
     fun setStickerTab(tab: Int) {
         _uiState.update { it.copy(stickerTab = tab) }
+        loadSelectedStickers()
     }
 
-    fun loadStickers() {
-        viewModelScope.launch {
-            chatRepository.getMyStickers().collect { result ->
-                if (result is Resource.Success) {
-                    _uiState.update { it.copy(stickers = result.data.items) }
+    // Null = never requested. Keep empty successes as well as populated ones,
+    // and set Loading synchronously so fast tab changes can't queue a second fetch.
+    private fun loadSelectedStickers() {
+        val state = _uiState.value
+        if (!state.showStickerPanel) return
+        when (state.stickerTab) {
+            1 -> {
+                if (state.stickers != null && state.stickers !is Resource.Error) return
+                _uiState.update { it.copy(stickers = Resource.Loading) }
+                viewModelScope.launch {
+                    chatRepository.getMyStickers().collect { result ->
+                        val safe = if (result is Resource.Success)
+                            Resource.Success(result.data.copy(items = result.data.items.safeStickers()))
+                        else result
+                        _uiState.update { it.copy(stickers = safe) }
+                    }
+                }
+            }
+            2 -> {
+                if (state.officialStickers != null && state.officialStickers !is Resource.Error) return
+                _uiState.update { it.copy(officialStickers = Resource.Loading) }
+                viewModelScope.launch {
+                    chatRepository.getOfficialStickers().collect { result ->
+                        _uiState.update { it.copy(officialStickers = result) }
+                    }
                 }
             }
         }
@@ -351,10 +380,22 @@ class PostDetailViewModel @Inject constructor(
         _uiState.update { it.copy(commentInput = it.commentInput + emoji) }
     }
 
+    fun canAddAttachment(): Boolean {
+        val state = _uiState.value
+        if (state.isUploadingCommentImage || state.isSendingComment) return false
+        if (state.attachedImageUrl == null) return true
+        viewModelScope.launch {
+            _eventFlow.emit(PostDetailEvent.ShowToast("每条评论限一张图片或表情，请先移除当前附件"))
+        }
+        return false
+    }
+
     fun attachSticker(sticker: StickerItemDto) {
+        val path = sticker.url.commentImagePath() ?: return
+        if (!_uiState.value.showStickerPanel || !canAddAttachment()) return
         _uiState.update {
             it.copy(
-                attachedImageUrl = sticker.url,
+                attachedImageUrl = path,
                 attachedImageKind = "sticker",
                 showStickerPanel = false
             )
@@ -362,12 +403,13 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun uploadCommentImage(uri: Uri) {
+        if (!canAddAttachment()) return
+        _uiState.update { it.copy(isUploadingCommentImage = true) }
         viewModelScope.launch {
             try {
-                _uiState.update { it.copy(isUploadingCommentImage = true) }
-                val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
-                val bytes = inputStream?.readBytes() ?: return@launch
-                inputStream.close()
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } ?: error("无法读取图片，请重新选择")
 
                 val requestBody = bytes.toRequestBody("image/*".toMediaTypeOrNull())
                 val filePart = MultipartBody.Part.createFormData(
@@ -380,9 +422,10 @@ class PostDetailViewModel @Inject constructor(
                     when (result) {
                         is Resource.Loading -> _uiState.update { it.copy(isUploadingCommentImage = true) }
                         is Resource.Success -> {
+                            val path = result.data.uploadedPhotoPath() ?: error("图片地址无效，请重新上传")
                             _uiState.update {
                                 it.copy(
-                                    attachedImageUrl = result.data,
+                                    attachedImageUrl = path,
                                     attachedImageKind = "photo",
                                     isUploadingCommentImage = false,
                                     showStickerPanel = false
@@ -395,6 +438,8 @@ class PostDetailViewModel @Inject constructor(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isUploadingCommentImage = false) }
                 _eventFlow.emit(PostDetailEvent.ShowToast(e.localizedMessage ?: "图片处理失败"))
@@ -480,36 +525,34 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun sendComment() {
-        val content = _uiState.value.commentInput.trim()
-        val attachedImg = _uiState.value.attachedImageUrl
-        val imgKind = _uiState.value.attachedImageKind
-        if (_uiState.value.isSendingComment || _uiState.value.isUploadingCommentImage) return
-        if (content.isBlank() && attachedImg == null) return
-        if (content.codePointCount(0, content.length) > 2000) {
-            viewModelScope.launch { _eventFlow.emit(PostDetailEvent.ShowToast("评论最多 2000 字")) }
+        val draft = _uiState.value
+        if (draft.isSendingComment || draft.isUploadingCommentImage) return
+        // An attachment-only comment has an empty body. Do not also show a
+        // synthetic [表情] line next to the actual image on the web or in-app.
+        val request = CreateCommentRequest(
+            postId = postId,
+            content = draft.commentInput.trim(),
+            parentId = draft.replyingToCommentId,
+            imageUrl = draft.attachedImageUrl,
+            imageKind = draft.attachedImageKind
+        )
+        request.validationError()?.let { message ->
+            viewModelScope.launch { _eventFlow.emit(PostDetailEvent.ShowToast(message)) }
             return
         }
-
-        val parentId = _uiState.value.replyingToCommentId
-        val effectiveContent = content.ifBlank { if (imgKind == "photo") "[图片]" else "[表情]" }
-
+        _uiState.update { it.copy(isSendingComment = true) }
         viewModelScope.launch {
-            postRepository.createComment(
-                postId = postId,
-                content = effectiveContent,
-                parentId = parentId,
-                imageUrl = attachedImg,
-                imageKind = imgKind
-            ).collect { result ->
+            postRepository.createComment(request).collect { result ->
                 when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isSendingComment = true) }
+                    is Resource.Loading -> Unit
                     is Resource.Success -> {
                         _uiState.update {
+                            val sameReply = it.replyingToCommentId == draft.replyingToCommentId
                             it.copy(
                                 isSendingComment = false,
-                                commentInput = "",
-                                replyingToCommentId = null,
-                                replyingToAuthorName = null,
+                                commentInput = if (it.commentInput == draft.commentInput) "" else it.commentInput,
+                                replyingToCommentId = if (sameReply) null else it.replyingToCommentId,
+                                replyingToAuthorName = if (sameReply) null else it.replyingToAuthorName,
                                 attachedImageUrl = null,
                                 attachedImageKind = null,
                                 showStickerPanel = false

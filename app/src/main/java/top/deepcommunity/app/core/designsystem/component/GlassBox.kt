@@ -7,20 +7,20 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
-/**
- * 具有极致液态玻璃质感的磨砂微光容器组件
- * 采用 Apple iOS / Nothing 级别的高光反射双重渐变边缘与环境弥散投影
- */
+/** Static chrome uses a translucent fill and cached edge lighting, never a live
+ * backdrop capture. Keep large shadows on modal/floating controls only. */
 @Composable
 fun GlassBox(
     modifier: Modifier = Modifier,
@@ -28,46 +28,67 @@ fun GlassBox(
     backgroundColor: Color = DeepTheme.extended.glassBackground,
     borderColor: Color? = null,
     borderWidth: Dp = 1.dp,
-    elevation: Dp = 12.dp,
-    blurRadius: Dp = 20.dp,
+    elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
-
-    // 液态微光高斯渐变边缘：顶部高光折射，侧底柔和过渡
-    val specularBorderBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(
-                Color.White.copy(alpha = 0.38f),
-                Color.White.copy(alpha = 0.16f),
-                Color.White.copy(alpha = 0.08f)
-            )
-        } else {
-            listOf(
-                Color.Black.copy(alpha = 0.22f),
-                Color.Black.copy(alpha = 0.12f),
-                Color.Black.copy(alpha = 0.05f)
-            )
-        }
-    )
-
+    val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val edge = DeepTheme.extended.glassBorder
+    val glass = if (backgroundColor == DeepTheme.extended.glassBackground) {
+        backgroundColor.copy(alpha = if (dark) 0.70f else 0.62f)
+    } else backgroundColor
+    // Pre-composite the lighting into a single fill. Even repeated GlassBoxes
+    // in secondary pages never capture a backdrop or animate during scrolling.
+    val fill = remember(dark, glass) {
+        val keyLight = Color.White.copy(alpha = if (dark) 0.18f else 0.68f)
+        val bounce = if (dark) Color(0x14FFFFFF) else Color(0x0B333333)
+        Brush.verticalGradient(
+            0f to keyLight.compositeOver(glass),
+            0.105f to glass,
+            0.89f to bounce.compositeOver(glass),
+            1f to Color.White.copy(alpha = 0.10f).compositeOver(glass)
+        )
+    }
+    val rim = remember(dark, edge) {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.72f else 1f),
+            0.34f to edge.copy(alpha = if (dark) 0.18f else 0.11f),
+            0.76f to edge,
+            1f to Color.White.copy(alpha = if (dark) 0.32f else 0.82f)
+        )
+    }
+    val floating = if (elevation > 0.dp) Modifier.shadow(
+        elevation = elevation,
+        shape = shape,
+        clip = false,
+        ambientColor = Color(0x27000000),
+        spotColor = Color(0x47000000)
+    ) else Modifier
     Box(
         modifier = modifier
-            .shadow(
-                elevation = elevation,
-                shape = shape,
-                ambientColor = if (isDark) Color.Black.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.12f),
-                spotColor = if (isDark) Color.Black.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.16f)
-            )
+            .then(floating)
             .clip(shape)
-            .background(backgroundColor)
-            .then(
-                if (borderColor != null) {
-                    Modifier.border(borderWidth, borderColor, shape)
-                } else {
-                    Modifier.border(borderWidth, specularBorderBrush, shape)
-                }
-            ),
+            .background(fill)
+            .then(if (borderColor == null) Modifier.border(borderWidth, rim, shape)
+                  else Modifier.border(borderWidth, borderColor, shape)),
         content = content
     )
 }
+
+/** One fixed wash per screen, independent of scroll position. */
+@Composable
+fun Modifier.communityCanvas(): Modifier {
+    val base = MaterialTheme.colorScheme.background
+    val wash = remember(base) {
+        val tint = if (base.red < 0.5f) Color(0xFF242424) else Color(0xFFFFFFFF)
+        Brush.verticalGradient(0f to tint, 0.36f to base, 1f to base)
+    }
+    return background(wash)
+}
+
+private val RowShape = RoundedCornerShape(20.dp)
+
+/** List rows deliberately skip gradients, shadows and per-row press animations. */
+@Composable
+fun Modifier.communityRow(): Modifier = clip(RowShape)
+    .background(MaterialTheme.colorScheme.surface)
+    .border(0.5.dp, DeepTheme.extended.border, RowShape)

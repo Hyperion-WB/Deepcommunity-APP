@@ -135,9 +135,26 @@ data class BookDetailDto(
     val authorUsername: String = "",
     @SerialName("author_nickname")
     val authorNickname: String? = null,
+    @SerialName("chapter_count") val chapterCount: Int = 0,
+    val following: Boolean = false,
+    val position: BookResumeDto? = null,
     val chapters: List<BookChapterDto> = emptyList(),
     @SerialName("bookmark_ids")
     val bookmarkIds: List<String> = emptyList()
+)
+
+@Serializable
+data class BookResumeDto(@SerialName("post_id") val postId: String, val number: Int? = null)
+
+@Serializable
+data class BookFollowResponse(val following: Boolean)
+
+@Serializable
+data class BookChapterPage(
+    val chapters: List<BookChapterDto> = emptyList(),
+    @SerialName("bookmark_ids") val bookmarkIds: List<String> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1
 )
 
 @Serializable

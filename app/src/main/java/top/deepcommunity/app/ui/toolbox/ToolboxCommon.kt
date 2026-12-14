@@ -1,11 +1,8 @@
 package top.deepcommunity.app.ui.toolbox
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,9 +17,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +66,6 @@ fun ToolboxPageScaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
     ) {
         GlassBox(
             shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
@@ -81,20 +75,12 @@ fun ToolboxPageScaffold(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .height(56.dp)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = {
-                    ThemeManager.hapticIfEnabled(haptic)
-                    onBackClick()
-                }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                GlassBackButton(onClick = onBackClick)
 
                 Spacer(modifier = Modifier.width(4.dp))
 
@@ -149,49 +135,7 @@ fun ToolboxSegmentedTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(DeepTheme.extended.surfaceElevated)
-            .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(14.dp))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        tabs.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val bg by animateColorAsState(
-                targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                animationSpec = tween(180),
-                label = "tb_tab_bg"
-            )
-            val textColor by animateColorAsState(
-                targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-                animationSpec = tween(180),
-                label = "tb_tab_text"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(bg)
-                    .clickable {
-                        ThemeManager.hapticIfEnabled(haptic)
-                        onSelect(index)
-                    }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = textColor
-                )
-            }
-        }
-    }
+    GlassTabs(tabs, selectedIndex, onSelect, modifier)
 }
 
 @Composable
@@ -202,11 +146,7 @@ fun ToolboxLoadingBox(modifier: Modifier = Modifier) {
             .height(220.dp),
         contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator(
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(28.dp),
-            color = MaterialTheme.colorScheme.primary
-        )
+        GlassProgress(Modifier.width(88.dp))
     }
 }
 

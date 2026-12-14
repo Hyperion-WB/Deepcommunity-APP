@@ -9,6 +9,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.PUT
 import top.deepcommunity.app.data.model.ChatMessageDto
+import top.deepcommunity.app.data.model.ChatReadResponse
 import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.DrawGuessBoardListDto
@@ -50,6 +51,25 @@ import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
 import top.deepcommunity.app.data.model.UpdateMemberRoleRequest
 
 interface ChatApi {
+    @GET("api/chat/groups/{conversation}/messages/search")
+    suspend fun searchRoomHistory(
+        @Path("conversation") id: String,
+        @Query("q") text: String,
+        @Query("sender") sender: String,
+        @Query("kind") kind: String,
+        @Query("before_id") before: String?,
+        @Query("around_id") around: String?,
+        @Query("limit") limit: Int
+    ): Response<List<top.deepcommunity.app.data.model.ChatHistoryHit>>
+
+    @GET("api/chat/conversations/{conversation}/messages/search")
+    suspend fun searchDirectHistory(
+        @Path("conversation") id: String,
+        @Query("q") text: String,
+        @Query("around_id") around: String?,
+        @Query("limit") limit: Int
+    ): Response<List<top.deepcommunity.app.data.model.ChatHistoryHit>>
+
 
     @GET("api/chat/unread-count")
     suspend fun getChatUnreadCount(): Response<UnreadCountDto>
@@ -65,7 +85,8 @@ interface ChatApi {
     suspend fun getMessages(
         @Path("conv_id") convId: String,
         @Query("page") page: Int = 1,
-        @Query("size") size: Int = 50
+        @Query("size") size: Int = 50,
+        @Query("mark_read") markRead: Boolean = false
     ): Response<List<ChatMessageDto>>
 
     @POST("api/chat/{conv_id}/messages")
@@ -78,7 +99,7 @@ interface ChatApi {
     suspend fun recallMessage(@Path("msg_id") msgId: String): Response<MessageResponse>
 
     @POST("api/chat/conversations/{conv_id}/read")
-    suspend fun markConversationRead(@Path("conv_id") convId: String): Response<MessageResponse>
+    suspend fun markConversationRead(@Path("conv_id") convId: String): Response<ChatReadResponse>
 
     @DELETE("api/chat/conversations/{conv_id}")
     suspend fun deleteConversation(@Path("conv_id") convId: String): Response<MessageResponse>
@@ -95,7 +116,10 @@ interface ChatApi {
     ): Response<List<ChatMessageDto>>
 
     @POST("api/chat/groups/{room_id}/read")
-    suspend fun markGroupRead(@Path("room_id") roomId: String): Response<MessageResponse>
+    suspend fun markGroupRead(
+        @Path("room_id") roomId: String,
+        @Query("through_message_id") throughId: String
+    ): Response<ChatReadResponse>
 
     @POST("api/chat/groups/{room_id}/messages")
     suspend fun sendGroupMessage(
@@ -157,6 +181,15 @@ interface ChatApi {
     ): Response<MessageResponse>
 
     // 表情包
+    @GET("api/stickers/official")
+    suspend fun getOfficialStickers(): Response<top.deepcommunity.app.data.model.OfficialStickerCatalog>
+
+    @GET("api/chat/groups/{room_id}/announcements")
+    suspend fun getGroupAnnouncements(@Path("room_id") roomId: String): Response<List<top.deepcommunity.app.data.model.GroupAnnouncement>>
+
+    @POST("api/chat/groups/{room_id}/announcements/{id}/read")
+    suspend fun markAnnouncementRead(@Path("room_id") roomId: String, @Path("id") announcementId: String): Response<Unit>
+
     @GET("api/stickers/mine")
     suspend fun getMyStickers(): Response<StickerListResponse>
 

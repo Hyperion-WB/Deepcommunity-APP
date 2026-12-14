@@ -5,6 +5,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import top.deepcommunity.app.core.common.Constants
 
+@Serializable
+data class ChatReadResponse(val success: Boolean = false)
+
 @Immutable
 @Serializable
 data class ConversationDto(

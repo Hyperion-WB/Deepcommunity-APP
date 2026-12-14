@@ -1,0 +1,50 @@
+package top.deepcommunity.app.core.common
+
+internal enum class Pulse { Click, Hold, Selection, Tick, ToggleOn, ToggleOff }
+
+/** Shared across controls on the same view. Fast drags should feel like detents,
+ * not a continuous buzz; don't stack a click on a just-crossed boundary. */
+internal class PulseGate {
+    private var last = -100L
+    fun take(pulse: Pulse, now: Long): Boolean {
+        val gap = when (pulse) {
+            Pulse.Tick -> 34L
+            Pulse.Selection, Pulse.ToggleOn, Pulse.ToggleOff -> 45L
+            else -> 55L
+        }
+        if (now - last < gap) return false
+        last = now
+        return true
+    }
+}
+
+/** Overlapping navigation, pager and lens transitions share one View. */
+internal class FrameVotes(private val onChange: (Boolean) -> Unit) {
+    private var count = 0
+
+    fun begin() {
+        if (++count == 1) onChange(true)
+    }
+
+    fun end() {
+        check(count > 0)
+        if (--count == 0) onChange(false)
+    }
+}
+
+/** Both inbox view models fetch on creation. Only auto-refresh stale entries;
+ * never apply this policy to user refreshes or incoming realtime events. */
+internal fun entryRefreshDue(now: Long, previous: Long, busy: Boolean): Boolean =
+    !busy && (now < previous || now - previous >= 8_000L)
+
+/** Keep continuous scrubs and long presses on the platform's lighter/dedicated
+ * path. A predefined touch click is available from Q, with typed usage on T+. */
+internal inline fun dispatchPulse(
+    sdk: Int, pulse: Pulse, platform: () -> Boolean, preset: () -> Boolean
+) {
+    when {
+        sdk < 29 || pulse == Pulse.Tick || pulse == Pulse.Hold -> platform()
+        sdk >= 33 -> if (!preset()) platform()
+        else -> if (!platform()) preset()
+    }
+}

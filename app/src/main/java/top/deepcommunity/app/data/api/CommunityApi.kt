@@ -80,11 +80,27 @@ interface CommunityApi {
     suspend fun getBooks(
         @Query("kind") kind: String = "all",
         @Query("page") page: Int = 1,
-        @Query("size") size: Int = 24
+        @Query("size") size: Int = 24,
+        @Query("q") query: String = ""
     ): Response<BookListResponse>
 
+    @GET("api/books/following")
+    suspend fun getFollowedBooks(@Query("page") page: Int, @Query("q") query: String): Response<BookListResponse>
+
     @GET("api/books/{book_id}")
-    suspend fun getBookDetail(@Path("book_id") bookId: String): Response<BookDetailDto>
+    suspend fun getBookDetail(@Path("book_id") bookId: String, @Query("window_size") size: Int = 40): Response<BookDetailDto>
+
+    @GET("api/books/{book_id}/chapters")
+    suspend fun bookChapters(
+        @Path("book_id") bookId: String, @Query("page") page: Int, @Query("q") q: String,
+        @Query("size") size: Int = 40
+    ): Response<top.deepcommunity.app.data.model.BookChapterPage>
+
+    @PUT("api/books/{book_id}/follow")
+    suspend fun followBook(@Path("book_id") bookId: String): Response<top.deepcommunity.app.data.model.BookFollowResponse>
+
+    @DELETE("api/books/{book_id}/follow")
+    suspend fun unfollowBook(@Path("book_id") bookId: String): Response<top.deepcommunity.app.data.model.BookFollowResponse>
 
     @PUT("api/books/{book_id}/bookmarks/{post_id}")
     suspend fun addBookBookmark(

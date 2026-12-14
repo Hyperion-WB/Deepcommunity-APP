@@ -22,6 +22,8 @@ import top.deepcommunity.app.data.model.LeaderboardsResponse
 import top.deepcommunity.app.data.model.LikeResponse
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.NotificationDto
+import top.deepcommunity.app.data.model.NotificationDetailsDto
+import top.deepcommunity.app.data.model.ReadNotificationGroup
 import top.deepcommunity.app.data.model.PollCreateRequest
 import top.deepcommunity.app.data.model.QaQuestionStateDto
 import top.deepcommunity.app.data.model.QaSettleRequest
@@ -119,11 +121,22 @@ interface PostApi {
     @GET("api/users/me/notifications")
     suspend fun getNotifications(
         @Query("page") page: Int = 1,
-        @Query("size") size: Int = 20
+        @Query("size") size: Int = 20,
+        @Query("category") category: String? = null
     ): Response<List<NotificationDto>>
 
+    @GET("api/users/me/notifications/{id}/details")
+    suspend fun getNotificationDetails(
+        @Path("id") anchorId: String,
+        @Query("before_id") beforeId: String? = null,
+        @Query("size") size: Int = 6
+    ): Response<NotificationDetailsDto>
+
+    @PUT("api/users/me/notifications/read-group")
+    suspend fun markNotificationGroupRead(@Body group: ReadNotificationGroup): Response<okhttp3.ResponseBody>
+
     @GET("api/users/me/notifications/unread-count")
-    suspend fun getNotificationUnreadCount(): Response<UnreadCountDto>
+    suspend fun getNotificationUnreadCount(@Query("refresh") refresh: Int? = null): Response<UnreadCountDto>
 
     @PUT("api/users/me/notifications/read")
     suspend fun markAllNotificationsAsRead(): Response<okhttp3.ResponseBody>

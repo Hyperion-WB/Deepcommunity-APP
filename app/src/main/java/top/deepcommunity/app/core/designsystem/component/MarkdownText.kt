@@ -7,385 +7,268 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
-import coil.request.ImageRequest
-import top.deepcommunity.app.core.common.Constants
-import top.deepcommunity.app.core.designsystem.theme.AccentLink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.deepcommunity.app.core.designsystem.theme.CodeBackground
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
-/**
- * 深度极客社区原生高保真 Markdown / 富文本正文渲染引擎
- * 完整支持：各级标题、引用块、多语言代码块（带复制与语言标签）、行内代码、加粗斜体删除线、超链接、
- * Markdown 图片 ![alt](url)、HTML <img src="..." />、裸图片路径自动解析、分割线、有序/无序列表以及全屏点击预览。
- */
+/** Key by source, not by post: likes, polls and comment changes must not reparse a chapter. */
 @Composable
-fun MarkdownArticleContent(
-    contentHtml: String?,
-    contentMd: String?,
-    modifier: Modifier = Modifier
-) {
-    val rawText = contentMd?.takeIf { it.isNotBlank() } ?: contentHtml ?: ""
-    if (rawText.isBlank()) return
-
-    MarkdownContent(markdown = rawText, modifier = modifier)
+internal fun rememberArticleBlocks(
+    markdown: String?, html: String? = null, type: String? = null
+): List<ArticleBlock>? = key(markdown, html, type) {
+    produceState<List<ArticleBlock>?>(null) {
+        value = withContext(Dispatchers.Default) { ArticleParser.parse(markdown, html, type) }
+    }.value
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MarkdownContent(
     markdown: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentType: String? = null
 ) {
-    var previewImageUrl by remember { mutableStateOf<String?>(null) }
-    val sanitized = remember(markdown) { preprocessMarkdown(markdown) }
-    val lines = sanitized.lines()
-    var inCodeBlock = false
-    var currentCodeLang = ""
-    val codeBlockLines = mutableListOf<String>()
+    var preview by remember(markdown) { mutableStateOf<String?>(null) }
+    val blocks = rememberArticleBlocks(markdown, type = contentType)
+    Column(modifier.fillMaxWidth()) {
+        if (blocks == null) Spacer(Modifier.height(24.dp))
+        else blocks.forEach { block -> ArticleBlockView(block) { preview = it } }
+    }
+    if (preview != null) ImageViewerDialog(imageUrl = preview, onDismissRequest = { preview = null })
+}
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        var i = 0
-        while (i < lines.size) {
-            val line = lines[i]
-
-            // 1. 多行代码块 ```language
-            if (line.trim().startsWith("```")) {
-                if (inCodeBlock) {
-                    CodeBlock(
-                        code = codeBlockLines.joinToString("\n"),
-                        language = currentCodeLang
+@Composable
+internal fun ArticleBlockView(
+    block: ArticleBlock,
+    modifier: Modifier = Modifier,
+    onImageClick: (String) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val inset = (block.listDepth - 1).coerceIn(0, 4) * 12
+    val quote = if (block.quoteDepth == 0) Modifier else Modifier
+        .padding(start = (block.quoteDepth - 1).coerceAtMost(4).times(8).dp)
+        .background(colors.primary.copy(alpha = .055f))
+        .drawBehind { drawLine(colors.primary, Offset.Zero, Offset(0f, size.height), 4.dp.toPx()) }
+        .padding(horizontal = 12.dp, vertical = 2.dp)
+    Row(modifier.fillMaxWidth().padding(start = inset.dp).then(quote)) {
+        if (block.listDepth > 0) {
+            Text(block.marker.orEmpty(), Modifier.padding(top = 4.dp, end = 7.dp),
+                style = MaterialTheme.typography.bodyLarge, color = colors.primary)
+        }
+        Column(Modifier.weight(1f)) {
+            when (val body = block.content) {
+                is ArticleContent.Paragraph -> {
+                    val size = when (body.heading) {
+                        1 -> 26; 2 -> 23; 3 -> 20; 4 -> 18; 5 -> 17; else -> 16
+                    }
+                    val alignment = when (body.align) {
+                        "center" -> TextAlign.Center
+                        "right" -> TextAlign.Right
+                        "left" -> TextAlign.Left
+                        "justify" -> TextAlign.Justify
+                        else -> TextAlign.Start
+                    }
+                    val title = body.heading > 0
+                    val space = if (block.listDepth > 0) 4.dp else 6.dp
+                    ArticleText(body.runs, Modifier.fillMaxWidth()
+                        .padding(top = if (title) 14.dp else space, bottom = space)
+                        .then(if (title) Modifier.semantics { heading() } else Modifier),
+                        size, title, alignment)
+                }
+                is ArticleContent.Code -> CodeBlock(body.code, body.language)
+                ArticleContent.Divider -> HorizontalDivider(Modifier.padding(vertical = 12.dp), color = DeepTheme.extended.border)
+                is ArticleContent.Picture -> {
+                    MarkdownNetworkImage(body.url, body.alt, onImageClick)
+                    if (body.link != null) ArticleText(
+                        listOf(ArticleRun("打开图片链接", ArticleStyle(link = body.link))),
+                        Modifier.padding(bottom = 6.dp), 14
                     )
-                    codeBlockLines.clear()
-                    inCodeBlock = false
-                    currentCodeLang = ""
-                } else {
-                    inCodeBlock = true
-                    currentCodeLang = line.trim().removePrefix("```").trim()
                 }
-                i++
-                continue
-            }
-
-            if (inCodeBlock) {
-                codeBlockLines.add(line)
-                i++
-                continue
-            }
-
-            val trimmed = line.trim()
-
-            // 2. 水平分割线 --- 或 ***
-            if (trimmed == "---" || trimmed == "***" || trimmed == "___") {
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(
-                    thickness = 0.8.dp,
-                    color = DeepTheme.extended.border
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                i++
-                continue
-            }
-
-            // 3. Markdown 独立图片 ![alt](url)
-            val mdImgMatch = Regex("^\\s*!\\[(.*?)\\]\\((.*?)\\)\\s*$").find(line)
-            if (mdImgMatch != null) {
-                val alt = mdImgMatch.groupValues[1]
-                val imgUrl = mdImgMatch.groupValues[2]
-                MarkdownNetworkImage(
-                    url = imgUrl,
-                    alt = alt,
-                    onImageClick = { previewImageUrl = it }
-                )
-                i++
-                continue
-            }
-
-            // 4. HTML 独立图片 <img ... src="url" ... />
-            val htmlImgMatch = Regex("<img[^>]+src=[\"']([^\"']+)[\"'][^>]*>", RegexOption.IGNORE_CASE).find(line)
-            if (htmlImgMatch != null) {
-                val imgUrl = htmlImgMatch.groupValues[1]
-                MarkdownNetworkImage(
-                    url = imgUrl,
-                    alt = "图片",
-                    onImageClick = { previewImageUrl = it }
-                )
-                i++
-                continue
-            }
-
-            // 5. 独立成行的用户上传图片 URL (例如 /uploads/... 或 http...png/jpg)
-            if (isBareImageUrl(trimmed)) {
-                MarkdownNetworkImage(
-                    url = trimmed,
-                    alt = "配图",
-                    onImageClick = { previewImageUrl = it }
-                )
-                i++
-                continue
-            }
-
-            // 6. 各级标题与格式块
-            when {
-                line.startsWith("# ") -> {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = line.removePrefix("# ").trim(),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                line.startsWith("## ") -> {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = line.removePrefix("## ").trim(),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                line.startsWith("### ") -> {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = line.removePrefix("### ").trim(),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                }
-                line.startsWith(">") -> {
-                    QuoteBlock(text = line.removePrefix(">").trim())
-                }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                    val content = trimmed.removePrefix("- ").removePrefix("* ")
-                    BulletPoint(text = content)
-                }
-                Regex("^\\d+\\.\\s+.*").matches(trimmed) -> {
-                    val dotIdx = trimmed.indexOf('.')
-                    val num = trimmed.substring(0, dotIdx + 1)
-                    val content = trimmed.substring(dotIdx + 1).trim()
-                    NumberedPoint(number = num, text = content)
-                }
-                line.isBlank() -> {
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                else -> {
-                    // 行内嵌图片处理：提取并优先展示文字，再紧随展示图片
-                    val embeddedImg = Regex("!\\[(.*?)\\]\\((.*?)\\)").find(line)
-                    if (embeddedImg != null) {
-                        val alt = embeddedImg.groupValues[1]
-                        val imgUrl = embeddedImg.groupValues[2]
-                        val textWithoutImg = line.replace(embeddedImg.value, "").trim()
-                        if (textWithoutImg.isNotBlank()) {
-                            RichParagraph(text = textWithoutImg)
-                            Spacer(modifier = Modifier.height(6.dp))
+                is ArticleContent.TableRow -> {
+                    val wide = body.cells.size > 3
+                    Row(Modifier.fillMaxWidth()
+                        .then(if (wide) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                        .background(if (body.header) colors.primary.copy(alpha = .08f) else Color.Transparent)) {
+                        body.cells.forEach { cell ->
+                            val cellWidth = if (wide) Modifier.width(124.dp) else Modifier.weight(1f)
+                            ArticleText(cell, cellWidth.padding(8.dp), 14, body.header)
                         }
-                        MarkdownNetworkImage(
-                            url = imgUrl,
-                            alt = alt,
-                            onImageClick = { previewImageUrl = it }
-                        )
-                    } else {
-                        RichParagraph(text = line)
                     }
+                    HorizontalDivider(color = DeepTheme.extended.border)
                 }
             }
-            i++
         }
-
-        if (inCodeBlock && codeBlockLines.isNotEmpty()) {
-            CodeBlock(
-                code = codeBlockLines.joinToString("\n"),
-                language = currentCodeLang
-            )
-        }
-
-        // 大图全屏查看弹层（沉浸式双指缩放/双击放大/一键保存相册）
-        ImageViewerDialog(
-            imageUrl = previewImageUrl,
-            onDismissRequest = { previewImageUrl = null }
-        )
     }
 }
 
-/**
- * 预处理 HTML 常见实体与换行
- */
-private fun preprocessMarkdown(input: String): String {
-    return input
-        .replace("<br>", "\n")
-        .replace("<br/>", "\n")
-        .replace("<br />", "\n")
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-        .replace("<strong>", "**")
-        .replace("</strong>", "**")
-        .replace("<b>", "**")
-        .replace("</b>", "**")
-        .replace("<em>", "*")
-        .replace("</em>", "*")
-        .replace("<i>", "*")
-        .replace("</i>", "*")
+private fun articleColor(value: String?, dark: Boolean): Color = when (value) {
+    null -> Color.Unspecified
+    "red" -> if (dark) Color(0xffff9999) else Color(0xffba222c)
+    "orange" -> if (dark) Color(0xffffb86d) else Color(0xffae4d0e)
+    "blue" -> if (dark) Color(0xff8dc3ff) else Color(0xff175ab9)
+    "green" -> if (dark) Color(0xff72d4a7) else Color(0xff146b49)
+    "purple" -> if (dark) Color(0xffcdb0ff) else Color(0xff7139b1)
+    "gray" -> if (dark) Color(0xffb7c1cf) else Color(0xff596476)
+    "yellow" -> Color(0xffffc32d)
+    "pink" -> Color(0xffff7fa5)
+    else -> Color(value.removePrefix("#").toInt(16) or 0xff000000.toInt())
 }
 
 @Composable
-private fun BulletPoint(text: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Text(
-            text = "•",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 8.dp)
-        )
-        Box(modifier = Modifier.weight(1f)) {
-            RichParagraph(text = text)
-        }
-    }
-}
-
-@Composable
-private fun NumberedPoint(number: String, text: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Text(
-            text = number,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 8.dp)
-        )
-        Box(modifier = Modifier.weight(1f)) {
-            RichParagraph(text = text)
-        }
-    }
-}
-
-@Composable
-private fun RichParagraph(text: String) {
-    val annotatedString = buildAnnotatedString {
-        var currentIndex = 0
-        // 正则匹配 **加粗**、*斜体*、~~删除线~~、`行内代码`、[超链接](url)
-        val pattern = Regex("(\\*\\*(.*?)\\*\\*)|(\\*([^*]+)\\*)|(~~(.*?)~~)|(`([^`]+)`)|(\\[(.*?)\\]\\((.*?)\\))")
-        val matches = pattern.findAll(text)
-
-        for (match in matches) {
-            if (match.range.first > currentIndex) {
-                append(text.substring(currentIndex, match.range.first))
+private fun ArticleText(
+    runs: List<ArticleRun>, modifier: Modifier, size: Int, bold: Boolean = false,
+    alignment: TextAlign = TextAlign.Start
+) {
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < .45f
+    val text = remember(runs, colors, uriHandler, context, dark) {
+        buildAnnotatedString {
+            for ((value, style) in runs) {
+                val foreground = articleColor(style.foreground, dark)
+                val highlight = articleColor(style.highlight, dark)
+                val decoration = when {
+                    style.strike && (style.underline == "straight" || style.link != null) ->
+                        TextDecoration.combine(listOf(TextDecoration.LineThrough, TextDecoration.Underline))
+                    style.strike -> TextDecoration.LineThrough
+                    style.underline == "straight" || style.link != null -> TextDecoration.Underline
+                    else -> null
+                }
+                withStyle(SpanStyle(
+                    fontWeight = if (style.bold) FontWeight.Bold else null,
+                    fontStyle = if (style.italic) FontStyle.Italic else null,
+                    fontFamily = when {
+                        style.code || style.font == "mono" -> FontFamily.Monospace
+                        style.font == "serif" -> FontFamily.Serif
+                        style.font == "sans" -> FontFamily.SansSerif
+                        else -> null
+                    },
+                    fontSize = style.size?.sp ?: TextUnit.Unspecified,
+                    textDecoration = decoration,
+                    color = when {
+                        foreground != Color.Unspecified -> {
+                            // Keep an author's custom hex color legible on the opposite theme.
+                            if (kotlin.math.abs(foreground.luminance() - colors.surface.luminance()) < .15f)
+                                lerp(foreground, colors.onSurface, .5f) else foreground
+                        }
+                        style.link != null || style.code -> colors.primary
+                        else -> Color.Unspecified
+                    },
+                    background = when {
+                        highlight != Color.Unspecified -> highlight.copy(alpha = .3f)
+                        style.code -> colors.onSurface.copy(alpha = .08f)
+                        else -> Color.Unspecified
+                    }
+                )) {
+                    val start = length
+                    val destination = style.link
+                    if (destination == null) append(value)
+                    else withLink(LinkAnnotation.Url(destination, linkInteractionListener = {
+                        try {
+                            uriHandler.openUri(destination)
+                        } catch (_: IllegalArgumentException) {
+                            Toast.makeText(context, "无法打开此链接", Toast.LENGTH_SHORT).show()
+                        }
+                    })) { append(value) }
+                    if (style.underline == "wavy") addStringAnnotation("wave", "", start, length)
+                }
             }
-
-            when {
-                // **加粗**
-                match.value.startsWith("**") && match.value.endsWith("**") -> {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        append(match.groupValues[2])
-                    }
-                }
-                // ~~删除线~~
-                match.value.startsWith("~~") && match.value.endsWith("~~") -> {
-                    withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                        append(match.groupValues[6])
-                    }
-                }
-                // `行内代码`
-                match.value.startsWith("`") && match.value.endsWith("`") -> {
-                    withStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            background = CodeBackground.copy(alpha = 0.12f),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        append(" ${match.groupValues[8]} ")
-                    }
-                }
-                // [超链接](url)
-                match.value.startsWith("[") && match.value.contains("](") -> {
-                    withStyle(
-                        SpanStyle(
-                            color = AccentLink,
-                            fontWeight = FontWeight.Medium
-                        )
-                    ) {
-                        append(match.groupValues[10])
-                    }
-                }
-                // *斜体*
-                else -> {
-                    withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) {
-                        append(match.groupValues[4])
+        }
+    }
+    val largest = maxOf(size, runs.maxOfOrNull { it.style.size ?: 0 } ?: 0)
+    val hasWave = text.hasStringAnnotations("wave", 0, text.length)
+    var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val wave = if (!hasWave) Modifier else Modifier.drawWithCache {
+        val path = Path()
+        layout?.let { result ->
+            for (span in text.getStringAnnotations("wave", 0, text.length)) {
+                if (span.start >= span.end) continue
+                for (line in result.getLineForOffset(span.start)..result.getLineForOffset(span.end - 1)) {
+                    val start = maxOf(span.start, result.getLineStart(line))
+                    val end = minOf(span.end, result.getLineEnd(line, visibleEnd = true))
+                    if (start >= end) continue
+                    val bounds = result.getPathForRange(start, end).getBounds()
+                    val y = result.getLineBottom(line) - 2.dp.toPx()
+                    var x = bounds.left
+                    val step = 2.dp.toPx()
+                    path.moveTo(x, y)
+                    while (x < bounds.right) {
+                        path.lineTo(minOf(x + step, bounds.right), y - 1.3.dp.toPx())
+                        x += 2 * step
+                        path.lineTo(minOf(x, bounds.right), y)
                     }
                 }
             }
-            currentIndex = match.range.last + 1
         }
-
-        if (currentIndex < text.length) {
-            append(text.substring(currentIndex))
-        }
+        onDrawBehind { drawPath(path, colors.primary, style = Stroke(1.dp.toPx())) }
     }
-
     Text(
-        text = annotatedString,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        text, modifier.then(wave), color = colors.onSurface, fontSize = size.sp,
+        lineHeight = (largest + 10).sp, textAlign = alignment,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        onTextLayout = { if (hasWave) layout = it }
     )
 }
+
 
 @Composable
 private fun CodeBlock(code: String, language: String = "") {
@@ -454,54 +337,20 @@ private fun CodeBlock(code: String, language: String = "") {
 }
 
 @Composable
-private fun QuoteBlock(text: String) {
-    Spacer(modifier = Modifier.height(4.dp))
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(DeepTheme.extended.surfaceElevated)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(20.dp)
-                .background(MaterialTheme.colorScheme.primary)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        RichParagraph(text = text)
-    }
-    Spacer(modifier = Modifier.height(4.dp))
-}
-
-@Composable
 private fun MarkdownNetworkImage(
     url: String,
     alt: String,
     onImageClick: (String) -> Unit
 ) {
-    val fullUrl = remember(url) {
-        if (url.startsWith("http://") || url.startsWith("https://")) {
-            url
-        } else {
-            Constants.BASE_URL.trimEnd('/') + "/" + url.trimStart('/')
-        }
-    }
-
     Spacer(modifier = Modifier.height(6.dp))
     SubcomposeAsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
-            .data(fullUrl)
-            .crossfade(true)
-            .build(),
+        model = url,
         contentDescription = alt,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(DeepTheme.extended.surfaceElevated)
-            .clickable { onImageClick(fullUrl) },
+            .clickable { onImageClick(url) },
         contentScale = ContentScale.FillWidth,
         loading = {
             Box(
@@ -531,16 +380,4 @@ private fun MarkdownNetworkImage(
         }
     )
     Spacer(modifier = Modifier.height(6.dp))
-}
-
-private fun isBareImageUrl(str: String): Boolean {
-    if (str.startsWith("/uploads/") && (str.endsWith(".png") || str.endsWith(".jpg") || str.endsWith(".jpeg") || str.endsWith(".webp") || str.endsWith(".gif"))) {
-        return true
-    }
-    if ((str.startsWith("http://") || str.startsWith("https://")) &&
-        (str.endsWith(".png") || str.endsWith(".jpg") || str.endsWith(".jpeg") || str.endsWith(".webp") || str.endsWith(".gif"))
-    ) {
-        return true
-    }
-    return false
 }

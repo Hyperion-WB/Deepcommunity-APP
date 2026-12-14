@@ -135,10 +135,10 @@ class CommunityRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // ---------- 社区书架 ----------
-    fun getBooks(kind: String = "all", page: Int = 1): Flow<Resource<BookListResponse>> = flow {
+    fun getBooks(kind: String = "all", page: Int = 1, query: String = ""): Flow<Resource<BookListResponse>> = flow {
         emit(Resource.Loading)
         try {
-            val res = communityApi.getBooks(kind = kind, page = page)
+            val res = if (kind == "following") communityApi.getFollowedBooks(page, query) else communityApi.getBooks(kind = kind, page = page, query = query)
             if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
             else emit(Resource.Error(parseError(res.errorBody()?.string())))
         } catch (e: Exception) {
@@ -155,6 +155,26 @@ class CommunityRepository @Inject constructor(
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
+    }.flowOn(Dispatchers.IO)
+
+    fun getBookChapters(bookId: String, page: Int, query: String): Flow<Resource<top.deepcommunity.app.data.model.BookChapterPage>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = communityApi.bookChapters(bookId, page, query)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { emit(Resource.Error(e.localizedMessage ?: "目录未能加载")) }
+    }.flowOn(Dispatchers.IO)
+
+    fun setBookFollowing(bookId: String, following: Boolean): Flow<Resource<Boolean>> = flow {
+        emit(Resource.Loading)
+        try {
+            val res = if (following) communityApi.followBook(bookId) else communityApi.unfollowBook(bookId)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!.following))
+            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { emit(Resource.Error(e.localizedMessage ?: "追更设置未保存")) }
     }.flowOn(Dispatchers.IO)
 
     fun toggleBookmark(bookId: String, postId: String, bookmarked: Boolean): Flow<Resource<Boolean>> = flow {

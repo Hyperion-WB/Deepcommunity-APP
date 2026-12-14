@@ -41,6 +41,7 @@ data class PostItemDto(
     val contentMd: String? = null,
     @SerialName("content_html")
     val contentHtml: String? = null,
+    @SerialName("content_type") val contentType: String? = null,
     @SerialName("cover_image")
     val coverImage: String? = null,
     @SerialName("image_urls")
@@ -258,6 +259,8 @@ data class CommentDto(
     val parentId: String? = null,
     @SerialName("image_url")
     val imageUrl: String? = null,
+    @SerialName("image_kind")
+    val imageKind: String? = null,
     val author: PostAuthorDto? = null,
     @SerialName("author_username")
     val authorUsername: String? = null,
@@ -356,8 +359,23 @@ data class NotificationDto(
     @SerialName("is_read")
     val isRead: Boolean = false,
     @SerialName("created_at")
-    val createdAt: String
+    val createdAt: String,
+    @SerialName("group_total") val groupTotal: Int = 1,
+    @SerialName("group_unread_count") val groupUnreadCount: Int = if (isRead) 0 else 1
+) {
+    // The server partitions by action, target, local day and (for farm visits) time gap.
+    val isStack: Boolean get() = groupTotal > 1
+    fun readCopy() = copy(isRead = true, groupUnreadCount = 0)
+}
+
+@Serializable
+data class NotificationDetailsDto(
+    val items: List<NotificationDto>,
+    @SerialName("has_more") val hasMore: Boolean = false
 )
+
+@Serializable
+data class ReadNotificationGroup(@SerialName("anchor_id") val anchorId: String)
 
 @Serializable
 data class UnreadCountDto(

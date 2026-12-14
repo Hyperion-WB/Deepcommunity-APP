@@ -1,9 +1,18 @@
 package top.deepcommunity.app.ui.profile
 
+import androidx.compose.runtime.snapshotFlow
+import top.deepcommunity.app.core.designsystem.component.ListSkeleton
+import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,12 +61,11 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
-import top.deepcommunity.app.core.designsystem.component.GlassBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -103,22 +111,16 @@ fun ProfileScreen(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val pagerState = rememberPagerState(initialPage = uiState.selectedTab) { 2 }
+    val postsPosition = rememberLazyListState()
+    val collectionsPosition = rememberLazyListState()
     var followListTab by remember { mutableStateOf<Int?>(null) }
     var showPrivacyDndSheet by remember { mutableStateOf(false) }
     var selectedOtherUserId by remember { mutableStateOf<String?>(null) }
     var selectedOtherUsername by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
-    // 左右滑动手势联动选中的 Tab
-    LaunchedEffect(pagerState.currentPage) {
-        viewModel.selectTab(pagerState.currentPage)
-    }
-
-    // 点击 Tab 时平滑滚动 Pager
-    LaunchedEffect(uiState.selectedTab) {
-        if (pagerState.currentPage != uiState.selectedTab) {
-            pagerState.animateScrollToPage(uiState.selectedTab)
-        }
+    LaunchedEffect(pagerState, viewModel) {
+        snapshotFlow { pagerState.settledPage }.collect { viewModel.selectTab(it) }
     }
 
     LaunchedEffect(key1 = true) {
@@ -130,6 +132,8 @@ fun ProfileScreen(
         }
     }
 
+    val profileListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f)
+        .coerceIn(280f, 640f).dp
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
@@ -137,17 +141,18 @@ fun ProfileScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .communityCanvas()
                 .padding(paddingValues),
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 顶部名片卡片
-            item {
+            item(key = "identity", contentType = "identity") {
                 val user = uiState.user
                 GlassBox(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth(),
-                    elevation = 8.dp
+                    elevation = 0.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -324,12 +329,23 @@ fun ProfileScreen(
                         // 个人简介 (Bio)
                         val bio = user?.bio?.takeIf { it.isNotBlank() } ?: "这个人很神秘，还没有填写个人简介～"
                         Spacer(modifier = Modifier.height(14.dp))
+                        var expandedBio by rememberSaveable(user?.id, bio) { mutableStateOf(false) }
+                        var longBio by remember(user?.id, bio) { mutableStateOf(false) }
                         Text(
                             text = bio,
+                            modifier = Modifier.fillMaxWidth().animateContentSize(tween(175)),
                             fontSize = 13.sp,
                             color = DeepTheme.extended.textSecondary,
-                            lineHeight = 18.sp
+                            lineHeight = 18.sp,
+                            maxLines = if (expandedBio) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { if (!expandedBio) longBio = it.hasVisualOverflow }
                         )
+                        if (expandedBio || longBio) {
+                            TextButton(onClick = { expandedBio = !expandedBio }) {
+                                Text(if (expandedBio) "收起简介" else "展开完整简介")
+                            }
+                        }
 
                         // 关注、粉丝与隐私设置数据统计栏
                         Spacer(modifier = Modifier.height(14.dp))
@@ -472,40 +488,11 @@ fun ProfileScreen(
                 }
             }
 
-            // Tab 切换条 [我的动态] [我的收藏]（毛玻璃风格）
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(DeepTheme.extended.surfaceElevated)
-                        .padding(4.dp)
-                ) {
-                    val tabs = listOf("我的动态", "我的收藏")
-                    tabs.forEachIndexed { index, title ->
-                        val isSelected = pagerState.currentPage == index
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                                .clickable {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(index)
-                                    }
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = title,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else DeepTheme.extended.textTertiary
-                            )
-                        }
-                    }
-                }
+            item(key = "profile-segments") {
+                GlassPagerTabs(
+                    tabs = listOf("我的动态", "我的收藏"),
+                    pagerState = pagerState
+                )
             }
 
             // 支持直接左右滑屏切换的动态与收藏列表
@@ -514,16 +501,11 @@ fun ProfileScreen(
                     state = pagerState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(550.dp)
+                        .height(profileListHeight)
                 ) { page ->
                     val list = if (page == 0) uiState.myPosts else uiState.myCollections
                     if (uiState.isLoadingList && list.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                        }
+                        ListSkeleton(feed = true)
                     } else if (list.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -537,15 +519,17 @@ fun ProfileScreen(
                         }
                     } else {
                         LazyColumn(
+                            state = if (page == 0) postsPosition else collectionsPosition,
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 60.dp)
                         ) {
-                            items(list, key = { it.id }) { post ->
+                            items(list, key = { it.id }, contentType = { "profile-post" }) { post ->
                                 PostCard(
                                     post = post,
                                     onClick = { onPostClick(post.id) },
-                                    onLikeClick = {}
+                                    onLikeClick = null,
+                                    onImageClick = { onPostClick(post.id) }
                                 )
                             }
                         }
@@ -559,8 +543,7 @@ fun ProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(DeepTheme.extended.surfaceElevated)
+                        .communityRow()
                         .clickable { viewModel.toggleBlocksSheet(true) }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -630,10 +613,9 @@ fun ProfileScreen(
         // 黑名单抽屉
         if (uiState.showBlocksSheet) {
             val blocksSheetState = rememberModalBottomSheetState()
-            ModalBottomSheet(
+            GlassBottomSheet(
                 onDismissRequest = { viewModel.toggleBlocksSheet(false) },
-                sheetState = blocksSheetState,
-                containerColor = MaterialTheme.colorScheme.surface
+                sheetState = blocksSheetState
             ) {
                 BlockedUsersSheetContent(
                     blockedUsers = uiState.blockedUsers,
@@ -672,7 +654,6 @@ fun ProfileScreen(
         // 隐私与夜间免打扰抽屉
         if (showPrivacyDndSheet) {
             PrivacyDndBottomSheet(
-                userRepository = viewModel.userRepo,
                 onDismissRequest = { showPrivacyDndSheet = false }
             )
         }

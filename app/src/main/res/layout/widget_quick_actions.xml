@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+    <LinearLayout
+        android:id="@+id/widget_btn_checkin"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_widget_btn"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:contentDescription="@string/widget_checkin">
+        <ImageView
+            android:layout_width="19dp"
+            android:layout_height="19dp"
+            android:src="@drawable/ic_widget_bolt"
+            android:tint="@color/widget_ink"
+            android:importantForAccessibility="no" />
+        <TextView
+            android:id="@+id/widget_label_checkin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="@string/widget_checkin"
+            android:textColor="@color/widget_ink"
+            android:textStyle="bold"
+            android:textSize="13sp"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/widget_btn_compose"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:layout_marginStart="2dp"
+        android:background="@drawable/bg_widget_btn"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:contentDescription="@string/shortcut_create_post_short">
+        <ImageView
+            android:layout_width="19dp"
+            android:layout_height="19dp"
+            android:src="@drawable/ic_widget_edit"
+            android:tint="@color/widget_ink"
+            android:importantForAccessibility="no" />
+        <TextView
+            android:id="@+id/widget_label_compose"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="@string/widget_compose"
+            android:textColor="@color/widget_ink"
+            android:textStyle="bold"
+            android:textSize="13sp"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/widget_btn_chat"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:layout_marginStart="2dp"
+        android:background="@drawable/bg_widget_btn"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:contentDescription="@string/widget_chat">
+        <ImageView
+            android:layout_width="19dp"
+            android:layout_height="19dp"
+            android:src="@drawable/ic_widget_chat"
+            android:tint="@color/widget_ink"
+            android:importantForAccessibility="no" />
+        <TextView
+            android:id="@+id/widget_label_chat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="@string/widget_chat"
+            android:textColor="@color/widget_ink"
+            android:textStyle="bold"
+            android:textSize="13sp"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

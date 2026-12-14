@@ -1,12 +1,29 @@
 package top.deepcommunity.app.ui.notification
 
-import androidx.compose.animation.core.Animatable
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.statusBarsPadding
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +43,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,16 +76,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
-import top.deepcommunity.app.core.designsystem.theme.AccentError
 import top.deepcommunity.app.core.designsystem.theme.AccentLike
 import top.deepcommunity.app.core.designsystem.theme.AccentLink
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.NotificationDto
 import kotlin.math.roundToInt
 
+internal fun NotificationDto.openTarget(onChat: (String) -> Unit, onPost: (String) -> Unit) {
+    val id = targetId?.takeIf { it.isNotBlank() } ?: return
+    when (actionType) {
+        "chat_message", "group_apply", "group_apply_approved", "group_invite", "group_owner_transferred" -> onChat(id)
+        "comment", "reply", "like_post", "like_comment", "accepted_solution",
+        "essence_post", "mention", "book_chapter" -> onPost(id)
+    }
+}
+
 @Composable
 fun NotificationScreen(
+    onBackClick: (() -> Unit)? = null,
     onNotificationClick: (NotificationDto) -> Unit = {},
     viewModel: NotificationViewModel = hiltViewModel()
 ) {
@@ -77,7 +102,13 @@ fun NotificationScreen(
     var showClearAllDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(uiState.page) { listState.scrollToItem(0) }
+    var displayedPage by rememberSaveable { mutableStateOf(uiState.page) }
+    var displayedCategory by rememberSaveable { mutableStateOf(uiState.category.name) }
+    LaunchedEffect(uiState.page, uiState.category) {
+        if (displayedPage != uiState.page || displayedCategory != uiState.category.name) listState.scrollToItem(0)
+        displayedPage = uiState.page
+        displayedCategory = uiState.category.name
+    }
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
 
     // 全部已读确认弹窗 (统一极简液态质感)
@@ -85,7 +116,7 @@ fun NotificationScreen(
         DeepConfirmDialog(
             onDismissRequest = { showMarkAllReadDialog = false },
             title = "全部标记已读",
-            message = "是否确定将所有未读消息标记为已读？",
+            message = "是否将所有分类中的未读消息标记为已读？",
             confirmText = "全部已读",
             dismissText = "取消",
             isDanger = false,
@@ -101,7 +132,7 @@ fun NotificationScreen(
         DeepConfirmDialog(
             onDismissRequest = { showClearAllDialog = false },
             title = "清空全部提醒",
-            message = "是否确定清空全部消息提醒？此操作不可恢复。",
+            message = "是否清空所有分类中的消息提醒？此操作不可恢复。",
             confirmText = "确定清空",
             dismissText = "取消",
             isDanger = true,
@@ -115,18 +146,22 @@ fun NotificationScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .communityCanvas()
+            .statusBarsPadding()
     ) {
         // 顶部操作栏
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onBackClick != null) GlassBackButton(onClick = onBackClick)
             Text(
                 text = "消息提醒",
+                modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -140,7 +175,7 @@ fun NotificationScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(enabled = !busy) { showMarkAllReadDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 13.dp)
                     )
                 }
 
@@ -153,30 +188,39 @@ fun NotificationScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(enabled = !busy) { showClearAllDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 13.dp)
                     )
                 }
             }
         }
 
+        GlassTabs(
+            tabs = InboxCategory.entries.map { it.title },
+            selectedIndex = (uiState.requested ?: uiState.category).ordinal,
+            onSelect = { viewModel.selectCategory(InboxCategory.entries[it]) },
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+        Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.Center) {
+            if (busy && uiState.notifications.isNotEmpty()) {
+                GlassProgress(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+            }
+        }
         uiState.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
         uiState.errorMessage?.let {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(page = uiState.retryPage) }) { Text("重试") }
+                Text(uiState.retryCategory.title + " · " + it, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(page = uiState.retryPage, category = uiState.retryCategory) }) { Text("重试") }
             }
         }
         if (uiState.hasNew) {
-            TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1) }) { Text("有新通知，查看最新") }
+            TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL) }) { Text("有新通知，查看全部") }
         }
-        if (busy && uiState.notifications.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-            }
+        if (busy && (uiState.notifications.isEmpty() || (uiState.requested ?: uiState.category) != uiState.category)) {
+            ListSkeleton()
         } else if (uiState.notifications.isEmpty() && uiState.page == 1 && uiState.errorMessage == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "暂无消息提醒",
+                    text = if (uiState.category == InboxCategory.ALL) "暂无消息提醒" else "暂无" + uiState.category.title + "提醒",
                     color = DeepTheme.extended.textTertiary,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -188,18 +232,52 @@ fun NotificationScreen(
                 contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(uiState.notifications, key = { it.id }) { notif ->
-                    SwipeableNotificationCard(
-                        notification = notif,
-                        onClick = {
-                            if (!notif.isRead && !busy) {
-                                viewModel.markSingleAsRead(notif.id)
+                uiState.notifications.forEach { head ->
+                    val stack = uiState.expanded?.takeIf { it.anchor == head.id }
+                    if (head.isStack) {
+                        item(key = "stack:" + head.id, contentType = "stack") {
+                            Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).animateContentSize(tween(160))) {
+                                NotificationCard(head, stackExpanded = stack != null) { viewModel.toggleStack(head.id) }
+                                if (stack != null && !head.isRead) {
+                                    TextButton(enabled = !busy, onClick = { viewModel.markStackRead(head.id) },
+                                        modifier = Modifier.align(Alignment.End)) { Text("整组已读") }
+                                }
                             }
-                            onNotificationClick(notif)
-                        },
-                        onMarkAsRead = { viewModel.markSingleAsRead(notif.id) },
-                        onDelete = { viewModel.deleteNotification(notif.id) }
-                    )
+                        }
+                    }
+                    val rows = if (head.isStack) stack?.items.orEmpty() else listOf(head)
+                    items(rows, key = { head.id + ":" + it.id }, contentType = { "notification" }) { notif ->
+                        Box((if (head.isStack) Modifier.animateItem(placementSpec = tween(170)) else
+                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)).padding(start = if (head.isStack) 14.dp else 0.dp)) {
+                            SwipeableNotificationCard(
+                                notification = notif,
+                                onClick = {
+                                    if (!notif.isRead && !busy) viewModel.markSingleAsRead(notif.id)
+                                    onNotificationClick(notif)
+                                },
+                                onMarkAsRead = { viewModel.markSingleAsRead(notif.id) },
+                                onDelete = { viewModel.deleteNotification(notif.id) }
+                            )
+                        }
+                    }
+                    if (stack != null && (stack.hasMore || stack.items.isEmpty())) {
+                        item(key = "more:" + head.id) {
+                            Box(Modifier.animateItem().fillMaxWidth().padding(start = 14.dp),
+                                contentAlignment = Alignment.Center) {
+                                when {
+                                    stack.loading -> GlassProgress(
+                                        Modifier.fillMaxWidth().padding(vertical = 18.dp))
+                                    (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
+                                        TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {
+                                            Text("通知已变化，刷新列表")
+                                        }
+                                    else -> TextButton(onClick = viewModel::loadDetails) {
+                                        Text(stack.error?.let { "$it，点击重试" } ?: "展开更多")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 item(key = "navigation") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -228,7 +306,18 @@ private fun SwipeableNotificationCard(
 ) {
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val offsetX = remember { Animatable(0f) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val revealWidth = with(LocalDensity.current) { 92.dp.toPx() }
+    val direction by remember { derivedStateOf { if (drag > 0f) 1 else if (drag < 0f) -1 else 0 } }
+    val latestDelete by rememberUpdatedState(onDelete)
+    val latestRead by rememberUpdatedState(onMarkAsRead)
+    fun settle(target: Float) {
+        settling?.cancel()
+        settling = coroutineScope.launch {
+            animate(drag, target, animationSpec = tween(165)) { value, _ -> drag = value }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -241,7 +330,7 @@ private fun SwipeableNotificationCard(
             contentAlignment = Alignment.Center
         ) {
             // 右滑 (→) 时露出的【已读】底色区（位于卡片左侧）
-            if (offsetX.value > 10f) {
+            if (direction > 0) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -267,11 +356,15 @@ private fun SwipeableNotificationCard(
             }
 
             // 左滑 (←) 时露出的【删除】底色区（位于卡片右侧）
-            if (offsetX.value < -10f) {
+            if (direction < 0) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.error.copy(alpha = 0.92f))
+                        .clickable {
+                            settle(0f)
+                            latestDelete()
+                        }
                         .padding(end = 20.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
@@ -296,45 +389,33 @@ private fun SwipeableNotificationCard(
         // 上层通知卡片本体（支持流畅阻尼与手势分流）
         Box(
             modifier = Modifier
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .pointerInput(notification.id) {
+                .offset { IntOffset(drag.roundToInt(), 0) }
+                .pointerInput(notification.id, notification.isRead, revealWidth) {
                     detectHorizontalDragGestures(
+                        onDragStart = { settling?.cancel() },
+                        onDragCancel = { settle(0f) },
                         onDragEnd = {
-                            coroutineScope.launch {
-                                val current = offsetX.value
-                                when {
-                                    // 1. 往左深划（超过 -260f）：直接删除
-                                    current < -260f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        offsetX.animateTo(-1200f)
-                                        onDelete()
-                                    }
-                                    // 2. 往左轻划（超过 -100f）：吸附露出删除按钮，点击可删
-                                    current < -100f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        offsetX.animateTo(-160f)
-                                    }
-                                    // 3. 往右滑（超过 120f）：触发已读并弹簧归位
-                                    current > 120f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (!notification.isRead) {
-                                            onMarkAsRead()
-                                        }
-                                        offsetX.animateTo(0f)
-                                    }
-                                    // 4. 其余轻微偏移：弹簧回弹归位
-                                    else -> {
-                                        offsetX.animateTo(0f)
-                                    }
+                            // A full swipe scales with the actual card; short swipes reveal a button.
+                            when {
+                                drag < -size.width * 0.68f -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    settle(0f)
+                                    latestDelete()
                                 }
+                                drag < -revealWidth / 2 -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    settle(-revealWidth)
+                                }
+                                drag > revealWidth * 0.7f -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (!notification.isRead) latestRead()
+                                    settle(0f)
+                                }
+                                else -> settle(0f)
                             }
                         },
-                        onHorizontalDrag = { _, dragAmount ->
-                            coroutineScope.launch {
-                                // 限制左滑最大可滑出屏幕，右滑最大拉出 260f 弹性阻尼
-                                val newOffset = (offsetX.value + dragAmount).coerceIn(-1200f, 260f)
-                                offsetX.snapTo(newOffset)
-                            }
+                        onHorizontalDrag = { _, delta ->
+                            drag = (drag + delta).coerceIn(-size.width.toFloat(), revealWidth * 1.25f)
                         }
                     )
                 }
@@ -342,8 +423,8 @@ private fun SwipeableNotificationCard(
             NotificationCard(
                 notification = notification,
                 onClick = {
-                    if (kotlin.math.abs(offsetX.value) > 20f) {
-                        coroutineScope.launch { offsetX.animateTo(0f) }
+                    if (drag != 0f) {
+                        settle(0f)
                     } else {
                         onClick()
                     }
@@ -356,25 +437,18 @@ private fun SwipeableNotificationCard(
 @Composable
 private fun NotificationCard(
     notification: NotificationDto,
+    stackExpanded: Boolean? = null,
     onClick: () -> Unit = {}
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "notif_card_scale"
-    )
-
     Row(
         modifier = Modifier
-            .scale(cardScale)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
+            .communityRow()
+            .semantics {
+                if (stackExpanded != null) stateDescription = if (stackExpanded) "已展开" else "已折叠"
+            }
             .clickable(
-                interactionSource = interactionSource,
-                indication = null,
+                onClickLabel = stackExpanded?.let { if (it) "收起通知组" else "展开通知组" },
                 onClick = onClick
             )
             .padding(14.dp),
@@ -387,8 +461,8 @@ private fun NotificationCard(
                 .clip(CircleShape)
                 .background(
                     when (notification.actionType) {
-                        "like" -> AccentLike.copy(alpha = 0.12f)
-                        "comment" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        "like", "like_post", "like_comment" -> AccentLike.copy(alpha = 0.12f)
+                        "comment", "reply" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                         else -> DeepTheme.extended.surfaceElevated
                     }
                 ),
@@ -396,15 +470,15 @@ private fun NotificationCard(
         ) {
             Icon(
                 imageVector = when (notification.actionType) {
-                    "like" -> Icons.Filled.Favorite
-                    "comment" -> Icons.AutoMirrored.Filled.Comment
+                    "like", "like_post", "like_comment" -> Icons.Filled.Favorite
+                    "comment", "reply" -> Icons.AutoMirrored.Filled.Comment
                     else -> Icons.Filled.Notifications
                 },
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = when (notification.actionType) {
-                    "like" -> AccentLike
-                    "comment" -> MaterialTheme.colorScheme.primary
+                    "like", "like_post", "like_comment" -> AccentLike
+                    "comment", "reply" -> MaterialTheme.colorScheme.primary
                     else -> DeepTheme.extended.textSecondary
                 }
             )
@@ -415,8 +489,8 @@ private fun NotificationCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = notification.brief,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
                 fontWeight = if (!notification.isRead) FontWeight.SemiBold else FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -424,10 +498,20 @@ private fun NotificationCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = notification.createdAt.take(16).replace("T", " "),
-                fontSize = 10.sp,
+                text = if (stackExpanded == null) notification.createdAt.take(16).replace("T", " ")
+                    else notification.groupTotal.toString() + " 条 · " + notification.groupUnreadCount + " 未读",
+                fontSize = 12.sp,
                 color = DeepTheme.extended.textTertiary
             )
+        }
+
+        if (stackExpanded != null) {
+            val angle by animateFloatAsState(
+                targetValue = if (stackExpanded) 180f else 0f, animationSpec = tween(170), label = "notificationDisclosure"
+            )
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null,
+                tint = DeepTheme.extended.textSecondary,
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = angle })
         }
 
         // 未读蓝点

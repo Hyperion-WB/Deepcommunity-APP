@@ -5,15 +5,18 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,10 +27,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,63 +61,108 @@ fun DeepButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading) 0.96f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "btn_scale"
+    val interactive = enabled && !isLoading
+    val down = interactive && isPressed
+    val pressure by animateFloatAsState(
+        targetValue = if (down) 1f else 0f,
+        animationSpec = DeepMotion.press(down),
+        label = "button-pressure"
     )
-
-    val shape = RoundedCornerShape(14.dp)
-    val bgColor = if (isPrimary) {
-        if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-    } else {
-        Color.Transparent
+    val shape = RoundedCornerShape(18.dp)
+    val palette = MaterialTheme.colorScheme
+    val contentColor = when {
+        !enabled && !isLoading -> palette.onSurfaceVariant
+        isPrimary -> palette.onPrimary
+        else -> palette.primary
     }
-    val contentColor = if (isPrimary) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.primary
+    val base = when {
+        !enabled && !isLoading -> palette.surfaceVariant
+        isPrimary -> palette.primary
+        else -> DeepTheme.extended.glassBackground
     }
-
+    val accentFill = DeepTheme.accentBrush
+    val dark = palette.surface.luminance() < 0.5f
+    // Keep the center optically clear. Lighting is local fill, not a contrasting
+    // outline. Primary actions retain contrast even over a busy background.
+    val fill = remember(base, isPrimary, dark) {
+        base.copy(alpha = when {
+            isPrimary -> .98f
+            dark -> .67f
+            else -> .53f
+        })
+    }
     Box(
         modifier = modifier
-            .scale(scale)
             .fillMaxWidth()
-            .height(height)
-            .clip(shape)
-            .background(bgColor)
-            .then(
-                if (!isPrimary) {
-                    Modifier.border(1.dp, DeepTheme.extended.border, shape)
-                } else Modifier
-            )
+            .heightIn(min = height)
+            .semantics {
+                if (isLoading) {
+                    contentDescription = text
+                    stateDescription = "处理中"
+                }
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                enabled = enabled && !isLoading,
+                enabled = interactive,
+                role = Role.Button,
                 onClick = {
                     ThemeManager.hapticIfEnabled(haptic)
                     onClick()
                 }
-            ),
+            )
+            // Keep semantics and the hit rectangle outside the moving face.
+            .graphicsLayer {
+                val lift = pressure.coerceIn(-.085f, 1f)
+                this.shape = shape
+                clip = false
+                scaleX = 1f + 0.018f * lift
+                scaleY = 1f + 0.085f * lift
+                translationY = -3.5.dp.toPx() * lift
+                shadowElevation = 8.dp.toPx() * lift.coerceAtLeast(0f)
+            }
+            .clip(shape)
+            .then(if (isPrimary && enabled) Modifier.background(accentFill, alpha = .98f)
+                else Modifier.background(fill))
+            .drawWithCache {
+                val key = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = if (isPrimary || dark) .22f else .64f), Color.Transparent),
+                    center = Offset(size.width * .24f, -size.height * .42f),
+                    radius = (size.height * 1.32f).coerceAtLeast(1f)
+                )
+                val bounce = Brush.verticalGradient(
+                    .69f to Color.Transparent,
+                    1f to Color.White.copy(alpha = if (isPrimary || dark) .08f else .32f)
+                )
+                onDrawBehind {
+                    drawRect(key, alpha = .69f + .30f * pressure.coerceIn(0f, 1f))
+                    drawRect(bounce)
+                }
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
             targetState = isLoading,
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+            contentAlignment = Alignment.Center,
+            transitionSpec = {
+                (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.88f)) togetherWith
+                    (fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.94f))
+            },
             label = "btn_loading_state"
         ) { loading ->
             if (loading) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
                     color = contentColor,
-                    modifier = Modifier.scale(0.7f)
+                    modifier = Modifier.size(21.dp)
                 )
             } else {
                 Text(
                     text = text,
                     color = contentColor,
                     fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
                     fontWeight = FontWeight.SemiBold
                 )
             }

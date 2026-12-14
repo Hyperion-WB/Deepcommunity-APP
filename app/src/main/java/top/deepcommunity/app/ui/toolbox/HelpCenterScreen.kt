@@ -1,6 +1,16 @@
 package top.deepcommunity.app.ui.toolbox
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +79,14 @@ fun HelpCenterScreen(
     var isLoading by remember { mutableStateOf(true) }
     var selectedGuide by remember { mutableStateOf<HelpGuideDetailDto?>(null) }
     var isDetailLoading by remember { mutableStateOf(false) }
+    val directory = rememberLazyListState()
+    var detailJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun closeGuide() {
+        detailJob?.cancel()
+        isDetailLoading = false
+        selectedGuide = null
+    }
+    BackHandler(enabled = selectedGuide != null || isDetailLoading) { closeGuide() }
 
     fun loadCatalog() {
         scope.launch {
@@ -81,12 +99,15 @@ fun HelpCenterScreen(
     }
 
     fun openGuide(guideId: String) {
-        scope.launch {
-            isDetailLoading = true
+        detailJob?.cancel()
+        isDetailLoading = true
+        detailJob = scope.launch {
             repo.getHelpGuideDetail(guideId).collect { res ->
                 if (res !is Resource.Loading) isDetailLoading = false
                 when (res) {
-                    is Resource.Success -> selectedGuide = res.data
+                    is Resource.Success -> if (res.data.published != null || res.data.latest != null) {
+                        selectedGuide = res.data
+                    } else Toast.makeText(context, "暂无可用的教程正文", Toast.LENGTH_SHORT).show()
                     is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
                     else -> Unit
                 }
@@ -105,124 +126,142 @@ fun HelpCenterScreen(
         title = version?.title ?: "帮助中心",
         subtitle = if (currentGuide != null) "社区教程正文" else "社区指南与常见问题",
         onBackClick = {
-            if (currentGuide != null) {
-                selectedGuide = null
+            if (currentGuide != null || isDetailLoading) {
+                closeGuide()
             } else {
                 onBackClick()
             }
         },
-        onRefreshClick = if (currentGuide == null) ({ loadCatalog() }) else null
+        onRefreshClick = if (currentGuide == null && !isDetailLoading && !isLoading) ({ loadCatalog() }) else null
     ) {
-        if (currentGuide != null && version != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                GlassBox(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                    MarkdownContent(
-                        markdown = version.body,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        } else if (isLoading || isDetailLoading) {
-            ToolboxLoadingBox()
-        } else {
-            val cat = catalog
-            if (cat == null || cat.guides.isEmpty()) {
-                ToolboxEmptyBox("帮助中心暂无已发布教程")
-            } else {
-                val folderMap = cat.folders.associateBy { it.id }
-                val grouped = cat.guides.groupBy { it.folderId }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    grouped.forEach { (folderId, guides) ->
-                        val folderTitle = folderMap[folderId]?.title ?: "通用指南"
-                        item(key = "folder_$folderId") {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = folderTitle,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = DeepTheme.extended.textSecondary
-                                )
-                            }
+        Box(Modifier.fillMaxSize()) {
+            // Transition once per guide change. Loading and scroll updates never
+            // replace the list; Back returns to its existing position.
+            AnimatedContent(
+                targetState = currentGuide,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val direction = if (targetState != null) 1 else -1
+                    (fadeIn(tween(165)) + slideInHorizontally(tween(190)) { direction * it / 12 })
+                        .togetherWith(fadeOut(tween(110)) + slideOutHorizontally(tween(150)) { -direction * it / 18 })
+                },
+                label = "helpGuide"
+            ) { guide ->
+                val chapter = guide?.published ?: guide?.latest
+                if (chapter != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                    ) {
+                        GlassBox(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            MarkdownContent(
+                                markdown = chapter.body,
+                                modifier = Modifier.padding(16.dp)
+                            )
                         }
+                        Spacer(modifier = Modifier.height(24.dp))
+                    }
+                } else if (isLoading && catalog == null) {
+                    ToolboxLoadingBox()
+                } else {
+                    val cat = catalog
+                    if (cat == null || cat.guides.isEmpty()) {
+                        ToolboxEmptyBox("帮助中心暂无已发布教程")
+                    } else {
+                        val folderMap = cat.folders.associateBy { it.id }
+                        val grouped = cat.guides.groupBy { it.folderId }
 
-                        items(guides, key = { it.id }) { guide ->
-                            GlassBox(
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        ThemeManager.hapticIfEnabled(haptic)
-                                        openGuide(guide.id)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(DeepTheme.extended.surfaceElevated),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                        LazyColumn(
+                            state = directory,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            grouped.forEach { (folderId, guides) ->
+                                val folderTitle = folderMap[folderId]?.title ?: "通用指南"
+                                item(key = "folder_$folderId") {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Description,
+                                            imageVector = Icons.Outlined.Folder,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(16.dp)
                                         )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = guide.title,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            text = folderTitle,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DeepTheme.extended.textSecondary
                                         )
-                                        if (!guide.author.isNullOrBlank()) {
-                                            Text(
-                                                text = "贡献者：${guide.author}",
-                                                fontSize = 11.sp,
-                                                color = DeepTheme.extended.textTertiary
+                                    }
+                                }
+
+                                items(guides, key = { it.id }) { guide ->
+                                    GlassBox(
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                ThemeManager.hapticIfEnabled(haptic)
+                                                openGuide(guide.id)
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(DeepTheme.extended.surfaceElevated),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Description,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = guide.title,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (!guide.author.isNullOrBlank()) {
+                                                    Text(
+                                                        text = "贡献者：${guide.author}",
+                                                        fontSize = 11.sp,
+                                                        color = DeepTheme.extended.textTertiary
+                                                    )
+                                                }
+                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = DeepTheme.extended.textTertiary,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = DeepTheme.extended.textTertiary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+            if (isDetailLoading || (isLoading && catalog != null)) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
 }

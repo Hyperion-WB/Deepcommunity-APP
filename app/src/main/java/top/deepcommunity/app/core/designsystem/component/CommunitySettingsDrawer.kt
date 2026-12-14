@@ -1,23 +1,36 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import android.content.Context
-import androidx.compose.animation.animateColorAsState
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,7 +38,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material.icons.outlined.Explore
@@ -35,33 +50,50 @@ import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemeMode
-import top.deepcommunity.app.core.common.Constants
+import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.ThemeManager
+import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.rememberAccentBrush
 import top.deepcommunity.app.ui.navigation.Screen
+import top.deepcommunity.app.ui.update.LocalCheckUpdates
 
 @Composable
 fun CommunitySettingsDrawer(
@@ -72,59 +104,121 @@ fun CommunitySettingsDrawer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val currentThemeMode by ThemeManager.themeMode.collectAsState()
-    val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
-    var cacheSizeText by remember { mutableStateOf(getCacheSize(context)) }
-    var cacheClearedToast by remember { mutableStateOf(false) }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val checkUpdates = LocalCheckUpdates.current
+    val settingsScroll = rememberScrollState()
+    val paletteScroll = rememberLazyGridState()
+    var choosingColor by rememberSaveable { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(310.dp)
-            .background(MaterialTheme.colorScheme.surface)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-    ) {
-        // 顶部品牌区
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 16.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "深",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "深度极客社区",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "deepcommunity.top",
-                    fontSize = 11.sp,
-                    color = DeepTheme.extended.textTertiary
-                )
+    // Do not navigate through a moving dialog or enqueue a second route on a double tap.
+    fun closeThen(action: () -> Unit = {}) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            try {
+                sheet.hide()
+                if (!sheet.isVisible) {
+                    onCloseDrawer()
+                    action()
+                }
+            } finally {
+                closing = false
             }
         }
+    }
 
-        HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.6.dp)
+    GlassBottomSheet(onDismissRequest = onCloseDrawer, sheetState = sheet) {
+        BackHandler(enabled = choosingColor) { choosingColor = false }
+        // Leave a clear scrim region above the sheet, also on shorter displays.
+        // Both pages share this viewport so the native bottom anchor stays put.
+        Column(modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding()) {
+            SettingsHeader(choosingColor, onBack = { choosingColor = false }, onClose = { closeThen() })
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.6.dp)
+            Crossfade(
+                targetState = choosingColor,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                animationSpec = tween(145),
+                label = "settings-content"
+            ) { showColors ->
+                if (showColors) {
+                    AccentGrid(paletteScroll) { ThemeManager.setAccent(context, it) }
+                } else {
+                    SettingsList(
+                        modifier = Modifier.fillMaxSize().verticalScroll(settingsScroll),
+                        onOpenColors = { choosingColor = true },
+                        onOpenDiscover = { closeThen(onOpenDiscover) },
+                        onNavigateRoute = { route -> closeThen { onNavigateRoute(route) } },
+                        onCheckUpdates = { closeThen(checkUpdates) }
+                    )
+                }
+            }
+        }
+    }
+}
 
-        Spacer(modifier = Modifier.height(20.dp))
+@Composable
+private fun SettingsHeader(choosingColor: Boolean, onBack: () -> Unit, onClose: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, bottom = 10.dp)
+    ) {
+        if (choosingColor) {
+            GlassBackButton(onClick = onBack, label = "返回设置")
+        } else {
+            Box(
+                modifier = Modifier.size(42.dp).background(DeepTheme.accentBrush, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "深", color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (choosingColor) "主题色" else "深度极客社区",
+                modifier = Modifier.semantics { heading() },
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (choosingColor) DeepTheme.extended.accent.title else "deepcommunity.top",
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = DeepTheme.extended.textTertiary
+            )
+        }
+        GlassIconButton(onClick = onClose) {
+            Icon(Icons.Outlined.Close, contentDescription = "关闭设置", modifier = Modifier.size(20.dp))
+        }
+    }
+}
 
+@Composable
+private fun SettingsList(
+    modifier: Modifier,
+    onOpenColors: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    onNavigateRoute: (String) -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    val context = LocalContext.current
+    val currentThemeMode by ThemeManager.themeMode.collectAsState()
+    val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
+    var cacheSizeText by remember { mutableStateOf<String?>(null) }
+    var cacheClearedToast by remember { mutableStateOf(false) }
+
+    // Walking a large cache on the UI thread would block the entrance animation.
+    LaunchedEffect(context) {
+        cacheSizeText = withContext(Dispatchers.IO) { getCacheSize(context) }
+    }
+    Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
         // 外观与主题设置
         Text(
             text = "外观与主题",
@@ -135,36 +229,22 @@ fun CommunitySettingsDrawer(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(DeepTheme.extended.surfaceElevated)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            ThemeOptionChip(
-                title = "系统",
-                icon = Icons.Outlined.BrightnessAuto,
-                isSelected = currentThemeMode == AppThemeMode.FOLLOW_SYSTEM,
-                modifier = Modifier.weight(1f),
-                onClick = { ThemeManager.setThemeMode(context, AppThemeMode.FOLLOW_SYSTEM) }
-            )
-            ThemeOptionChip(
-                title = "浅色",
-                icon = Icons.Outlined.LightMode,
-                isSelected = currentThemeMode == AppThemeMode.LIGHT,
-                modifier = Modifier.weight(1f),
-                onClick = { ThemeManager.setThemeMode(context, AppThemeMode.LIGHT) }
-            )
-            ThemeOptionChip(
-                title = "深色",
-                icon = Icons.Outlined.DarkMode,
-                isSelected = currentThemeMode == AppThemeMode.DARK,
-                modifier = Modifier.weight(1f),
-                onClick = { ThemeManager.setThemeMode(context, AppThemeMode.DARK) }
-            )
+        val modes = AppThemeMode.entries
+        GlassTabs(
+            tabs = listOf("系统", "浅色", "深色"),
+            icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
+            selectedIndex = modes.indexOf(currentThemeMode),
+            onSelect = { if (modes[it] != currentThemeMode) ThemeManager.setThemeMode(context, modes[it]) }
+        )
+        val appearance = when (currentThemeMode) {
+            AppThemeMode.FOLLOW_SYSTEM -> if (isSystemInDarkTheme()) "跟随系统 · 当前深色" else "跟随系统 · 当前浅色"
+            AppThemeMode.LIGHT, AppThemeMode.DARK -> "固定使用" + currentThemeMode.title
         }
+        Text(appearance, modifier = Modifier.padding(top = 6.dp), color = DeepTheme.extended.textSecondary,
+            style = MaterialTheme.typography.bodySmall)
+
+        Spacer(modifier = Modifier.height(16.dp))
+        AccentPicker(onOpenColors)
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -187,31 +267,29 @@ fun CommunitySettingsDrawer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Outlined.Vibration,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "物理机械微震反馈",
+                    text = "触感反馈",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Switch(
+            GlassSwitch(
                 checked = isHapticEnabled,
                 onCheckedChange = { ThemeManager.setHapticEnabled(context, it) },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                )
+                modifier = Modifier.semantics { contentDescription = "触感反馈" }
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Text(if (isHapticEnabled) "已启用，遵循系统的触感设置" else "应用内触感反馈已关闭", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+        Spacer(modifier = Modifier.height(16.dp))
 
         // 缓存管理
         Text(
@@ -228,7 +306,7 @@ fun CommunitySettingsDrawer(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(DeepTheme.extended.surfaceElevated)
-                .clickable {
+                .clickable(enabled = cacheSizeText != null, role = Role.Button) {
                     clearImageCache(context)
                     cacheSizeText = "0.0 MB"
                     cacheClearedToast = true
@@ -237,11 +315,11 @@ fun CommunitySettingsDrawer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Outlined.CleaningServices,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -252,7 +330,7 @@ fun CommunitySettingsDrawer(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "已占用 $cacheSizeText",
+                        text = cacheSizeText?.let { "已占用 $it" } ?: "正在统计…",
                         fontSize = 11.sp,
                         color = DeepTheme.extended.textTertiary
                     )
@@ -262,7 +340,7 @@ fun CommunitySettingsDrawer(
                 text = if (cacheClearedToast) "已清空" else "立即清理",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (cacheClearedToast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary
             )
         }
 
@@ -284,6 +362,10 @@ fun CommunitySettingsDrawer(
                 .clip(RoundedCornerShape(14.dp))
                 .background(DeepTheme.extended.surfaceElevated)
         ) {
+            DrawerActionItem(icon = Icons.Outlined.NotificationsNone, title = "通知偏好", onClick = { onNavigateRoute(Screen.NoticePreferences.route) })
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+            DrawerActionItem(icon = Icons.Outlined.Flag, title = "我的举报", onClick = { onNavigateRoute(Screen.OwnReports.route) })
+            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
             DrawerActionItem(
                 icon = Icons.Outlined.Explore,
                 title = "发现与全站百宝箱",
@@ -323,11 +405,17 @@ fun CommunitySettingsDrawer(
             DrawerActionItem(
                 icon = Icons.Outlined.Eco,
                 title = "社区菜园",
-                onClick = { onOpenWebPage("${Constants.BASE_URL}?tab=farm", "社区菜园") }
+                onClick = { onNavigateRoute(Screen.NativeFarm.route) }
             )
         }
 
         Spacer(modifier = Modifier.height(20.dp))
+
+        DrawerActionItem(
+            icon = Icons.Outlined.Info,
+            title = "检查更新",
+            onClick = onCheckUpdates
+        )
 
         // 底部关于
         Row(
@@ -345,15 +433,99 @@ fun CommunitySettingsDrawer(
             Spacer(modifier = Modifier.width(6.dp))
             val versionName = remember(context) {
                 runCatching {
-                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.6"
-                }.getOrDefault("1.0.6")
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull() ?: "2.0.7"
             }
             Text(
-                text = "深度社区 Android v$versionName Pro",
+                text = "深度社区 Android v$versionName",
                 fontSize = 11.sp,
                 color = DeepTheme.extended.textTertiary
             )
         }
+    }
+}
+
+@Composable
+private fun AccentPicker(onOpen: () -> Unit) {
+    val palette = DeepTheme.extended
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceElevated)
+            .clickable(role = Role.Button, onClickLabel = "选择主题色") {
+                haptic.givePulse(Pulse.Click)
+                onOpen()
+            }
+            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(Modifier.size(22.dp).background(DeepTheme.accentBrush, CircleShape))
+        Text("主题色", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+        Text(palette.accent.title, color = palette.accentStart, style = MaterialTheme.typography.labelLarge)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+            modifier = Modifier.size(18.dp), tint = palette.textTertiary)
+    }
+}
+
+@Composable
+private fun AccentGrid(scroll: LazyGridState, onSelect: (AppAccent) -> Unit) {
+    val palette = DeepTheme.extended
+    val haptic = LocalHapticFeedback.current
+    val sections = remember {
+        listOf("纯色" to AppAccent.entries.filterNot { it.isGradient },
+            "渐变" to AppAccent.entries.filter { it.isGradient })
+    }
+    // Never squeeze large text or turn swatches into tiny targets on narrow screens.
+    val cellWidth = 44.dp + 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = cellWidth),
+        state = scroll,
+        modifier = Modifier.fillMaxSize().selectableGroup(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        sections.forEach { (title, colors) ->
+            item(key = title, span = { GridItemSpan(maxLineSpan) }) {
+                Text(title, Modifier.padding(top = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
+            }
+            items(colors, key = { it.key }) { accent ->
+                AccentSwatch(accent, selected = accent == palette.accent) {
+                    haptic.givePulse(Pulse.Selection)
+                    onSelect(accent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccentSwatch(accent: AppAccent, selected: Boolean, onSelect: () -> Unit) {
+    val palette = DeepTheme.extended
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+            .then(if (selected) Modifier.background(colors.primaryContainer) else Modifier)
+            .selectable(selected = selected, role = Role.RadioButton) {
+                if (!selected) onSelect()
+            }
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
+    ) {
+        Box(
+            Modifier.size(width = 58.dp, height = 30.dp)
+                .background(rememberAccentBrush(accent, palette.dark), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) Icon(Icons.Outlined.Check, contentDescription = null,
+                modifier = Modifier.size(18.dp), tint = colors.onPrimary)
+        }
+        Text(accent.title, color = if (selected) colors.primary else colors.onSurface,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -366,16 +538,17 @@ private fun DrawerActionItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(19.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -390,48 +563,6 @@ private fun DrawerActionItem(
             contentDescription = null,
             tint = DeepTheme.extended.textTertiary,
             modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
-@Composable
-private fun ThemeOptionChip(
-    title: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val bg by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        label = "chip_bg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textSecondary,
-        label = "chip_color"
-    )
-
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = contentColor,
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = title,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            color = contentColor
         )
     }
 }
