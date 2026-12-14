@@ -116,7 +116,7 @@ internal fun ArticleCommentDock(
                         addRoundRect(RoundRect(Rect(size.width - second, 0f, size.width, size.height), r))
                     }
                 }
-                Box(Modifier.matchParentSize().clip(mask).dockGlass(backdrop, nav + 10.dp, dark))
+                Box(Modifier.matchParentSize().clip(mask).dockGlass(backdrop, nav + 10.dp, dark, corner = null))
             }
             // Keep the sampled pixels and hit rectangles steady; the material
             // and white light on top are free to bulge under either capsule.
