@@ -1,17 +1,24 @@
 package top.deepcommunity.app.core.designsystem.theme
 
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.PixelCopy
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -25,57 +32,121 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
-private val ThemeCoverEasing = CubicBezierEasing(.34f, .08f, .42f, 1f)
+internal class ThemeSurface(val view: View, val window: Window, val maxPixels: Int) {
+    var bounds: Rect? = null
+    var size: IntSize = IntSize.Zero
+
+    suspend fun snapshot(): ThemeFrame? {
+        val secure = window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        if (!canCaptureThemeFrame(secure, view.isAttachedToWindow, view.isShown)) return null
+        val rect = bounds?.let { Rect(it) } ?: return null
+        val sourceSize = size
+        // A moving or keyboard-clipped sheet must never stretch a partial frame.
+        if (rect.width() != sourceSize.width || rect.height() != sourceSize.height) return null
+        val (w, h) = themeCaptureSize(rect.width(), rect.height(), maxPixels) ?: return null
+        return suspendCancellableCoroutine { waiting ->
+            val pixels = try {
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            } catch (_: OutOfMemoryError) {
+                waiting.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            try {
+                PixelCopy.request(window, rect, pixels, { result ->
+                    if (!waiting.isActive || result != PixelCopy.SUCCESS) {
+                        pixels.recycle()
+                        if (waiting.isActive) waiting.resume(null)
+                    } else {
+                        waiting.resume(ThemeFrame(pixels.asImageBitmap(), sourceSize))
+                    }
+                }, Handler(Looper.getMainLooper()))
+            } catch (_: IllegalArgumentException) {
+                pixels.recycle()
+                if (waiting.isActive) waiting.resume(null)
+            }
+        }
+    }
+}
+
+internal data class ThemeFrame(val image: ImageBitmap, val size: IntSize)
 
 @Stable
 internal class ThemeTransitionState(initialDark: Boolean) {
     var displayedDark by mutableStateOf(initialDark)
         private set
-    private var veilDark by mutableStateOf(initialDark)
-    private val opacity = Animatable(0f)
+    var systemChromeDark by mutableStateOf(initialDark)
+        private set
+    private val fade = Animatable(0f)
+    private var frames by mutableStateOf<Map<ThemeSurface, ThemeFrame>>(emptyMap())
+    private val surfaces = linkedSetOf<ThemeSurface>()
 
-    val veilAlpha: Float get() = opacity.value
-    val veilColor: Color get() = if (veilDark) DarkBackground else LightBackground
-
-    /** A cancelable effect: a reversed request before the palette commit
-     * simply reveals the current theme. After commit, don't swap the tint
-     * beneath an opaque frame; reveal briefly, then run the usual switch. */
-    suspend fun transitionTo(requestedDark: Boolean, allowed: Boolean) {
-        when (planThemeTransition(displayedDark, requestedDark, veilDark, opacity.value, allowed)) {
-            ThemeTransitionPlan.Snap -> {
-                displayedDark = requestedDark
-                opacity.snapTo(0f)
-                veilDark = requestedDark
-                return
-            }
-            ThemeTransitionPlan.Reveal -> {
-                reveal(THEME_REVERSAL_DURATION)
-                return
-            }
-            ThemeTransitionPlan.RevealThenCover -> reveal(THEME_REVERSAL_DURATION)
-            ThemeTransitionPlan.CoverAndCommit -> Unit
-        }
-        veilDark = requestedDark
-        val coverDuration = themeVeilDuration(opacity.value, THEME_VEIL_CREST, THEME_COVER_DURATION)
-        if (coverDuration > 0) opacity.animateTo(THEME_VEIL_CREST, tween(coverDuration, easing = ThemeCoverEasing))
-        else opacity.snapTo(THEME_VEIL_CREST)
-
-        // Only this write rebuilds the Material + glass palettes and flips
-        // system bar icon contrast. Layout, focus, routes stay in place.
-        displayedDark = requestedDark
-        withFrameNanos { }
-        reveal(THEME_REVEAL_DURATION)
+    fun addSurface(surface: ThemeSurface) { surfaces += surface }
+    fun removeSurface(surface: ThemeSurface) {
+        surfaces -= surface
+        if (surface in frames) frames = frames - surface
     }
 
-    private suspend fun reveal(fullDuration: Int) {
-        val time = themeVeilDuration(opacity.value, 0f, fullDuration)
-        if (time > 0) opacity.animateTo(0f, tween(time, easing = DeepMotion.glide))
-        else opacity.snapTo(0f)
+    fun drawFrame(surface: ThemeSurface, size: IntSize, draw: (ImageBitmap, Float) -> Unit) {
+        val frame = frames[surface] ?: return
+        val alpha = fade.value
+        if (frame.size == size && alpha > 0f) draw(frame.image, alpha)
+    }
+
+    suspend fun transitionTo(requestedDark: Boolean, allowed: Boolean) {
+        val decision = themeChangeDecision(displayedDark, requestedDark, allowed)
+        if (decision == ThemeChangeDecision.Snap) {
+            frames = emptyMap()
+            displayedDark = requestedDark
+            systemChromeDark = requestedDark
+            fade.snapTo(0f)
+            return
+        }
+
+        if (decision == ThemeChangeDecision.CaptureThenCommit) {
+            // Copy each already-drawn window once. The theme tree is changed
+            // once, underneath the old frame, instead of covering it with a
+            // solid screen or rebuilding every view each animation frame.
+            val current = surfaces.toList()
+            val captured = coroutineScope {
+                current.map { part ->
+                    async {
+                        withTimeoutOrNull(THEME_CAPTURE_TIMEOUT_MILLIS) { part.snapshot() }
+                            ?.let { part to it }
+                    }
+                }.awaitAll().filterNotNull().toMap()
+            }
+            fade.snapTo(if (captured.isEmpty()) 0f else 1f)
+            frames = captured.filterKeys { it in surfaces }
+            displayedDark = requestedDark
+            if (frames.isNotEmpty()) withFrameNanos { }
+        }
+
+        if (frames.isNotEmpty() && fade.value > 0f) {
+            fade.animateTo(0f, tween(durationMillis = THEME_BLEND_MILLIS, easing = DeepMotion.glide)) {
+                // Keep system icons legible against the old frame until the
+                // destination palette dominates at the top/bottom edges.
+                if (value <= .5f) systemChromeDark = displayedDark
+            }
+        }
+        systemChromeDark = displayedDark
+        frames = emptyMap()
     }
 }
 
@@ -91,16 +162,38 @@ internal fun rememberThemeTransition(dark: Boolean, allowed: Boolean): ThemeTran
     return motion
 }
 
-/** The draw phase reads opacity, so neither the theme provider nor each
- * page recomposes at frame rate. No render layer, pixels readback or input
- * interception; idle simply draws its child. Also used inside native sheets. */
+private tailrec fun Context.activityWindow(): Window? = when (this) {
+    is Activity -> window
+    is ContextWrapper -> if (baseContext === this) null else baseContext.activityWindow()
+    else -> null
+}
+
+/** Separately register the activity and bounded sheet faces, never the sheet
+ * scrim or other apps. Temporary images are in memory and have no hit targets. */
 @Composable
-internal fun Modifier.themeChangeVeil(): Modifier {
+internal fun Modifier.themeChangeBlend(sheet: Boolean = false): Modifier {
     val motion = LocalThemeTransition.current ?: return this
-    return drawWithContent {
+    val view = LocalView.current
+    val window = remember(view, sheet) {
+        if (sheet) (view as? DialogWindowProvider)?.window ?: (view.parent as? DialogWindowProvider)?.window
+        else view.context.activityWindow()
+    } ?: return this
+    val part = remember(view, window, sheet) {
+        ThemeSurface(view, window, if (sheet) THEME_SHEET_MAX_PIXELS else THEME_ROOT_MAX_PIXELS)
+    }
+    DisposableEffect(motion, part) {
+        motion.addSurface(part)
+        onDispose { motion.removeSurface(part) }
+    }
+    return onGloballyPositioned { coordinates ->
+        val bounds = coordinates.boundsInWindow()
+        part.bounds = Rect(bounds.left.roundToInt(), bounds.top.roundToInt(),
+            bounds.right.roundToInt(), bounds.bottom.roundToInt())
+        part.size = coordinates.size
+    }.drawWithContent {
         drawContent()
-        val alpha = motion.veilAlpha
-        if (alpha > THEME_VEIL_VISIBLE) drawRect(motion.veilColor, alpha = alpha)
+        val drawnSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+        motion.drawFrame(part, drawnSize) { old, alpha -> drawImage(old, dstSize = drawnSize, alpha = alpha) }
     }
 }
 

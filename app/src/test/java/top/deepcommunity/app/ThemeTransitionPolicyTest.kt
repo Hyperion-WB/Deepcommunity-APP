@@ -2,53 +2,60 @@ package top.deepcommunity.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import top.deepcommunity.app.core.designsystem.theme.THEME_COVER_DURATION
-import top.deepcommunity.app.core.designsystem.theme.THEME_REVEAL_DURATION
-import top.deepcommunity.app.core.designsystem.theme.THEME_REVERSAL_DURATION
-import top.deepcommunity.app.core.designsystem.theme.THEME_VEIL_CREST
-import top.deepcommunity.app.core.designsystem.theme.ThemeTransitionPlan
+import top.deepcommunity.app.core.designsystem.theme.THEME_CAPTURE_TIMEOUT_MILLIS
+import top.deepcommunity.app.core.designsystem.theme.THEME_BLEND_MILLIS
+import top.deepcommunity.app.core.designsystem.theme.THEME_ROOT_MAX_PIXELS
+import top.deepcommunity.app.core.designsystem.theme.THEME_SHEET_MAX_PIXELS
 import top.deepcommunity.app.core.designsystem.theme.allowThemeTransition
-import top.deepcommunity.app.core.designsystem.theme.planThemeTransition
-import top.deepcommunity.app.core.designsystem.theme.themeVeilDuration
+import top.deepcommunity.app.core.designsystem.theme.canCaptureThemeFrame
+import top.deepcommunity.app.core.designsystem.theme.ThemeChangeDecision
+import top.deepcommunity.app.core.designsystem.theme.themeChangeDecision
+import top.deepcommunity.app.core.designsystem.theme.themeCaptureSize
 
 class ThemeTransitionPolicyTest {
-    @Test fun transitionsBothDirectionsButDoesNotAnimateInitialOrSameMode() {
-        assertEquals(ThemeTransitionPlan.CoverAndCommit, plan(false, true, false, 0f))
-        assertEquals(ThemeTransitionPlan.CoverAndCommit, plan(true, false, true, 0f))
-        assertEquals(ThemeTransitionPlan.Reveal, plan(true, true, true, 0f))
-        assertEquals(ThemeTransitionPlan.Reveal, plan(false, false, false, 0f))
+    @Test fun unchangedResolutionForOrdinaryPhoneAndDrawer() {
+        assertEquals(1080 to 2400, themeCaptureSize(1080, 2400, THEME_ROOT_MAX_PIXELS))
+        assertEquals(1080 to 900, themeCaptureSize(1080, 900, THEME_SHEET_MAX_PIXELS))
     }
 
-    @Test fun rapidRetoggleBeforePaletteCommitRestoresExistingTheme() {
-        assertEquals(ThemeTransitionPlan.Reveal, plan(false, false, true, .48f))
-        assertEquals(ThemeTransitionPlan.Reveal, plan(true, true, false, .79f))
-        assertEquals(ThemeTransitionPlan.CoverAndCommit, plan(false, true, true, .08f))
+    @Test fun higherResolutionsStayWithinMemoryBoundAndPreserveAspect() {
+        for ((w, h) in listOf(1440 to 3200, 3840 to 2160, 1 to Int.MAX_VALUE, Int.MAX_VALUE to 1)) {
+            val (cw, ch) = themeCaptureSize(w, h, THEME_ROOT_MAX_PIXELS)!!
+            assertTrue(cw in 1..w && ch in 1..h)
+            assertTrue(cw.toLong() * ch <= THEME_ROOT_MAX_PIXELS)
+            if (w > 1 && h > 1) assertEquals(w.toDouble() / h, cw.toDouble() / ch, .002)
+        }
     }
 
-    @Test fun rapidRetoggleAfterCommitDoesNotFlashOppositeTintAtPeak() {
-        assertEquals(ThemeTransitionPlan.RevealThenCover, plan(true, false, true, THEME_VEIL_CREST))
-        assertEquals(ThemeTransitionPlan.RevealThenCover, plan(false, true, false, .14f))
-        assertEquals(ThemeTransitionPlan.CoverAndCommit, plan(true, false, true, .001f))
+    @Test fun unlaidOutViewsDoNotAllocate() {
+        assertNull(themeCaptureSize(0, 250, THEME_ROOT_MAX_PIXELS))
+        assertNull(themeCaptureSize(390, -1, THEME_ROOT_MAX_PIXELS))
+        assertNull(themeCaptureSize(390, 850, 0))
     }
 
-    @Test fun reducedMotionAndBatterySaverSkipAnimationEvenDuringAnExistingVeil() {
+    @Test fun reducedMotionSaverAndProtectedOrHiddenWindowsDoNotAnimateOrCapture() {
         assertTrue(allowThemeTransition(true, false))
         assertFalse(allowThemeTransition(false, false))
         assertFalse(allowThemeTransition(true, true))
-        assertEquals(ThemeTransitionPlan.Snap, plan(true, false, true, .55f, allowed = false))
-        assertEquals(ThemeTransitionPlan.Snap, plan(false, false, true, .55f, allowed = false))
+        assertTrue(canCaptureThemeFrame(false, true, true))
+        assertFalse(canCaptureThemeFrame(true, true, true))
+        assertFalse(canCaptureThemeFrame(false, false, true))
+        assertFalse(canCaptureThemeFrame(false, true, false))
     }
 
-    @Test fun coverAndRevealAreShortAndReversalsUseOnlyRemainingDistance() {
-        assertEquals(THEME_COVER_DURATION, themeVeilDuration(0f, THEME_VEIL_CREST, THEME_COVER_DURATION))
-        assertEquals(THEME_REVEAL_DURATION, themeVeilDuration(THEME_VEIL_CREST, 0f, THEME_REVEAL_DURATION))
-        assertEquals(0, themeVeilDuration(0f, 0f, THEME_REVEAL_DURATION))
-        assertEquals(26, themeVeilDuration(THEME_VEIL_CREST / 2f, 0f, THEME_REVERSAL_DURATION))
-        assertTrue(THEME_COVER_DURATION + THEME_REVEAL_DURATION <= 220)
+    @Test fun sameModeDoesNotCaptureButRapidReversalUsesTheCurrentFrame() {
+        assertEquals(ThemeChangeDecision.FinishFade, themeChangeDecision(false, false, true))
+        assertEquals(ThemeChangeDecision.FinishFade, themeChangeDecision(true, true, true))
+        assertEquals(ThemeChangeDecision.CaptureThenCommit, themeChangeDecision(false, true, true))
+        assertEquals(ThemeChangeDecision.CaptureThenCommit, themeChangeDecision(true, false, true))
+        assertEquals(ThemeChangeDecision.Snap, themeChangeDecision(true, false, false))
     }
 
-    private fun plan(displayed: Boolean, requested: Boolean, tone: Boolean, alpha: Float, allowed: Boolean = true) =
-        planThemeTransition(displayed, requested, tone, alpha, allowed)
+    @Test fun captureAndOneContinuousRevealStayBounded() {
+        assertTrue(THEME_CAPTURE_TIMEOUT_MILLIS <= 100)
+        assertTrue(THEME_BLEND_MILLIS in 220..330)
+    }
 }

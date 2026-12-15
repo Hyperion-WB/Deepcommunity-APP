@@ -137,14 +137,15 @@ fun DeepCommunityTheme(
     }
 
     val view = LocalView.current
+    val systemChromeDark = if (motionAllowed) motion.systemChromeDark else darkTheme
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             window.statusBarColor = Color.Transparent.toArgb()
             window.navigationBarColor = Color.Transparent.toArgb()
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !displayedDark
-            controller.isAppearanceLightNavigationBars = !displayedDark
+            controller.isAppearanceLightStatusBars = !systemChromeDark
+            controller.isAppearanceLightNavigationBars = !systemChromeDark
         }
     }
 
@@ -153,7 +154,7 @@ fun DeepCommunityTheme(
         LocalThemeTransition provides motion.takeIf { motionAllowed }
     ) {
         MaterialTheme(colorScheme = colorScheme, typography = Typography, shapes = DeepCorners.Material) {
-            Box(Modifier.fillMaxSize().themeChangeVeil()) { content() }
+            Box(Modifier.fillMaxSize().themeChangeBlend()) { content() }
         }
     }
 }

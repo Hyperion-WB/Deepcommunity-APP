@@ -1,33 +1,34 @@
 package top.deepcommunity.app.core.designsystem.theme
 
-import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
-internal enum class ThemeTransitionPlan { Snap, Reveal, CoverAndCommit, RevealThenCover }
-
-internal const val THEME_VEIL_CREST = .96f
-internal const val THEME_VEIL_VISIBLE = .002f
-internal const val THEME_COVER_DURATION = 88
-internal const val THEME_REVEAL_DURATION = 125
-internal const val THEME_REVERSAL_DURATION = 52
+internal const val THEME_BLEND_MILLIS = 270
+internal const val THEME_CAPTURE_TIMEOUT_MILLIS = 80L
+internal const val THEME_ROOT_MAX_PIXELS = 2_800_000
+internal const val THEME_SHEET_MAX_PIXELS = 1_400_000
 
 internal fun allowThemeTransition(animatorsEnabled: Boolean, powerSaver: Boolean): Boolean =
     animatorsEnabled && !powerSaver
 
-internal fun planThemeTransition(
-    displayedDark: Boolean,
-    requestedDark: Boolean,
-    veilDark: Boolean,
-    opacity: Float,
-    animationsAllowed: Boolean
-): ThemeTransitionPlan = when {
-    !animationsAllowed -> ThemeTransitionPlan.Snap
-    displayedDark == requestedDark -> ThemeTransitionPlan.Reveal
-    veilDark != requestedDark && opacity > THEME_VEIL_VISIBLE -> ThemeTransitionPlan.RevealThenCover
-    else -> ThemeTransitionPlan.CoverAndCommit
+internal fun themeCaptureSize(width: Int, height: Int, maxPixels: Int): Pair<Int, Int>? {
+    if (width <= 0 || height <= 0 || maxPixels <= 0) return null
+    val pixels = width.toLong() * height
+    if (pixels <= maxPixels) return width to height
+    val scale = sqrt(maxPixels.toDouble() / pixels)
+    val w = (width * scale).roundToInt().coerceIn(1, minOf(width, maxPixels))
+    val h = (height * scale).roundToInt().coerceIn(1, minOf(height, maxPixels / w))
+    return w to h
 }
 
-/** Reversals keep the current opacity velocity small; a tiny remaining
- * distance needs at most a frame, not another full-duration transition. */
-internal fun themeVeilDuration(from: Float, to: Float, fullDuration: Int): Int =
-    (fullDuration * (abs(to - from) / THEME_VEIL_CREST).coerceIn(0f, 1f)).roundToInt()
+internal fun canCaptureThemeFrame(secure: Boolean, attached: Boolean, visible: Boolean) =
+    !secure && attached && visible
+
+internal enum class ThemeChangeDecision { Snap, CaptureThenCommit, FinishFade }
+
+internal fun themeChangeDecision(displayedDark: Boolean, requestedDark: Boolean, allowed: Boolean) =
+    when {
+        !allowed -> ThemeChangeDecision.Snap
+        displayedDark == requestedDark -> ThemeChangeDecision.FinishFade
+        else -> ThemeChangeDecision.CaptureThenCommit
+    }
