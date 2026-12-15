@@ -61,6 +61,7 @@ import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.themeChangeVeil
 
 /** Let the native shell submit an entrance frame before starting a heavy body
  * or its requests. Called from a composition effect so dismiss cancels it. */
@@ -82,6 +83,11 @@ internal fun GlassBottomSheet(
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
     val surface = glassNeutralBody(GlassPlane.Sheet, dark)
+    // A Material sheet owns a separate Android window; follow the same veil
+    // inside its moving, clipped surface rather than covering the scrim.
+    val veiledHandle: (@Composable () -> Unit)? = if (dragHandle == null) null else {
+        { Box(Modifier.fillMaxWidth().themeChangeVeil(), contentAlignment = Alignment.Center) { dragHandle() } }
+    }
 
     // The public modifier is outside Material's vertical anchor modifier. If
     // we paint or clip a full surface there, it stays in the dialog's top
@@ -95,10 +101,11 @@ internal fun GlassBottomSheet(
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = .34f),
-        dragHandle = dragHandle
+        dragHandle = veiledHandle
     ) {
         Column(
-            Modifier.fillMaxWidth().glassFaceLighting(GlassPlane.Sheet, dark, opticalGain = .48f),
+            Modifier.fillMaxWidth().themeChangeVeil()
+                .glassFaceLighting(GlassPlane.Sheet, dark, opticalGain = .48f),
             content = content
         )
     }

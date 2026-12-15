@@ -40,6 +40,7 @@ internal fun GroupDiscoverySheet(
     onDismiss: () -> Unit,
     onOpen: (String) -> Unit,
     onChanged: () -> Unit,
+    onOpenDirectory: (() -> Unit)? = null,
     vm: GroupLifecycleViewModel = hiltViewModel(),
 ) {
     val generation = vm.session.collectAsState().value
@@ -120,7 +121,14 @@ internal fun GroupDiscoverySheet(
                             it.description.orEmpty().contains(keyword, ignoreCase = true))
                 }
                 if (loaded && available.isEmpty()) Text(if (keyword.isBlank()) "暂无可发现的群聊" else "没有匹配的群聊")
-                TextButton(enabled = !busy, onClick = { refresh() }) { Text(if (error == null) "刷新群聊" else "重试") }
+                // Keep directory access inside this tool, sharing the existing refresh row.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = !busy, onClick = { refresh() }) { Text(if (error == null) "刷新群聊" else "重试") }
+                    if (onOpenDirectory != null) {
+                        TextButton(enabled = !busy, onClick = onOpenDirectory) { Text("全部群聊") }
+                    }
+                }
                 LazyColumn(Modifier.heightIn(max = 400.dp), contentPadding = PaddingValues(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(available, key = { it.id }) { room ->

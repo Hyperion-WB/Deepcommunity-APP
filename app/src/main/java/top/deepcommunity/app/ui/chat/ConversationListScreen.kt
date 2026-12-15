@@ -182,12 +182,6 @@ fun ConversationListScreen(
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
-        if (pagerState.settledPage == 1 && adminScope == MobileAdminScope.Super) {
-            androidx.compose.material3.TextButton(
-                onClick = { showAllGroups = true },
-                modifier = Modifier.padding(start = 16.dp),
-            ) { Text("全部群聊 · 目录") }
-        }
         Spacer(modifier = Modifier.height(10.dp))
 
         uiState.errorMessage?.let { message ->
@@ -254,7 +248,11 @@ fun ConversationListScreen(
         GroupDiscoverySheet(
             onDismiss = { showDiscovery = false },
             onOpen = { groupId -> showDiscovery = false; onConversationClick(groupId) },
-            onChanged = viewModel::refreshAll
+            onChanged = viewModel::refreshAll,
+            onOpenDirectory = if (adminScope == MobileAdminScope.Super) ({
+                showDiscovery = false
+                showAllGroups = true
+            }) else null,
         )
     }
     val mention = focusedMention

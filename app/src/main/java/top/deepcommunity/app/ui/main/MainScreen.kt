@@ -201,8 +201,6 @@ fun MainScreen(
                             onLogoutSuccess = onLogoutSuccess,
                             onPostClick = onNavigateToPostDetail,
                             onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
-                            onWebsiteQrLogin = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route) },
-                            onAdminWorkspace = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AdminWorkspace.route) }
                         )
                     }
                 }

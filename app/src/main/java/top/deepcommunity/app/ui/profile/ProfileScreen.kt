@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,10 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import top.deepcommunity.app.ui.admin.mobileAdminScope
-import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdminScope
 import androidx.compose.material.icons.outlined.Settings
 import top.deepcommunity.app.ui.profile.FollowListBottomSheet
 import top.deepcommunity.app.ui.profile.PrivacyDndBottomSheet
@@ -112,8 +109,6 @@ fun ProfileScreen(
     onPostClick: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
     onAccountSecurity: (() -> Unit)? = null,
-    onWebsiteQrLogin: (() -> Unit)? = null,
-    onAdminWorkspace: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -131,10 +126,6 @@ fun ProfileScreen(
         }
     }
     val accountId = uiState.user?.id
-    val adminScope = rememberVerifiedMobileAdminScope(
-        enabled = onAdminWorkspace != null && accountId != null && mobileAdminScope(uiState.user?.role) != null,
-        surface = "profile",
-    )
     val shelfViewModel = if (accountId != null) hiltViewModel<OwnShelfViewModel>(key = "profile-shelf:$accountId") else null
     val shelfState = shelfViewModel?.state?.collectAsState()?.value
     val postsPosition = rememberLazyListState()
@@ -177,7 +168,7 @@ fun ProfileScreen(
                 .communityCanvas()
                 .padding(paddingValues),
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 顶部名片卡片
             item(key = "identity", contentType = "identity") {
@@ -190,7 +181,7 @@ fun ProfileScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp)
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -294,7 +285,7 @@ fun ProfileScreen(
                         }
 
                         // 个人简介 (Bio)
-                        val bio = user?.bio?.takeIf { it.isNotBlank() } ?: "这个人很神秘，还没有填写个人简介～"
+                        val bio = user?.bio?.takeIf { it.isNotBlank() } ?: "还没有填写个人简介"
                         Spacer(modifier = Modifier.height(14.dp))
                         var expandedBio by rememberSaveable(user?.id, bio) { mutableStateOf(false) }
                         var longBio by remember(user?.id, bio) { mutableStateOf(false) }
@@ -314,109 +305,30 @@ fun ProfileScreen(
                             }
                         }
 
-                        // 关注、粉丝与隐私设置数据统计栏
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.5f))
-                                .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { followListTab = 0 }
-                                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "${user?.followingCount ?: 0}",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "关注",
-                                    fontSize = 11.sp,
-                                    color = DeepTheme.extended.textSecondary
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 1.dp, height = 22.dp)
-                                    .background(DeepTheme.extended.border)
-                            )
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { followListTab = 1 }
-                                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "${user?.followersCount ?: 0}",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "粉丝",
-                                    fontSize = 11.sp,
-                                    color = DeepTheme.extended.textSecondary
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 1.dp, height = 22.dp)
-                                    .background(DeepTheme.extended.border)
-                            )
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { showPrivacyDndSheet = true }
-                                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Security,
-                                    contentDescription = "隐私设置",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "隐私与免打扰",
-                                    fontSize = 11.sp,
-                                    color = DeepTheme.extended.textSecondary
-                                )
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ProfileActionRail(
+                            following = user?.followingCount?.toString(),
+                            followers = user?.followersCount?.toString(),
+                            onFollowing = { followListTab = 0 },
+                            onFollowers = { followListTab = 1 },
+                            onPrivacy = { showPrivacyDndSheet = true }
+                        )
 
                         // 连续打卡与补签战绩横条
                         val checkin = uiState.checkinStatus
                         if (checkin != null) {
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surface)
                                     .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Outlined.CalendarMonth,
                                         contentDescription = null,
@@ -455,20 +367,6 @@ fun ProfileScreen(
                 }
             }
 
-            val canManage = adminScope != null && onAdminWorkspace != null
-            if (accountId != null && (onWebsiteQrLogin != null || canManage)) {
-                item(key = "profile-mobile-tools") {
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        onWebsiteQrLogin?.let { scan ->
-                            ShelfRow("扫一扫登录网站", "用手机确认电脑端登录", icon = Icons.Outlined.QrCodeScanner, onClick = scan)
-                        }
-                        if (canManage) onAdminWorkspace?.let { openAdmin ->
-                            ShelfRow("管理工作台", "举报、公告与站点管理", icon = Icons.Outlined.AdminPanelSettings, onClick = openAdmin)
-                        }
-                    }
-                }
-            }
-
             item(key = "profile-segments") {
                 GlassPagerTabs(
                     tabs = listOf("我的动态", "我的收藏", "我的专栏"),
@@ -477,7 +375,7 @@ fun ProfileScreen(
             }
 
             // 动态、收藏和专栏支持左右滑动切换
-            item {
+            item(key = "profile-content", contentType = "profile-content") {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
@@ -531,39 +429,13 @@ fun ProfileScreen(
                 }
             }
 
-            // 黑名单与消息屏蔽管理
-            item {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .communityRow()
-                        .clickable { viewModel.toggleBlocksSheet(true) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Block,
-                            contentDescription = null,
-                            tint = DeepTheme.extended.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "黑名单与消息屏蔽",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Text(
-                        text = "查看管理 ›",
-                        fontSize = 12.sp,
-                        color = DeepTheme.extended.textTertiary
-                    )
-                }
+            item(key = "profile-blocked-users", contentType = "profile-setting") {
+                ShelfRow(
+                    "黑名单与消息屏蔽",
+                    "管理已屏蔽的用户",
+                    icon = Icons.Default.Block,
+                    onClick = { viewModel.toggleBlocksSheet(true) }
+                )
             }
 
             if (onAccountSecurity != null) {
@@ -573,8 +445,8 @@ fun ProfileScreen(
             }
 
             // 退出登录按钮（增加极客二次防误触确认）
-            item {
-                Spacer(modifier = Modifier.height(6.dp))
+            item(key = "profile-sign-out", contentType = "profile-setting") {
+                Spacer(modifier = Modifier.height(2.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

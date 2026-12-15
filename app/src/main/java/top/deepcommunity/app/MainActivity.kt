@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
             ACTION_SCAN_WEBSITE -> if (tokenManager.isLoggedIn.value) {
                 launches.offer(ExternalLaunch.ScanWebsite, generation)
             } else {
-                Toast.makeText(this, "请先登录 App，再从「我的」打开扫一扫", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "请先登录 App，再从首页打开扫一扫", Toast.LENGTH_SHORT).show()
             }
             Intent.ACTION_SEND -> (source.readSharedText() as? SharedText.Ready)?.let {
                 launches.offer(ExternalLaunch.Share(it.text), generation)

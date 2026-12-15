@@ -38,6 +38,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Check
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Vibration
@@ -95,6 +97,9 @@ import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.core.designsystem.theme.rememberAccentBrush
+import top.deepcommunity.app.ui.admin.VerifiedMobileAdmin
+import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdmin
+import top.deepcommunity.app.ui.admin.showWorkbenchInSettingsMenu
 import top.deepcommunity.app.ui.navigation.Screen
 import top.deepcommunity.app.ui.update.LocalCheckUpdates
 
@@ -110,6 +115,7 @@ fun CommunitySettingsDrawer(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val checkUpdates = LocalCheckUpdates.current
+    val adminProof = rememberVerifiedMobileAdmin(enabled = true, surface = "community-settings")
     val settingsScroll = rememberLazyListState()
     val paletteScroll = rememberLazyGridState()
     var choosingColor by rememberSaveable { mutableStateOf(false) }
@@ -139,7 +145,14 @@ fun CommunitySettingsDrawer(
         // Leave a clear scrim region above the sheet, also on shorter displays.
         // Both pages share this viewport so the native bottom anchor stays put.
         Column(modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding()) {
-            SettingsHeader(choosingColor, onBack = { choosingColor = false }, onClose = { closeThen() })
+            SettingsHeader(
+                choosingColor = choosingColor,
+                adminProof = adminProof,
+                onBack = { choosingColor = false },
+                onClose = { closeThen() },
+                onCheckUpdates = { closeThen(checkUpdates) },
+                onOpenWorkbench = { closeThen { onNavigateRoute(Screen.AdminWorkspace.route) } },
+            )
             HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.6.dp)
             if (!bodyReady) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -169,7 +182,14 @@ fun CommunitySettingsDrawer(
 }
 
 @Composable
-private fun SettingsHeader(choosingColor: Boolean, onBack: () -> Unit, onClose: () -> Unit) {
+private fun SettingsHeader(
+    choosingColor: Boolean,
+    adminProof: VerifiedMobileAdmin?,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenWorkbench: () -> Unit,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, bottom = 10.dp)
@@ -204,8 +224,46 @@ private fun SettingsHeader(choosingColor: Boolean, onBack: () -> Unit, onClose: 
                 color = DeepTheme.extended.textTertiary
             )
         }
+        // One fixed target regardless of permission, with the role-only choice confined to a popup.
+        if (!choosingColor) {
+            SettingsMoreMenu(adminProof, onCheckUpdates, onOpenWorkbench)
+        }
         GlassIconButton(onClick = onClose) {
             Icon(Icons.Outlined.Close, contentDescription = "关闭设置", modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsMoreMenu(
+    verifiedNow: VerifiedMobileAdmin?,
+    onCheckUpdates: () -> Unit,
+    onOpenWorkbench: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var openedWith by remember { mutableStateOf<VerifiedMobileAdmin?>(null) }
+    val workbenchVisible = showWorkbenchInSettingsMenu(openedWith, verifiedNow)
+    // If a privileged snapshot is revoked, dismiss rather than leave stale content onscreen.
+    val menuVisible = menuOpen && (openedWith == null || workbenchVisible)
+    LaunchedEffect(menuVisible) { if (!menuVisible) menuOpen = false }
+    Box {
+        GlassIconButton(onClick = {
+            openedWith = verifiedNow
+            menuOpen = true
+        }) {
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多设置", modifier = Modifier.size(20.dp))
+        }
+        GlassContextMenu(expanded = menuVisible, title = "更多设置", onDismissRequest = { menuOpen = false }) {
+            GlassContextAction(text = "检查更新", icon = { Icon(Icons.Outlined.Info, null) }, onClick = {
+                menuOpen = false
+                onCheckUpdates()
+            })
+            if (workbenchVisible) {
+                GlassContextAction(text = "管理工作台", icon = { Icon(Icons.Outlined.AdminPanelSettings, null) }, onClick = {
+                    menuOpen = false
+                    if (showWorkbenchInSettingsMenu(openedWith, verifiedNow)) onOpenWorkbench()
+                })
+            }
         }
     }
 }

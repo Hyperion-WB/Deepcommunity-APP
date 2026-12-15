@@ -2,6 +2,8 @@ package top.deepcommunity.app.core.designsystem.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -14,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -113,14 +116,17 @@ fun DeepCommunityTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
+    val motionAllowed = rememberThemeMotionAllowed()
+    val motion = rememberThemeTransition(dark = darkTheme, allowed = motionAllowed)
+    val displayedDark = if (motionAllowed) motion.displayedDark else darkTheme
     val accent by ThemeManager.accent.collectAsState()
     // Rebuild once per preference change, not for scrolling or tab transition frames.
-    val colorScheme = remember(darkTheme, accent) {
-        val base = if (darkTheme) DarkColorScheme else LightColorScheme
-        base.withAccent(accent, darkTheme)
+    val colorScheme = remember(displayedDark, accent) {
+        val base = if (displayedDark) DarkColorScheme else LightColorScheme
+        base.withAccent(accent, displayedDark)
     }
-    val extendedColors = remember(darkTheme, accent) {
-        val base = if (darkTheme) DarkExtended else LightExtended
+    val extendedColors = remember(displayedDark, accent) {
+        val base = if (displayedDark) DarkExtended else LightExtended
         if (accent == AppAccent.INK) base else base.copy(
             accent = accent,
             glassBackground = lerp(base.glassBackground,
@@ -137,18 +143,18 @@ fun DeepCommunityTheme(
             window.statusBarColor = Color.Transparent.toArgb()
             window.navigationBarColor = Color.Transparent.toArgb()
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !darkTheme
-            controller.isAppearanceLightNavigationBars = !darkTheme
+            controller.isAppearanceLightStatusBars = !displayedDark
+            controller.isAppearanceLightNavigationBars = !displayedDark
         }
     }
 
-    CompositionLocalProvider(LocalExtendedColors provides extendedColors) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = Typography,
-            shapes = DeepCorners.Material,
-            content = content
-        )
+    CompositionLocalProvider(
+        LocalExtendedColors provides extendedColors,
+        LocalThemeTransition provides motion.takeIf { motionAllowed }
+    ) {
+        MaterialTheme(colorScheme = colorScheme, typography = Typography, shapes = DeepCorners.Material) {
+            Box(Modifier.fillMaxSize().themeChangeVeil()) { content() }
+        }
     }
 }
 

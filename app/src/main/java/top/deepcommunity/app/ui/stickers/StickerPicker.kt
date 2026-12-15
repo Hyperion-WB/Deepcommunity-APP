@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -108,7 +109,11 @@ internal fun StickerPicker(
     val dragState = rememberDraggableState { drag.floatValue += it }
     val dark = DeepTheme.extended.dark
     Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().height(height)
-        .clip(DeepCorners.Panel).background(glassNeutralBody(GlassPlane.Sheet, dark))
+        .clip(DeepCorners.Panel)
+        // A sheet over an article must not imitate the fixed text behind it.
+        // Retain the shared glass tint and reflections over a neutral backing.
+        .then(if (forComment) Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = .36f)) else Modifier)
+        .background(glassNeutralBody(GlassPlane.Sheet, dark))
         .glassFaceLighting(GlassPlane.Sheet, dark)
         .padding(horizontal = 9.dp, vertical = 6.dp).semantics { paneTitle = "表情面板" }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -132,7 +137,7 @@ internal fun StickerPicker(
         Spacer(Modifier.height(4.dp))
         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
             val active = pager.settledPage == page && !pager.isScrollInProgress
-            Box(Modifier.fillMaxSize().then(if (active) Modifier else Modifier.semantics { hideFromAccessibility() })) {
+            Box(Modifier.fillMaxSize().clipToBounds().then(if (active) Modifier else Modifier.semantics { hideFromAccessibility() })) {
                 pickerState.SaveableStateProvider(page) {
                     when (page) {
                         1 -> PersonalGrid(shelf, forComment, active, onStickerClick)
@@ -162,37 +167,42 @@ private fun OfficialGrid(
         ShelfStatus(loading, error ?: "暂无官方表情", retry.takeIf { active && error != null })
         return
     }
-    // Names (e.g. D 小妹 第一期 / 第二期) come directly from the catalog.
-    if (series.size > 1) {
-        val names = remember(series) { series.map { it.name } }
-        val pick: (Int) -> Unit = { if (active) selectedId = series[it].id }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-            val width = maxWidth.value / series.size
-            if (series.size <= 4 && width >= (names.maxOf { it.length } * 13 * LocalDensity.current.fontScale + 22)) {
-                GlassTabs(names, series.indexOf(selected), pick)
-            } else {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    series.forEachIndexed { index, pack ->
-                        val chosen = selected.id == pack.id
-                        GlassPillAction({ pick(index) }, enabled = active, tinted = chosen, compact = false) {
-                            Text(pack.name, Modifier.semantics { this.selected = chosen },
-                                style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                                color = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+    var preview by remember(selected.id) { mutableStateOf<StickerItemDto?>(null) }
+    val packState = rememberSaveableStateHolder()
+    StickerGridViewport(
+        toolbar = {
+            // Names (e.g. D 小妹 第一期 / 第二期) come directly from the catalog.
+            if (series.size > 1) {
+                val names = remember(series) { series.map { it.name } }
+                val pick: (Int) -> Unit = { if (active) selectedId = series[it].id }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val width = maxWidth.value / series.size
+                    if (series.size <= 4 && width >= (names.maxOf { it.length } * 13 * LocalDensity.current.fontScale + 22)) {
+                        GlassTabs(names, series.indexOf(selected), pick)
+                    } else {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            series.forEachIndexed { index, pack ->
+                                val chosen = selected.id == pack.id
+                                GlassPillAction({ pick(index) }, enabled = active, tinted = chosen, compact = false) {
+                                    Text(pack.name, Modifier.semantics { this.selected = chosen },
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        color = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    var preview by remember(selected.id) { mutableStateOf<StickerItemDto?>(null) }
-    val packState = rememberSaveableStateHolder()
-    packState.SaveableStateProvider(selected.id) {
-        LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(selected.items, key = { _, item -> item.id }) { i, item ->
-                StickerTile("${selected.name} · 表情 ${i + 1}", onClick = { choose(item) }, enabled = active,
-                    preview = { preview = item }) { Thumbnail(item) }
+    ) {
+        packState.SaveableStateProvider(selected.id) {
+            LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(selected.items, key = { _, item -> item.id }) { i, item ->
+                    StickerTile("${selected.name} · 表情 ${i + 1}", onClick = { choose(item) }, enabled = active,
+                        preview = { preview = item }) { Thumbnail(item) }
+                }
             }
         }
     }
@@ -248,48 +258,53 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, active: Boole
         else -> "${catalog.used}/${catalog.limit} · 长按预览"
     }
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.labelMedium,
-            color = if (state.error != null) colors.error else colors.onSurfaceVariant,
-            overflow = TextOverflow.Ellipsis, maxLines = 2)
-        if (state.pending != null) QuietActivityDots(true)
-        else if (editing) GlassPillAction({ editing = false }, active, true, true) {
-            Text("完成", color = colors.onPrimary)
-        } else if (items.size > 10 && !state.stale) {
-            GlassPillAction({ scope.launch { grid.animateScrollToItem(items.size) } }, active, false, true) {
-                Text("管理", style = MaterialTheme.typography.labelLarge)
-                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
+    StickerGridViewport(
+        toolbar = {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (state.error != null) colors.error else colors.onSurfaceVariant,
+                    overflow = TextOverflow.Ellipsis, maxLines = 2)
+                if (state.pending != null) QuietActivityDots(true)
+                else if (editing) GlassPillAction({ editing = false }, active, true, true) {
+                    Text("完成", color = colors.onPrimary)
+                } else if (items.size > 10 && !state.stale) {
+                    GlassPillAction({ scope.launch { grid.animateScrollToItem(items.size) } }, active, false, true) {
+                        Text("管理", style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
+                    }
+                }
+                GlassIconButton({ shelf.load(true) }, enabled = active && state.pending == null) {
+                    Icon(Icons.Outlined.Refresh, "刷新个人表情", Modifier.size(19.dp))
+                }
             }
         }
-        GlassIconButton({ shelf.load(true) }, enabled = active && state.pending == null) {
-            Icon(Icons.Outlined.Refresh, "刷新个人表情", Modifier.size(19.dp))
-        }
-    }
-    LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(), state = grid,
-        verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        itemsIndexed(items, key = { _, item -> item.id }) { i, item ->
-            StickerTile((if (editing) "移除" else "") + "我的表情 ${i + 1}",
-                onClick = { if (editing) preview = item else choose(item) },
-                preview = { preview = item }, enabled = active && state.pending == null && !state.stale) {
-                Thumbnail(item)
-                if (editing) Icon(Icons.Outlined.RemoveCircle, null,
-                    Modifier.align(Alignment.TopEnd).size(20.dp).background(colors.surface, DeepCorners.Pill),
-                    tint = colors.error)
+    ) {
+        LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(), state = grid,
+            verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            itemsIndexed(items, key = { _, item -> item.id }) { i, item ->
+                StickerTile((if (editing) "移除" else "") + "我的表情 ${i + 1}",
+                    onClick = { if (editing) preview = item else choose(item) },
+                    preview = { preview = item }, enabled = active && state.pending == null && !state.stale) {
+                    Thumbnail(item)
+                    if (editing) Icon(Icons.Outlined.RemoveCircle, null,
+                        Modifier.align(Alignment.TopEnd).size(20.dp).background(colors.surface, DeepCorners.Pill),
+                        tint = colors.error)
+                }
             }
-        }
-        item(key = "picker:add") {
-            StickerTile("从相册添加表情", ::add, enabled = active && state.canManage && !state.full && !editing, glass = true) {
-                Icon(Icons.Outlined.Add, null, Modifier.size(34.dp), tint = colors.primary)
+            item(key = "picker:add") {
+                StickerTile("从相册添加表情", ::add, enabled = active && state.canManage && !state.full && !editing, glass = true) {
+                    Icon(Icons.Outlined.Add, null, Modifier.size(34.dp), tint = colors.primary)
+                }
             }
-        }
-        item(key = "picker:remove") {
-            StickerTile(if (editing) "结束移除" else "选择要移除的表情", {
-                editing = !editing
-                if (editing) scope.launch { grid.animateScrollToItem(0) }
-            }, enabled = active && state.canManage && items.isNotEmpty(), glass = true) {
-                Icon(if (editing) Icons.Outlined.Check else Icons.Outlined.Remove, null,
-                    Modifier.size(34.dp), tint = if (editing) colors.primary else colors.error)
+            item(key = "picker:remove") {
+                StickerTile(if (editing) "结束移除" else "选择要移除的表情", {
+                    editing = !editing
+                    if (editing) scope.launch { grid.animateScrollToItem(0) }
+                }, enabled = active && state.canManage && items.isNotEmpty(), glass = true) {
+                    Icon(if (editing) Icons.Outlined.Check else Icons.Outlined.Remove, null,
+                        Modifier.size(34.dp), tint = if (editing) colors.primary else colors.error)
+                }
             }
         }
     }

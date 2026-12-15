@@ -143,13 +143,19 @@ private fun VerifyAdminOnVisible(enabled: Boolean, generation: Long, viewModel: 
 
 /** Cached role may start verification, but never grants visibility by itself. */
 @Composable
-internal fun rememberVerifiedMobileAdminScope(enabled: Boolean, surface: String): MobileAdminScope? {
+internal fun rememberVerifiedMobileAdmin(enabled: Boolean, surface: String): VerifiedMobileAdmin? {
     val model: AdminAccessViewModel = hiltViewModel(key = "mobile-admin-role:$surface")
     val generation by model.generation.collectAsState()
     val snapshot by model.access.collectAsState()
     VerifyAdminOnVisible(enabled, generation, model)
-    return snapshot.scope.takeIf { enabled && snapshot.generation == generation && snapshot.status == AdminGateStatus.Ready }
+    return snapshot.scope?.takeIf {
+        enabled && snapshot.generation == generation && snapshot.status == AdminGateStatus.Ready
+    }?.let { VerifiedMobileAdmin(it, generation) }
 }
+
+@Composable
+internal fun rememberVerifiedMobileAdminScope(enabled: Boolean, surface: String): MobileAdminScope? =
+    rememberVerifiedMobileAdmin(enabled, surface)?.scope
 
 /** Deny before composing any administrative content, even on direct navigation. */
 @Composable

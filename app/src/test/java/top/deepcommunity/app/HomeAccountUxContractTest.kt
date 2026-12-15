@@ -20,7 +20,8 @@ import top.deepcommunity.app.data.api.UserApi
 import top.deepcommunity.app.data.repository.PostRepository
 import top.deepcommunity.app.data.repository.UserRepository
 import top.deepcommunity.app.ui.common.announcementDismissalKey
-import top.deepcommunity.app.ui.home.stackHomeActions
+import top.deepcommunity.app.ui.home.HomeShortcut
+import top.deepcommunity.app.ui.home.homeShortcutLayout
 import top.deepcommunity.app.ui.profile.DailyCheckinDisplay
 import top.deepcommunity.app.ui.profile.ProfileUiState
 import top.deepcommunity.app.ui.profile.dailyCheckinDisplay
@@ -133,9 +134,13 @@ class HomeAccountUxContractTest {
         assertEquals("2026-12-31", siteCheckinDay(justBefore))
         assertEquals(2000L, siteMidnightDelay(justBefore))
         assertEquals("2027-01-01", siteCheckinDay(justBefore.plusSeconds(2)))
-        assertTrue(stackHomeActions(320f, 1f))
-        assertTrue(stackHomeActions(412f, 1.42f))
-        assertFalse(stackHomeActions(412f, 1f))
+        assertEquals(HomeShortcut.entries.toList(), homeShortcutLayout(360f, 76f).visible)
+        val small = homeShortcutLayout(320f, 84f)
+        assertEquals(listOf(HomeShortcut.Scan, HomeShortcut.Search), small.visible)
+        assertEquals(listOf(HomeShortcut.Discover, HomeShortcut.Leaderboards), small.overflow)
+        val largeText = homeShortcutLayout(360f, 146f)
+        assertEquals(HomeShortcut.Scan, largeText.visible.single())
+        assertEquals(HomeShortcut.entries.toSet(), (largeText.visible + largeText.overflow).toSet())
         assertEquals(listOf(0, 0, 1, 2, 2), listOf(-1, 0, 1, 2, 3).map(::stickerPage))
     }
 

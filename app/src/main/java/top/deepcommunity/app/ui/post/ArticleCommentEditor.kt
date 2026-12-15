@@ -137,6 +137,12 @@ internal fun ArticleCommentEditor(
                 ) {
                     Box(Modifier.weight(1f, fill = false).fillMaxWidth().observeArticleGlass(glass)) {
                         val optical = Modifier.matchParentSize().articleGlassDeform(glass, ArticleGlassFace.Editor)
+                        // Separate reading and typing planes: do not let sharp
+                        // text from the article compete with the draft or keys.
+                        // Keep the existing glass shell, edge and contact glow.
+                        Box(optical.clip(DeepCorners.Panel).background(
+                            MaterialTheme.colorScheme.surface.copy(alpha = if (dark) .70f else .76f)
+                        ))
                         GlassChassis(optical, GlassPlane.Composer, active = visible)
                         Box(optical.articleGlassGlint(glass, dark, ArticleGlassFace.Editor))
                         Column(
