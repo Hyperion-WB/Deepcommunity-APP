@@ -68,6 +68,8 @@ class NotificationViewModel @Inject constructor(
     private val postApi: PostApi,
     private val chatRepository: ChatRepository,
     private val session: TokenManager,
+    retrofit: retrofit2.Retrofit,
+    http: okhttp3.OkHttpClient,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(NotificationUiState())
@@ -75,6 +77,8 @@ class NotificationViewModel @Inject constructor(
     private val requests = Mutex()
     private var listJob: kotlinx.coroutines.Job? = null
     private var unreadJob: kotlinx.coroutines.Job? = null
+    private var mutationJob: kotlinx.coroutines.Job? = null
+    private val pageReadApi by lazy(LazyThreadSafetyMode.NONE) { pinnedInboxPageReadApi(retrofit, http) }
     private val pages = InboxPageCache<NotificationDto>()
     private val listOrder = InboxRequestOrder()
     private var activeKey: InboxPageKey? = null
@@ -135,6 +139,7 @@ class NotificationViewModel @Inject constructor(
                     listJob?.cancel()
                     unreadJob?.cancel()
                     detailJob?.cancel()
+                    mutationJob?.cancel()
                     _uiState.value = NotificationUiState()
                 }
             }
@@ -301,7 +306,7 @@ class NotificationViewModel @Inject constructor(
         clearsAll: Boolean = false, onSuccess: (NotificationUiState) -> NotificationUiState) {
         if (!sameInboxSession() || _uiState.value.isUpdating || _uiState.value.requested != null) return
         _uiState.update { it.copy(isUpdating = true, actionError = null) }
-        viewModelScope.launch {
+        mutationJob = viewModelScope.launch {
             requests.withLock {
                 try {
                     operation.collect { result ->
@@ -321,14 +326,75 @@ class NotificationViewModel @Inject constructor(
                                 }
                                 checkUnread(force = true)
                             }
-                            is Resource.Error -> _uiState.update { it.copy(actionError = result.message) }
+                            is Resource.Error -> if (sameInboxSession()) {
+                                _uiState.update { it.copy(actionError = result.message) }
+                            }
                             is Resource.Loading -> Unit
                         }
                     }
                 } finally {
-                    _uiState.update { it.copy(isUpdating = false) }
+                    if (sameInboxSession()) _uiState.update { it.copy(isUpdating = false) }
                 }
             }
+        }
+    }
+
+    /** Existing endpoint for global read has no category parameter. Use the
+     * exact page the user confirmed instead, with the server's anchor cutoff
+     * for grouped rows (later arrivals are intentionally left unread). */
+    internal fun markPageAsRead(key: InboxPageKey, confirmed: List<InboxReadTarget>) {
+        val state = _uiState.value
+        val currentTargets = inboxPageReadTargets(state.notifications, NotificationDto::isRead) {
+            InboxReadTarget(it.id, it.isStack)
+        }
+        if (key != InboxPageKey(state.category, state.page) || confirmed != currentTargets || confirmed.isEmpty()) return
+        if (!sameInboxSession()) return
+        val token = session.getAccessToken()?.takeIf { it.isNotBlank() } ?: return
+        if (!sameInboxSession()) return
+        val authorization = "Bearer $token"
+        val applied = mutableSetOf<String>()
+        var failures = 0
+        val op = kotlinx.coroutines.flow.flow<Resource<Unit>> {
+            for (target in confirmed) {
+                currentCoroutineContext().ensureActive()
+                if (!sameInboxSession()) return@flow
+                val ok = try {
+                    val response = if (target.isGroup) {
+                        pageReadApi.readGroup(authorization,
+                            top.deepcommunity.app.data.model.ReadNotificationGroup(target.id)
+                        )
+                    } else {
+                        pageReadApi.readSingle(authorization, target.id)
+                    }
+                    response.body()?.close()
+                    response.errorBody()?.close()
+                    response.isSuccessful
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    false
+                }
+                currentCoroutineContext().ensureActive()
+                if (!sameInboxSession()) return@flow
+                if (ok) applied += target.id
+                // Stop immediately on failure, retaining successful receipts
+                // instead of flooding a dead connection with the rest.
+                if (!ok) {
+                    failures = confirmed.size - applied.size
+                    break
+                }
+            }
+            if (applied.isNotEmpty()) emit(Resource.Success(Unit))
+            else emit(Resource.Error("本页未能标为已读，请重试"))
+        }
+        updateInbox(op, refreshPage = true) { current ->
+            current.copy(
+                notifications = current.notifications.map { if (it.id in applied) it.readCopy() else it },
+                expanded = current.expanded?.let { stack ->
+                    if (stack.anchor in applied) stack.copy(items = stack.items.map { it.readCopy() }) else stack
+                },
+                actionError = if (failures > 0) "已更新 ${applied.size} 项，${failures} 项未更新" else null
+            )
         }
     }
 

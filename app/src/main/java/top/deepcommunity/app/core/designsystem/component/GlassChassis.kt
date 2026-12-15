@@ -33,7 +33,8 @@ internal fun GlassChassis(
     plane: GlassPlane,
     backdrop: DockBackdrop? = null,
     bottomInset: Dp = 0.dp,
-    active: Boolean = false
+    active: Boolean = false,
+    contactX: () -> Float? = { null }
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
@@ -77,7 +78,10 @@ internal fun GlassChassis(
     Box(modifier.then(shadow).clip(shape).background(body)
         .dockGlass(backdrop, bottomInset, dark, radius)
         .then(fallbackLighting)
-        .then(rim))
+        .then(rim)
+        .then(if (useSurfaceOptics) Modifier.glassDepthEdges(
+            dark, backdrop != null, radius, { response.value }, contactX
+        ) else Modifier))
 }
 
 /** A directional Fresnel highlight and dark opposing seam. Two angular lobes

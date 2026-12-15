@@ -220,7 +220,7 @@ private fun SettingsHeader(
                 modifier = Modifier.semantics { heading() },
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = if (LocalDensity.current.fontScale >= 1.28f) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface
             )

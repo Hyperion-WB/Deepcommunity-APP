@@ -72,6 +72,7 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 internal class GlassScrub {
     var held by mutableStateOf(false)
     var finger by mutableStateOf<Float?>(null)
+    var physicalTouchX by mutableStateOf<Float?>(null)
     var preview by mutableStateOf<Int?>(null)
     class Landing(val from: Float, val target: Int)
     var landing by mutableStateOf<Landing?>(null)
@@ -104,6 +105,9 @@ internal fun Modifier.glassGesture(
                 val start = scrubSlot(down.position.x, size.width, count, rtl, excluded)
                 scrub.preview = start
                 scrub.held = start != null
+                if (visibility != null && start != null && size.width > 0) {
+                    scrub.physicalTouchX = (down.position.x / size.width).coerceIn(0f, 1f)
+                }
                 val drag = DockDrag(
                     down.position.x, down.position.y, size.width, size.height,
                     viewConfiguration.touchSlop, count, rtl, excluded,
@@ -128,6 +132,9 @@ internal fun Modifier.glassGesture(
                             scrub.held = true
                             scrub.preview = target
                             scrub.finger = drag.position
+                            if (visibility != null && size.width > 0) {
+                                scrub.physicalTouchX = (change.position.x / size.width).coerceIn(0f, 1f)
+                            }
                         }
                         DockDrag.Phase.Canceled -> {
                             // Vertical motion must still reach an enclosing settings list.
@@ -142,6 +149,7 @@ internal fun Modifier.glassGesture(
                                 tracking = false
                             }
                             scrub.held = false
+                            scrub.physicalTouchX = null
                             scrub.preview = null
                         }
                     }
@@ -156,6 +164,7 @@ internal fun Modifier.glassGesture(
             } finally {
                 scrub.finger?.let { scrub.landing = GlassScrub.Landing(it, release) }
                 scrub.held = false
+                scrub.physicalTouchX = null
                 scrub.finger = null
                 scrub.preview = null
                 if (tracking) frames?.end()

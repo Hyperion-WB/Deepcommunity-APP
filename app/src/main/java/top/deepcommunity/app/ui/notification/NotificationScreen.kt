@@ -14,6 +14,7 @@ import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.graphics.graphicsLayer
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +41,8 @@ import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +66,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.MoreHoriz
+import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
+import top.deepcommunity.app.core.designsystem.component.GlassContextAction
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,16 +111,31 @@ fun NotificationScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showMarkAllReadDialog by remember { mutableStateOf(false) }
     var showClearAllDialog by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var pageReadRequest by remember { mutableStateOf<Pair<InboxPageKey, List<InboxReadTarget>>?>(null) }
+    val shouldAnimate = rememberThemeMotionAllowed()
+    val shownRows = remember(uiState.notifications, unreadOnly) {
+        inboxVisibleRows(uiState.notifications, unreadOnly, NotificationDto::isRead)
+    }
+    val pageTargets = remember(uiState.notifications) {
+        inboxPageReadTargets(uiState.notifications, NotificationDto::isRead) {
+            InboxReadTarget(it.id, it.isStack)
+        }
+    }
 
     val listStateHolder = rememberSaveableStateHolder()
     val visibleKey = InboxPageKey(uiState.category, uiState.page)
     var renderedKey by remember { mutableStateOf(visibleKey) }
     val reveal = remember { Animatable(1f) }
-    LaunchedEffect(visibleKey) {
+    LaunchedEffect(visibleKey, shouldAnimate) {
+        if (!shouldAnimate) reveal.snapTo(1f)
         if (renderedKey != visibleKey) {
             renderedKey = visibleKey
-            reveal.snapTo(.91f)
-            reveal.animateTo(1f, tween(170, easing = DeepMotion.glide))
+            if (shouldAnimate) {
+                reveal.snapTo(.955f)
+                reveal.animateTo(1f, tween(155, easing = DeepMotion.glide))
+            }
         }
     }
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
@@ -135,6 +159,23 @@ fun NotificationScreen(
     // Loading slots and real compact rows reserve the same width/height. Font
     // scaling is measured in sp, so larger system sizes are not cut off.
     val detailHeight = with(LocalDensity.current) { maxOf(76.dp, 60.sp.toDp() + 24.dp) }
+
+    pageReadRequest?.let { (key, targets) ->
+        val stillVisible = key == visibleKey && targets == pageTargets && !busy
+        DeepConfirmDialog(
+            onDismissRequest = { pageReadRequest = null },
+            title = "标记本页为已读",
+            message = if (stillVisible) {
+                "仅标记「${key.category.title}」第 ${key.page} 页的 ${targets.size} 项（含通知组），不影响其他页。"
+            } else "通知列表刚刚发生变化，请重新选择。",
+            confirmText = if (stillVisible) "本页已读" else "知道了",
+            dismissText = if (stillVisible) "取消" else null,
+            onConfirm = {
+                pageReadRequest = null
+                if (stillVisible) mutate { viewModel.markPageAsRead(key, targets) }
+            }
+        )
+    }
 
     // 全部已读确认弹窗 (统一极简液态质感)
     if (showMarkAllReadDialog) {
@@ -185,27 +226,56 @@ fun NotificationScreen(
             if (onBackClick != null) GlassBackButton(onClick = onBackClick)
             Text(
                 text = "消息提醒",
-                modifier = Modifier.weight(1f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { heading() },
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (uiState.unreadCount > 0 || uiState.notifications.any { !it.isRead }) {
-                    InboxTopAction("全部已读", enabled = !busy, accent = true) { showMarkAllReadDialog = true }
+            Box {
+                GlassIconButton(enabled = !busy, onClick = { menuOpen = true }) {
+                    Icon(Icons.Outlined.MoreHoriz, contentDescription = "整理通知")
                 }
-                if (uiState.hasAnyNotifications || uiState.unreadCount > 0) {
-                    InboxTopAction("清空全部", enabled = !busy, accent = false) { showClearAllDialog = true }
+                GlassContextMenu(expanded = menuOpen, title = "整理通知", onDismissRequest = { menuOpen = false }) {
+                    if (pageTargets.isNotEmpty()) GlassContextAction("本页标为已读", icon = { Icon(Icons.Default.Check, null) }, onClick = {
+                        menuOpen = false
+                        pageReadRequest = visibleKey to pageTargets
+                    })
+                    if (uiState.unreadCount > 0 || pageTargets.isNotEmpty()) {
+                        GlassContextAction("所有分类标为已读", icon = { Icon(Icons.Default.Check, null) }, onClick = {
+                            menuOpen = false
+                            showMarkAllReadDialog = true
+                        })
+                    }
+                    if (uiState.hasAnyNotifications || uiState.unreadCount > 0) {
+                        GlassContextAction("清空所有分类", icon = { Icon(Icons.Default.Delete, null) }, destructive = true, separate = true, onClick = {
+                            menuOpen = false
+                            showClearAllDialog = true
+                        })
+                    }
+                    GlassContextAction(if (unreadOnly) "显示已读与未读" else "只看未读",
+                        icon = { Icon(Icons.Default.Notifications, null) }, onClick = {
+                        menuOpen = false
+                        unreadOnly = !unreadOnly
+                    })
                 }
             }
         }
 
-        GlassTabs(
-            tabs = InboxCategory.entries.map { it.title },
-            selectedIndex = (pendingCategory ?: uiState.category).ordinal,
-            onSelect = { viewModel.selectCategory(InboxCategory.entries[it]) },
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
+        InboxCategorySelector(pendingCategory ?: uiState.category, viewModel::selectCategory)
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            InboxTopAction(if (unreadOnly) "只看未读 ✓" else "只看未读", enabled = !uiState.isUpdating,
+                accent = unreadOnly) { unreadOnly = !unreadOnly }
+            Text(
+                if (unreadOnly) "按原列表分页" else "显示全部状态",
+                Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         // The status row keeps the feed at the same top edge while the glass
         // selector responds immediately. Prior rows stay labeled and inert.
         Row(
@@ -239,31 +309,42 @@ fun NotificationScreen(
         if (busy && !uiState.displayedReady) {
             ListSkeleton()
         } else if (uiState.displayedReady) {
-            listStateHolder.SaveableStateProvider(uiState.category.name) {
+            listStateHolder.SaveableStateProvider(uiState.category.name + if (unreadOnly) ":unread" else ":all") {
                 val listState = rememberLazyListState()
                 var storedPage by rememberSaveable { mutableStateOf(uiState.page) }
                 LaunchedEffect(uiState.page) {
                     if (storedPage != uiState.page) listState.requestScrollToItem(0)
                     storedPage = uiState.page
                 }
-                if (uiState.notifications.isEmpty() && uiState.page == 1) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (uiState.category == InboxCategory.ALL) "暂无消息提醒" else "暂无${uiState.category.title}提醒",
-                            color = DeepTheme.extended.textTertiary, style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                } else LazyColumn(
+                LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val amount = reveal.value
                         alpha = amount
-                        translationY = 30.dp.toPx() * (1f - amount)
+                        translationY = 20.dp.toPx() * (1f - amount)
                     }.then(if (categoryChanging) Modifier.semantics { hideFromAccessibility() } else Modifier),
                     contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    uiState.notifications.forEach { head ->
+                    if (shownRows.isEmpty()) {
+                        item(key = "empty") {
+                            Box(
+                                Modifier.fillMaxWidth().heightIn(min = 128.dp).padding(14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (unreadOnly) {
+                                        if (inboxShowsPagination(uiState.page, uiState.hasMore))
+                                            "本页没有未读通知，可以翻页查看" else "没有未读通知"
+                                    } else if (uiState.category == InboxCategory.ALL) "暂无消息提醒"
+                                    else "暂无${uiState.category.title}提醒",
+                                    color = DeepTheme.extended.textSecondary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                    shownRows.forEach { head ->
                         if (!head.isStack) {
                             item(key = "notice:" + head.id, contentType = "notification") {
                                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
@@ -364,7 +445,7 @@ fun NotificationScreen(
                             }
                         }
                     }
-                    item(key = "navigation") {
+                    if (inboxShowsPagination(uiState.page, uiState.hasMore)) item(key = "navigation") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             TextButton(enabled = !busy && uiState.page > 1, onClick = { viewModel.loadNotifications(page = uiState.page - 1) }) { Text("上一页") }
                             Text("第 " + uiState.page + " 页", style = MaterialTheme.typography.bodySmall)
@@ -374,6 +455,50 @@ fun NotificationScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InboxCategorySelector(selected: InboxCategory, onSelect: (InboxCategory) -> Unit) {
+    val feedback = LocalHapticFeedback.current
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        if (compactInboxCategoryLayout(maxWidth.value, LocalDensity.current.fontScale)) {
+            Column(
+                Modifier.fillMaxWidth().selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                InboxCategory.entries.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        row.forEach { category ->
+                            val active = category == selected
+                            val source = remember { MutableInteractionSource() }
+                            Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                                .selectable(active, interactionSource = source, indication = null, role = Role.Tab) {
+                                    if (!active) feedback.givePulse(Pulse.Selection)
+                                    onSelect(category)
+                                },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(Modifier.fillMaxWidth().surfacePress(source)
+                                    .clip(DeepCorners.Pill)
+                                    .background(if (active) MaterialTheme.colorScheme.primaryContainer else
+                                        DeepTheme.extended.surfaceElevated)
+                                    .padding(horizontal = 5.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(category.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (active) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else GlassTabs(
+            tabs = InboxCategory.entries.map(InboxCategory::title),
+            selectedIndex = selected.ordinal, onSelect = { onSelect(InboxCategory.entries[it]) }
+        )
     }
 }
 

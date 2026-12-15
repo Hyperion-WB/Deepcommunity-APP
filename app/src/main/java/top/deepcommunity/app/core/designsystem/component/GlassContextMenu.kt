@@ -66,7 +66,7 @@ internal fun GlassContextMenu(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
-    val shell = if (dark) Color(0xE7212123) else Color(0xEDFAFAFB)
+    val shell = themedGlassBody(GlassPlane.Panel, dark).copy(alpha = if (dark) .94f else .93f)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,

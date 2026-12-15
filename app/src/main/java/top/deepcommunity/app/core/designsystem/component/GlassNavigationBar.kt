@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -188,7 +189,14 @@ internal fun GlassFloatingNavigationBar(
                         }
                     }
                 }
-            }, GlassPlane.Dock, backdrop, DockInset, scrub.held || pressingBall
+            }, GlassPlane.Dock, backdrop, DockInset, scrub.held || pressingBall,
+            contactX = {
+                when {
+                    pressingBall -> 0f
+                    scrub.held -> scrub.physicalTouchX
+                    else -> null
+                }
+            }
         )
         val selected = currentTab.ordinal
         Layout(
@@ -366,7 +374,8 @@ private fun DockAction(
                 alpha = (1f - compact.value * 3f).coerceIn(0f, 1f)
                 translationY = 2.dp.toPx() * compact.value
             },
-            text = label, color = color, maxLines = 1, fontSize = 11.sp, lineHeight = 14.sp,
+            text = label, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            fontSize = 11.sp, lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold
         )
     }

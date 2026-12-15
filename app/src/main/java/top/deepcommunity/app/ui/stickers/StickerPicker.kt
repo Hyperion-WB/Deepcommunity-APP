@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import coil.decode.BitmapFactoryDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.request.CachePolicy
 import coil.request.ImageRequest
@@ -94,9 +95,10 @@ internal fun StickerPicker(
     val externalPage by rememberUpdatedState(selectedTab)
     // Only committed page changes ask the screen for data. A canceled
     // swipe doesn't fetch, send a sticker or reset the selected pack.
-    LaunchedEffect(pager) {
+    LaunchedEffect(pager, shelf) {
         snapshotFlow { pager.settledPage }.collect { settled ->
             if (settled != externalPage) selectPage(settled)
+            if (settled == 1) shelf.load()
         }
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -108,16 +110,21 @@ internal fun StickerPicker(
     val drag = remember { mutableFloatStateOf(0f) }
     val dragState = rememberDraggableState { drag.floatValue += it }
     val dark = DeepTheme.extended.dark
+    val body = themedGlassBody(GlassPlane.Sheet, dark)
     Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().height(height)
         .clip(DeepCorners.Panel)
         // A sheet over an article must not imitate the fixed text behind it.
         // Retain the shared glass tint and reflections over a neutral backing.
         .then(if (forComment) Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = .36f)) else Modifier)
-        .background(glassNeutralBody(GlassPlane.Sheet, dark))
+        .background(body)
         .glassFaceLighting(GlassPlane.Sheet, dark)
         .padding(horizontal = 9.dp, vertical = 6.dp).semantics { paneTitle = "表情面板" }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassPagerTabs(stickerPageNames, pager, Modifier.weight(1f))
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val names = if (compactStickerTabs(maxWidth.value, density.fontScale))
+                    listOf("常用", "我的", "官方") else stickerPageNames
+                GlassPagerTabs(names, pager)
+            }
             if (resizable) GlassIconButton(
                 modifier = Modifier.draggable(dragState, Orientation.Vertical,
                     onDragStarted = { drag.floatValue = 0f },
@@ -135,7 +142,12 @@ internal fun StickerPicker(
             }
         }
         Spacer(Modifier.height(4.dp))
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            beyondViewportPageCount = 1,
+            key = { it }
+        ) { page ->
             val active = pager.settledPage == page && !pager.isScrollInProgress
             Box(Modifier.fillMaxSize().clipToBounds().then(if (active) Modifier else Modifier.semantics { hideFromAccessibility() })) {
                 pickerState.SaveableStateProvider(page) {
@@ -143,7 +155,7 @@ internal fun StickerPicker(
                         1 -> PersonalGrid(shelf, forComment, active, onStickerClick)
                         2 -> OfficialGrid(official, officialLoading, officialError, retryOfficial, forComment, active, onStickerClick)
                         else -> LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxSize()) {
-                            items(emoji) { glyph ->
+                            itemsIndexed(emoji, key = { i, glyph -> "$i:$glyph" }) { _, glyph ->
                                 StickerTile(glyph, onClick = { onEmojiClick(glyph) }, enabled = active) {
                                     Text(glyph, fontSize = 24.sp)
                                 }
@@ -215,7 +227,6 @@ private fun OfficialGrid(
 @Composable
 private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, active: Boolean, choose: (StickerItemDto) -> Unit) {
     val state by shelf.state.collectAsState()
-    LaunchedEffect(shelf, active) { if (active) shelf.load() }
     val catalog = state.catalog
     if (catalog == null) {
         ShelfStatus(state.pending != null || state.error == null, state.error.orEmpty(),
@@ -293,7 +304,8 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, active: Boole
                 }
             }
             item(key = "picker:add") {
-                StickerTile("从相册添加表情", ::add, enabled = active && state.canManage && !state.full && !editing, glass = true) {
+                StickerTile("从相册添加表情", ::add, enabled = active && state.canManage && !state.full && !editing,
+                    muted = !state.canManage || state.full || editing, glass = true) {
                     Icon(Icons.Outlined.Add, null, Modifier.size(34.dp), tint = colors.primary)
                 }
             }
@@ -301,7 +313,8 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, active: Boole
                 StickerTile(if (editing) "结束移除" else "选择要移除的表情", {
                     editing = !editing
                     if (editing) scope.launch { grid.animateScrollToItem(0) }
-                }, enabled = active && state.canManage && items.isNotEmpty(), glass = true) {
+                }, enabled = active && state.canManage && items.isNotEmpty(),
+                    muted = !state.canManage || items.isEmpty(), glass = true) {
                     Icon(if (editing) Icons.Outlined.Check else Icons.Outlined.Remove, null,
                         Modifier.size(34.dp), tint = if (editing) colors.primary else colors.error)
                 }
@@ -339,21 +352,31 @@ private fun ShelfStatus(loading: Boolean, info: String, retry: (() -> Unit)? = n
 
 @Composable
 private fun Thumbnail(item: StickerItemDto) {
-    // Server-supplied poster frames only; don't start dozens of GIFs on scroll.
-    AsyncImage(item.finalThumbUrl, null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
+    val context = LocalContext.current
+    val url = item.finalThumbUrl
+    // Prefer server posters. Legacy animated originals still decode as a
+    // single bitmap; the long-press preview is the only animated image.
+    val request = remember(context, url) {
+        ImageRequest.Builder(context).data(url).crossfade(false)
+            .decoderFactory(BitmapFactoryDecoder.Factory())
+            .build()
+    }
+    AsyncImage(request, null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StickerTile(
     label: String, onClick: () -> Unit, preview: (() -> Unit)? = null, enabled: Boolean = true,
-    glass: Boolean = false, content: @Composable BoxScope.() -> Unit
+    glass: Boolean = false, muted: Boolean = false, content: @Composable BoxScope.() -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
+    val contact = rememberGlassContact(source)
     val pressed by source.collectIsPressedAsState()
     val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "sticker-lift")
     val haptic = LocalHapticFeedback.current
     val dark = DeepTheme.extended.dark
+    val body = if (glass) themedGlassBody(GlassPlane.Tool, dark) else MaterialTheme.colorScheme.surface
     Box(Modifier.fillMaxWidth().aspectRatio(1f)
         .semantics { contentDescription = label }
         .combinedClickable(source, indication = null, enabled = enabled, role = Role.Button,
@@ -364,11 +387,14 @@ private fun StickerTile(
         .graphicsLayer {
             scaleX = 1f + .065f * lift
             scaleY = 1f + .065f * lift
-            alpha = if (enabled) 1f else .48f
+            // Pager movement locks selection, not artwork. Fading all
+            // tiles when the swipe begins/settles caused a two-step flash.
+            alpha = if (muted) .48f else 1f
         }.clip(DeepCorners.Control)
-        .then(if (glass) Modifier.background(glassNeutralBody(GlassPlane.Tool, dark))
+        .then(if (glass) Modifier.background(body)
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift })
-            else Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .065f * lift.coerceIn(0f, 1f)))),
+            else Modifier)
+        .glassContactLight(dark, { contact.value }, { lift }),
         contentAlignment = Alignment.Center, content = content)
 }
 

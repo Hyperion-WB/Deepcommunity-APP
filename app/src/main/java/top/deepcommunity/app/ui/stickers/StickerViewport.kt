@@ -45,3 +45,7 @@ internal fun StickerGridViewport(
         }
     }
 }
+
+/** Keep the labels and separate resize target in one row as type gets larger. */
+internal fun compactStickerTabs(widthDp: Float, fontScale: Float): Boolean =
+    widthDp < 238f * fontScale.coerceAtLeast(1f)
