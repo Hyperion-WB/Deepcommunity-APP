@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -342,6 +343,7 @@ private fun ComposerAction(
     content: @Composable () -> Unit
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val contactPoint = rememberGlassContact(interactions)
     val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
     val rising = pressed && enabled && allowMotion()
@@ -349,21 +351,24 @@ private fun ComposerAction(
         DeepMotion.press(rising), label = "composer-action-lift")
     val colors = MaterialTheme.colorScheme
     val dark = DeepTheme.extended.dark
+    val body = themedGlassBody(GlassPlane.Tool, dark)
+    val inset = with(LocalDensity.current) { 5.dp.toPx() }
     Box(modifier.size(48.dp).clickable(
         interactionSource = interactions, indication = null, enabled = enabled,
         role = Role.Button, onClick = onClick
     ), contentAlignment = Alignment.Center) {
         Box(Modifier.size(38.dp).graphicsLayer {
-            scaleX = 1f + .17f * lift
+            scaleX = 1f + .115f * lift
             scaleY = scaleX
-            translationY = -4.5.dp.toPx() * lift
+            translationY = -2.6.dp.toPx() * lift
             shadowElevation = 5.dp.toPx() * lift.coerceAtLeast(0f)
             shape = CircleShape
             clip = false
         }, contentAlignment = Alignment.Center) {
             Box(Modifier.matchParentSize().graphicsLayer { alpha = lift.coerceIn(0f, 1f) }
-                .clip(CircleShape).background(glassNeutralBody(GlassPlane.Tool, dark))
-                .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift }))
+                .clip(CircleShape).background(body)
+                .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift })
+                .glassContactLight(dark, { contactPoint.value }, { lift }, { _, _ -> Offset(inset, inset) }))
             content()
             if (focused) Box(Modifier.matchParentSize().border(1.5.dp, colors.primary, CircleShape))
         }

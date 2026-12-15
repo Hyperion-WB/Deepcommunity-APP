@@ -43,6 +43,7 @@ internal fun GlassSwitch(
         if (scrub.held) 1f else 0f, tween(if (scrub.held) 110 else 205), label = "switch-lift"
     )
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val off = themedGlassBody(GlassPlane.Tool, dark)
     val on = MaterialTheme.colorScheme.primary
     val source = remember { MutableInteractionSource() }
     val toggle: (Boolean) -> Unit = { next ->
@@ -69,7 +70,6 @@ internal fun GlassSwitch(
             val top = (size.height - h) * 0.5f
             val origin = Offset(0f, top)
             val curve = CornerRadius(h * 0.5f)
-            val off = glassNeutralBody(GlassPlane.Tool, dark)
             val alpha = if (enabled) 1f else 0.46f
             val line = Stroke(0.8.dp.toPx())
             val gloss = Brush.verticalGradient(

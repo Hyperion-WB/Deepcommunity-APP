@@ -54,6 +54,7 @@ fun DeepButton(
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val contact = rememberGlassContact(interactionSource)
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val interactive = enabled && !isLoading
@@ -72,7 +73,7 @@ fun DeepButton(
     }
     val accentFill = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < 0.5f
-    val fill = if (!enabled && !isLoading) palette.surfaceVariant else glassNeutralBody(GlassPlane.Tool, dark)
+    val fill = if (!enabled && !isLoading) palette.surfaceVariant else themedGlassBody(GlassPlane.Tool, dark)
     val litPlane = if (isPrimary && enabled) GlassPlane.Action else GlassPlane.Tool
     Box(
         modifier = modifier
@@ -110,6 +111,7 @@ fun DeepButton(
                 else Modifier.background(fill))
             .glassFaceLighting(litPlane, dark, tension = { pressure },
                 opticalGain = if (enabled) 1f else .45f)
+            .glassContactLight(dark, { contact.value }, { pressure })
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {

@@ -26,9 +26,9 @@ internal fun canCaptureThemeFrame(secure: Boolean, attached: Boolean, visible: B
 
 internal enum class ThemeChangeDecision { Snap, CaptureThenCommit, FinishFade }
 
-internal fun themeChangeDecision(displayedDark: Boolean, requestedDark: Boolean, allowed: Boolean) =
+internal fun <T> themeChangeDecision(displayed: T, requested: T, allowed: Boolean) =
     when {
         !allowed -> ThemeChangeDecision.Snap
-        displayedDark == requestedDark -> ThemeChangeDecision.FinishFade
+        displayed == requested -> ThemeChangeDecision.FinishFade
         else -> ThemeChangeDecision.CaptureThenCommit
     }

@@ -27,9 +27,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,8 +62,8 @@ internal fun GlassIconButton(
     val accent = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < .5f
     val feedback = LocalHapticFeedback.current
-    val baseHit = with(LocalDensity.current) { 48.dp.toPx() }
-    Box(modifier.size(48.dp).clickable(
+    val hitSize = remember { mutableStateOf(IntSize.Zero) }
+    Box(modifier.size(48.dp).onSizeChanged { hitSize.value = it }.clickable(
         interactionSource = interaction,
         indication = null,
         enabled = enabled,
@@ -71,12 +73,12 @@ internal fun GlassIconButton(
         Box(
             Modifier.size(if (prominent) 52.dp else 38.dp).graphicsLayer {
                 val p = pressure.coerceIn(-.08f, 1.1f)
-                val zoom = 1f + .125f * p
+                val zoom = 1f + .085f * p
                 // Uniform scaling keeps the silhouette circular during both
                 // compression and rebound. Do not use a tessellated platform shadow.
                 scaleX = zoom
                 scaleY = zoom
-                translationY = -2.3.dp.toPx() * p
+                translationY = -1.8.dp.toPx() * p
                 clip = false
                 alpha = if (enabled) 1f else .51f
             }.drawWithCache {
@@ -91,11 +93,15 @@ internal fun GlassIconButton(
                     alpha = .72f + .28f * pressure.coerceIn(0f, 1f)) }
             }.clip(CircleShape)
                 .then(if (prominent) Modifier.background(accent, alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
-                    else Modifier.background(glassNeutralBody(GlassPlane.Tool, dark)))
+                    else Modifier.background(themedGlassBody(GlassPlane.Tool, dark)))
                 .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { pressure })
                 .glassContactLight(dark, { contact.value }, { pressure },
-                    hitInsetPx = { (baseHit - it) / 2f })
+                    hitInsetPx = { w, h ->
+                        val hit = hitSize.value
+                        if (hit == IntSize.Zero) Offset.Zero
+                        else Offset((hit.width - w) / 2f, (hit.height - h) / 2f)
+                    })
                 .drawWithCache {
                     val line = 1.5.dp.toPx()
                     onDrawBehind {

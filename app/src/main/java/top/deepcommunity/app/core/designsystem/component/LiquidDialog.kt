@@ -80,7 +80,7 @@ internal fun LiquidDialog(
             else entry.snapTo(1f)
         }
         val shape = RoundedCornerShape(LiquidDialogCorner)
-        val face = glassNeutralBody(GlassPlane.Panel, dark)
+        val face = themedGlassBody(GlassPlane.Panel, dark)
             .copy(alpha = liquidDialogFaceOpacity(dark, nativeBlur))
         val panelWidth = (LocalConfiguration.current.screenWidthDp - 40).coerceIn(1, 420).dp
         Box(Modifier.width(panelWidth)) {
@@ -170,7 +170,7 @@ internal fun LiquidDialogButton(
     val pressure = animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "liquid-dialog-touch")
     val point = rememberGlassContact(source)
     val feedback = LocalHapticFeedback.current
-    val body = glassNeutralBody(GlassPlane.Tool, dark).copy(alpha = if (primary) .91f else .64f)
+    val body = themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (primary) .91f else .64f)
     Box(modifier.clickable(source, indication = null, role = Role.Button) {
         feedback.givePulse(Pulse.Click)
         onClick()

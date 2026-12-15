@@ -92,6 +92,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemeMode
+import top.deepcommunity.app.core.common.AppThemePreset
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.common.givePulse
@@ -165,7 +166,14 @@ fun CommunitySettingsDrawer(
                 label = "settings-content"
             ) { showColors ->
                 if (showColors) {
-                    AccentGrid(paletteScroll) { ThemeManager.setAccent(context, it) }
+                    AccentGrid(
+                        paletteScroll,
+                        onPreset = { ThemeManager.setPreset(context, it) },
+                        onSelect = {
+                            ThemeManager.setAccent(context, it)
+                            ThemeManager.setPreset(context, AppThemePreset.CLASSIC)
+                        }
+                    )
                 } else {
                     SettingsList(
                         modifier = Modifier.fillMaxSize(),
@@ -208,7 +216,7 @@ private fun SettingsHeader(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = if (choosingColor) "主题色" else "深度极客社区",
+                text = if (choosingColor) "外观主题" else "深度极客社区",
                 modifier = Modifier.semantics { heading() },
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
@@ -217,7 +225,7 @@ private fun SettingsHeader(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = if (choosingColor) DeepTheme.extended.accent.title else "deepcommunity.top",
+                text = if (choosingColor) DeepTheme.extended.preset.title else "deepcommunity.top",
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -552,7 +560,7 @@ private fun AccentPicker(onOpen: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clip(DeepCorners.Control)
             .background(palette.surfaceElevated)
-            .clickable(role = Role.Button, onClickLabel = "选择主题色") {
+            .clickable(role = Role.Button, onClickLabel = "选择全局主题") {
                 haptic.givePulse(Pulse.Click)
                 onOpen()
             }
@@ -561,15 +569,19 @@ private fun AccentPicker(onOpen: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(Modifier.size(22.dp).background(DeepTheme.accentBrush, CircleShape))
-        Text("主题色", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-        Text(palette.accent.title, color = palette.accentStart, style = MaterialTheme.typography.labelLarge)
+        Text("全局主题", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+        Text(if (palette.preset == AppThemePreset.CLASSIC) palette.accent.title else palette.preset.title, color = palette.accentStart, style = MaterialTheme.typography.labelLarge)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
             modifier = Modifier.size(18.dp), tint = palette.textTertiary)
     }
 }
 
 @Composable
-private fun AccentGrid(scroll: LazyGridState, onSelect: (AppAccent) -> Unit) {
+private fun AccentGrid(
+    scroll: LazyGridState, onPreset: (AppThemePreset) -> Unit, onSelect: (AppAccent) -> Unit
+) {
+    val selectedPreset by ThemeManager.preset.collectAsState()
+    val savedAccent by ThemeManager.accent.collectAsState()
     val palette = DeepTheme.extended
     val haptic = LocalHapticFeedback.current
     val sections = remember {
@@ -586,13 +598,24 @@ private fun AccentGrid(scroll: LazyGridState, onSelect: (AppAccent) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        item(key = "global-theme-gallery", span = { GridItemSpan(maxLineSpan) }) {
+            ThemePresetGallery(selectedPreset, savedAccent, onPreset)
+        }
+        item(key = "classic-description", span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(top = 13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("原色模式 · 自定义强调色", Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall)
+                Text("选择色卡会回到原色模式，只改变链接和按钮的强调色。",
+                    style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            }
+        }
         sections.forEach { (title, colors) ->
             item(key = title, span = { GridItemSpan(maxLineSpan) }) {
                 Text(title, Modifier.padding(top = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
             }
             items(colors, key = { it.key }) { accent ->
-                AccentSwatch(accent, selected = accent == palette.accent) {
+                AccentSwatch(accent, selected = selectedPreset == AppThemePreset.CLASSIC && accent == savedAccent) {
                     haptic.givePulse(Pulse.Selection)
                     onSelect(accent)
                 }

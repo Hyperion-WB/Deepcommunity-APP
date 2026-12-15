@@ -87,11 +87,17 @@ internal class ThemeSurface(val view: View, val window: Window, val maxPixels: I
 
 internal data class ThemeFrame(val image: ImageBitmap, val size: IntSize)
 
+internal data class ThemeAppearance(
+    val dark: Boolean,
+    val preset: top.deepcommunity.app.core.common.AppThemePreset,
+    val accent: top.deepcommunity.app.core.common.AppAccent
+)
+
 @Stable
-internal class ThemeTransitionState(initialDark: Boolean) {
-    var displayedDark by mutableStateOf(initialDark)
+internal class ThemeTransitionState(initial: ThemeAppearance) {
+    var displayed by mutableStateOf(initial)
         private set
-    var systemChromeDark by mutableStateOf(initialDark)
+    var systemChromeDark by mutableStateOf(initial.dark)
         private set
     private val fade = Animatable(0f)
     private var frames by mutableStateOf<Map<ThemeSurface, ThemeFrame>>(emptyMap())
@@ -109,12 +115,12 @@ internal class ThemeTransitionState(initialDark: Boolean) {
         if (frame.size == size && alpha > 0f) draw(frame.image, alpha)
     }
 
-    suspend fun transitionTo(requestedDark: Boolean, allowed: Boolean) {
-        val decision = themeChangeDecision(displayedDark, requestedDark, allowed)
+    suspend fun transitionTo(requested: ThemeAppearance, allowed: Boolean) {
+        val decision = themeChangeDecision(displayed, requested, allowed)
         if (decision == ThemeChangeDecision.Snap) {
             frames = emptyMap()
-            displayedDark = requestedDark
-            systemChromeDark = requestedDark
+            displayed = requested
+            systemChromeDark = requested.dark
             fade.snapTo(0f)
             return
         }
@@ -134,7 +140,7 @@ internal class ThemeTransitionState(initialDark: Boolean) {
             }
             fade.snapTo(if (captured.isEmpty()) 0f else 1f)
             frames = captured.filterKeys { it in surfaces }
-            displayedDark = requestedDark
+            displayed = requested
             if (frames.isNotEmpty()) withFrameNanos { }
         }
 
@@ -142,10 +148,10 @@ internal class ThemeTransitionState(initialDark: Boolean) {
             fade.animateTo(0f, tween(durationMillis = THEME_BLEND_MILLIS, easing = DeepMotion.glide)) {
                 // Keep system icons legible against the old frame until the
                 // destination palette dominates at the top/bottom edges.
-                if (value <= .5f) systemChromeDark = displayedDark
+                if (value <= .5f) systemChromeDark = displayed.dark
             }
         }
-        systemChromeDark = displayedDark
+        systemChromeDark = displayed.dark
         frames = emptyMap()
     }
 }
@@ -153,11 +159,11 @@ internal class ThemeTransitionState(initialDark: Boolean) {
 internal val LocalThemeTransition = staticCompositionLocalOf<ThemeTransitionState?> { null }
 
 @Composable
-internal fun rememberThemeTransition(dark: Boolean, allowed: Boolean): ThemeTransitionState {
+internal fun rememberThemeTransition(requested: ThemeAppearance, allowed: Boolean): ThemeTransitionState {
     val host = LocalView.current
-    val motion = remember(host) { ThemeTransitionState(dark) }
-    LaunchedEffect(motion, dark, allowed) {
-        motion.transitionTo(dark, allowed && host.isShown)
+    val motion = remember(host) { ThemeTransitionState(requested) }
+    LaunchedEffect(motion, requested, allowed) {
+        motion.transitionTo(requested, allowed && host.isShown)
     }
     return motion
 }

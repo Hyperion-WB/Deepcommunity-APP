@@ -43,7 +43,8 @@ internal fun GlassChassis(
     val shape = if (isComposer) DeepCorners.Panel else DeepCorners.Pill
     val response = animateFloatAsState(if (active) 1f else 0f,
         spring(dampingRatio = .79f, stiffness = 520f), label = "glass-focus")
-    val body = glassNeutralBody(plane, dark)
+    val body = themedGlassBody(plane, dark)
+        .copy(alpha = glassBackingOpacity(plane, dark, backdrop != null))
     val accelerated = LocalView.current.isHardwareAccelerated
     val optic = remember(accelerated, useSurfaceOptics) {
         if (useSurfaceOptics && accelerated && Build.VERSION.SDK_INT >= 33)
@@ -100,17 +101,19 @@ private fun curvedHighlight(): (Float, Float, Float) -> Brush {
             float key = max(0.0, dot(n, float2(-0.61, -0.79)));
             float bounce = max(0.0, dot(n, float2(0.61, 0.79)));
             float band = 1.0 - smoothstep(0.02, 0.28, abs(uv.y - uv.x * 0.19 - 0.07));
-            float arc = key * key * (0.24 + 0.76 * band) + bounce * bounce * 0.31;
-            float rim = smoothstep(0.72, 0.98, t) * (1.0 - 0.70 * smoothstep(0.985, 1.0, t));
-            float glint = 1.0 - smoothstep(0.010, 0.095, abs(t - 0.925));
-            float shine = clamp(arc * (0.62 * rim + 0.55 * glint), 0.0, 0.86);
-            float inner = (1.0 - smoothstep(0.04, 0.20, abs(t - 0.79))) *
-                (0.11 * key + 0.27 * bounce);
+            float arc = key * key * (0.19 + 0.81 * band) + bounce * bounce * 0.22;
+            float rim = smoothstep(0.82, 0.98, t) * (1.0 - 0.68 * smoothstep(0.989, 1.0, t));
+            float glint = 1.0 - smoothstep(0.009, 0.055, abs(t - 0.952));
+            float shine = clamp(arc * (0.61 * rim + 0.66 * glint), 0.0, 0.87);
+            // The clear center keeps page colors readable beneath the glass.
+            float inner = (1.0 - smoothstep(0.023, 0.12, abs(t - 0.84))) *
+                (0.08 * key + 0.17 * bounce);
             // White is dominant: only the very edge can split slightly.
             float split = 0.065 * band * abs(n.x);
             float3 spectrum = mix(float3(1.0, 0.88, 0.79), float3(0.79, 0.90, 1.0), n.x * 0.5 + 0.5);
-            float3 highlight = mix(float3(1.0), spectrum, split) * shine;
-            return half4(half3(highlight), half(shine + inner * (1.0 - shine)));
+            float alpha = shine + inner * (1.0 - shine);
+            float3 highlight = mix(float3(1.0), spectrum, split);
+            return half4(half3(highlight * alpha), half(alpha));
         }
         """.trimIndent()
     )

@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
@@ -29,23 +30,23 @@ internal fun Modifier.glassContactLight(
     dark: Boolean,
     point: () -> Offset,
     pressure: () -> Float,
-    hitInsetPx: (Float) -> Float = { 0f }
+    hitInsetPx: (Float, Float) -> Offset = { _, _ -> Offset.Zero }
 ): Modifier = drawWithCache {
-    val radius = (size.minDimension * .8f).coerceAtLeast(1f)
+    val radius = (size.minDimension * .72f).coerceAtLeast(1f)
     val gloss = Brush.radialGradient(
-        .0f to Color.White.copy(alpha = if (dark) .31f else .46f),
-        .42f to Color.White.copy(alpha = if (dark) .13f else .21f),
+        .0f to Color.White.copy(alpha = if (dark) .29f else .36f),
+        .31f to Color.White.copy(alpha = if (dark) .14f else .18f),
+        .72f to Color.White.copy(alpha = if (dark) .027f else .035f),
         1f to Color.Transparent,
         center = Offset.Zero, radius = radius
     )
     onDrawBehind {
-        val amount = pressure().coerceIn(0f, 1f)
-        if (amount > .006f) {
+        val amount = glassContactStrength(pressure())
+        if (amount > .004f) {
             val contact = point()
-            val x = if (contact == Offset.Unspecified) center.x
-                else (contact.x - hitInsetPx(size.width)).coerceIn(0f, size.width)
-            val y = if (contact == Offset.Unspecified) center.y
-                else (contact.y - hitInsetPx(size.height)).coerceIn(0f, size.height)
+            val inset = hitInsetPx(size.width, size.height)
+            val x = if (contact.isSpecified) glassContactAxis(contact.x, inset.x, size.width) else center.x
+            val y = if (contact.isSpecified) glassContactAxis(contact.y, inset.y, size.height) else center.y
             translate(x, y) { drawCircle(gloss, radius = radius, center = Offset.Zero, alpha = amount) }
         }
     }

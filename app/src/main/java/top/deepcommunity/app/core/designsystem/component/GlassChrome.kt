@@ -82,7 +82,7 @@ internal fun GlassBottomSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
-    val surface = glassNeutralBody(GlassPlane.Sheet, dark)
+    val surface = themedGlassBody(GlassPlane.Sheet, dark)
     // A Material sheet owns a separate Android window; follow the same frame blend
     // inside its moving, clipped surface rather than covering the scrim.
     val veiledHandle: (@Composable () -> Unit)? = if (dragHandle == null) null else {
@@ -188,6 +188,7 @@ internal fun GlassPillAction(
     content: @Composable () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
+    val contact = rememberGlassContact(source)
     val pressed by source.collectIsPressedAsState()
     val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "pill-lift")
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
@@ -200,14 +201,15 @@ internal fun GlassPillAction(
         Row(
             Modifier.heightIn(min = 44.dp).graphicsLayer {
                 val p = lift.coerceIn(-.08f, 1f)
-                scaleX = 1f + .04f * p
-                scaleY = 1f + .11f * p
-                translationY = -2.dp.toPx() * p
+                scaleX = 1f + .030f * p
+                scaleY = 1f + .075f * p
+                translationY = -1.7.dp.toPx() * p
             }.clip(CircleShape)
                 .then(if (tinted) Modifier.background(brush, alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
-                    else Modifier.background(glassNeutralBody(GlassPlane.Tool, dark)))
+                    else Modifier.background(themedGlassBody(GlassPlane.Tool, dark)))
                 .glassFaceLighting(if (tinted) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { lift })
+                .glassContactLight(dark, { contact.value }, { lift })
                 .padding(horizontal = if (compact) 11.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)

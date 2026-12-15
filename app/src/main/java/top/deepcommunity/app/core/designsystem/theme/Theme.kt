@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import top.deepcommunity.app.core.common.AppAccent
+import top.deepcommunity.app.core.common.AppThemePreset
+import top.deepcommunity.app.core.common.effectiveAccent
 import top.deepcommunity.app.core.common.ThemeManager
 
 @Immutable
@@ -37,7 +39,9 @@ data class ExtendedColors(
     val surfaceElevated: Color,
     val border: Color,
     val dark: Boolean,
-    val accent: AppAccent = AppAccent.INK
+    val accent: AppAccent = AppAccent.INK,
+    val preset: AppThemePreset = AppThemePreset.CLASSIC,
+    val canvasGlow: Color = Color.Unspecified
 ) {
     val accentStart: Color get() = Color(accent.argb(dark))
     val accentEnd: Color get() = Color(accent.endArgb(dark))
@@ -93,6 +97,27 @@ private val DarkColorScheme = darkColorScheme(
     outline = DarkBorder
 )
 
+private fun ColorScheme.withPreset(preset: AppThemePreset, dark: Boolean): ColorScheme {
+    if (preset == AppThemePreset.CLASSIC) return this
+    val t = preset.tones(dark)
+    val bg = Color(t.background)
+    val face = Color(t.surface)
+    val raised = Color(t.elevated)
+    val inverse = preset.tones(!dark)
+    return copy(
+        background = bg, surface = face, surfaceVariant = raised,
+        surfaceBright = lerp(face, raised, .76f), surfaceDim = lerp(face, bg, .72f),
+        surfaceContainerLowest = bg, surfaceContainerLow = lerp(bg, face, .54f),
+        surfaceContainer = face, surfaceContainerHigh = lerp(face, raised, .60f),
+        surfaceContainerHighest = raised, primaryContainer = raised,
+        outline = lerp(face, onSurface, .52f), outlineVariant = lerp(raised, onSurface, .18f),
+        inverseSurface = Color(inverse.elevated),
+        inverseOnSurface = if (dark) LightTextPrimary else DarkTextPrimary,
+        onPrimary = if (dark) bg else face,
+        onSecondary = if (dark) bg else face
+    )
+}
+
 /** Accent actions, links and selected states, never the reading surface or status colors. */
 private fun ColorScheme.withAccent(accent: AppAccent, dark: Boolean): ColorScheme {
     if (accent == AppAccent.INK) return this
@@ -116,23 +141,35 @@ fun DeepCommunityTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
+    val preset by ThemeManager.preset.collectAsState()
+    val savedAccent by ThemeManager.accent.collectAsState()
+    val requested = ThemeAppearance(darkTheme, preset, effectiveAccent(preset, savedAccent))
     val motionAllowed = rememberThemeMotionAllowed()
-    val motion = rememberThemeTransition(dark = darkTheme, allowed = motionAllowed)
-    val displayedDark = if (motionAllowed) motion.displayedDark else darkTheme
-    val accent by ThemeManager.accent.collectAsState()
-    // Rebuild once per preference change, not for scrolling or tab transition frames.
-    val colorScheme = remember(displayedDark, accent) {
+    val motion = rememberThemeTransition(requested, allowed = motionAllowed)
+    val appearance = if (motionAllowed) motion.displayed else requested
+    val (displayedDark, displayedPreset, accent) = appearance
+    val colorScheme = remember(appearance) {
         val base = if (displayedDark) DarkColorScheme else LightColorScheme
-        base.withAccent(accent, displayedDark)
+        base.withPreset(displayedPreset, displayedDark).withAccent(accent, displayedDark)
     }
-    val extendedColors = remember(displayedDark, accent) {
+    val extendedColors = remember(appearance) {
         val base = if (displayedDark) DarkExtended else LightExtended
-        if (accent == AppAccent.INK) base else base.copy(
+        val canvas = if (displayedPreset == AppThemePreset.CLASSIC) base else {
+            val tones = displayedPreset.tones(displayedDark)
+            val tintedEdge = colorScheme.onSurface.copy(alpha = if (displayedDark) .19f else .14f)
+            base.copy(preset = displayedPreset,
+                canvasGlow = Color(tones.glow),
+                surfaceElevated = Color(tones.elevated),
+                border = tintedEdge,
+                glassBackground = Color(tones.surface).copy(alpha = base.glassBackground.alpha),
+                glassBorder = tintedEdge)
+        }
+        if (accent == AppAccent.INK) canvas else canvas.copy(
             accent = accent,
-            glassBackground = lerp(base.glassBackground,
-                colorScheme.primary.copy(alpha = base.glassBackground.alpha), 0.035f),
-            glassBorder = lerp(base.glassBorder,
-                colorScheme.secondary.copy(alpha = base.glassBorder.alpha), 0.20f)
+            glassBackground = lerp(canvas.glassBackground,
+                colorScheme.primary.copy(alpha = canvas.glassBackground.alpha), 0.035f),
+            glassBorder = lerp(canvas.glassBorder,
+                colorScheme.secondary.copy(alpha = canvas.glassBorder.alpha), 0.20f)
         )
     }
 

@@ -34,7 +34,7 @@ fun GlassBox(
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val edge = DeepTheme.extended.glassBorder
     val glass = if (backgroundColor == DeepTheme.extended.glassBackground) {
-        glassNeutralBody(GlassPlane.Panel, dark)
+        themedGlassBody(GlassPlane.Panel, dark)
     } else backgroundColor
     // Pre-composite the lighting into a single fill. Even repeated GlassBoxes
     // in secondary pages never capture a backdrop or animate during scrolling.
@@ -79,8 +79,9 @@ fun GlassBox(
 @Composable
 fun Modifier.communityCanvas(): Modifier {
     val base = MaterialTheme.colorScheme.background
-    val wash = remember(base) {
-        val tint = if (base.red < 0.5f) Color(0xFF242424) else Color(0xFFFFFFFF)
+    val glow = DeepTheme.extended.canvasGlow
+    val wash = remember(base, glow) {
+        val tint = if (glow != Color.Unspecified) glow else if (base.red < 0.5f) Color(0xFF242424) else Color(0xFFFFFFFF)
         Brush.verticalGradient(0f to tint, 0.36f to base, 1f to base)
     }
     return background(wash)

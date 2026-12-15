@@ -47,3 +47,28 @@ internal fun glassSceneProfile(dark: Boolean): GlassSceneProfile = if (dark) {
 } else {
     GlassSceneProfile(brightness = .44f, contrast = .30f, saturation = .48f)
 }
+
+
+/** Backed floating surfaces can expose a little more of the refracted image.
+ * Without a sample, keep the existing readable backing on low-end devices. */
+internal fun glassBackingOpacity(plane: GlassPlane, dark: Boolean, hasBackdrop: Boolean): Float {
+    val base = glassOpticProfile(plane, dark).bodyOpacity
+    if (!hasBackdrop) return base
+    return when (plane) {
+        GlassPlane.Dock -> base - if (dark) .045f else .035f
+        GlassPlane.Composer -> base - if (dark) .035f else .025f
+        GlassPlane.Search -> base - .025f
+        else -> base
+    }
+}
+
+internal fun glassContactStrength(rawPressure: Float): Float {
+    val p = if (rawPressure.isFinite()) rawPressure.coerceIn(0f, 1f) else 0f
+    // Starts gently, and remains visible for the short release tail.
+    return p * (.66f + .34f * p)
+}
+
+internal fun glassContactAxis(position: Float, inset: Float, extent: Float): Float =
+    if (!extent.isFinite() || extent <= 0f) 0f
+    else if (!position.isFinite() || !inset.isFinite()) extent / 2f
+    else (position - inset).coerceIn(0f, extent)

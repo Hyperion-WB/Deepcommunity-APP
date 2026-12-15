@@ -32,8 +32,12 @@ internal fun Modifier.glassFaceLighting(
     val sheet = plane == GlassPlane.Sheet
     // Keep sheet lighting fixed at the header, independently of scroll length.
     val reach = if (sheet) minOf(h, 92.dp.toPx()) else h
+    val lowFilm = if (plane == GlassPlane.Dock || plane == GlassPlane.Composer || plane == GlassPlane.Search)
+        .82f else 1f
     val key = Brush.radialGradient(
-        listOf(Color.White.copy(alpha = film.keyLight), Color.Transparent),
+        .0f to Color.White.copy(alpha = film.keyLight),
+        .45f to Color.White.copy(alpha = film.keyLight * .27f),
+        1f to Color.Transparent,
         center = Offset(minOf(reach * .62f, w * .36f), -reach * .37f),
         radius = reach * 1.09f
     )
@@ -52,9 +56,9 @@ internal fun Modifier.glassFaceLighting(
     )
     onDrawBehind {
         val p = tension().coerceIn(0f, 1f)
-        if (!sheet) drawRect(bevel, alpha = opticalGain)
-        drawRect(key, alpha = (.62f + .33f * p) * opticalGain)
-        if (!sheet) drawRect(lower, alpha = (.63f + .30f * p) * opticalGain)
+        if (!sheet) drawRect(bevel, alpha = opticalGain * lowFilm)
+        drawRect(key, alpha = (.57f + .31f * p) * opticalGain * lowFilm)
+        if (!sheet) drawRect(lower, alpha = (.45f + .28f * p) * opticalGain * lowFilm)
     }
 }
 
