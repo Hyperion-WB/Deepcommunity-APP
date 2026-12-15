@@ -1,0 +1,202 @@
+package top.deepcommunity.app.core.designsystem.component
+
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.view.Window
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import top.deepcommunity.app.core.designsystem.theme.themeChangeBlend
+
+private val LiquidDialogCorner = 30.dp
+
+/** The backdrop is a bounded, native Android window blur when available.
+ * Text and controls are always rendered sharp above the glass face. */
+@Composable
+internal fun LiquidDialog(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val motion = rememberThemeMotionAllowed()
+    Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
+        val density = LocalDensity.current
+        val radius = with(density) { LiquidDialogCorner.toPx() }
+        val blurRadius = with(density) { 19.dp.roundToPx() }.coerceIn(18, 62)
+        val nativeBlur = rememberNativeDialogBlur(window, radius, blurRadius)
+        val entry = remember { Animatable(if (motion) 0f else 1f) }
+        LaunchedEffect(motion) {
+            if (motion) entry.animateTo(1f, tween(245, easing = DeepMotion.glide))
+            else entry.snapTo(1f)
+        }
+        val shape = RoundedCornerShape(LiquidDialogCorner)
+        val face = glassNeutralBody(GlassPlane.Panel, dark)
+            .copy(alpha = liquidDialogFaceOpacity(dark, nativeBlur))
+        val panelWidth = (LocalConfiguration.current.screenWidthDp - 40).coerceIn(1, 420).dp
+        Box(Modifier.width(panelWidth)) {
+            Column(
+                Modifier.fillMaxWidth().graphicsLayer {
+                    val p = entry.value
+                    // Keep the blur outline fixed to the actual dialog bounds.
+                    // The tiny transform only participates in the fallback.
+                    val zoom = if (nativeBlur) 1f else .962f + .038f * p
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationY = if (nativeBlur) 0f else (1f - p) * 10.dp.toPx()
+                    alpha = p
+                }.clip(shape).themeChangeBlend(sheet = true).background(face)
+                    .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = if (dark) .96f else .68f)
+                    .liquidDialogRim(dark)
+                    .padding(horizontal = 19.dp, vertical = 18.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberNativeDialogBlur(window: Window?, radius: Float, blurRadius: Int): Boolean {
+    if (window == null || Build.VERSION.SDK_INT < 31) return false
+    var on by remember(window) { mutableStateOf(false) }
+    DisposableEffect(window, radius, blurRadius) {
+        val restore = configureDialogBlur(window, radius, blurRadius) { on = it }
+        onDispose { restore?.invoke() }
+    }
+    return on
+}
+
+@RequiresApi(31)
+private fun configureDialogBlur(
+    window: Window, radius: Float, blurRadius: Int, setAvailable: (Boolean) -> Unit
+): (() -> Unit)? {
+    val manager = window.windowManager
+    val frame = GradientDrawable().apply {
+        cornerRadius = radius
+        setColor(AndroidColor.argb(2, 255, 255, 255))
+    }
+    val previous = window.decorView.background
+    val listener = java.util.function.Consumer<Boolean> { supported ->
+        window.setBackgroundBlurRadius(if (supported) blurRadius else 0)
+        setAvailable(supported)
+    }
+    return runCatching {
+        window.setBackgroundDrawable(frame)
+        manager.addCrossWindowBlurEnabledListener(listener)
+        val restore: () -> Unit = {
+            manager.removeCrossWindowBlurEnabledListener(listener)
+            window.setBackgroundBlurRadius(0)
+            window.setBackgroundDrawable(previous)
+        }
+        restore
+    }.getOrElse {
+        window.setBackgroundBlurRadius(0)
+        window.setBackgroundDrawable(previous)
+        setAvailable(false)
+        null
+    }
+}
+
+private fun Modifier.liquidDialogRim(dark: Boolean) = drawWithCache {
+    val r = LiquidDialogCorner.toPx()
+    val stroke = .85.dp.toPx()
+    val light = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) .48f else .84f),
+        .27f to Color.White.copy(alpha = .12f),
+        .62f to Color.Transparent,
+        1f to Color.White.copy(alpha = if (dark) .24f else .52f)
+    )
+    onDrawBehind { drawRoundRect(light, cornerRadius = CornerRadius(r), style = Stroke(stroke)) }
+}
+
+@Composable
+internal fun LiquidDialogButton(
+    label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier
+) {
+    val palette = MaterialTheme.colorScheme
+    val dark = palette.surface.luminance() < .5f
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val focus by source.collectIsFocusedAsState()
+    val pressure = animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "liquid-dialog-touch")
+    val point = rememberGlassContact(source)
+    val feedback = LocalHapticFeedback.current
+    val body = glassNeutralBody(GlassPlane.Tool, dark).copy(alpha = if (primary) .91f else .64f)
+    Box(modifier.clickable(source, indication = null, role = Role.Button) {
+        feedback.givePulse(Pulse.Click)
+        onClick()
+    }) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
+            val p = pressure.value.coerceIn(-.06f, 1f)
+            scaleX = 1f + .023f * p
+            scaleY = 1f + .055f * p
+            translationY = -1.6.dp.toPx() * p
+        }.clip(RoundedCornerShape(23.dp)).background(body)
+            .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
+            .glassContactLight(dark, { point.value }, { pressure.value })
+            .drawWithCache {
+                val width = 1.5.dp.toPx()
+                onDrawBehind {
+                    if (focus) drawRoundRect(palette.primary, cornerRadius = CornerRadius(23.dp.toPx()), style = Stroke(width))
+                }
+            }.padding(horizontal = 9.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                color = if (primary) palette.primary else palette.onSurface)
+        }
+    }
+}
+
+internal fun liquidDialogFaceOpacity(dark: Boolean, nativeBlur: Boolean): Float = when {
+    !nativeBlur -> if (dark) .97f else .96f
+    dark -> .79f
+    else -> .74f
+}

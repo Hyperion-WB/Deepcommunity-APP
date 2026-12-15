@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -49,6 +50,7 @@ internal fun GlassIconButton(
     content: @Composable () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val contact = rememberGlassContact(interaction)
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val pressure by animateFloatAsState(
@@ -58,6 +60,7 @@ internal fun GlassIconButton(
     val accent = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < .5f
     val feedback = LocalHapticFeedback.current
+    val baseHit = with(LocalDensity.current) { 48.dp.toPx() }
     Box(modifier.size(48.dp).clickable(
         interactionSource = interaction,
         indication = null,
@@ -91,6 +94,8 @@ internal fun GlassIconButton(
                     else Modifier.background(glassNeutralBody(GlassPlane.Tool, dark)))
                 .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { pressure })
+                .glassContactLight(dark, { contact.value }, { pressure },
+                    hitInsetPx = { (baseHit - it) / 2f })
                 .drawWithCache {
                     val line = 1.5.dp.toPx()
                     onDrawBehind {
