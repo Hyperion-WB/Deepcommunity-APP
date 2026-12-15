@@ -160,9 +160,11 @@ fun MainScreen(
             .navigationBarsPadding()
     ) {
         Box(
-            // Only transform the retained drawing commands. Reading the animation
-            // inside drawWithContent would re-record the full dock source on each tick.
-            Modifier.fillMaxSize().nestedScroll(dock).graphicsLayer {
+            // Keep the scene capture anchored to the screen. Only the page moves;
+            // the dock and its optical material keep the same coordinates.
+            Modifier.fillMaxSize().nestedScroll(dock).dockSource(backdrop)
+        ) {
+            Box(Modifier.fillMaxSize().graphicsLayer {
                 val shift = minOf(18.dp.toPx(), size.width * 0.046f)
                 val phase = tabEntry.value
                 val distance = kotlin.math.abs(phase).coerceAtMost(1f)
@@ -172,32 +174,34 @@ fun MainScreen(
                 // background recording stable; the dock itself never shrinks.
                 scaleX = 1f - 0.01f * distance
                 scaleY = scaleX
-            }.dockSource(backdrop)
-        ) {
-            tabState.SaveableStateProvider(currentTab.name) {
-                when (currentTab) {
-                    MainTab.HOME -> HomeScreen(
-                        onPostClick = onNavigateToPostDetail,
-                        onOpenDrawer = { settingsOpen = true },
-                        onOpenDiscover = onNavigateToDiscover,
-                        refreshTrigger = homeRefreshTrigger
-                    )
-                    MainTab.CHAT -> ConversationListScreen(
-                        onConversationClick = onNavigateToChatDetail,
-                        viewModel = conversationViewModel,
-                        openGroupChats = openGroupChats,
-                        groupChatsHandled = groupChatsHandled
-                    )
-                    MainTab.CREATE -> {} // 浮动发帖按钮
-                    MainTab.NOTIFICATION -> NotificationScreen(
-                        viewModel = notificationViewModel,
-                        onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment) }
-                    )
-                    MainTab.PROFILE -> ProfileScreen(
-                        onLogoutSuccess = onLogoutSuccess,
-                        onPostClick = onNavigateToPostDetail,
-                        onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) }
-                    )
+            }) {
+                tabState.SaveableStateProvider(currentTab.name) {
+                    when (currentTab) {
+                        MainTab.HOME -> HomeScreen(
+                            onPostClick = onNavigateToPostDetail,
+                            onOpenDrawer = { settingsOpen = true },
+                            onOpenDiscover = onNavigateToDiscover,
+                            refreshTrigger = homeRefreshTrigger
+                        )
+                        MainTab.CHAT -> ConversationListScreen(
+                            onConversationClick = onNavigateToChatDetail,
+                            viewModel = conversationViewModel,
+                            openGroupChats = openGroupChats,
+                            groupChatsHandled = groupChatsHandled
+                        )
+                        MainTab.CREATE -> {} // 浮动发帖按钮
+                        MainTab.NOTIFICATION -> NotificationScreen(
+                            viewModel = notificationViewModel,
+                            onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment) }
+                        )
+                        MainTab.PROFILE -> ProfileScreen(
+                            onLogoutSuccess = onLogoutSuccess,
+                            onPostClick = onNavigateToPostDetail,
+                            onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
+                            onWebsiteQrLogin = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route) },
+                            onAdminWorkspace = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AdminWorkspace.route) }
+                        )
+                    }
                 }
             }
         }

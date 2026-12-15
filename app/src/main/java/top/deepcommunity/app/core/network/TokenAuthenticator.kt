@@ -25,6 +25,7 @@ class TokenAuthenticator @Inject constructor(
     @Synchronized
     override fun authenticate(route: Route?, response: Response): Request? {
         val originalRequest = response.request
+        if (!originalRequest.url.isCommunityOrigin()) return null
         val path = originalRequest.url.encodedPath
 
         // 避免死循环：若刷新接口或登录接口本身返回 401，不再尝试刷新

@@ -14,7 +14,6 @@ import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.network.WebSocketManager
 import top.deepcommunity.app.data.api.ChatApi
 import top.deepcommunity.app.data.model.ChatMessageDto
-import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.DrawGuessBoardStateDto
 import top.deepcommunity.app.data.model.DrawGuessBoardSummaryDto
@@ -49,7 +48,6 @@ import top.deepcommunity.app.data.model.LunchWheelStateDto
 import top.deepcommunity.app.data.model.MuteMemberRequest
 import top.deepcommunity.app.data.model.OfficialStickerCatalog
 import top.deepcommunity.app.data.model.SendMessageRequest
-import top.deepcommunity.app.data.model.StickerListResponse
 import top.deepcommunity.app.data.model.UndercoverActionRequest
 import top.deepcommunity.app.data.model.UndercoverStateDto
 import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
@@ -392,34 +390,6 @@ class ChatRepository @Inject constructor(
         catch (_: Exception) { emit(Resource.Error(default)) }
     }.flowOn(Dispatchers.IO)
 
-    fun getMyStickers(): Flow<Resource<StickerListResponse>> = flow {
-        emit(Resource.Loading)
-        try {
-            val response = chatApi.getMyStickers()
-            if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
-            } else {
-                emit(Resource.Error("加载表情包失败"))
-            }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
-        }
-    }.flowOn(Dispatchers.IO)
-
-    fun collectSticker(url: String): Flow<Resource<String>> = flow {
-        emit(Resource.Loading)
-        try {
-            val response = chatApi.collectSticker(CollectStickerRequest(url))
-            if (response.isSuccessful) {
-                emit(Resource.Success(response.body()?.message ?: "已收藏到「我的表情」"))
-            } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "收藏失败"))
-            }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
-        }
-    }.flowOn(Dispatchers.IO)
-
     // 群内摇骰子
     fun rollDice(roomId: String): Flow<Resource<ChatMessageDto>> = flow {
         emit(Resource.Loading)
@@ -473,21 +443,6 @@ class ChatRepository @Inject constructor(
                 emit(Resource.Success(response.body()?.message ?: "已解除禁言"))
             } else {
                 emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "操作失败"))
-            }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
-        }
-    }.flowOn(Dispatchers.IO)
-
-    // 删除表情包
-    fun deleteSticker(stickerId: String): Flow<Resource<String>> = flow {
-        emit(Resource.Loading)
-        try {
-            val response = chatApi.deleteSticker(stickerId)
-            if (response.isSuccessful) {
-                emit(Resource.Success(response.body()?.message ?: "已移除表情"))
-            } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "删除失败"))
             }
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))

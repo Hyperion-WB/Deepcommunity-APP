@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import top.deepcommunity.app.ui.navigation.ACTION_SCAN_WEBSITE
 import top.deepcommunity.app.ui.navigation.ACTION_CHAT
 import top.deepcommunity.app.ui.navigation.ACTION_CREATE_POST
 import top.deepcommunity.app.ui.navigation.SharedText
@@ -19,7 +20,7 @@ class ExternalEntryActivity : Activity() {
             val target = Intent(this, MainActivity::class.java).setAction(source.action)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             when (source.action) {
-                ACTION_CHAT, ACTION_CREATE_POST -> startActivity(target)
+                ACTION_CHAT, ACTION_CREATE_POST, ACTION_SCAN_WEBSITE -> startActivity(target)
                 Intent.ACTION_SEND -> when (val payload = source.readSharedText()) {
                     is SharedText.Ready -> startActivity(target.setType("text/plain").putExtra(Intent.EXTRA_TEXT, payload.text))
                     SharedText.TooLong -> Toast.makeText(this, "分享的文本太长，正文最多 20 万字", Toast.LENGTH_SHORT).show()

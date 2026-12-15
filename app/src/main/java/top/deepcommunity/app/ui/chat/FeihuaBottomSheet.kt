@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,10 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -178,7 +178,7 @@ fun FeihuaBottomSheet(
                         .height(160.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                    GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 val state = feihuaState
@@ -286,7 +286,7 @@ fun FeihuaBottomSheet(
                             )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        IconButton(
+                        GlassIconButton(
                             enabled = !isSubmitting && inputVerse.isNotBlank(),
                             onClick = {
                                 val verse = inputVerse.trim()
@@ -320,7 +320,7 @@ fun FeihuaBottomSheet(
                                 .background(MaterialTheme.colorScheme.primary)
                         ) {
                             if (isSubmitting) {
-                                CircularProgressIndicator(
+                                GlassWaitingMark(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary

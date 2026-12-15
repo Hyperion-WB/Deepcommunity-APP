@@ -22,4 +22,15 @@
             android:targetPackage="top.deepcommunity.app"
             android:targetClass="top.deepcommunity.app.ExternalEntryActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_scan_website"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_scan_website_short"
+        android:shortcutLongLabel="@string/shortcut_scan_website_long">
+        <intent
+            android:action="top.deepcommunity.app.ACTION_SCAN_WEBSITE"
+            android:targetPackage="top.deepcommunity.app"
+            android:targetClass="top.deepcommunity.app.ExternalEntryActivity" />
+    </shortcut>
 </shortcuts>

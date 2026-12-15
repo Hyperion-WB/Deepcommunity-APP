@@ -1,0 +1,382 @@
+package top.deepcommunity.app.ui.stickers
+
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import coil.decode.ImageDecoderDecoder
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.request.repeatCount
+import kotlinx.coroutines.launch
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.designsystem.component.*
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.data.model.OfficialStickerSeries
+import top.deepcommunity.app.data.model.StickerItemDto
+
+/** Leave space for the conversation header, reply, and live composer. */
+internal fun stickerHeight(window: Float, reserve: Float, expanded: Boolean): Float {
+    val room = (window - reserve).coerceAtLeast(minOf(window * .48f, 180f))
+    val preferred = if (expanded) minOf(620f, window * .74f) else minOf(470f, window * .55f)
+    return minOf(room, preferred).coerceAtLeast(0f)
+}
+
+@Composable
+internal fun StickerPicker(
+    selectedTab: Int,
+    onTabChange: (Int) -> Unit,
+    pickerState: SaveableStateHolder,
+    windowHeight: Dp,
+    reserve: Dp,
+    emoji: List<String>,
+    onEmojiClick: (String) -> Unit,
+    shelf: StickerShelf,
+    official: List<OfficialStickerSeries>,
+    officialLoading: Boolean,
+    officialError: String?,
+    retryOfficial: () -> Unit,
+    onStickerClick: (StickerItemDto) -> Unit,
+    forComment: Boolean = false
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val compact = stickerHeight(windowHeight.value, reserve.value, false).dp
+    val large = stickerHeight(windowHeight.value, reserve.value, true).dp
+    val resizable = large - compact >= 36.dp
+    val height by animateDpAsState(if (expanded && resizable) large else compact,
+        tween(210, easing = DeepMotion.glide), label = "sticker-space")
+    val drag = remember { mutableFloatStateOf(0f) }
+    val dragState = rememberDraggableState { drag.floatValue += it }
+    val dark = DeepTheme.extended.dark
+    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().height(height)
+        .clip(DeepCorners.Panel).background(glassNeutralBody(GlassPlane.Sheet, dark))
+        .glassFaceLighting(GlassPlane.Sheet, dark)
+        .padding(horizontal = 9.dp, vertical = 6.dp).semantics { paneTitle = "表情面板" }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            GlassTabs(listOf("常用", "我的表情", "官方表情"), selectedTab, onTabChange, Modifier.weight(1f))
+            if (resizable) GlassIconButton(
+                modifier = Modifier.draggable(dragState, Orientation.Vertical,
+                    onDragStarted = { drag.floatValue = 0f },
+                    onDragStopped = {
+                        val delta = drag.floatValue / density.density
+                        if (kotlin.math.abs(delta) > 20f && expanded != (delta < 0)) {
+                            expanded = delta < 0
+                            haptic.givePulse(Pulse.Selection)
+                        }
+                    }),
+                onClick = { expanded = !expanded }
+            ) {
+                Icon(if (expanded) Icons.Outlined.UnfoldLess else Icons.Outlined.UnfoldMore,
+                    if (expanded) "收起加高面板" else "展开更多行，可上滑", Modifier.size(22.dp))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        pickerState.SaveableStateProvider(selectedTab) {
+            when (selectedTab) {
+                1 -> PersonalGrid(shelf, forComment, onStickerClick)
+                2 -> OfficialGrid(official, officialLoading, officialError, retryOfficial, forComment, onStickerClick)
+                else -> LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxSize()) {
+                    items(emoji) { glyph ->
+                        StickerTile(glyph, onClick = { onEmojiClick(glyph) }) { Text(glyph, fontSize = 24.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficialGrid(
+    series: List<OfficialStickerSeries>, loading: Boolean, error: String?, retry: () -> Unit,
+    forComment: Boolean, choose: (StickerItemDto) -> Unit
+) {
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = series.firstOrNull { it.id == selectedId } ?: series.firstOrNull()
+    if (selected == null) {
+        ShelfStatus(loading, error ?: "暂无官方表情", retry.takeIf { error != null })
+        return
+    }
+    // Names (e.g. D 小妹 第一期 / 第二期) come directly from the catalog.
+    if (series.size > 1) {
+        val names = remember(series) { series.map { it.name } }
+        val pick: (Int) -> Unit = { selectedId = series[it].id }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            val width = maxWidth.value / series.size
+            if (series.size <= 4 && width >= (names.maxOf { it.length } * 13 * LocalDensity.current.fontScale + 22)) {
+                GlassTabs(names, series.indexOf(selected), pick)
+            } else {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    series.forEachIndexed { index, pack ->
+                        val active = selected.id == pack.id
+                        GlassPillAction({ pick(index) }, enabled = true, tinted = active, compact = false) {
+                            Text(pack.name, Modifier.semantics { this.selected = active },
+                                style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    var preview by remember(selected.id) { mutableStateOf<StickerItemDto?>(null) }
+    key(selected.id) {
+        LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            itemsIndexed(selected.items, key = { _, item -> item.id }) { i, item ->
+                StickerTile("${selected.name} · 表情 ${i + 1}", onClick = { choose(item) },
+                    preview = { preview = item }) { Thumbnail(item) }
+            }
+        }
+    }
+    preview?.let { item ->
+        StickerDialog(item.finalUrl, selected.name, if (forComment) "添加到评论" else "发送",
+            onConfirm = { preview = null; choose(item) }, close = { preview = null })
+    }
+}
+
+@Composable
+private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, choose: (StickerItemDto) -> Unit) {
+    val state by shelf.state.collectAsState()
+    LaunchedEffect(shelf) { shelf.load() }
+    val catalog = state.catalog
+    if (catalog == null) {
+        ShelfStatus(state.pending != null || state.error == null, state.error.orEmpty()) { shelf.load(true) }
+        return
+    }
+    val items = catalog.items
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<StickerItemDto?>(null) }
+    var pendingFile by remember { mutableStateOf<Uri?>(null) }
+    val haptic = LocalHapticFeedback.current
+    BackHandler(enabled = editing) { editing = false }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            if (uri.scheme == "content") pendingFile = uri else shelf.showError("无法读取照片，请重新选择")
+        }
+    }
+    fun add() {
+        if (!state.canManage || state.full) return
+        runCatching { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            .onFailure { shelf.showError("暂时无法打开系统相册") }
+    }
+    LaunchedEffect(items.isEmpty(), state.addedId) {
+        if (items.isEmpty()) editing = false
+        state.addedId?.let {
+            grid.scrollToItem(0)
+            shelf.consumed(it)
+            haptic.givePulse(Pulse.Confirm)
+        }
+    }
+    val status = when {
+        state.pending != null -> state.pending!!
+        state.error != null -> state.error!!
+        editing -> "点按要移除的表情"
+        state.full -> "已满 · ${catalog.used}/${catalog.limit}"
+        items.isEmpty() -> "点 ＋ 从相册添加"
+        else -> "${catalog.used}/${catalog.limit} · 长按预览"
+    }
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (state.error != null) colors.error else colors.onSurfaceVariant,
+            overflow = TextOverflow.Ellipsis, maxLines = 2)
+        if (state.pending != null) QuietActivityDots(true)
+        else if (editing) GlassPillAction({ editing = false }, true, true, true) {
+            Text("完成", color = colors.onPrimary)
+        } else if (items.size > 10 && !state.stale) {
+            GlassPillAction({ scope.launch { grid.animateScrollToItem(items.size) } }, true, false, true) {
+                Text("管理", style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
+            }
+        }
+        GlassIconButton({ shelf.load(true) }, enabled = state.pending == null) {
+            Icon(Icons.Outlined.Refresh, "刷新个人表情", Modifier.size(19.dp))
+        }
+    }
+    LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(), state = grid,
+        verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        itemsIndexed(items, key = { _, item -> item.id }) { i, item ->
+            StickerTile((if (editing) "移除" else "") + "我的表情 ${i + 1}",
+                onClick = { if (editing) preview = item else choose(item) },
+                preview = { preview = item }, enabled = state.pending == null && !state.stale) {
+                Thumbnail(item)
+                if (editing) Icon(Icons.Outlined.RemoveCircle, null,
+                    Modifier.align(Alignment.TopEnd).size(20.dp).background(colors.surface, DeepCorners.Pill),
+                    tint = colors.error)
+            }
+        }
+        item(key = "picker:add") {
+            StickerTile("从相册添加表情", ::add, enabled = state.canManage && !state.full && !editing, glass = true) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(34.dp), tint = colors.primary)
+            }
+        }
+        item(key = "picker:remove") {
+            StickerTile(if (editing) "结束移除" else "选择要移除的表情", {
+                editing = !editing
+                if (editing) scope.launch { grid.animateScrollToItem(0) }
+            }, enabled = state.canManage && items.isNotEmpty(), glass = true) {
+                Icon(if (editing) Icons.Outlined.Check else Icons.Outlined.Remove, null,
+                    Modifier.size(34.dp), tint = if (editing) colors.primary else colors.error)
+            }
+        }
+    }
+    pendingFile?.let { uri ->
+        StickerDialog(uri, "添加到我的表情", "添加", onConfirm = {
+            pendingFile = null
+            shelf.upload(uri)
+        }, close = { pendingFile = null })
+    }
+    preview?.takeIf { target -> items.any { it.id == target.id } }?.let { target ->
+        StickerDialog(target.finalUrl, if (editing) "从我的表情中移除？" else "我的表情",
+            if (editing) "确认移除" else if (forComment) "添加到评论" else "发送",
+            onConfirm = {
+                preview = null
+                if (editing) shelf.remove(target.id) else if (state.canManage) choose(target)
+            }, close = { preview = null }, removing = editing,
+            removeInstead = if (editing) null else ({ editing = true }))
+    }
+}
+
+@Composable
+private fun ShelfStatus(loading: Boolean, info: String, retry: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (loading) QuietActivityDots(true, Modifier.semantics { contentDescription = "正在加载表情" })
+        else {
+            Text(info, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            if (retry != null) GlassPillAction(retry, true, false, false) { Text("重试") }
+        }
+    }
+}
+
+@Composable
+private fun Thumbnail(item: StickerItemDto) {
+    // Server-supplied poster frames only; don't start dozens of GIFs on scroll.
+    AsyncImage(item.finalThumbUrl, null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StickerTile(
+    label: String, onClick: () -> Unit, preview: (() -> Unit)? = null, enabled: Boolean = true,
+    glass: Boolean = false, content: @Composable BoxScope.() -> Unit
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "sticker-lift")
+    val haptic = LocalHapticFeedback.current
+    val dark = DeepTheme.extended.dark
+    Box(Modifier.fillMaxWidth().aspectRatio(1f)
+        .semantics { contentDescription = label }
+        .combinedClickable(source, indication = null, enabled = enabled, role = Role.Button,
+            onLongClickLabel = "预览表情", onLongClick = preview, onClick = {
+                if (glass) haptic.givePulse(Pulse.Click)
+                onClick()
+            })
+        .graphicsLayer {
+            scaleX = 1f + .065f * lift
+            scaleY = 1f + .065f * lift
+            alpha = if (enabled) 1f else .48f
+        }.clip(DeepCorners.Control)
+        .then(if (glass) Modifier.background(glassNeutralBody(GlassPlane.Tool, dark))
+            .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift })
+            else Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .065f * lift.coerceIn(0f, 1f)))),
+        contentAlignment = Alignment.Center, content = content)
+}
+
+/** Previewing or confirming a personal upload never sends a chat message. */
+@Composable
+private fun StickerDialog(
+    model: Any, title: String, action: String, onConfirm: () -> Unit, close: () -> Unit,
+    removing: Boolean = false, removeInstead: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val image = remember(model, context) {
+        ImageRequest.Builder(context).data(model).size(512).apply {
+            if (model is Uri) {
+                diskCachePolicy(CachePolicy.DISABLED)
+                memoryCachePolicy(CachePolicy.DISABLED)
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                decoderFactory(ImageDecoderDecoder.Factory())
+                repeatCount(2)
+            }
+        }.build()
+    }
+    var ready by remember(model) { mutableStateOf<Boolean?>(null) }
+    Dialog(onDismissRequest = close) {
+        GlassBox(elevation = 15.dp) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Box(Modifier.fillMaxWidth().height(172.dp), contentAlignment = Alignment.Center) {
+                    AsyncImage(image, "表情预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                        onSuccess = { ready = true }, onError = { ready = false })
+                    if (ready == false) Text("图片暂时无法预览", style = MaterialTheme.typography.bodySmall)
+                    if (ready == null) QuietActivityDots(true)
+                }
+                val hint = when {
+                    model is Uri -> "仅添加到个人表情，不会发送。原图不超过 8 MB，动图最多 120 帧。"
+                    removing -> "已发出的消息与评论不受影响。"
+                    else -> null
+                }
+                if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (removeInstead != null) GlassPillAction(removeInstead, true, false, true) {
+                    Text("移除这张表情", color = MaterialTheme.colorScheme.error)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DeepButton("取消", close, Modifier.weight(1f), isPrimary = false)
+                    DeepButton(action, onConfirm, Modifier.weight(1f), enabled = ready == true || removing)
+                }
+            }
+        }
+    }
+}

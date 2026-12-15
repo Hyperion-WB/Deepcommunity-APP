@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +28,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -117,7 +117,7 @@ fun HabitCheckinScreen(
         onBackClick = onBackClick,
         onRefreshClick = { loadAll() },
         trailingAction = {
-            IconButton(onClick = { showCreateDialog = true }) {
+            GlassIconButton(onClick = { showCreateDialog = true }) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "新建习惯",

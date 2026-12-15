@@ -37,6 +37,8 @@ import top.deepcommunity.app.data.model.OfficialStickerSeries
 import top.deepcommunity.app.data.model.GroupAnnouncement
 import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.ChatRepository
+import top.deepcommunity.app.data.repository.PersonalStickerRepository
+import top.deepcommunity.app.ui.stickers.StickerShelf
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.repository.UserRepository
 import java.util.UUID
@@ -57,11 +59,9 @@ data class ChatUiState(
     val photoDraft: ChatPhotoDraft? = null,
     // 引用回复
     val replyingToMessage: ChatMessageDto? = null,
-    // 表情面板（0: Emoji, 1: 自选表情包）
+    // 0: 常用，1: 我的表情，2: 官方系列
     val showStickerPanel: Boolean = false,
     val stickerTab: Int = 0,
-    val stickers: List<StickerItemDto> = emptyList(),
-    val isLoadingStickers: Boolean = false,
     val officialStickers: List<OfficialStickerSeries> = emptyList(),
     val loadingOfficial: Boolean = false,
     val officialLoaded: Boolean = false,
@@ -102,6 +102,7 @@ sealed interface ChatEvent {
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
+    stickerRepository: PersonalStickerRepository,
     private val tokens: TokenManager,
     private val chatWork: ChatWorkStore,
     private val authRepository: AuthRepository,
@@ -113,6 +114,7 @@ class ChatViewModel @Inject constructor(
 
     val siteChatRole: String? get() = authRepository.getSavedUser()?.role
     val chatRepo: ChatRepository get() = chatRepository
+    internal val stickerShelf = StickerShelf(stickerRepository, viewModelScope)
     val userRepo: UserRepository get() = userRepository
     val convId: String = checkNotNull(savedStateHandle["convId"])
 
@@ -290,14 +292,12 @@ class ChatViewModel @Inject constructor(
         val target = show ?: !current
         _uiState.update { it.copy(showStickerPanel = target) }
         if (target) {
-            if (_uiState.value.stickerTab == 1 && _uiState.value.stickers.isEmpty()) loadStickers()
             if (_uiState.value.stickerTab == 2) loadOfficialStickers()
         }
     }
 
     fun setStickerTab(tab: Int) {
         _uiState.update { it.copy(stickerTab = tab) }
-        if (tab == 1 && _uiState.value.stickers.isEmpty()) loadStickers()
         if (tab == 2) loadOfficialStickers()
     }
 
@@ -346,20 +346,6 @@ class ChatViewModel @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { _uiState.update { it.copy(announcementError = "未能标记已读，请重试。") } }
             finally { _uiState.update { it.copy(readingAnnouncement = null) } }
-        }
-    }
-
-    fun loadStickers() {
-        viewModelScope.launch {
-            chatRepository.getMyStickers().collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isLoadingStickers = true) }
-                    is Resource.Success -> _uiState.update { it.copy(stickers = result.data.items, isLoadingStickers = false) }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isLoadingStickers = false) }
-                    }
-                }
-            }
         }
     }
 
@@ -628,35 +614,7 @@ class ChatViewModel @Inject constructor(
     }
 
     // 收藏到表情
-    fun collectSticker(url: String) {
-        viewModelScope.launch {
-            chatRepository.collectSticker(url).collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        _eventFlow.emit(ChatEvent.ShowToast("✓ ${result.data}"))
-                        loadStickers()
-                    }
-                    is Resource.Error -> _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    else -> {}
-                }
-            }
-        }
-    }
-
-    fun deleteSticker(stickerId: String) {
-        viewModelScope.launch {
-            chatRepository.deleteSticker(stickerId).collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        _eventFlow.emit(ChatEvent.ShowToast("已移除该表情包"))
-                        loadStickers()
-                    }
-                    is Resource.Error -> _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    else -> {}
-                }
-            }
-        }
-    }
+    fun collectSticker(url: String) = stickerShelf.collect(url, ::messageToast)
 
     // 禁言与解禁
     fun muteMember(targetUserId: String, durationMinutes: Int = 60) {
@@ -1036,6 +994,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun sendSticker(sticker: StickerItemDto) {
+        if (!_uiState.value.showStickerPanel || !sameSession()) return
         _uiState.update { it.copy(showStickerPanel = false) }
         sendNew(sticker.finalUrl, clearText = false, attachmentLabel = "表情消息")
     }

@@ -1,16 +1,13 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,15 +15,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import coil.compose.AsyncImage
 import top.deepcommunity.app.core.designsystem.component.MarkdownContent
-import top.deepcommunity.app.data.model.OfficialStickerSeries
-import top.deepcommunity.app.data.model.StickerItemDto
 import top.deepcommunity.app.data.repository.ChatRepository
 
 private fun ChatRepository.groupAnnouncementsGateway() = object : GroupAnnouncementsGateway {
@@ -80,7 +73,7 @@ internal fun GroupAnnouncementSheet(
                 }
                 TextButton(onClick = close) { Text("关闭") }
             }
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.loading) GlassProgress(Modifier.fillMaxWidth())
             state.error?.let { Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
             if (editing && canManage) {
                 OutlinedTextField(
@@ -158,44 +151,4 @@ internal fun GroupAnnouncementSheet(
         }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }
     )
-}
-
-@Composable
-internal fun OfficialStickerGrid(
-    series: List<OfficialStickerSeries>, loading: Boolean, error: String?, retry: () -> Unit,
-    onStickerClick: (StickerItemDto) -> Unit
-) {
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val current = series.firstOrNull { it.id == selectedId } ?: series.firstOrNull()
-    Column(Modifier.fillMaxSize()) {
-        if (loading && series.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-        } else if (error != null && series.isEmpty()) Column(Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(error, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = retry) { Text("重试") }
-        } else if (current == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("暂无官方表情", style = MaterialTheme.typography.bodySmall)
-        } else {
-            if (series.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                series.forEach { pack ->
-                    FilterChip(selected = pack.id == current.id, onClick = { selectedId = pack.id },
-                        label = { Text(pack.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                }
-            }
-            key(current.id) {
-                LazyVerticalGrid(columns = GridCells.Fixed(5), modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(current.items, key = { it.id }, contentType = { "official sticker" }) { sticker ->
-                        Surface(onClick = { onStickerClick(sticker) }, shape = RoundedCornerShape(10.dp)) {
-                            AsyncImage(model = sticker.finalThumbUrl, contentDescription = current.name + "的官方表情",
-                                modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(4.dp), contentScale = ContentScale.Fit)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

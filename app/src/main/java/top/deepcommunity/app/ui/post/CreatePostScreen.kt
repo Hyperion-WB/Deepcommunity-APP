@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
@@ -43,10 +45,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -231,9 +231,9 @@ internal fun CreatePostScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 存草稿按钮
-                    IconButton(onClick = viewModel::saveAsDraft, enabled = !uiState.busy && editorReady) {
+                    GlassIconButton(onClick = viewModel::saveAsDraft, enabled = !uiState.busy && editorReady) {
                         if (uiState.isSavingDraft) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.Save,
@@ -244,7 +244,7 @@ internal fun CreatePostScreen(
                     }
 
                     // 草稿箱按钮
-                    IconButton(onClick = { viewModel.toggleDraftsSheet(true) }, enabled = !uiState.busy) {
+                    GlassIconButton(onClick = { viewModel.toggleDraftsSheet(true) }, enabled = !uiState.busy) {
                         Icon(
                             imageVector = Icons.Outlined.Drafts,
                             contentDescription = "草稿箱",
@@ -447,7 +447,7 @@ internal fun CreatePostScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             if (uiState.isUploadingImage) {
-                                CircularProgressIndicator(
+                                GlassWaitingMark(
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(24.dp),
                                     color = MaterialTheme.colorScheme.primary
@@ -550,7 +550,7 @@ internal fun CreatePostScreen(
 
                             if (uiState.pollOptions.size > 2) {
                                 Spacer(modifier = Modifier.width(6.dp))
-                                IconButton(
+                                GlassIconButton(
                                     onClick = { viewModel.removePollOption(index) },
                                     modifier = Modifier.size(36.dp)
                                 ) {
@@ -651,7 +651,7 @@ internal fun CreatePostScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     if (uiState.loadingDrafts) {
-                        CircularProgressIndicator(modifier = Modifier.padding(20.dp))
+                        GlassWaitingMark(modifier = Modifier.padding(20.dp))
                     } else if (uiState.draftError != null) {
                         TextButton(onClick = viewModel::loadDrafts) { Text("草稿加载失败，点此重试") }
                     } else if (visibleDrafts.isEmpty()) {

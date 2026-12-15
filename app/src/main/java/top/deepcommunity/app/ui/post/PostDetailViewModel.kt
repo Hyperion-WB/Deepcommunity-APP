@@ -25,9 +25,7 @@ import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.data.model.CommentDto
 import top.deepcommunity.app.data.model.CreateCommentRequest
 import top.deepcommunity.app.data.model.OfficialStickerCatalog
-import top.deepcommunity.app.data.model.StickerListResponse
 import top.deepcommunity.app.data.model.commentImagePath
-import top.deepcommunity.app.data.model.safeStickers
 import top.deepcommunity.app.data.model.uploadedPhotoPath
 import top.deepcommunity.app.data.model.validationError
 import top.deepcommunity.app.data.model.PollDetailDto
@@ -36,6 +34,8 @@ import top.deepcommunity.app.data.model.QaQuestionStateDto
 import top.deepcommunity.app.data.model.ReactionSummaryDto
 import top.deepcommunity.app.data.model.StickerItemDto
 import top.deepcommunity.app.data.repository.ChatRepository
+import top.deepcommunity.app.data.repository.PersonalStickerRepository
+import top.deepcommunity.app.ui.stickers.StickerShelf
 import top.deepcommunity.app.data.repository.PostRepository
 import top.deepcommunity.app.data.repository.UserRepository
 import javax.inject.Inject
@@ -60,7 +60,6 @@ data class PostDetailUiState(
     val replyingToAuthorName: String? = null,
     val showStickerPanel: Boolean = false,
     val stickerTab: Int = 0,
-    val stickers: Resource<StickerListResponse>? = null,
     val officialStickers: Resource<OfficialStickerCatalog>? = null,
     val attachedImageUrl: String? = null,
     val attachedImageKind: String? = null, // "photo" 或 "sticker"
@@ -81,6 +80,7 @@ sealed interface PostDetailEvent {
 class PostDetailViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val chatRepository: ChatRepository,
+    stickerRepository: PersonalStickerRepository,
     private val userRepository: UserRepository,
     @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle
@@ -89,6 +89,7 @@ class PostDetailViewModel @Inject constructor(
     val postRepo: PostRepository get() = postRepository
     val userRepo: UserRepository get() = userRepository
     val chatRepo: ChatRepository get() = chatRepository
+    internal val stickerShelf = StickerShelf(stickerRepository, viewModelScope)
 
     private val postId: String = checkNotNull(savedStateHandle["postId"])
     private var discussionWriteRevision = 0L
@@ -456,18 +457,6 @@ class PostDetailViewModel @Inject constructor(
         val state = _uiState.value
         if (!state.showStickerPanel) return
         when (state.stickerTab) {
-            1 -> {
-                if (state.stickers != null && state.stickers !is Resource.Error) return
-                _uiState.update { it.copy(stickers = Resource.Loading) }
-                viewModelScope.launch {
-                    chatRepository.getMyStickers().collect { result ->
-                        val safe = if (result is Resource.Success)
-                            Resource.Success(result.data.copy(items = result.data.items.safeStickers()))
-                        else result
-                        _uiState.update { it.copy(stickers = safe) }
-                    }
-                }
-            }
             2 -> {
                 if (state.officialStickers != null && state.officialStickers !is Resource.Error) return
                 _uiState.update { it.copy(officialStickers = Resource.Loading) }

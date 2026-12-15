@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import android.widget.Toast
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,7 +14,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,10 +44,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
@@ -383,7 +383,7 @@ fun BookshelfScreen(
                 },
                 modifier = Modifier.padding(vertical = 10.dp)
             )
-            if (isLoading && books.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (isLoading && books.isNotEmpty()) GlassProgress(Modifier.fillMaxWidth())
             if (listError != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(listError.orEmpty(), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !isLoading, onClick = { loadBooks(retryBookPage) }) { Text("重试") }
@@ -422,7 +422,7 @@ fun BookshelfScreen(
             Column(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 220.dp, max = 630.dp).padding(horizontal = 20.dp)) {
                 val detail = bookDetail
                 val reveal by animateFloatAsState(if (detail == null) 0f else 1f, tween(170), label = "bookDetail")
-                if (isDetailLoading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                if (isDetailLoading) GlassWaitingMark(Modifier.align(Alignment.CenterHorizontally))
                 else if (detail == null) {
                     Text(detailError ?: "作品暂不可用", color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { loadDetail(id, restoring = true) }) { Text("重试") }
@@ -478,7 +478,7 @@ fun BookshelfScreen(
                         )
                         TextButton(enabled = !isCatalogLoading, onClick = { focus.clearFocus(); loadChapters(id, 1, chapterDraft.trim()) }) { Text("查找") }
                     }
-                    if (isCatalogLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (isCatalogLoading) GlassProgress(Modifier.fillMaxWidth())
                     chapterError?.let { problem ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(problem, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
@@ -502,7 +502,7 @@ fun BookshelfScreen(
                                         if (lastRead) Text("上次读到", style = MaterialTheme.typography.labelSmall)
                                         Text("第 ${chapter.number} 章  ${chapter.title}", maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
-                                    IconButton(enabled = !bookmarkBusy && !isCatalogLoading, onClick = {
+                                    GlassIconButton(enabled = !bookmarkBusy && !isCatalogLoading, onClick = {
                                         bookmarkBusy = true
                                         scope.launch {
                                             repo.toggleBookmark(id, chapter.id, marked).collect { result ->

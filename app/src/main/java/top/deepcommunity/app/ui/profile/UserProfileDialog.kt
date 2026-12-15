@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -23,10 +25,8 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.Text
@@ -124,7 +124,7 @@ fun UserProfileBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
-                IconButton(
+                GlassIconButton(
                     onClick = {
                         val name = userProfile?.nickname ?: userProfile?.username ?: "该用户"
                         val targetId = userProfile?.id?.takeIf { it.isNotBlank() } ?: userId ?: ""
@@ -147,7 +147,7 @@ fun UserProfileBottomSheet(
                         .height(260.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
+                    GlassWaitingMark(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(32.dp),
                         strokeWidth = 2.dp

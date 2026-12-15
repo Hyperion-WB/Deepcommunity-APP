@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,8 +19,6 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -66,7 +66,7 @@ internal fun OwnSeriesPane(state: OwnShelfState, viewModel: OwnShelfViewModel, o
                     Icon(Icons.Outlined.Add, null)
                     Text("新建专栏")
                 }
-                IconButton(onClick = { viewModel.loadSeries(reset = true) }, enabled = !busy) {
+                GlassIconButton(onClick = { viewModel.loadSeries(reset = true) }, enabled = !busy) {
                     Icon(Icons.Outlined.Refresh, "刷新我的专栏")
                 }
             } else {
@@ -81,7 +81,7 @@ internal fun OwnSeriesPane(state: OwnShelfState, viewModel: OwnShelfViewModel, o
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         state.seriesError?.let { ShelfRetry(it, onRetry = { viewModel.loadSeries(reset = true) }) }
-        if ((state.series != null && state.loadingSeries) || state.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if ((state.series != null && state.loadingSeries) || state.saving) GlassProgress(Modifier.fillMaxWidth())
         if (state.series == null && state.seriesError == null) {
             ListSkeleton()
         } else if (active == null) {
@@ -127,7 +127,7 @@ internal fun OwnSeriesPane(state: OwnShelfState, viewModel: OwnShelfViewModel, o
                             Column(Modifier.weight(1f)) {
                                 ShelfRow("${i + 1}. ${chapter.title}") { onOpenPost(chapter.postId) }
                             }
-                            IconButton(onClick = { open(SeriesSheet.Chapter(active.id, chapter.postId)) }, enabled = !busy) {
+                            GlassIconButton(onClick = { open(SeriesSheet.Chapter(active.id, chapter.postId)) }, enabled = !busy) {
                                 Icon(Icons.Outlined.MoreHoriz, "${chapter.title} 的章节操作")
                             }
                         }
@@ -193,7 +193,7 @@ internal fun OwnSeriesPane(state: OwnShelfState, viewModel: OwnShelfViewModel, o
                     OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("搜索文章标题") })
                 }
-                if (state.loadingPublished) item("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (state.loadingPublished) item("loading") { GlassProgress(Modifier.fillMaxWidth()) }
                 state.publishedError?.let { item("failure") { ShelfRetry(it, viewModel::loadPublished) } }
                 if (state.published != null && candidates.isEmpty()) item("empty") {
                     ShelfHint(if (query.isBlank()) "没有可加入的已发布文章。" else "没有匹配的文章。")

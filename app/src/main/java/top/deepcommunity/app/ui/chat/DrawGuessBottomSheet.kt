@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,10 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -213,7 +213,7 @@ fun DrawGuessBottomSheet(
             if (activeBoardId == null) {
                 if (isLoading) {
                     Box(modifier = Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                        GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                     }
                 } else {
                     // 开新画板主题
@@ -433,7 +433,7 @@ fun DrawGuessBottomSheet(
                         }
                         Row {
                             if (st.canRevealHint) {
-                                IconButton(onClick = {
+                                GlassIconButton(onClick = {
                                     scope.launch {
                                         chatRepository.revealDrawGuessHint(roomId, st.boardId, st.roundId).collect {
                                             if (it is Resource.Success) boardState = it.data
@@ -443,7 +443,7 @@ fun DrawGuessBottomSheet(
                                     Icon(Icons.Outlined.Lightbulb, contentDescription = "提示", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
-                            IconButton(onClick = {
+                            GlassIconButton(onClick = {
                                 scope.launch {
                                     chatRepository.undoDrawGuessBoard(roomId, st.boardId, st.roundId, st.canvasVersion).collect {
                                         if (it is Resource.Success) boardState = it.data
@@ -452,7 +452,7 @@ fun DrawGuessBottomSheet(
                             }) {
                                 Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销")
                             }
-                            IconButton(onClick = {
+                            GlassIconButton(onClick = {
                                 scope.launch {
                                     chatRepository.clearDrawGuessBoard(roomId, st.boardId, st.roundId, st.canvasVersion).collect {
                                         if (it is Resource.Success) boardState = it.data
@@ -479,7 +479,7 @@ fun DrawGuessBottomSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         if (st.canRequestHint) {
-                            IconButton(onClick = {
+                            GlassIconButton(onClick = {
                                 scope.launch {
                                     chatRepository.requestDrawGuessHint(roomId, st.boardId, st.roundId).collect {
                                         if (it is Resource.Success) {
@@ -492,7 +492,7 @@ fun DrawGuessBottomSheet(
                                 Icon(Icons.Outlined.Lightbulb, contentDescription = "求提示")
                             }
                         }
-                        IconButton(
+                        GlassIconButton(
                             enabled = guessInput.isNotBlank(),
                             onClick = {
                                 val text = guessInput.trim()

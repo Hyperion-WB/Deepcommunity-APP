@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -147,7 +147,7 @@ internal fun GroupMentionPicker(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CircularProgressIndicator(Modifier.size(15.dp).clearAndSetSemantics {}, strokeWidth = 2.dp)
+                            GlassWaitingMark(Modifier.size(15.dp).clearAndSetSemantics {}, strokeWidth = 2.dp)
                             Text("正在读取群成员…", color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall)
                         }

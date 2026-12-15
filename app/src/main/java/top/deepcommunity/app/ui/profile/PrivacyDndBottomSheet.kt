@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -85,7 +86,7 @@ fun PrivacyDndBottomSheet(
             val original = saved
             val options = draft
             if (original == null || options == null) {
-                if (error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (error == null) GlassProgress(Modifier.fillMaxWidth())
                 else TextButton(onClick = { attempt++ }) { Text("重新加载") }
             } else {
                 options.hideFavorites?.let { hidden ->

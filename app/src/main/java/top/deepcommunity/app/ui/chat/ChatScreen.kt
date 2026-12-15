@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.common.messageIndex
@@ -27,7 +28,6 @@ import top.deepcommunity.app.core.common.MentionAllStatus
 import top.deepcommunity.app.core.common.mayOfferMentionAll
 import top.deepcommunity.app.core.common.replaceMention
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
-import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.glassFaceLighting
 import top.deepcommunity.app.core.designsystem.component.glassNeutralBody
@@ -75,7 +75,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -92,6 +91,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
+import coil.request.repeatCount
+import top.deepcommunity.app.data.model.commentImagePath
+import top.deepcommunity.app.ui.post.insertCommentEmoji
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -120,12 +127,10 @@ import top.deepcommunity.app.ui.chat.component.DiceCube
 import top.deepcommunity.app.ui.chat.component.EnvelopeCard
 import top.deepcommunity.app.ui.chat.component.envelopeSurface
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
-import top.deepcommunity.app.data.model.OfficialStickerSeries
 import java.time.Instant
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
 import top.deepcommunity.app.core.designsystem.component.DeepActionDialog
 import top.deepcommunity.app.core.designsystem.component.DialogActionItem
-import androidx.compose.material3.CircularProgressIndicator
 import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -171,6 +176,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.common.ChatContentParser
+import top.deepcommunity.app.ui.stickers.StickerPicker
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalConfiguration
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.component.GlassComposer
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
@@ -180,7 +188,6 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.GroupCheckinStatusDto
 import top.deepcommunity.app.data.model.GroupMemberDto
-import top.deepcommunity.app.data.model.StickerItemDto
 import top.deepcommunity.app.ui.chat.GroupRequestsBottomSheet
 import top.deepcommunity.app.ui.profile.UserProfileBottomSheet
 
@@ -205,6 +212,8 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val pickerState = rememberSaveableStateHolder()
+    val pickerHeight = LocalConfiguration.current.screenHeightDp.dp
     var draftField by remember(viewModel) { mutableStateOf(TextFieldValue(uiState.inputText, TextRange(uiState.inputText.length))) }
     var composerFocused by remember(viewModel) { mutableStateOf(false) }
     // The local field updates immediately; collectAsState can be a frame behind
@@ -532,7 +541,6 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .imePadding()
             ) {
                 // 引用回复预览横条（智能折叠图片路径，绝不裸露原始地址）
                 // Keep the old quote during its exit instead of removing its
@@ -696,31 +704,47 @@ fun ChatScreen(
                     onEditingChange = { composerFocused = it }
                 )
 
-                // 表情面板（Emoji + 自定义表情双 Tab）
-                AnimatedVisibility(
-                    visible = uiState.showStickerPanel,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    EnhancedStickerDrawer(
-                        selectedTab = uiState.stickerTab,
-                        onTabChange = viewModel::setStickerTab,
-                        onEmojiClick = { emoji ->
-                            composerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.appendText(emoji)
-                        },
-                        stickers = uiState.stickers,
-                        isLoadingStickers = uiState.isLoadingStickers,
-                        official = uiState.officialStickers,
-                        officialLoading = uiState.loadingOfficial,
-                        officialError = uiState.officialError,
-                        retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
-                        onStickerClick = {
-                            composerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.sendSticker(it)
-                        },
-                        onStickerDelete = viewModel::deleteSticker
-                    )
+                // The keyboard and picker replace one another. Never stack their
+                // heights while the system IME is animating out.
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    Spacer(Modifier.fillMaxWidth().imePadding())
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = uiState.showStickerPanel,
+                        enter = expandVertically(androidx.compose.animation.core.tween(215, easing = DeepMotion.glide)) + fadeIn(),
+                        exit = shrinkVertically(androidx.compose.animation.core.tween(165, easing = DeepMotion.glide)) + fadeOut()
+                    ) {
+                        Box(Modifier.padding(horizontal = 12.dp)) {
+                            StickerPicker(
+                                windowHeight = pickerHeight,
+                                reserve = (if (uiState.isGroupChat) 274.dp else 218.dp) +
+                                    (if (uiState.replyingToMessage != null) 48.dp else 0.dp) +
+                                    (if (announcementState.pinned != null) 48.dp else 0.dp),
+                                pickerState = pickerState, emoji = DEFAULT_EMOJIS, shelf = viewModel.stickerShelf,
+                                selectedTab = uiState.stickerTab,
+                                onTabChange = viewModel::setStickerTab,
+                                onEmojiClick = { emoji ->
+                                    if (viewModel.uiState.value.showStickerPanel) {
+                                        val text = viewModel.uiState.value.inputText
+                                        val range = if (draftField.text == text) draftField.selection else TextRange(text.length)
+                                        val edit = insertCommentEmoji(text, range.start, range.end, emoji)
+                                        viewModel.onInputTextChange(edit.text)
+                                        if (viewModel.uiState.value.inputText == edit.text) {
+                                            draftField = TextFieldValue(edit.text, TextRange(edit.cursor))
+                                            composerHaptic.givePulse(Pulse.Tick)
+                                        }
+                                    }
+                                },
+                                official = uiState.officialStickers,
+                                officialLoading = uiState.loadingOfficial,
+                                officialError = uiState.officialError,
+                                retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
+                                onStickerClick = {
+                                    composerHaptic.givePulse(Pulse.Selection)
+                                    viewModel.sendSticker(it)
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -747,7 +771,7 @@ fun ChatScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
+                                GlassWaitingMark(
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(16.dp),
                                     color = MaterialTheme.colorScheme.primary
@@ -788,6 +812,7 @@ fun ChatScreen(
                     val isMe = msg.senderId == uiState.currentUserId
                     ChatMessageBubble(
                         message = msg,
+                        listState = listState,
                         isMe = isMe,
                         isGroup = uiState.isGroupChat,
                         groupBadge = roomBadges[msg.senderId],
@@ -1248,7 +1273,7 @@ private fun GroupActionChip(
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         if (loading) {
-            CircularProgressIndicator(
+            GlassWaitingMark(
                 modifier = Modifier.size(12.dp),
                 strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.primary
@@ -1272,132 +1297,9 @@ private fun GroupActionChip(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EnhancedStickerDrawer(
-    selectedTab: Int,
-    onTabChange: (Int) -> Unit,
-    onEmojiClick: (String) -> Unit,
-    stickers: List<StickerItemDto>,
-    isLoadingStickers: Boolean,
-    official: List<OfficialStickerSeries>,
-    officialLoading: Boolean,
-    officialError: String?,
-    retryOfficial: () -> Unit,
-    onStickerClick: (StickerItemDto) -> Unit,
-    onStickerDelete: ((String) -> Unit)? = null
-) {
-    val haptic = LocalHapticFeedback.current
-    var stickerToDelete by remember { mutableStateOf<StickerItemDto?>(null) }
-
-    if (stickerToDelete != null) {
-        val target = stickerToDelete!!
-        DeepConfirmDialog(
-            onDismissRequest = { stickerToDelete = null },
-            title = "移除表情包",
-            message = "确定要将该表情包从「我的表情」中移除吗？",
-            confirmText = "确定移除",
-            dismissText = "取消",
-            isDanger = true,
-            onConfirm = {
-                stickerToDelete = null
-                onStickerDelete?.invoke(target.id)
-            }
-        )
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(240.dp)
-            .padding(horizontal = 12.dp)
-            .clip(DeepCorners.Panel)
-            .background(glassNeutralBody(GlassPlane.Sheet, DeepTheme.extended.dark))
-            .glassFaceLighting(GlassPlane.Sheet, DeepTheme.extended.dark)
-            .padding(8.dp)
-    ) {
-        // Tab 胶囊切换
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            GlassTabs(listOf("常用表情", "我的表情", "官方表情"), selectedTab, onTabChange)
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        if (selectedTab == 0) {
-            // Emoji 网格
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(44.dp),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(4.dp)
-            ) {
-                items(DEFAULT_EMOJIS) { emoji ->
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onEmojiClick(emoji) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = emoji, fontSize = 22.sp)
-                    }
-                }
-            }
-        } else if (selectedTab == 2) {
-            OfficialStickerGrid(official, officialLoading, officialError, retryOfficial, onStickerClick)
-        } else {
-            // 我的自选表情包
-            if (isLoadingStickers) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                }
-            } else if (stickers.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = "暂无表情包", fontSize = 12.sp, color = DeepTheme.extended.textTertiary)
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(6.dp)
-                ) {
-                    items(stickers, key = { it.id }) { sticker ->
-                        Box(
-                            modifier = Modifier
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .combinedClickable(
-                                    onClick = { onStickerClick(sticker) },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        stickerToDelete = sticker
-                                    }
-                                )
-                                .padding(4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(
-                                model = sticker.finalThumbUrl,
-                                contentDescription = "表情",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
 private fun ChatMessageBubble(
     message: ChatMessageDto,
+    listState: LazyListState,
     isMe: Boolean,
     isGroup: Boolean,
     groupBadge: String? = null,
@@ -1900,12 +1802,33 @@ private fun ChatMessageBubble(
                             }
                             parsed.imageUrls.forEach { rawUrl ->
                                 val fullUrl = ChatContentParser.toFullImageUrl(rawUrl)
+                                // Normal images, external links and prefetched list rows
+                                // never opt into animated decoding. The server emits WebP
+                                // for approved stickers even when chat labels them as text.
+                                val sticker = remember(parsed, fullUrl) {
+                                    standaloneMedia && parsed.imageUrls.size == 1 &&
+                                        fullUrl.commentImagePath()?.startsWith("/uploads/stickers/") == true &&
+                                        fullUrl.endsWith(".webp", ignoreCase = true)
+                                }
+                                val model: Any = if (sticker && Build.VERSION.SDK_INT >= 28 &&
+                                    android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                                    val visible by remember(listState, message.id) {
+                                        derivedStateOf {
+                                            listState.layoutInfo.visibleItemsInfo.any { it.key == message.id }
+                                        }
+                                    }
+                                    if (visible) remember(context, fullUrl) {
+                                        ImageRequest.Builder(context).data(fullUrl).size(480)
+                                            .decoderFactory(ImageDecoderDecoder.Factory()).repeatCount(1)
+                                            .memoryCacheKey("visible-sticker:$fullUrl").crossfade(false).build()
+                                    } else fullUrl
+                                } else fullUrl
                                 AsyncImage(
-                                    model = fullUrl,
-                                    contentDescription = "图片",
-                                    modifier = Modifier
-                                        .widthIn(max = if (standaloneMedia) 208.dp else 180.dp)
-                                        .clip(if (message.msgType == "sticker") RoundedCornerShape(2.dp) else DeepCorners.Media)
+                                    model = model,
+                                    contentDescription = if (sticker) "表情" else "图片",
+                                    modifier = (if (sticker) Modifier.size(136.dp)
+                                        else Modifier.widthIn(max = if (standaloneMedia) 208.dp else 180.dp))
+                                        .clip(if (sticker || message.msgType == "sticker") RoundedCornerShape(2.dp) else DeepCorners.Media)
                                         .combinedClickable(
                                             onClickLabel = "查看图片",
                                             onClick = { onImageClick(fullUrl) },
@@ -2208,7 +2131,7 @@ private fun GroupInfoSheetContent(
                     .height(100.dp),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             }
         } else {
             LazyVerticalGrid(

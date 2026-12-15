@@ -1,7 +1,6 @@
 package top.deepcommunity.app
 
 import top.deepcommunity.app.core.common.networkFraction
-import top.deepcommunity.app.core.common.waitingSweep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -51,17 +50,6 @@ class ScrollPolicyTest {
         assertEquals(0f, networkFraction(0f))
         assertEquals(0.371f, networkFraction(0.371f))
         assertEquals(1f, networkFraction(1.1f))
-    }
-
-    @Test fun waitingSweepDoesNotJumpAndStaysInsideTheRail() {
-        assertEquals(0f..0f, waitingSweep(0f))
-        assertEquals(1f..1f, waitingSweep(1f))
-        for (step in 0..100) {
-            val sweep = waitingSweep(step / 100f)
-            assertTrue(sweep.start in 0f..sweep.endInclusive && sweep.endInclusive <= 1f)
-        }
-        val middle = waitingSweep(.5f)
-        assertTrue(middle.endInclusive - middle.start > .2f)
     }
 
     @Test fun samplingBudgetHoldsAcrossDensitiesAndAspectRatios() {

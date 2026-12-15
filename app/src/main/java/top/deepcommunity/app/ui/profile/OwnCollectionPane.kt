@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,8 +30,6 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -116,7 +116,7 @@ internal fun OwnCollectionPane(
             }
         }
         state.collectionError?.let { ShelfRetry(it, onRetry = { viewModel.refreshCollections() }) }
-        if (state.loadingCollections && state.posts != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.loadingCollections && state.posts != null) GlassProgress(Modifier.fillMaxWidth())
         if (state.posts == null && state.collectionError == null) {
             ListSkeleton(feed = true)
         } else if (posts.isEmpty() && state.posts != null && !state.loadingCollections) {
@@ -136,7 +136,7 @@ internal fun OwnCollectionPane(
                             Text(post.collectionGroupName ?: DEFAULT_COLLECTION_FOLDER, Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { open(CollectionSheet.Move(post)) }, enabled = !busy && state.folders != null) {
+                            GlassIconButton(onClick = { open(CollectionSheet.Move(post)) }, enabled = !busy && state.folders != null) {
                                 Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "移动「${post.title}」到收藏夹")
                             }
                         }
@@ -259,7 +259,7 @@ internal fun ShelfSheet(
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 TextButton(onClick = back, enabled = !state.saving) { Text("返回") }
             }
-            if (state.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.saving) GlassProgress(Modifier.fillMaxWidth())
             state.actionError?.let {
                 Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
             }

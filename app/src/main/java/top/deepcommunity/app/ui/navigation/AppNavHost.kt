@@ -28,6 +28,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import top.deepcommunity.app.ui.auth.LoginScreen
+import top.deepcommunity.app.ui.webauth.WebsiteQrLoginScreen
+import top.deepcommunity.app.ui.admin.AdminAccessGate
+import top.deepcommunity.app.ui.admin.AdminWorkspace
+import top.deepcommunity.app.ui.admin.AdminReportsScreen
+import top.deepcommunity.app.ui.admin.MobileModerationScreen
+import top.deepcommunity.app.ui.admin.SuperAdminToolsScreen
 import top.deepcommunity.app.ui.chat.ChatScreen
 import top.deepcommunity.app.ui.chat.ConversationListScreen
 import top.deepcommunity.app.ui.chat.ConversationListViewModel
@@ -245,6 +251,44 @@ private fun CommunityGraph(
                     }
                 }
             )
+        }
+
+        composable(Screen.WebsiteQrLogin.route) { entry ->
+            WebsiteQrLoginScreen(onBack = {
+                if (navController.currentBackStackEntry == entry) navController.popBackStack()
+            })
+        }
+        composable(Screen.AdminWorkspace.route) { entry ->
+            fun openAdmin(route: String) {
+                if (navController.currentBackStackEntry == entry) {
+                    navController.navigate(route) { launchSingleTop = true }
+                }
+            }
+            AdminWorkspace(
+                onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                onReports = { openAdmin(Screen.AdminReports.route) },
+                onModeration = { openAdmin(Screen.AdminModeration.route) },
+                onMembers = { openAdmin(Screen.SuperAdminMembers.route) },
+                onFullWebsite = { openAdmin(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=admin", "完整网页后台")) },
+            )
+        }
+        composable(Screen.AdminReports.route) { entry ->
+            val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
+            AdminAccessGate(back) {
+                AdminReportsScreen(onBackClick = back, onOpenPost = { postId ->
+                    if (navController.currentBackStackEntry == entry) {
+                        navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
+                    }
+                })
+            }
+        }
+        composable(Screen.AdminModeration.route) { entry ->
+            val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
+            AdminAccessGate(back) { MobileModerationScreen(onBack = back) }
+        }
+        composable(Screen.SuperAdminMembers.route) { entry ->
+            val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
+            AdminAccessGate(back, superOnly = true) { SuperAdminToolsScreen(onBack = back) }
         }
 
         // 发现与百宝箱页面

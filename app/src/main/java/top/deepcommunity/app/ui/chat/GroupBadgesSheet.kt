@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MilitaryTech
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -175,7 +175,7 @@ private fun GroupBadgesBody(
                     }
                 }) { Text(if (isSelf && !managePicker) "完成" else "返回") }
             }
-            if (busy && !managePicker) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy && !managePicker) GlassProgress(Modifier.fillMaxWidth())
             if (!managePicker && mayRead) {
                 notice?.let { message ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {

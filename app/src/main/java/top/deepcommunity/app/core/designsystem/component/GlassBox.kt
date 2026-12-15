@@ -27,7 +27,7 @@ fun GlassBox(
     shape: Shape = DeepCorners.Panel,
     backgroundColor: Color = DeepTheme.extended.glassBackground,
     borderColor: Color? = null,
-    borderWidth: Dp = 0.65.dp,
+    borderWidth: Dp = 0.5.dp,
     elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -51,10 +51,10 @@ fun GlassBox(
     }
     val rim = remember(dark, edge) {
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.37f else 0.83f),
+            0f to Color.White.copy(alpha = if (dark) 0.32f else 0.68f),
             0.34f to edge.copy(alpha = if (dark) 0.18f else 0.11f),
             0.76f to edge.copy(alpha = edge.alpha * 0.54f),
-            1f to Color.White.copy(alpha = if (dark) 0.32f else 0.82f)
+            1f to Color.White.copy(alpha = if (dark) 0.24f else 0.53f)
         )
     }
     val floating = if (elevation > 0.dp) Modifier.shadow(

@@ -24,6 +24,7 @@ class PersistentCookieJar @Inject constructor(
 
     @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (!url.isCommunityOrigin()) return
         val host = url.host
         val currentList = cookieStore.getOrPut(host) { mutableListOf() }
         
@@ -39,6 +40,7 @@ class PersistentCookieJar @Inject constructor(
 
     @Synchronized
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        if (!url.isCommunityOrigin()) return emptyList()
         val host = url.host
         val cookies = cookieStore[host] ?: return emptyList()
         val now = System.currentTimeMillis()
@@ -49,7 +51,7 @@ class PersistentCookieJar @Inject constructor(
             cookieStore[host] = validCookies.toMutableList()
             persistCookiesToPrefs(host, validCookies)
         }
-        return validCookies
+        return validCookies.filter { it.matches(url) }
     }
 
     fun clearAllCookies() {

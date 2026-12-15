@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -32,7 +33,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -214,7 +214,7 @@ private fun NovelReaderStatus(error: String? = null, onCatalog: () -> Unit, onRe
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         TextButton(onClick = onCatalog, modifier = Modifier.padding(start = 6.dp)) { Text("返回书架") }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (error == null) CircularProgressIndicator()
+            if (error == null) GlassWaitingMark()
             else Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(error, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = onRetry) { Text("重新加载") }
@@ -478,7 +478,7 @@ private fun NovelReaderChapter(
             }
 
             if (blocks == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                GlassWaitingMark()
             } else {
                 val reading = remember(preferences.size, preferences.spacing) {
                     ArticleReadingTypography(preferences.size, preferences.lineMultiplier)

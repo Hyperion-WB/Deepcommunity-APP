@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import android.app.TimePickerDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -221,7 +222,7 @@ fun OwnReportsScreen(onBackClick: () -> Unit, openPost: (String) -> Unit, vm: Ow
     LaunchedEffect(ui.page) { list.scrollToItem(0) }
     ToolboxPageScaffold(title = "我的举报", subtitle = "仅显示你提交的记录", onBackClick = onBackClick,
         onRefreshClick = { vm.load(ui.page) }) {
-        if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (ui.busy) GlassProgress(Modifier.fillMaxWidth())
         ui.error?.let { problem ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(problem, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)

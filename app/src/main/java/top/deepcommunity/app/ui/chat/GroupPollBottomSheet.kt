@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -26,11 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Poll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import top.deepcommunity.app.core.designsystem.component.MeasuredResultRail
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -169,7 +169,7 @@ fun GroupPollBottomSheet(
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     )
 
-                    IconButton(
+                    GlassIconButton(
                         onClick = onDismissRequest,
                         modifier = Modifier.size(28.dp)
                     ) {
@@ -190,7 +190,7 @@ fun GroupPollBottomSheet(
                         .height(200.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 }
             } else if (showCreateDialog) {
                 // ==================== 发起新群投票表单 ====================
@@ -247,7 +247,7 @@ fun GroupPollBottomSheet(
                             )
 
                             if (newOptions.size > 2) {
-                                IconButton(
+                                GlassIconButton(
                                     onClick = {
                                         val copy = newOptions.toMutableList()
                                         copy.removeAt(index)
@@ -451,7 +451,7 @@ fun GroupPollBottomSheet(
 
                                         if (showStats) {
                                             Spacer(modifier = Modifier.height(6.dp))
-                                            LinearProgressIndicator(
+                                            MeasuredResultRail(
                                                 progress = { (option.percentage / 100f).coerceIn(0f, 1f) },
                                                 modifier = Modifier
                                                     .fillMaxWidth()

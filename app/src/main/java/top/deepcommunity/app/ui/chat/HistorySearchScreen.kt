@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import androidx.compose.animation.core.tween
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
@@ -162,7 +163,7 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
                 }
             }
         }
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.busy) GlassProgress(Modifier.fillMaxWidth())
         state.error?.let { message ->
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
@@ -218,7 +219,7 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
     state.contextId?.let { match ->
         GlassBottomSheet(onDismissRequest = vm::closeContext) {
             Text("消息上下文", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleMedium)
-            if (state.contextBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+            if (state.contextBusy) GlassProgress(Modifier.fillMaxWidth().padding(16.dp))
             state.contextError?.let {
                 Text(it, Modifier.padding(horizontal = 20.dp))
                 TextButton(onClick = { vm.context(match) }, modifier = Modifier.padding(start = 12.dp)) { Text("重试") }

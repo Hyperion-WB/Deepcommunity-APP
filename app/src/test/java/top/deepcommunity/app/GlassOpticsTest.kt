@@ -3,7 +3,7 @@ package top.deepcommunity.app
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import top.deepcommunity.app.core.common.dockTextureAlpha
+import top.deepcommunity.app.core.common.dockSceneOpacity
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.glassOpticProfile
 import top.deepcommunity.app.core.designsystem.component.glassSceneProfile
@@ -29,12 +29,13 @@ class GlassOpticsTest {
         }
     }
 
-    @Test fun strongerRefractionStillLeavesTheGlassShellInControl() {
-        assertEquals(0f, dockTextureAlpha(-1f), .0001f)
-        assertEquals(.315f, dockTextureAlpha(.5f), .0001f)
-        assertEquals(.63f, dockTextureAlpha(2f), .0001f)
-        assertTrue(glassSceneProfile(true).contrast * dockTextureAlpha(1f) > .18f)
-        assertTrue(glassSceneProfile(false).contrast * dockTextureAlpha(1f) > .18f)
+    @Test fun dockBlendDependsOnlyOnRendererAndCannotReplaceItsShell() {
+        assertEquals(0f, dockSceneOpacity(30), .0001f)
+        assertEquals(.30f, dockSceneOpacity(31), .0001f)
+        assertEquals(.30f, dockSceneOpacity(32), .0001f)
+        for (sdk in 33..36) assertEquals(.63f, dockSceneOpacity(sdk), .0001f)
+        assertTrue(glassSceneProfile(true).contrast * dockSceneOpacity(33) > .18f)
+        assertTrue(glassSceneProfile(false).contrast * dockSceneOpacity(33) > .18f)
     }
 
     @Test fun centerToneDoesNotFollowBrightOrDarkBackgroundAllTheWay() {

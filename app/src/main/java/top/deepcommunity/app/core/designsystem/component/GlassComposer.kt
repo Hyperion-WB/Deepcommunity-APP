@@ -32,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mood
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -154,7 +153,7 @@ internal fun GlassComposer(
                     enabled = !uploading && !sending
                 ) {
                     if (uploading) {
-                        CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = "正在上传图片" },
+                        GlassWaitingMark(Modifier.size(20.dp).semantics { contentDescription = "正在上传图片" },
                             strokeWidth = 2.dp)
                     } else {
                         Icon(Icons.Outlined.Image, "选择图片", tint = if (sending) colors.onSurfaceVariant else colors.primary, modifier = Modifier.size(22.dp))
@@ -211,7 +210,7 @@ internal fun GlassComposer(
                     Box(Modifier.size(38.dp).graphicsLayer { scaleX = lift; scaleY = lift }.background(colors.onSurface.copy(alpha = .08f), CircleShape)
                         .background(sendTint, CircleShape, alpha = sendAvailability.coerceIn(0f, 1f)),
                         contentAlignment = Alignment.Center) {
-                        if (sending) CircularProgressIndicator(
+                        if (sending) GlassWaitingMark(
                             Modifier.size(18.dp).semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp
                         ) else Icon(Icons.AutoMirrored.Filled.Send, "发送", Modifier.size(19.dp),
                             tint = if (ready) colors.onPrimary else DeepTheme.extended.textTertiary)

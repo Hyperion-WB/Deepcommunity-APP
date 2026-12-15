@@ -43,6 +43,7 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCommunityTheme
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
 import top.deepcommunity.app.core.notification.GroupChatAlerts
+import top.deepcommunity.app.ui.navigation.ACTION_SCAN_WEBSITE
 import top.deepcommunity.app.ui.navigation.ACTION_CHAT
 import top.deepcommunity.app.ui.navigation.ACTION_CREATE_POST
 import top.deepcommunity.app.ui.navigation.AppNavHost
@@ -83,6 +84,11 @@ class MainActivity : ComponentActivity() {
             DeepNotificationHelper.ACTION_GROUP_CHATS -> openGroupChats = true
             ACTION_CREATE_POST -> launches.offer(ExternalLaunch.CreatePost, generation)
             ACTION_CHAT -> launches.offer(ExternalLaunch.Chats, generation)
+            ACTION_SCAN_WEBSITE -> if (tokenManager.isLoggedIn.value) {
+                launches.offer(ExternalLaunch.ScanWebsite, generation)
+            } else {
+                Toast.makeText(this, "请先登录 App，再从「我的」打开扫一扫", Toast.LENGTH_SHORT).show()
+            }
             Intent.ACTION_SEND -> (source.readSharedText() as? SharedText.Ready)?.let {
                 launches.offer(ExternalLaunch.Share(it.text), generation)
                 if (!tokenManager.isLoggedIn.value) {
@@ -209,6 +215,7 @@ class MainActivity : ComponentActivity() {
                 Screen.Login.route -> LaunchDestination.SIGN_IN
                 Screen.Main.route -> LaunchDestination.MAIN
                 Screen.CreatePost.route -> LaunchDestination.COMPOSER
+                Screen.WebsiteQrLogin.route -> LaunchDestination.WEBSITE_SCAN
                 Screen.CommunityChats.route, Screen.GroupChats.route -> LaunchDestination.CHATS
                 else -> LaunchDestination.OTHER
             }
@@ -224,6 +231,10 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchStep.OPEN_CHATS -> complete(pending.id) {
                     navController.navigate(Screen.CommunityChats.route) { launchSingleTop = true }
+                    true
+                }
+                LaunchStep.OPEN_WEBSITE_SCAN -> complete(pending.id) {
+                    navController.navigate(Screen.WebsiteQrLogin.route) { launchSingleTop = true }
                     true
                 }
                 LaunchStep.COMPLETE -> complete(pending.id) { true }

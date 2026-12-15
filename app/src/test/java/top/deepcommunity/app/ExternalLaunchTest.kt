@@ -141,4 +141,14 @@ class ExternalLaunchTest {
         assertEquals(LaunchStep.COMPLETE, nextLaunchStep(ExternalLaunch.Chats, true, LaunchDestination.CHATS))
         assertEquals(LaunchStep.WAIT, nextLaunchStep(ExternalLaunch.Chats, false, LaunchDestination.MAIN))
     }
+
+    @Test fun scanShortcutOnlyOpensScannerWithinAnAuthenticatedNavigationStack() {
+        assertEquals(LaunchStep.WAIT, nextLaunchStep(ExternalLaunch.ScanWebsite, false, LaunchDestination.MAIN))
+        assertEquals(LaunchStep.WAIT, nextLaunchStep(ExternalLaunch.ScanWebsite, true, LaunchDestination.SIGN_IN))
+        assertEquals(LaunchStep.WAIT, nextLaunchStep(ExternalLaunch.ScanWebsite, true, null))
+        assertEquals(LaunchStep.OPEN_WEBSITE_SCAN,
+            nextLaunchStep(ExternalLaunch.ScanWebsite, true, LaunchDestination.COMPOSER))
+        assertEquals(LaunchStep.COMPLETE,
+            nextLaunchStep(ExternalLaunch.ScanWebsite, true, LaunchDestination.WEBSITE_SCAN))
+    }
 }

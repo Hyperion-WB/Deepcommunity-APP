@@ -179,16 +179,12 @@ fun WebViewScreen(
                 GlassIconButton(onClick = { retry++ }, enabled = first != null && (!loading || error != null)) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "重新连接网页会话")
                 }
-                IconButton(onClick = {
+                GlassIconButton(onClick = {
                     if (currentTarget?.let { safeBrowserOpen(context, it) } != true) error = "未找到可以打开此网页的浏览器。"
                 }, enabled = currentTarget != null) {
                     Icon(Icons.Outlined.OpenInBrowser, contentDescription = "在系统浏览器打开（可能需要登录）")
                 }
             }
-        }
-
-        if (loading && error == null) {
-            GlassProgress(progress = progress.takeIf { it in 1..100 }?.let { it / 100f })
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -279,6 +275,13 @@ fun WebViewScreen(
                         if (webView === view) webView = null
                     }
                 )
+            }
+            if (loading && error == null) {
+                GlassBox(Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    shape = top.deepcommunity.app.core.designsystem.theme.DeepCorners.Pill) {
+                    GlassProgress(Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        progress = progress.takeIf { it in 1..100 }?.let { it / 100f })
+                }
             }
             val problem = error ?: if (first == null) "此链接无法在社区网页内打开。" else null
             if (problem != null) {

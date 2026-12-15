@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -10,7 +11,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -261,7 +261,7 @@ fun HelpCenterScreen(
                     }
                 }
             }
-            if (isDetailLoading || (isLoading && catalog != null)) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (isDetailLoading || (isLoading && catalog != null)) GlassProgress(Modifier.fillMaxWidth())
         }
     }
 }

@@ -27,9 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -199,7 +197,7 @@ fun ImageViewerDialog(
                         .background(Color.White.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    IconButton(onClick = onDismissRequest) {
+                    GlassIconButton(onClick = onDismissRequest) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "关闭",
@@ -218,9 +216,9 @@ fun ImageViewerDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSaving) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = Color.White)
+                        GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = Color.White)
                     } else {
-                        IconButton(
+                        GlassIconButton(
                             onClick = {
                                 coroutineScope.launch {
                                     saveImageToGallery(context, fullUrl) { isSaving = it }

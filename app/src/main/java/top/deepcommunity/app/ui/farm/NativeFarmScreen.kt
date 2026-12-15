@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.farm
 
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import androidx.compose.animation.core.tween
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.contentWave
@@ -53,7 +54,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
             val ripe = farm.state.plots.count { farm.state.unlocked(it) && it.ready && (!it.tea || "tea_shears" in farm.state.equipment) }
             val locked = farm.jail?.case != null
             val zoneWave = rememberContentWave(active = true, contentReady = true, key = zone)
-            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (ui.busy) GlassProgress(Modifier.fillMaxWidth())
             LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item(key = "garden-summary") {
@@ -186,7 +187,7 @@ private fun SowingDetails(farm: FarmSnapshot, plot: FarmPlot, sow: SowingState, 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("给 ${plot.zone.label} ${plot.number} 播种", style = MaterialTheme.typography.titleLarge)
                 FarmFeedback(ui.error ?: sow.error, ui.message)
-                if (sow.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (sow.loading) GlassProgress(Modifier.fillMaxWidth())
                 if (quote != null) {
                     Text(farm.catalog[selected]?.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
                     Text("库存 ${quote.stock} · ${quote.season}季 ${quote.weather}")

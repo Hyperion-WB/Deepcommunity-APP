@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.snapshotFlow
@@ -86,15 +87,13 @@ import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import top.deepcommunity.app.core.designsystem.component.GlassPullRefresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -289,7 +288,7 @@ fun HomeScreen(
                             }
                         ) {
                             if (uiState.isCheckingIn) {
-                                CircularProgressIndicator(
+                                GlassWaitingMark(
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(13.dp),
                                     color = MaterialTheme.colorScheme.onPrimary
@@ -407,7 +406,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (uiState.isRefreshing) {
-                        CircularProgressIndicator(
+                        GlassWaitingMark(
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(13.dp),
                             color = MaterialTheme.colorScheme.primary
@@ -463,7 +462,7 @@ fun HomeScreen(
                                         color = DeepTheme.extended.textSecondary
                                     )
                                 }
-                                IconButton(
+                                GlassIconButton(
                                     onClick = viewModel::clearSearchHistory,
                                     modifier = Modifier.size(24.dp)
                                 ) {
@@ -500,7 +499,7 @@ fun HomeScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        IconButton(
+                                        GlassIconButton(
                                             onClick = { viewModel.removeSearchHistory(item) },
                                             modifier = Modifier.size(18.dp)
                                         ) {
@@ -574,7 +573,7 @@ fun HomeScreen(
                         )
                         Text("展开", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(
+                    GlassIconButton(
                         onClick = { isAnnouncementDismissed = true },
                         modifier = Modifier.size(20.dp)
                     ) {
@@ -601,7 +600,7 @@ fun HomeScreen(
 
             // 帖子流展示区（集成现代 Material 3 下拉手势刷新）
             Box(Modifier.fillMaxSize()) {
-                PullToRefreshBox(
+                GlassPullRefresh(
                     isRefreshing = uiState.isRefreshing,
                     onRefresh = viewModel::refresh,
                     modifier = Modifier.fillMaxSize()

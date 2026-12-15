@@ -19,6 +19,11 @@ sealed class Screen(val route: String) {
             if (bookId.isNullOrBlank()) "create_work" else "create_work?bookId=" + android.net.Uri.encode(bookId)
     }
     data object AccountSecurity : Screen("account_security")
+    data object WebsiteQrLogin : Screen("website_qr_login")
+    data object AdminWorkspace : Screen("admin_workspace")
+    data object AdminReports : Screen("admin_reports")
+    data object AdminModeration : Screen("admin_moderation")
+    data object SuperAdminMembers : Screen("super_admin_members")
     data object Discover : Screen("discover")
     data object NativeFarm : Screen("native_farm")
     data object HabitCheckin : Screen("habit_checkin")

@@ -2,12 +2,14 @@ package top.deepcommunity.app.ui.navigation
 
 internal const val ACTION_CREATE_POST = "top.deepcommunity.app.ACTION_CREATE_POST"
 internal const val ACTION_CHAT = "top.deepcommunity.app.ACTION_CHAT"
+internal const val ACTION_SCAN_WEBSITE = "top.deepcommunity.app.ACTION_SCAN_WEBSITE"
 internal const val REQUEST_CHAT_TAB = "request_chat_tab"
 internal const val POST_BODY_LIMIT = 200_000
 
 internal sealed interface ExternalLaunch {
     data object CreatePost : ExternalLaunch
     data object Chats : ExternalLaunch
+    data object ScanWebsite : ExternalLaunch
     // Not a data class: never include someone’s shared text in a debug string.
     class Share(val text: String) : ExternalLaunch
 }
@@ -62,9 +64,9 @@ internal class ExternalLaunchQueue {
     }
 }
 
-internal enum class LaunchDestination { SIGN_IN, MAIN, COMPOSER, CHATS, OTHER }
+internal enum class LaunchDestination { SIGN_IN, MAIN, COMPOSER, CHATS, WEBSITE_SCAN, OTHER }
 internal enum class LaunchStep {
-    WAIT, OPEN_COMPOSER, OFFER_IN_COMPOSER, SHOW_CHAT_TAB, OPEN_CHATS, COMPLETE
+    WAIT, OPEN_COMPOSER, OFFER_IN_COMPOSER, SHOW_CHAT_TAB, OPEN_CHATS, OPEN_WEBSITE_SCAN, COMPLETE
 }
 
 internal fun nextLaunchStep(
@@ -80,6 +82,9 @@ internal fun nextLaunchStep(
     ExternalLaunch.CreatePost -> if (destination == LaunchDestination.COMPOSER) {
         LaunchStep.COMPLETE
     } else LaunchStep.OPEN_COMPOSER
+    ExternalLaunch.ScanWebsite -> if (destination == LaunchDestination.WEBSITE_SCAN) {
+        LaunchStep.COMPLETE
+    } else LaunchStep.OPEN_WEBSITE_SCAN
     ExternalLaunch.Chats -> when (destination) {
         LaunchDestination.MAIN -> LaunchStep.SHOW_CHAT_TAB
         LaunchDestination.CHATS -> LaunchStep.COMPLETE

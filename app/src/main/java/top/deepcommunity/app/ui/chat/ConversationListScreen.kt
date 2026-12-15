@@ -1,7 +1,10 @@
 package top.deepcommunity.app.ui.chat
 
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,7 +13,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -23,12 +28,15 @@ import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,14 +52,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import top.deepcommunity.app.core.designsystem.component.GlassPullRefresh
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,22 +159,12 @@ fun ConversationListScreen(
     ) {
         Spacer(modifier = Modifier.height(14.dp))
 
-        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            onBack?.let {
-                GlassBackButton(onClick = it)
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(
-                text = "会话",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f)
-            )
-            if (pagerState.settledPage == 1 && signedIn) {
-                TextButton(onClick = { showMentions = true }) { Text("@我") }
-                TextButton(onClick = { showDiscovery = true }) { Text("发现／建群") }
-            }
-        }
+        ConversationHeader(
+            groupActionsVisible = pagerState.settledPage == 1 && signedIn,
+            onBack = onBack,
+            onMentions = { showMentions = true },
+            onDiscovery = { showDiscovery = true }
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -184,7 +186,7 @@ fun ConversationListScreen(
         }
 
         // 集成现代下拉手势刷新，双向支持手势滑动切换私聊/群聊
-        PullToRefreshBox(
+        GlassPullRefresh(
             isRefreshing = uiState.isRefreshing,
             onRefresh = {
                 viewModel.pullToRefresh()
@@ -264,6 +266,142 @@ fun ConversationListScreen(
             load = { mentionRepository.getContext(mention) },
             sessionKey = generation
         )
+    }
+}
+
+internal enum class ConversationHeaderActions {
+    Labels, Icons, Overflow;
+
+    fun width(discovery: Float): Float = when (this) {
+        Labels -> 52f + discovery
+        Icons -> 100f
+        Overflow -> 48f
+    }
+}
+
+// Widths are measured in dp after text shaping at the current system font scale.
+// Keep one touch target on extreme/split widths, without shrinking user text.
+internal fun conversationHeaderActions(available: Float, title: Float, discovery: Float,
+                                      hasBack: Boolean): ConversationHeaderActions {
+    val actions = available - title - (if (hasBack) 58f else 0f) - 8f
+    return when {
+        actions >= ConversationHeaderActions.Labels.width(discovery) -> ConversationHeaderActions.Labels
+        actions >= ConversationHeaderActions.Icons.width(discovery) -> ConversationHeaderActions.Icons
+        else -> ConversationHeaderActions.Overflow
+    }
+}
+
+/** Generic visibility transition: a RowScope transition would influence the
+ * header geometry. The action rail owns its measured bounds even when hidden. */
+@Composable
+private fun ConversationHeaderReveal(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = if (visible) Modifier else Modifier.semantics { hideFromAccessibility() },
+        enter = fadeIn(tween(135)),
+        exit = fadeOut(tween(105)),
+    ) { content() }
+}
+
+@Composable
+private fun ConversationHeader(
+    groupActionsVisible: Boolean,
+    onBack: (() -> Unit)?,
+    onMentions: () -> Unit,
+    onDiscovery: () -> Unit
+) {
+    val title = "会话"
+    val discovery = "发现／建群"
+    val titleStyle = MaterialTheme.typography.headlineMedium
+    val actionStyle = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val titleWidth = remember(measurer, density, titleStyle) {
+        with(density) { measurer.measure(title, style = titleStyle, maxLines = 1).size.width.toDp() }
+    }
+    val discoveryWidth = remember(measurer, density, actionStyle) {
+        with(density) {
+            maxOf(64.dp, measurer.measure(discovery, style = actionStyle, maxLines = 1).size.width.toDp() + 28.dp)
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val edge = if (maxWidth < 280.dp) 12.dp else 20.dp
+        val available = (maxWidth - edge * 2).value
+        val fit = conversationHeaderActions(available, titleWidth.value, discoveryWidth.value, onBack != null)
+        val actionWidth = fit.width(discoveryWidth.value).dp
+        var overflowOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(groupActionsVisible, fit) {
+            if (!groupActionsVisible || fit != ConversationHeaderActions.Overflow) overflowOpen = false
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = edge).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                GlassBackButton(onClick = onBack)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                text = title,
+                style = titleStyle,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { heading() }
+            )
+            Spacer(Modifier.width(8.dp))
+            // Title width and pager height are independent of which page is settled.
+            Box(Modifier.width(actionWidth).height(48.dp), contentAlignment = Alignment.CenterEnd) {
+                ConversationHeaderReveal(groupActionsVisible) {
+                    if (fit == ConversationHeaderActions.Overflow) {
+                        Box {
+                            GlassIconButton(enabled = groupActionsVisible, onClick = { overflowOpen = true }) {
+                                Icon(Icons.Outlined.MoreHoriz, "群聊工具", Modifier.size(20.dp))
+                            }
+                            GlassContextMenu(
+                                expanded = overflowOpen && groupActionsVisible,
+                                title = "群聊工具",
+                                onDismissRequest = { overflowOpen = false }
+                            ) {
+                                GlassContextAction(
+                                    text = "@我",
+                                    icon = { Icon(Icons.Outlined.AlternateEmail, null, Modifier.size(17.dp)) },
+                                    onClick = { overflowOpen = false; onMentions() }
+                                )
+                                GlassContextAction(
+                                    text = discovery,
+                                    icon = { Icon(Icons.Outlined.GroupAdd, null, Modifier.size(17.dp)) },
+                                    onClick = { overflowOpen = false; onDiscovery() }
+                                )
+                            }
+                        }
+                    } else Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlassIconButton(enabled = groupActionsVisible, onClick = onMentions) {
+                            Icon(Icons.Outlined.AlternateEmail, "查看提到我的群聊消息", Modifier.size(19.dp))
+                        }
+                        if (fit == ConversationHeaderActions.Labels) {
+                            TextButton(
+                                onClick = onDiscovery,
+                                enabled = groupActionsVisible,
+                                modifier = Modifier.width(discoveryWidth).height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Text(discovery, style = actionStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        } else {
+                            GlassIconButton(enabled = groupActionsVisible, onClick = onDiscovery) {
+                                Icon(Icons.Outlined.GroupAdd, discovery, Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

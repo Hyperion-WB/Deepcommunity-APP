@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.post.component
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
@@ -42,9 +44,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,7 +113,7 @@ fun PostSharePosterDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    IconButton(onClick = onDismissRequest) {
+                    GlassIconButton(onClick = onDismissRequest) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "关闭",
@@ -368,7 +368,7 @@ fun PostSharePosterDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         if (isGenerating) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = Color.Black)
+                            GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = Color.Black)
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(

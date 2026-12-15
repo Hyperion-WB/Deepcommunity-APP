@@ -33,15 +33,12 @@ internal fun messageIndex(index: Int, hasHistory: Boolean): Int =
 internal fun networkFraction(value: Float?): Float? =
     value?.takeIf { it.isFinite() && it >= 0f }?.coerceAtMost(1f)
 
-/** A single, elastic sweep across the rail. Both ends disappear before repeat,
- * so the moving glint never teleports and does not imply measured progress. */
-internal fun waitingSweep(progress: Float): ClosedFloatingPointRange<Float> {
-    val phase = progress.coerceIn(0f, 1f)
-    val front = (phase * 1.27f).coerceIn(0f, 1f)
-    val tailPhase = ((phase - .15f) / .85f).coerceIn(0f, 1f)
-    val back = (tailPhase * tailPhase * (3f - 2f * tailPhase)).coerceAtMost(front)
-    return back..front
+/**
+ * One optical blend per renderer. No scroll/route/animation progress input:
+ * only selected glyphs and the dock geometry animate, never the material mix.
+ */
+internal fun dockSceneOpacity(sdk: Int): Float = when {
+    sdk >= 33 -> .63f
+    sdk >= 31 -> .30f
+    else -> 0f
 }
-
-/** Only the optical detail fades. Even a black/white image can't replace the shell. */
-internal fun dockTextureAlpha(progress: Float): Float = progress.coerceIn(0f, 1f) * 0.63f

@@ -13,13 +13,13 @@ internal data class GlassOpticProfile(
 
 internal fun glassOpticProfile(plane: GlassPlane, dark: Boolean): GlassOpticProfile {
     val opacity = when (plane) {
-        GlassPlane.Dock -> if (dark) .80f else .73f
-        GlassPlane.Composer -> if (dark) .84f else .77f
+        GlassPlane.Dock -> if (dark) .75f else .68f
+        GlassPlane.Composer -> if (dark) .81f else .73f
         GlassPlane.Segments -> if (dark) .64f else .61f
         GlassPlane.Search -> if (dark) .79f else .73f
         GlassPlane.Tool -> if (dark) .70f else .61f
         GlassPlane.Action -> .98f
-        GlassPlane.Panel -> if (dark) .71f else .63f
+        GlassPlane.Panel -> if (dark) .66f else .58f
         GlassPlane.Sheet -> if (dark) .93f else .95f
     }
     return GlassOpticProfile(
@@ -29,7 +29,7 @@ internal fun glassOpticProfile(plane: GlassPlane, dark: Boolean): GlassOpticProf
             GlassPlane.Sheet -> if (dark) .34f else .70f
             else -> if (dark) .39f else .82f
         },
-        rimLight = if (dark) .29f else .57f,
+        rimLight = if (dark) .34f else .56f,
         shadowLobe = if (dark) .32f else .16f
     )
 }

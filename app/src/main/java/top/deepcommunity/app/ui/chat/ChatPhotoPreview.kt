@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -123,7 +123,7 @@ internal fun ChatPhotoPreview(
                                 onError = { state = PhotoPreviewState.Unavailable }
                             )
                             when (state) {
-                                PhotoPreviewState.Loading -> CircularProgressIndicator(
+                                PhotoPreviewState.Loading -> GlassWaitingMark(
                                     Modifier.size(22.dp).semantics { contentDescription = "正在打开图片" }, strokeWidth = 2.dp
                                 )
                                 PhotoPreviewState.Unavailable -> Column(

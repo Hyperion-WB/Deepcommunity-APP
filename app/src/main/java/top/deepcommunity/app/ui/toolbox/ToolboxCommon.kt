@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.foundation.background
@@ -20,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,7 +107,7 @@ fun ToolboxPageScaffold(
                 trailingAction?.invoke()
 
                 if (onRefreshClick != null) {
-                    IconButton(onClick = {
+                    GlassIconButton(onClick = {
                         ThemeManager.hapticIfEnabled(haptic)
                         onRefreshClick()
                     }) {

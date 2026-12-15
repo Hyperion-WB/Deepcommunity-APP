@@ -10,7 +10,6 @@ import retrofit2.http.Query
 import retrofit2.http.PUT
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.ChatReadResponse
-import top.deepcommunity.app.data.model.CollectStickerRequest
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.DrawGuessBoardListDto
 import top.deepcommunity.app.data.model.DrawGuessBoardStateDto
@@ -43,7 +42,6 @@ import top.deepcommunity.app.data.model.LunchWheelStateDto
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.MuteMemberRequest
 import top.deepcommunity.app.data.model.SendMessageRequest
-import top.deepcommunity.app.data.model.StickerListResponse
 import top.deepcommunity.app.data.model.UndercoverActionRequest
 import top.deepcommunity.app.data.model.UndercoverStateDto
 import top.deepcommunity.app.data.model.UnreadCountDto
@@ -215,15 +213,6 @@ interface ChatApi {
 
     @POST("api/chat/groups/{room_id}/announcements/{id}/read")
     suspend fun markAnnouncementRead(@Path("room_id") roomId: String, @Path("id") announcementId: String): Response<Unit>
-
-    @GET("api/stickers/mine")
-    suspend fun getMyStickers(): Response<StickerListResponse>
-
-    @POST("api/stickers/collect")
-    suspend fun collectSticker(@Body request: CollectStickerRequest): Response<MessageResponse>
-
-    @DELETE("api/stickers/{sticker_id}")
-    suspend fun deleteSticker(@Path("sticker_id") stickerId: String): Response<MessageResponse>
 
     // 入群审批
     @GET("api/chat/groups/{room_id}/requests")

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
@@ -29,15 +30,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.common.keepCommentVisible
-import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.dockSource
 import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import top.deepcommunity.app.core.designsystem.component.DockVisibility
@@ -76,15 +74,8 @@ import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.foundation.border
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.graphics.Color
-import top.deepcommunity.app.data.model.OfficialStickerCatalog
-import top.deepcommunity.app.data.model.StickerItemDto
-import top.deepcommunity.app.data.model.StickerListResponse
 import top.deepcommunity.app.data.model.commentImagePath
-import top.deepcommunity.app.ui.chat.OfficialStickerGrid
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import top.deepcommunity.app.ui.post.component.PostSharePosterDialog
 import top.deepcommunity.app.ui.post.component.QaBountyCard
@@ -97,8 +88,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import top.deepcommunity.app.core.designsystem.component.MeasuredResultRail
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
@@ -348,7 +338,7 @@ private fun PostDetailPage(
     ) { paddingValues ->
         if ((uiState.isLoading && post == null) || (post != null && article == null)) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                GlassWaitingMark(color = MaterialTheme.colorScheme.primary)
             }
         } else {
             // Move only the overlay while reading. Reserve its measured space at the tail,
@@ -1054,7 +1044,7 @@ private fun PollCard(
 
                 if (showStats) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    LinearProgressIndicator(
+                    MeasuredResultRail(
                         progress = { (option.percentage / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1080,7 +1070,7 @@ private fun PollCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (isVoting) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
                 } else {
                     Text(
                         text = "提交投票",
@@ -1163,107 +1153,9 @@ internal fun CommentMedia(
     )
 }
 
-private val COMMENT_EMOJIS = listOf(
+internal val COMMENT_EMOJIS = listOf(
     "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "😉", "😊", "😇",
     "🥰", "😍", "🤩", "😘", "😋", "😜", "🤪", "🤑", "🤗", "🤭", "🤫", "🤔",
     "🤐", "🤨", "😐", "😑", "😶", "😏", "😒", "🙄", "😬", "😌", "😴", "😷",
     "👍", "👎", "👊", "✊", "✌️", "👌", "🤌", "👏", "🙌", "🎉", "🔥", "❤️"
 )
-
-@Composable
-internal fun CommentStickerDrawer(
-    selectedTab: Int,
-    onTabChange: (Int) -> Unit,
-    onEmojiClick: (String) -> Unit,
-    pickerState: SaveableStateHolder,
-    stickers: Resource<StickerListResponse>?,
-    officialStickers: Resource<OfficialStickerCatalog>?,
-    onStickerClick: (StickerItemDto) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(260.dp)
-            .clip(DeepCorners.Panel)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = .96f))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        GlassTabs(
-            tabs = listOf("常用表情", "我的表情", "官方表情"),
-            selectedIndex = selectedTab,
-            onSelect = onTabChange
-        )
-        Spacer(Modifier.height(6.dp))
-        // Preserve pack selection and scroll when switching tabs or reopening
-        // the drawer, without putting bitmaps or the catalog into the Bundle.
-        pickerState.SaveableStateProvider(selectedTab) {
-            when (selectedTab) {
-                0 -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(44.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(COMMENT_EMOJIS) { emoji ->
-                        Box(
-                            modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
-                                .clickable { onEmojiClick(emoji) },
-                            contentAlignment = Alignment.Center
-                        ) { Text(text = emoji, fontSize = 22.sp) }
-                    }
-                }
-                1 -> PersonalCommentStickers(stickers, { onTabChange(1) }, onStickerClick)
-                2 -> OfficialStickerGrid(
-                    series = (officialStickers as? Resource.Success)?.data?.series.orEmpty(),
-                    loading = officialStickers == null || officialStickers is Resource.Loading,
-                    error = (officialStickers as? Resource.Error)?.message,
-                    retry = { onTabChange(2) },
-                    onStickerClick = onStickerClick
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PersonalCommentStickers(
-    result: Resource<StickerListResponse>?,
-    retry: () -> Unit,
-    onStickerClick: (StickerItemDto) -> Unit
-) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        when (result) {
-            null, Resource.Loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            is Resource.Error -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(result.message, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = retry) { Text("重试") }
-            }
-            is Resource.Success -> if (result.data.items.isEmpty()) {
-                Text("暂无个人表情", fontSize = 12.sp, color = DeepTheme.extended.textTertiary)
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(result.data.items, key = { it.id }) { sticker ->
-                        Box(
-                            modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp))
-                                .background(DeepTheme.extended.surfaceElevated)
-                                .clickable { onStickerClick(sticker) }.padding(4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(
-                                model = sticker.finalThumbUrl,
-                                contentDescription = "我的表情",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

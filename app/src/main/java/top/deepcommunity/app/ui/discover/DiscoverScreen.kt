@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.discover
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.itemsIndexed
 import top.deepcommunity.app.core.designsystem.component.contentWave
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Topic
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
@@ -213,7 +213,7 @@ fun DiscoverScreen(
                                 .height(160.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                            GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 } else if (uiState.posts.isEmpty() && uiState.errorMessage == null) {
@@ -315,7 +315,7 @@ fun DiscoverScreen(
                                 .height(120.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                            GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 } else {

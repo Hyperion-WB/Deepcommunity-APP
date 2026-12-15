@@ -4,4 +4,6 @@
     <string name="shortcut_create_post_long">发布极客技术动态</string>
     <string name="shortcut_chat_short">社区会话</string>
     <string name="shortcut_chat_long">查看私聊与群聊会话</string>
+    <string name="shortcut_scan_website_short">扫一扫</string>
+    <string name="shortcut_scan_website_long">扫一扫登录深度社区网站</string>
 </resources>

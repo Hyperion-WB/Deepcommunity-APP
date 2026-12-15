@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,10 +30,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -139,7 +139,7 @@ fun FeedbackScreen(
         onBackClick = onBackClick,
         onRefreshClick = { loadFeedbacks() },
         trailingAction = {
-            IconButton(onClick = { showCreateDialog = true }) {
+            GlassIconButton(onClick = { showCreateDialog = true }) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "提交反馈",
@@ -314,7 +314,7 @@ fun FeedbackScreen(
                 Box(modifier = Modifier.weight(1f, fill = false)) {
                     if (isLoadingComments) {
                         Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                            GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                         }
                     } else if (comments.isEmpty()) {
                         Text("暂无评论", fontSize = 12.sp, color = DeepTheme.extended.textTertiary)
@@ -356,7 +356,7 @@ fun FeedbackScreen(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
+                    GlassIconButton(
                         enabled = !sendingComment && commentInput.isNotBlank(),
                         onClick = {
                             val txt = commentInput.trim()

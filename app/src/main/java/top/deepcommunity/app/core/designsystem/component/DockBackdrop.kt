@@ -1,10 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import top.deepcommunity.app.core.common.dockTextureAlpha
-import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.Animatable
-import androidx.compose.runtime.snapshotFlow
+import top.deepcommunity.app.core.common.dockSceneOpacity
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,12 +8,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.PowerManager
-import android.os.SystemClock
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,9 +27,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -52,7 +43,6 @@ import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import kotlinx.coroutines.delay
 import top.deepcommunity.app.core.common.DockSample
 import top.deepcommunity.app.core.common.supportsBackdrop
 
@@ -62,19 +52,8 @@ import top.deepcommunity.app.core.common.supportsBackdrop
  */
 internal class DockBackdrop(
     val source: GraphicsLayer
-) : NestedScrollConnection {
-    val texture = Animatable(1f)
+) {
     var sourceSize by mutableStateOf(IntSize.Zero)
-    var moving by mutableStateOf(false)
-    var lastScroll = 0L
-
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (consumed != Offset.Zero) {
-            lastScroll = SystemClock.uptimeMillis()
-            if (!moving) moving = true
-        }
-        return Offset.Zero
-    }
 }
 
 @Composable
@@ -96,41 +75,14 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
     }
     if (!supportsBackdrop(Build.VERSION.SDK_INT, accelerated, lowRam, saving)) return null
     val source = rememberGraphicsLayer()
-    val state = remember(source) { DockBackdrop(source) }
-    // Tab / route translations are outside dockSource. Keep the sample mounted
-    // and its weight constant across those transitions. Only scroll can mute it.
-    LaunchedEffect(state) {
-        snapshotFlow { state.moving }.collectLatest { paused ->
-            val target = if (paused) 0f else 1f
-            if (state.texture.value != target) state.texture.animateTo(target, tween(if (paused) 110 else 205))
-        }
-    }
-    // A gesture only invalidates drawing. Don't recompose MainScreen on
-    // first scroll and again when a fling settles.
-    LaunchedEffect(state) {
-        snapshotFlow { state.moving }.collect { moving ->
-            if (moving) {
-                do {
-                    val remaining = 145L - (SystemClock.uptimeMillis() - state.lastScroll)
-                    if (remaining <= 0L) break
-                    delay(remaining)
-                } while (true)
-                state.moving = false
-            }
-        }
-    }
-    return state
+    return remember(source) { DockBackdrop(source) }
 }
 
 internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
     if (state == null) return this
-    return nestedScroll(state).onSizeChanged { state.sourceSize = it }.drawWithContent {
-        if (state.moving) {
-            drawContent()
-        } else {
-            state.source.record { this@drawWithContent.drawContent() }
-            drawLayer(state.source)
-        }
+    return onSizeChanged { state.sourceSize = it }.drawWithContent {
+        state.source.record { this@drawWithContent.drawContent() }
+        drawLayer(state.source)
     }
 }
 
@@ -190,7 +142,7 @@ internal fun Modifier.dockGlass(
                             transformOrigin = TransformOrigin(0f, 0f)
                             scaleX = w.toFloat() / sample.width
                             scaleY = h.toFloat() / sample.height
-                            alpha = dockTextureAlpha(state.texture.value) * if (sdk >= 33) 1f else .47f
+                            alpha = dockSceneOpacity(sdk)
                         }
                     }
                 }
@@ -217,24 +169,24 @@ internal fun Modifier.dockGlass(
                         if (sdk >= 33) {
                             try {
                                 lens(
-                                    refractionHeight = minOf(size.height * .43f, 15.dp.toPx() * ratio),
-                                    refractionAmount = 31.dp.toPx() * ratio,
+                                    refractionHeight = minOf(size.height * .43f, 12.dp.toPx() * ratio),
+                                    refractionAmount = 24.dp.toPx() * ratio,
                                     depthEffect = true,
                                     chromaticAberration = true
                                 )
                             } catch (_: IllegalArgumentException) {
-                                blur(1.7.dp.toPx() * ratio)
+                                blur(1.dp.toPx() * ratio)
                             } catch (_: IllegalStateException) {
-                                blur(1.7.dp.toPx() * ratio)
+                                blur(1.dp.toPx() * ratio)
                             }
                         } else {
-                            blur(1.7.dp.toPx() * ratio)
+                            blur(1.dp.toPx() * ratio)
                         }
                         colorControls(film.brightness, film.contrast, film.saturation)
                     }
                 },
                 onDrawBackdrop = { draw ->
-                    if (state.texture.value > 0f && state.sourceSize != IntSize.Zero) draw()
+                    if (state.sourceSize != IntSize.Zero) draw()
                 }
             )
     }

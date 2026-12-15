@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.tween
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.ui.stickers.StickerPicker
 import top.deepcommunity.app.core.common.composerCanSend
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.GlassChassis
@@ -115,7 +118,7 @@ internal fun ArticleCommentEditor(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.BottomCenter
             ) {
-                val drawerHeight = minOf(260.dp, maxHeight * .52f)
+                val pickerHeight = maxHeight
                 Column(
                     Modifier.widthIn(max = 680.dp).fillMaxWidth()
                         .semantics { paneTitle = "写评论" }
@@ -195,7 +198,7 @@ internal fun ArticleCommentEditor(
                                 if (state.attachedImageUrl != null || state.isUploadingCommentImage) {
                                     Row(Modifier.padding(start = 8.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                         if (state.isUploadingCommentImage) {
-                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            GlassWaitingMark(Modifier.size(20.dp), strokeWidth = 2.dp)
                                             Text("正在上传…", Modifier.padding(start = 8.dp), fontSize = 13.sp)
                                         } else {
                                             CommentMedia(state.attachedImageUrl, state.attachedImageKind,
@@ -224,7 +227,7 @@ internal fun ArticleCommentEditor(
                                     shape = DeepCorners.Pill, modifier = Modifier.padding(end = 4.dp),
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
                                 ) {
-                                    if (sending) CircularProgressIndicator(Modifier.size(18.dp)
+                                    if (sending) GlassWaitingMark(Modifier.size(18.dp)
                                         .semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp)
                                     else Text("发送", maxLines = 1)
                                 }
@@ -239,8 +242,11 @@ internal fun ArticleCommentEditor(
                             panel, enter = fadeIn(tween(125)) + slideInVertically(tween(175, easing = DeepMotion.glide)) { it / 8 },
                             exit = fadeOut(tween(140))
                         ) {
-                            Box(Modifier.padding(top = 8.dp).height(drawerHeight)) {
-                                CommentStickerDrawer(
+                            Box(Modifier.padding(top = 8.dp)) {
+                                val official = state.officialStickers
+                                StickerPicker(
+                                    windowHeight = pickerHeight, reserve = 140.dp, forComment = true,
+                                    emoji = COMMENT_EMOJIS, shelf = viewModel.stickerShelf,
                                     selectedTab = state.stickerTab,
                                     onTabChange = viewModel::setStickerTab,
                                     onEmojiClick = { emoji ->
@@ -251,8 +257,10 @@ internal fun ArticleCommentEditor(
                                         }
                                     },
                                     pickerState = pickerState,
-                                    stickers = state.stickers,
-                                    officialStickers = state.officialStickers,
+                                    official = (official as? Resource.Success)?.data?.series.orEmpty(),
+                                    officialLoading = official == null || official is Resource.Loading,
+                                    officialError = (official as? Resource.Error)?.message,
+                                    retryOfficial = { viewModel.setStickerTab(2) },
                                     onStickerClick = {
                                         if (panel && !sending && !state.isUploadingCommentImage) {
                                             haptic.givePulse(Pulse.Selection)

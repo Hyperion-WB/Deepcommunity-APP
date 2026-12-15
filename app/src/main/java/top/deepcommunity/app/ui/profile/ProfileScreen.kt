@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.runtime.snapshotFlow
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
@@ -52,6 +53,9 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import top.deepcommunity.app.ui.admin.mobileAdminScope
 import androidx.compose.material.icons.outlined.Settings
 import top.deepcommunity.app.ui.profile.FollowListBottomSheet
 import top.deepcommunity.app.ui.profile.PrivacyDndBottomSheet
@@ -61,7 +65,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -106,6 +109,8 @@ fun ProfileScreen(
     onPostClick: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
     onAccountSecurity: (() -> Unit)? = null,
+    onWebsiteQrLogin: (() -> Unit)? = null,
+    onAdminWorkspace: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -311,7 +316,7 @@ fun ProfileScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (uiState.isCheckingIn) {
-                                        CircularProgressIndicator(
+                                        GlassWaitingMark(
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(15.dp),
                                             color = MaterialTheme.colorScheme.onPrimary
@@ -494,6 +499,20 @@ fun ProfileScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            val canManage = mobileAdminScope(uiState.user?.role) != null && onAdminWorkspace != null
+            if (accountId != null && (onWebsiteQrLogin != null || canManage)) {
+                item(key = "profile-mobile-tools") {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        onWebsiteQrLogin?.let { scan ->
+                            ShelfRow("扫一扫登录网站", "用手机确认电脑端登录", icon = Icons.Outlined.QrCodeScanner, onClick = scan)
+                        }
+                        if (canManage) onAdminWorkspace?.let { openAdmin ->
+                            ShelfRow("管理工作台", "举报、公告与站点管理", icon = Icons.Outlined.AdminPanelSettings, onClick = openAdmin)
                         }
                     }
                 }
@@ -819,7 +838,7 @@ private fun EditProfileDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             if (isUpdating) {
-                                CircularProgressIndicator(
+                                GlassWaitingMark(
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(16.dp),
                                     color = MaterialTheme.colorScheme.onPrimary
@@ -878,7 +897,7 @@ private fun BlockedUsersSheetContent(
                     .height(150.dp),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             }
         } else if (blockedUsers.isEmpty()) {
             Box(

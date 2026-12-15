@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -20,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -210,7 +210,7 @@ fun DailyFortuneDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     if (isDrawing || isLoadingStatus) {
-                        CircularProgressIndicator(
+                        GlassWaitingMark(
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(32.dp),
                             strokeWidth = 2.dp

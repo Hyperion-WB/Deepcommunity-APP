@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,10 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -174,7 +174,7 @@ fun IdiomChainBottomSheet(
                         .height(180.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 }
             } else {
                 val state = chainState?.state
@@ -250,9 +250,9 @@ fun IdiomChainBottomSheet(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        IconButton(
+                        GlassIconButton(
                             onClick = {
-                                if (inputWord.isBlank() || isSubmitting) return@IconButton
+                                if (inputWord.isBlank() || isSubmitting) return@GlassIconButton
                                 isSubmitting = true
                                 scope.launch {
                                     chatRepository.answerIdiomChain(roomId, inputWord).collect { res ->
@@ -279,7 +279,7 @@ fun IdiomChainBottomSheet(
                             enabled = !isSubmitting && inputWord.isNotBlank()
                         ) {
                             if (isSubmitting) {
-                                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                             } else {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,

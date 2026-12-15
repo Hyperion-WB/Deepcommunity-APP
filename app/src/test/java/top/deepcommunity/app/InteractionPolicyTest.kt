@@ -8,7 +8,6 @@ import top.deepcommunity.app.core.common.FrameVotes
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.PulseGate
 import top.deepcommunity.app.core.common.dispatchPulse
-import top.deepcommunity.app.core.common.dockTextureAlpha
 import top.deepcommunity.app.core.common.entryRefreshDue
 
 class InteractionPolicyTest {
@@ -48,15 +47,6 @@ class InteractionPolicyTest {
         assertTrue(gate.take(Pulse.Confirm, 155L))
         assertFalse(gate.take(Pulse.Reject, 170L))
         assertTrue(gate.take(Pulse.Reject, 210L))
-    }
-
-    @Test fun opticalBlendIsContinuousAndCannotReplaceTheStableShell() {
-        assertEquals(0f, dockTextureAlpha(-1f), 0f)
-        assertEquals(0.63f, dockTextureAlpha(1.1f), 0f)
-        for (index in 0..99) {
-            val delta = dockTextureAlpha((index + 1) / 100f) - dockTextureAlpha(index / 100f)
-            assertEquals(0.0063f, delta, 0.00001f)
-        }
     }
 
     @Test fun aDeliberateClickUsesOnlyOneSuccessfulTouchChannel() {
