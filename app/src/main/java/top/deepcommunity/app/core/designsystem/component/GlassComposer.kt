@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -97,12 +98,17 @@ internal fun GlassComposer(
     sending: Boolean,
     onSend: () -> Unit,
     attached: Boolean = false,
-    backdrop: DockBackdrop? = null
+    backdrop: DockBackdrop? = null,
+    textFieldValue: TextFieldValue? = null,
+    onTextFieldValueChange: ((TextFieldValue) -> Unit)? = null,
+    onEditingChange: ((Boolean) -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val focus = LocalFocusManager.current
-    val ready = composerCanSend(text, attached, uploading, sending)
+    val value = textFieldValue.takeIf { onTextFieldValueChange != null }
+    val visibleText = value?.text ?: text
+    val ready = composerCanSend(visibleText, attached, uploading, sending)
     val contact = remember { ComposerContact() }
     val allowMotion = rememberComposerMotionPolicy()
     var editing by remember { mutableStateOf(false) }
@@ -154,34 +160,47 @@ internal fun GlassComposer(
                         Icon(Icons.Outlined.Image, "选择图片", tint = if (sending) colors.onSurfaceVariant else colors.primary, modifier = Modifier.size(22.dp))
                     }
                 }
-                BasicTextField(
-                    value = text,
-                    onValueChange = onTextChange,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 16.sp),
-                    cursorBrush = SolidColor(colors.primary),
-                    maxLines = 3,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        .semantics { contentDescription = hint }
-                        .onFocusChanged {
-                            if (!editing && it.isFocused) haptic.givePulse(Pulse.Tick)
-                            editing = it.isFocused
-                            if (it.isFocused && panelOpen) onPanelChange(false)
+                // Rich editing stays opt-in. String-backed article/other callers
+                // keep their existing internal selection and IME ownership.
+                val fieldStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 16.sp)
+                val fieldModifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    .semantics { contentDescription = hint }
+                    .onFocusChanged {
+                        val focused = it.isFocused
+                        if (editing != focused) {
+                            if (focused) haptic.givePulse(Pulse.Tick)
+                            editing = focused
+                            onEditingChange?.invoke(focused)
                         }
-                        .onPreviewKeyEvent { event ->
-                            // Plain Enter remains a newline. One key-up per chord avoids key-repeat sends.
-                            val shortcut = event.key == Key.Enter && (event.isCtrlPressed || event.isMetaPressed)
-                            if (shortcut && event.type == KeyEventType.KeyUp) send()
-                            shortcut
-                        },
-                    decorationBox = { field ->
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.CenterStart) {
-                            if (text.isEmpty()) Text(hint, fontSize = 14.sp, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, color = DeepTheme.extended.textSecondary)
-                            field()
-                        }
+                        if (focused && panelOpen) onPanelChange(false)
                     }
-                )
+                    .onPreviewKeyEvent { event ->
+                        // Plain Enter remains a newline. One key-up per chord avoids key-repeat sends.
+                        val shortcut = event.key == Key.Enter && (event.isCtrlPressed || event.isMetaPressed)
+                        if (shortcut && event.type == KeyEventType.KeyUp) send()
+                        shortcut
+                    }
+                val decorateField: @Composable (inner: @Composable () -> Unit) -> Unit = { field ->
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart) {
+                        if (visibleText.isEmpty()) Text(hint, fontSize = 14.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = DeepTheme.extended.textSecondary)
+                        field()
+                    }
+                }
+                if (value != null && onTextFieldValueChange != null) {
+                    BasicTextField(
+                        value = value, onValueChange = onTextFieldValueChange,
+                        textStyle = fieldStyle, cursorBrush = SolidColor(colors.primary), maxLines = 3,
+                        modifier = fieldModifier, decorationBox = decorateField
+                    )
+                } else {
+                    BasicTextField(
+                        value = text, onValueChange = onTextChange,
+                        textStyle = fieldStyle, cursorBrush = SolidColor(colors.primary), maxLines = 3,
+                        modifier = fieldModifier, decorationBox = decorateField
+                    )
+                }
                 val sendTint = DeepTheme.accentBrush
                 val sendAvailability by animateFloatAsState(
                     if (ready) 1f else 0f, tween(145), label = "composer-fill"

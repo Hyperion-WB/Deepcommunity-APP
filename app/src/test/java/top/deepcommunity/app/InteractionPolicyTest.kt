@@ -41,6 +41,15 @@ class InteractionPolicyTest {
         assertTrue(gate.take(Pulse.Click, 179L))
     }
 
+    @Test fun aMutationReceiptDoesNotStackOnAnImmediateDetentOrAnotherReceipt() {
+        val gate = PulseGate()
+        assertTrue(gate.take(Pulse.Tick, 100L))
+        assertFalse(gate.take(Pulse.Confirm, 130L))
+        assertTrue(gate.take(Pulse.Confirm, 155L))
+        assertFalse(gate.take(Pulse.Reject, 170L))
+        assertTrue(gate.take(Pulse.Reject, 210L))
+    }
+
     @Test fun opticalBlendIsContinuousAndCannotReplaceTheStableShell() {
         assertEquals(0f, dockTextureAlpha(-1f), 0f)
         assertEquals(0.63f, dockTextureAlpha(1.1f), 0f)

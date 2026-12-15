@@ -3,7 +3,9 @@ package top.deepcommunity.app.ui.chat
 import androidx.compose.animation.core.tween
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,8 +37,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-data class HistoryQuery(val text: String = "", val sender: String = "", val kind: String = "all")
-
 data class HistorySearchState(
     val query: HistoryQuery? = null,
     val rows: List<ChatHistoryHit> = emptyList(),
@@ -63,8 +63,7 @@ class HistorySearchViewModel @Inject constructor(
     private var loadingContext: Job? = null
 
     fun search(query: HistoryQuery, more: Boolean = false) {
-        val clean = query.copy(text = query.text.trim().take(50), sender = query.sender.trim().take(64))
-        if (clean.text.isBlank() && (!group || (clean.sender.isBlank() && clean.kind == "all"))) return
+        val clean = query.normalized(group) ?: return
         val previous = mutable.value
         if (more && (!group || previous.busy || !previous.hasMore || previous.query != clean)) return
         val before = if (more) previous.rows.lastOrNull()?.id ?: return else null
@@ -73,8 +72,10 @@ class HistorySearchViewModel @Inject constructor(
             busy = true, error = null, failedOnMore = false, hasMore = more && s.hasMore) }
         searching = viewModelScope.launch {
             try {
-                val result = if (group) api.searchRoomHistory(conversation, clean.text, clean.sender, clean.kind, before, null, 25)
-                    else api.searchDirectHistory(conversation, clean.text, null, 50)
+                val result = if (group) api.searchRoomHistory(
+                    conversation, clean.text, clean.sender, clean.kind, before, null, 25,
+                    dayFrom = clean.dayFrom, dayUntil = clean.dayUntil
+                ) else api.searchDirectHistory(conversation, clean.text, null, 50)
                 val matches = result.body()?.takeIf { result.isSuccessful } ?: error("Unable to search")
                 mutable.update { s -> s.copy(rows = ((if (more) s.rows else emptyList()) + matches).distinctBy { it.id },
                     busy = false, hasMore = group && matches.size == 25 && matches.lastOrNull()?.id != before) }
@@ -112,14 +113,18 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
     var query by rememberSaveable { mutableStateOf("") }
     var sender by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("all") }
+    var dayFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    var dayUntil by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickingDays by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
-    val canSearch = query.isNotBlank() || (vm.group && (sender.isNotBlank() || kind != "all"))
+    val filters = HistoryQuery(query, sender, kind, dayFrom, dayUntil)
+    val canSearch = filters.normalized(vm.group) != null
 
     fun submit() {
         if (!canSearch) return
         focus.clearFocus()
-        vm.search(HistoryQuery(query, sender, kind))
+        vm.search(filters)
     }
 
     LaunchedEffect(state.query) { list.scrollToItem(0) }
@@ -134,10 +139,26 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
             if (vm.group) {
                 OutlinedTextField(sender, { sender = it.take(64) }, label = { Text("发送人（可选）") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("all" to "全部", "image" to "图片", "link" to "链接").forEach { (value, label) ->
                         FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(label) })
                     }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val hasDates = dayFrom != null || dayUntil != null
+                    FilterChip(selected = hasDates, onClick = {
+                        focus.clearFocus()
+                        pickingDays = true
+                    }, label = { Text(when {
+                        dayFrom != null && dayFrom == dayUntil -> dayFrom.orEmpty()
+                        dayFrom != null && dayUntil != null -> "$dayFrom 至 $dayUntil"
+                        dayFrom != null -> "$dayFrom 之后"
+                        dayUntil != null -> "$dayUntil 之前"
+                        else -> "日期不限"
+                    }) })
+                    if (hasDates) TextButton(onClick = { dayFrom = null; dayUntil = null }) { Text("清除日期") }
                 }
             }
         }
@@ -149,8 +170,12 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
             }
         }
         if (state.rows.isEmpty() && state.error == null && !state.busy) {
-            Text(if (state.query == null) "输入关键词后开始搜索。" else "没有找到匹配的消息。",
-                Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            val prompt = when {
+                state.query != null -> "没有找到匹配的消息。"
+                vm.group -> "输入关键词，或选择发送人、类型或日期。"
+                else -> "输入关键词后开始搜索。"
+            }
+            Text(prompt, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f).navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,6 +190,29 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
             if (state.hasMore) item(key = "older") {
                 TextButton(enabled = !state.busy, onClick = { state.query?.let { vm.search(it, true) } }) { Text("查找更早消息") }
             }
+        }
+    }
+    if (pickingDays && vm.group) {
+        val dates = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = historyPickerMillis(dayFrom),
+            initialSelectedEndDateMillis = historyPickerMillis(dayUntil)
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickingDays = false },
+            confirmButton = {
+                TextButton(enabled = dates.selectedStartDateMillis != null, onClick = {
+                    dayFrom = pickedHistoryDay(dates.selectedStartDateMillis)
+                    dayUntil = pickedHistoryDay(dates.selectedEndDateMillis ?: dates.selectedStartDateMillis)
+                    pickingDays = false
+                }) { Text("应用") }
+            },
+            dismissButton = { TextButton(onClick = { pickingDays = false }) { Text("取消") } }
+        ) {
+            DateRangePicker(
+                state = dates,
+                title = { Text("选择日期范围", Modifier.padding(start = 24.dp, top = 14.dp)) },
+                modifier = Modifier.heightIn(max = 500.dp)
+            )
         }
     }
     state.contextId?.let { match ->

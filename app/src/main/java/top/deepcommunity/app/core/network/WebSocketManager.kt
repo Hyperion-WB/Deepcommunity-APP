@@ -7,6 +7,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
@@ -20,6 +22,8 @@ import top.deepcommunity.app.core.common.Constants
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal data class ChatSocketOpened(val session: Long, val ordinal: Long)
+
 @Singleton
 class WebSocketManager @Inject constructor(
     private val okHttpClient: OkHttpClient,
@@ -31,6 +35,10 @@ class WebSocketManager @Inject constructor(
     private var heartbeat: Job? = null
     private var retry: Job? = null
     private var retryMs = 3_000L
+
+    private var ordinal = 0L
+    private val _openedConnections = MutableStateFlow<ChatSocketOpened?>(null)
+    internal val openedConnections = _openedConnections.asStateFlow()
 
     private val _incomingMessages = MutableSharedFlow<String>(
         extraBufferCapacity = 96, onBufferOverflow = BufferOverflow.DROP_OLDEST
@@ -50,7 +58,7 @@ class WebSocketManager @Inject constructor(
             .header("Sec-WebSocket-Protocol", "access_token, $token")
             .build()
         socket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) = opened(webSocket)
+            override fun onOpen(webSocket: WebSocket, response: Response) = opened(webSocket, generation)
 
             override fun onMessage(webSocket: WebSocket, text: String) = received(webSocket, generation, text)
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -62,8 +70,10 @@ class WebSocketManager @Inject constructor(
     }
 
     @Synchronized
-    private fun opened(connection: WebSocket) {
-        if (socket !== connection || !active) return
+    private fun opened(connection: WebSocket, generation: Long) {
+        if (socket !== connection || !active || !tokenManager.isLoggedIn.value ||
+            tokenManager.chatSessionGeneration.value != generation) return
+        _openedConnections.value = ChatSocketOpened(generation, ++ordinal)
         retryMs = 3_000L
         heartbeat?.cancel()
         // Only the existing socket heartbeat, not HTTP background polling.
@@ -114,6 +124,7 @@ class WebSocketManager @Inject constructor(
         retryMs = 3_000L
         val previous = socket
         socket = null
+        _openedConnections.value = null
         previous?.cancel()
     }
 }

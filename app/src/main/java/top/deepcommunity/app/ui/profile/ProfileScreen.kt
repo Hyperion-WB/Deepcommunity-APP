@@ -104,13 +104,17 @@ import top.deepcommunity.app.ui.home.PostCard
 fun ProfileScreen(
     onLogoutSuccess: () -> Unit,
     onPostClick: (String) -> Unit = {},
-    viewModel: ProfileViewModel = hiltViewModel()
+    viewModel: ProfileViewModel = hiltViewModel(),
+    onAccountSecurity: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val pagerState = rememberPagerState(initialPage = uiState.selectedTab) { 2 }
+    val pagerState = rememberPagerState { 3 }
+    val accountId = uiState.user?.id
+    val shelfViewModel = if (accountId != null) hiltViewModel<OwnShelfViewModel>(key = "profile-shelf:$accountId") else null
+    val shelfState = shelfViewModel?.state?.collectAsState()?.value
     val postsPosition = rememberLazyListState()
     val collectionsPosition = rememberLazyListState()
     var followListTab by remember { mutableStateOf<Int?>(null) }
@@ -119,8 +123,15 @@ fun ProfileScreen(
     var selectedOtherUsername by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState, viewModel) {
-        snapshotFlow { pagerState.settledPage }.collect { viewModel.selectTab(it) }
+    LaunchedEffect(pagerState, viewModel, shelfViewModel) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            when (page) {
+                0 -> viewModel.refreshMyPosts()
+                1 -> shelfViewModel?.refreshCollections()
+                2 -> shelfViewModel?.ensureSeriesLoaded()
+                else -> Unit
+            }
+        }
     }
 
     LaunchedEffect(key1 = true) {
@@ -490,12 +501,12 @@ fun ProfileScreen(
 
             item(key = "profile-segments") {
                 GlassPagerTabs(
-                    tabs = listOf("我的动态", "我的收藏"),
+                    tabs = listOf("我的动态", "我的收藏", "我的专栏"),
                     pagerState = pagerState
                 )
             }
 
-            // 支持直接左右滑屏切换的动态与收藏列表
+            // 动态、收藏和专栏支持左右滑动切换
             item {
                 HorizontalPager(
                     state = pagerState,
@@ -503,7 +514,18 @@ fun ProfileScreen(
                         .fillMaxWidth()
                         .height(profileListHeight)
                 ) { page ->
-                    val list = if (page == 0) uiState.myPosts else uiState.myCollections
+                    if (page != 0) {
+                        if (shelfState != null && shelfViewModel != null && accountId != null) {
+                            androidx.compose.runtime.key(accountId) {
+                                if (page == 1) OwnCollectionPane(shelfState, shelfViewModel, collectionsPosition, onPostClick)
+                                else OwnSeriesPane(shelfState, shelfViewModel, onPostClick)
+                            }
+                        } else {
+                            ListSkeleton()
+                        }
+                        return@HorizontalPager
+                    }
+                    val list = uiState.myPosts
                     if (uiState.isLoadingList && list.isEmpty()) {
                         ListSkeleton(feed = true)
                     } else if (list.isEmpty()) {
@@ -512,14 +534,14 @@ fun ProfileScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (page == 0) "暂未发布任何动态" else "暂无收藏的帖子",
+                                text = "暂未发布任何动态",
                                 fontSize = 13.sp,
                                 color = DeepTheme.extended.textTertiary
                             )
                         }
                     } else {
                         LazyColumn(
-                            state = if (page == 0) postsPosition else collectionsPosition,
+                            state = postsPosition,
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 60.dp)
@@ -571,6 +593,12 @@ fun ProfileScreen(
                         fontSize = 12.sp,
                         color = DeepTheme.extended.textTertiary
                     )
+                }
+            }
+
+            if (onAccountSecurity != null) {
+                item(key = "profile-account-security") {
+                    ShelfRow("账号安全", "密码、邮箱与账号注销", icon = Icons.Outlined.Security, onClick = onAccountSecurity)
                 }
             }
 

@@ -7,10 +7,18 @@ sealed class Screen(val route: String) {
     data object Inbox : Screen("inbox")
     data object GroupChats : Screen("group_chats")
     data object CommunityChats : Screen("community_chats")
-    data object PostDetail : Screen("post_detail/{postId}") {
-        fun createRoute(postId: String) = "post_detail/$postId"
+    data object PostDetail : Screen("post_detail/{postId}?commentId={commentId}") {
+        fun createRoute(postId: String, commentId: String? = null): String {
+            val base = "post_detail/" + android.net.Uri.encode(postId)
+            return if (commentId.isNullOrBlank()) base else base + "?commentId=" + android.net.Uri.encode(commentId)
+        }
     }
     data object CreatePost : Screen("create_post")
+    data object CreateWork : Screen("create_work?bookId={bookId}") {
+        fun createRoute(bookId: String?): String =
+            if (bookId.isNullOrBlank()) "create_work" else "create_work?bookId=" + android.net.Uri.encode(bookId)
+    }
+    data object AccountSecurity : Screen("account_security")
     data object Discover : Screen("discover")
     data object NativeFarm : Screen("native_farm")
     data object HabitCheckin : Screen("habit_checkin")

@@ -48,6 +48,7 @@ data class PostDetailUiState(
     val loadingComments: Boolean = false,
     val loadingReplies: Set<String> = emptySet(),
     val commentsError: String? = null,
+    val commentAnchor: CommentAnchorState? = null,
     val poll: PollDetailDto? = null,
     val selectedOptionIds: Set<Int> = emptySet(),
     val isVoting: Boolean = false,
@@ -92,6 +93,7 @@ class PostDetailViewModel @Inject constructor(
     private val postId: String = checkNotNull(savedStateHandle["postId"])
     private var discussionWriteRevision = 0L
     private var discussionDeleteRevision = 0L
+    private var commentAnchorJob: kotlinx.coroutines.Job? = null
 
     private val _uiState = MutableStateFlow(PostDetailUiState())
     val uiState: StateFlow<PostDetailUiState> = _uiState.asStateFlow()
@@ -105,6 +107,55 @@ class PostDetailViewModel @Inject constructor(
         loadPoll()
         loadQaState()
         loadPostReactions()
+        viewModelScope.launch {
+            savedStateHandle.getStateFlow<String?>("commentId", null).collect { id ->
+                val target = id?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 }
+                if (target != null) locateComment(target)
+                else {
+                    commentAnchorJob?.cancel()
+                    _uiState.update { it.copy(commentAnchor = null) }
+                }
+            }
+        }
+    }
+
+    fun retryCommentAnchor() {
+        _uiState.value.commentAnchor?.takeIf { it.retryable }?.let { locateComment(it.targetId) }
+    }
+
+    private fun locateComment(targetId: String) {
+        commentAnchorJob?.cancel()
+        _uiState.update { it.copy(commentAnchor = CommentAnchorState(targetId)) }
+        commentAnchorJob = viewModelScope.launch {
+            postRepository.locateComment(postId, targetId).collect { result ->
+                if (_uiState.value.commentAnchor?.targetId != targetId) return@collect
+                when (result) {
+                    is Resource.Loading -> Unit
+                    is Resource.Error -> _uiState.update { state ->
+                        state.copy(commentAnchor = CommentAnchorState(targetId, locating = false,
+                            unavailable = commentAnchorUnavailable(result.code)))
+                    }
+                    is Resource.Success -> {
+                        val location = result.data
+                        val target = exactPostComment(postId, targetId, location)
+                        if (target == null) {
+                            _uiState.update { it.copy(commentAnchor = CommentAnchorState(targetId, locating = false, unavailable = true)) }
+                        } else {
+                            _uiState.update { state ->
+                                val root = location.root
+                                val knownRoot = state.comments.firstOrNull { it.id == root.id }
+                                state.copy(
+                                    comments = injectAnchoredComment(state.comments, root, target),
+                                    commentAnchor = CommentAnchorState(targetId, root.id, locating = false,
+                                        hasUnloadedReplies = location.hasReplies && knownRoot == null)
+                                )
+                            }
+                            loadCommentsReactions(listOf(location.root.id))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun loadPostReactions() {
@@ -221,10 +272,30 @@ class PostDetailViewModel @Inject constructor(
                     is Resource.Success -> {
                         val rows = result.data.items
                         _uiState.update { state ->
+                            val pageComments = if (append) (state.comments + rows).distinctBy { it.id } else
+                                mergeArticleRoots(atRequest, state.comments, rows)
+                            val focus = state.commentAnchor
+                            val priorRoot = state.comments.firstOrNull { it.id == focus?.rootId }
+                            val priorTarget = priorRoot?.let { root ->
+                                if (root.id == focus?.targetId) root.takeUnless { it.isDeleted }
+                                else root.replies.firstOrNull { it.id == focus?.targetId && !it.isDeleted }
+                            }
+                            val pageRoot = rows.firstOrNull { it.id == focus?.rootId }
                             state.copy(
-                                // GET's total is root comments only. Its hasMore remains paginated.
-                                comments = if (append) (state.comments + rows).distinctBy { it.id } else
-                                    mergeArticleRoots(atRequest, state.comments, rows),
+                                // GET's total is root comments only. A locate hit is not a pagination advance.
+                                comments = when {
+                                    pageRoot?.isDeleted == true && priorRoot?.id == focus?.targetId ->
+                                        pageComments.map { if (it.id == pageRoot.id) pageRoot else it }
+                                    priorRoot != null && priorTarget != null ->
+                                        injectAnchoredComment(pageComments, priorRoot, priorTarget, pageRoot)
+                                    else -> pageComments
+                                },
+                                commentAnchor = when {
+                                    pageRoot?.isDeleted == true && priorRoot?.id == focus?.targetId ->
+                                        focus?.copy(rootId = null, unavailable = true)
+                                    pageRoot != null -> focus?.copy(hasUnloadedReplies = false)
+                                    else -> focus
+                                },
                                 commentPage = page,
                                 hasMoreComments = result.data.hasMore, loadingComments = false
                             )
@@ -253,12 +324,21 @@ class PostDetailViewModel @Inject constructor(
                         // A reply response started before a delete must not bring
                         // the deleted row back after the canonical root refresh.
                         if (startingDeleteRevision != discussionDeleteRevision) settled
-                        else settled.copy(comments = state.comments.map {
-                            if (it.id == id) {
-                                val replies = mergeAcknowledgedReplies(atRequest, it.replies, result.data)
-                                it.copy(replies = replies, replyTotal = replies.size)
-                            } else it
-                        })
+                        else settled.copy(
+                            comments = state.comments.map { root ->
+                                if (root.id != id) root else {
+                                    val loaded = mergeAcknowledgedReplies(atRequest, root.replies, result.data)
+                                    val locatedTarget = root.replies.firstOrNull { item ->
+                                        item.id == state.commentAnchor?.targetId && !item.isDeleted
+                                    }
+                                    val replies = (loaded + listOfNotNull(locatedTarget)).distinctBy { it.id }
+                                    root.copy(replies = replies, replyTotal = replies.size)
+                                }
+                            },
+                            commentAnchor = state.commentAnchor?.let {
+                                if (it.rootId == id) it.copy(hasUnloadedReplies = false) else it
+                            }
+                        )
                     }
                 }
             }
@@ -536,10 +616,16 @@ class PostDetailViewModel @Inject constructor(
                     is Resource.Success -> {
                         discussionWriteRevision++
                         discussionDeleteRevision++
+                        if (_uiState.value.commentAnchor?.targetId == commentId) commentAnchorJob?.cancel()
                         _uiState.update { state ->
-                            state.copy(post = state.post?.let { post ->
-                                post.copy(commentCount = articleDiscussionTotal(post.commentCount, delta = -1))
-                            })
+                            val focus = state.commentAnchor
+                            state.copy(
+                                post = state.post?.let { post ->
+                                    post.copy(commentCount = articleDiscussionTotal(post.commentCount, delta = -1))
+                                },
+                                commentAnchor = if (focus?.targetId == commentId)
+                                    focus.copy(rootId = null, locating = false, unavailable = true) else focus
+                            )
                         }
                         loadComments()
                         _eventFlow.emit(PostDetailEvent.ShowToast("评论已删除"))

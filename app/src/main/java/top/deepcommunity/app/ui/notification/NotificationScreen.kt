@@ -11,17 +11,20 @@ import top.deepcommunity.app.core.designsystem.component.rememberContentWave
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,7 +50,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -73,7 +75,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -88,15 +89,6 @@ import top.deepcommunity.app.core.designsystem.theme.AccentLink
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.NotificationDto
 import kotlin.math.roundToInt
-
-internal fun NotificationDto.openTarget(onChat: (String) -> Unit, onPost: (String) -> Unit) {
-    val id = targetId?.takeIf { it.isNotBlank() } ?: return
-    when (actionType) {
-        "chat_message", "group_apply", "group_apply_approved", "group_invite", "group_owner_transferred" -> onChat(id)
-        "comment", "reply", "like_post", "like_comment", "accepted_solution",
-        "essence_post", "mention", "book_chapter" -> onPost(id)
-    }
-}
 
 @Composable
 fun NotificationScreen(
@@ -117,6 +109,24 @@ fun NotificationScreen(
         displayedCategory = uiState.category.name
     }
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
+    val feedback = LocalHapticFeedback.current
+    var ownMutation by remember { mutableStateOf(false) }
+    fun mutate(action: () -> Unit): Boolean {
+        val live = viewModel.uiState.value
+        if (live.requested != null || live.isUpdating) return false
+        action()
+        ownMutation = viewModel.uiState.value.isUpdating
+        return ownMutation
+    }
+    LaunchedEffect(ownMutation, uiState.isUpdating, uiState.actionError) {
+        if (ownMutation && !uiState.isUpdating) {
+            ownMutation = false
+            feedback.givePulse(if (uiState.actionError == null) Pulse.Confirm else Pulse.Reject)
+        }
+    }
+    // Loading slots and real compact rows reserve the same width/height. Font
+    // scaling is measured in sp, so larger system sizes are not cut off.
+    val detailHeight = with(LocalDensity.current) { maxOf(76.dp, 60.sp.toDp() + 24.dp) }
     val inboxWave = rememberContentWave(
         active = true,
         contentReady = uiState.notifications.isNotEmpty(),
@@ -134,7 +144,7 @@ fun NotificationScreen(
             isDanger = false,
             onConfirm = {
                 showMarkAllReadDialog = false
-                viewModel.markAllAsRead()
+                mutate(viewModel::markAllAsRead)
             }
         )
     }
@@ -150,7 +160,7 @@ fun NotificationScreen(
             isDanger = true,
             onConfirm = {
                 showClearAllDialog = false
-                viewModel.clearAllNotifications()
+                mutate(viewModel::clearAllNotifications)
             }
         )
     }
@@ -243,66 +253,99 @@ fun NotificationScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 uiState.notifications.forEachIndexed { position, head ->
-                    val stack = uiState.expanded?.takeIf { it.anchor == head.id }
-                    if (head.isStack) {
+                    if (!head.isStack) {
+                        item(key = "notice:" + head.id, contentType = "notification") {
+                            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
+                                placementSpec = tween(215, easing = DeepMotion.glide)).contentWave(inboxWave, position)) {
+                                SwipeableNotificationCard(
+                                    notification = head,
+                                    actionsEnabled = !busy,
+                                    onClick = {
+                                        if (!head.isRead && !busy) viewModel.markSingleAsRead(head.id)
+                                        onNotificationClick(head)
+                                    },
+                                    onMarkAsRead = { mutate { viewModel.markSingleAsRead(head.id) } },
+                                    onDelete = { mutate { viewModel.deleteNotification(head.id) } }
+                                )
+                            }
+                        }
+                    } else {
+                        val stack = uiState.expanded?.takeIf { it.anchor == head.id }
                         item(key = "stack:" + head.id, contentType = "stack") {
-                            Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).contentWave(inboxWave, position).animateContentSize(tween(205, easing = DeepMotion.glide))) {
+                            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
+                                placementSpec = tween(215, easing = DeepMotion.glide)).contentWave(inboxWave, position)) {
                                 NotificationCard(head, stackExpanded = stack != null) { viewModel.toggleStack(head.id) }
-                                if (stack != null && !head.isRead) {
-                                    TextButton(enabled = !busy, onClick = { viewModel.markStackRead(head.id) },
-                                        modifier = Modifier.align(Alignment.End)) { Text("整组已读") }
+                            }
+                        }
+                        if (stack != null) {
+                            val slots = inboxDetailSlots(head.groupTotal, stack.items.size, stack.loading)
+                            items(slots, key = { "stack:" + head.id + ":slot:" + it }, contentType = { "stack-detail" }) { index ->
+                                val notice = stack.items.getOrNull(index)
+                                Box(
+                                    Modifier.animateItem(
+                                        fadeInSpec = tween(175, delayMillis = index.coerceAtMost(3) * 18),
+                                        fadeOutSpec = tween(125),
+                                        placementSpec = tween(215, easing = DeepMotion.glide)
+                                    ).fillMaxWidth().padding(start = 14.dp).height(detailHeight)
+                                ) {
+                                    // Identical geometry; read updates and fetched payloads do not replay entrance.
+                                    Crossfade(
+                                        targetState = notice != null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        animationSpec = tween(145),
+                                        label = "notification-slot-content"
+                                    ) { showNotice ->
+                                        if (!showNotice || notice == null) {
+                                            NotificationDetailPlaceholder(leading = index % 2 == 0)
+                                        } else {
+                                            androidx.compose.runtime.key(notice.id) {
+                                                SwipeableNotificationCard(
+                                                    notification = notice,
+                                                    compact = true,
+                                                    actionsEnabled = !busy,
+                                                    onClick = {
+                                                        if (!notice.isRead && !busy) viewModel.markSingleAsRead(notice.id)
+                                                        onNotificationClick(notice)
+                                                    },
+                                                    onMarkAsRead = { mutate { viewModel.markSingleAsRead(notice.id) } },
+                                                    onDelete = { mutate { viewModel.deleteNotification(notice.id) } }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-                    if (stack != null && stack.loading && stack.items.isEmpty()) {
-                        item(key = "warming:" + head.id, contentType = "stack-warming") {
-                            Column(
-                                Modifier.animateItem(fadeInSpec = tween(135), fadeOutSpec = tween(115))
-                                    .fillMaxWidth().padding(start = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                repeat(2) { index -> NotificationDetailPlaceholder(index == 0) }
-                            }
-                        }
-                    }
-                    val rows = if (head.isStack) stack?.items.orEmpty() else listOf(head)
-                    items(rows, key = { head.id + ":" + it.id }, contentType = { "notification" }) { notif ->
-                        Box((if (head.isStack) Modifier.animateItem(fadeInSpec = tween(180),
-                                fadeOutSpec = tween(135), placementSpec = spring(dampingRatio = .94f, stiffness = 565f)) else
-                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(205, easing = DeepMotion.glide)).contentWave(inboxWave, position)).padding(start = if (head.isStack) 14.dp else 0.dp)) {
-                            SwipeableNotificationCard(
-                                notification = notif,
-                                onClick = {
-                                    if (!notif.isRead && !busy) viewModel.markSingleAsRead(notif.id)
-                                    onNotificationClick(notif)
-                                },
-                                onMarkAsRead = { viewModel.markSingleAsRead(notif.id) },
-                                onDelete = { viewModel.deleteNotification(notif.id) }
-                            )
-                        }
-                    }
-                    if (stack != null && (stack.hasMore || stack.items.isEmpty())) {
-                        item(key = "more:" + head.id) {
-                            Box(Modifier.animateItem().fillMaxWidth().padding(start = 14.dp),
-                                contentAlignment = Alignment.Center) {
-                                when {
-                                    stack.loading -> Row(
-                                        Modifier.height(42.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        QuietActivityDots(active = true)
-                                        Text("正在加载明细", style = MaterialTheme.typography.labelSmall,
+                            item(key = "stack:" + head.id + ":footer", contentType = "stack-footer") {
+                                Row(
+                                    Modifier.animateItem(fadeInSpec = tween(175), fadeOutSpec = tween(125),
+                                        placementSpec = tween(215, easing = DeepMotion.glide))
+                                        .fillMaxWidth().padding(start = 14.dp).heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    when {
+                                        stack.loading -> Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            QuietActivityDots(active = true)
+                                            Text("正在加载明细", style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
+                                            TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {
+                                                Text("刷新明细")
+                                            }
+                                        stack.hasMore || stack.error != null -> TextButton(
+                                            enabled = !busy, onClick = viewModel::loadDetails
+                                        ) { Text(if (stack.error != null) "加载失败 · 重试" else "展开更多") }
+                                        else -> Text("已显示全部 " + stack.items.size + " 条",
+                                            modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
-                                        TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {
-                                            Text("通知已变化，刷新列表")
-                                        }
-                                    else -> TextButton(onClick = viewModel::loadDetails) {
-                                        Text(stack.error?.let { "$it，点击重试" } ?: "展开更多")
-                                    }
+                                    if (!head.isRead) TextButton(enabled = !busy, onClick = {
+                                        mutate { viewModel.markStackRead(head.id) }
+                                    }) { Text("整组已读") }
                                 }
                             }
                         }
@@ -329,9 +372,11 @@ fun NotificationScreen(
 @Composable
 private fun SwipeableNotificationCard(
     notification: NotificationDto,
+    compact: Boolean = false,
+    actionsEnabled: Boolean,
     onClick: () -> Unit,
-    onMarkAsRead: () -> Unit,
-    onDelete: () -> Unit
+    onMarkAsRead: () -> Boolean,
+    onDelete: () -> Boolean
 ) {
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -341,6 +386,8 @@ private fun SwipeableNotificationCard(
     val direction by remember { derivedStateOf { if (drag > 0f) 1 else if (drag < 0f) -1 else 0 } }
     val latestDelete by rememberUpdatedState(onDelete)
     val latestRead by rememberUpdatedState(onMarkAsRead)
+    val isRead by rememberUpdatedState(notification.isRead)
+    val enabled by rememberUpdatedState(actionsEnabled)
     fun settle(target: Float) {
         settling?.cancel()
         settling = coroutineScope.launch {
@@ -353,11 +400,12 @@ private fun SwipeableNotificationCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (compact) Modifier.fillMaxSize() else Modifier)
             .clip(DeepCorners.Card)
     ) {
         // 底层左右双向操作背景层
         Box(
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier.matchParentSize().semantics { hideFromAccessibility() },
             contentAlignment = Alignment.Center
         ) {
             // 右滑 (→) 时露出的【已读】底色区（位于卡片左侧）
@@ -392,7 +440,7 @@ private fun SwipeableNotificationCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.error.copy(alpha = 0.92f))
-                        .clickable {
+                        .clickable(enabled = actionsEnabled) {
                             settle(0f)
                             latestDelete()
                         }
@@ -421,53 +469,44 @@ private fun SwipeableNotificationCard(
         Box(
             modifier = Modifier
                 .offset { IntOffset(drag.roundToInt(), 0) }
-                .pointerInput(notification.id, notification.isRead, revealWidth) {
-                    var armed = 0
+                .then(if (compact) Modifier.fillMaxSize() else Modifier)
+                .pointerInput(notification.id, revealWidth) {
+                    var armed = InboxSwipeStage.REST
                     detectHorizontalDragGestures(
-                        onDragStart = { settling?.cancel(); armed = 0 },
+                        onDragStart = { settling?.cancel(); armed = InboxSwipeStage.REST },
                         onDragCancel = { settle(0f) },
                         onDragEnd = {
-                            // A full swipe scales with the actual card; short swipes reveal a button.
-                            when {
-                                drag < -size.width * 0.68f -> {
-                                    haptic.givePulse(Pulse.Hold)
-                                    settle(0f)
-                                    latestDelete()
-                                }
-                                drag < -revealWidth / 2 -> {
-                                    haptic.givePulse(Pulse.Selection)
-                                    settle(-revealWidth)
-                                }
-                                drag > revealWidth * 0.7f -> {
-                                    if (!notification.isRead) {
-                                        haptic.givePulse(Pulse.ToggleOn)
-                                        latestRead()
-                                    }
-                                    settle(0f)
-                                }
-                                else -> settle(0f)
+                            if (!enabled) settle(0f)
+                            else when (inboxSwipeStage(drag, size.width.toFloat(), revealWidth, armed, !isRead)) {
+                                InboxSwipeStage.DEEP_DELETE -> { settle(0f); latestDelete() }
+                                InboxSwipeStage.REVEAL_DELETE -> settle(-revealWidth)
+                                InboxSwipeStage.READ -> { settle(0f); latestRead() }
+                                InboxSwipeStage.REST -> settle(0f)
                             }
                         },
                         onHorizontalDrag = { _, delta ->
-                            drag = (drag + delta).coerceIn(-size.width.toFloat(), revealWidth * 1.25f)
-                            val stage = when {
-                                drag < -size.width * .68f -> -2
-                                drag < -revealWidth / 2f -> -1
-                                drag > revealWidth * .7f && !notification.isRead -> 1
-                                else -> 0
+                            if (enabled) {
+                                drag = (drag + delta).coerceIn(-size.width.toFloat(), revealWidth * 1.25f)
+                                val stage = inboxSwipeStage(drag, size.width.toFloat(), revealWidth, armed, !isRead)
+                                if (stage != armed && stage != InboxSwipeStage.REST) haptic.givePulse(Pulse.Tick)
+                                armed = stage
                             }
-                            if (stage != armed && stage != 0) haptic.givePulse(Pulse.Tick)
-                            armed = stage
                         }
                     )
                 }
         ) {
             NotificationCard(
                 notification = notification,
+                compact = compact,
+                accessibilityActions = if (actionsEnabled) buildList {
+                    if (!notification.isRead) add(CustomAccessibilityAction("标为已读", onMarkAsRead))
+                    add(CustomAccessibilityAction("删除通知", onDelete))
+                } else emptyList(),
                 onClick = {
                     if (drag != 0f) {
                         settle(0f)
                     } else {
+                        haptic.givePulse(Pulse.Click)
                         onClick()
                     }
                 }
@@ -479,7 +518,7 @@ private fun SwipeableNotificationCard(
 @Composable
 private fun NotificationDetailPlaceholder(leading: Boolean) {
     Row(
-        Modifier.fillMaxWidth().height(58.dp).communityRow().padding(horizontal = 13.dp),
+        Modifier.fillMaxSize().communityRow().padding(horizontal = 13.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -497,6 +536,8 @@ private fun NotificationDetailPlaceholder(leading: Boolean) {
 private fun NotificationCard(
     notification: NotificationDto,
     stackExpanded: Boolean? = null,
+    compact: Boolean = false,
+    accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
     onClick: () -> Unit = {}
 ) {
     val contact = remember { MutableInteractionSource() }
@@ -504,10 +545,12 @@ private fun NotificationCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (compact) Modifier.fillMaxSize() else Modifier)
             .surfacePress(contact)
             .communityRow()
             .semantics {
                 if (stackExpanded != null) stateDescription = if (stackExpanded) "已展开" else "已折叠"
+                if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
             }
             .clickable(
                 interactionSource = contact, indication = androidx.compose.foundation.LocalIndication.current,
@@ -517,7 +560,7 @@ private fun NotificationCard(
                     onClick()
                 }
             )
-            .padding(14.dp),
+            .padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 类型图标微标
@@ -557,7 +600,9 @@ private fun NotificationCard(
                 text = notification.brief,
                 fontSize = 14.sp,
                 lineHeight = 21.sp,
-                fontWeight = if (!notification.isRead) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = FontWeight.Medium,
+                maxLines = if (compact) 2 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
@@ -567,28 +612,26 @@ private fun NotificationCard(
                 text = if (stackExpanded == null) notification.createdAt.take(16).replace("T", " ")
                     else notification.groupTotal.toString() + " 条 · " + notification.groupUnreadCount + " 未读",
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = DeepTheme.extended.textTertiary
             )
         }
 
         if (stackExpanded != null) {
-            val angle by animateFloatAsState(
-                targetValue = if (stackExpanded) 180f else 0f, animationSpec = DeepMotion.snappy(), label = "notificationDisclosure"
+            val angle = animateFloatAsState(
+                targetValue = if (stackExpanded) 180f else 0f,
+                animationSpec = tween(180, easing = DeepMotion.glide), label = "notificationDisclosure"
             )
             Icon(Icons.Default.KeyboardArrowDown, contentDescription = null,
                 tint = DeepTheme.extended.textSecondary,
-                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = angle })
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = angle.value })
         }
 
-        // 未读蓝点
-        if (!notification.isRead) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(AccentLink)
-            )
+        // Keep text width identical when a receipt clears the unread dot.
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(Modifier.size(8.dp), contentAlignment = Alignment.Center) {
+            if (!notification.isRead) Box(Modifier.size(7.dp).clip(CircleShape).background(AccentLink))
         }
     }
 }

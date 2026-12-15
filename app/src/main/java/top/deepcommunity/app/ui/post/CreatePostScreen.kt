@@ -107,9 +107,17 @@ internal fun CreatePostScreen(
     active: Boolean,
     share: LaunchRequest?,
     resolveShare: (Long, (String) -> Boolean) -> Unit,
-    viewModel: CreatePostViewModel = hiltViewModel()
+    initialWorkMode: Boolean = false,
+    initialBookId: String? = null,
+    viewModel: CreatePostViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    LaunchedEffect(initialWorkMode, initialBookId) {
+        if (initialWorkMode) viewModel.startWritingWork(initialBookId)
+    }
+    val writingWork = initialWorkMode || uiState.bookDraft != null
+    val editorReady = !initialWorkMode || uiState.bookDraft != null
+    val visibleDrafts = if (initialWorkMode) uiState.drafts.filter { it.book != null || it.bookId != null } else uiState.drafts
     val snackbarHostState = remember { SnackbarHostState() }
     val sheetState = rememberModalBottomSheetState()
     var editorTab by remember { mutableIntStateOf(0) } // 0: 源码编辑, 1: 实时预览
@@ -188,6 +196,10 @@ internal fun CreatePostScreen(
         }
     )
 
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { cover ->
+        if (cover != null) viewModel.uploadSelectedImage(cover, cover = true)
+    }
+
     LaunchedEffect(key1 = true) {
         viewModel.eventFlow.collect { event ->
             when (event) {
@@ -211,7 +223,7 @@ internal fun CreatePostScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlassBackButton(onClick = { requestExit() }, enabled = !uiState.busy)
                     Text(
-                        text = "发布动态",
+                        text = if (uiState.bookDraft?.kind == "chapter") "续写章节" else if (writingWork) "写作品" else "发布动态",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -219,7 +231,7 @@ internal fun CreatePostScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 存草稿按钮
-                    IconButton(onClick = viewModel::saveAsDraft, enabled = !uiState.busy) {
+                    IconButton(onClick = viewModel::saveAsDraft, enabled = !uiState.busy && editorReady) {
                         if (uiState.isSavingDraft) {
                             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         } else {
@@ -254,8 +266,10 @@ internal fun CreatePostScreen(
             OutlinedTextField(
                 value = uiState.title,
                 onValueChange = viewModel::onTitleChange,
+                readOnly = writingWork && uiState.isSubmitting,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("清晰醒目的标题", fontSize = 16.sp, color = DeepTheme.extended.textTertiary) },
+                placeholder = { Text(if (uiState.bookDraft?.kind == "short") "短篇作品名" else if (writingWork) "章节标题" else "清晰醒目的标题",
+                    fontSize = 16.sp, color = DeepTheme.extended.textTertiary) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -272,8 +286,16 @@ internal fun CreatePostScreen(
                 Text("正在读取分区…", style = MaterialTheme.typography.bodySmall)
             } else if (uiState.categoryError != null) {
                 TextButton(onClick = viewModel::loadCategories) { Text("分区加载失败，点此重试") }
-            } else {
+            } else if (!writingWork) {
                 ChoiceRow("发布分区", uiState.categories.map { it.id to it.name }, uiState.categoryId, viewModel::setCategory)
+            } else if (uiState.shareCategoryId == null) {
+                TextButton(onClick = viewModel::loadCategories) { Text("未能取得好文分享分区，重试") }
+            }
+            if (writingWork && editorReady) {
+                BookWritingFields(uiState, viewModel) {
+                    coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                Spacer(Modifier.height(8.dp))
             }
             ChoiceRow("内容声明", listOf("" to "无声明", "original" to "原创", "repost" to "转载",
                 "ai_assisted" to "AI 辅助"), uiState.declaration, viewModel::setDeclaration)
@@ -299,7 +321,7 @@ internal fun CreatePostScreen(
                 if (uiState.contentType != "plain") MarkdownQuickToolbar(
                     onInsertSyntax = { prefix, suffix ->
                         val current = uiState.content
-                        viewModel.onContentChange(current + prefix + suffix)
+                        if (!writingWork || !uiState.isSubmitting) viewModel.onContentChange(current + prefix + suffix)
                     }
                 )
 
@@ -309,6 +331,7 @@ internal fun CreatePostScreen(
                 OutlinedTextField(
                     value = uiState.content,
                     onValueChange = viewModel::onContentChange,
+                    readOnly = writingWork && uiState.isSubmitting,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp),
@@ -600,9 +623,9 @@ internal fun CreatePostScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             DeepButton(
-                text = "立即发布",
+                text = if (uiState.bookDraft?.kind == "chapter") "发布本章" else if (writingWork) "发布作品" else "立即发布",
                 isLoading = uiState.isSubmitting,
-                enabled = !uiState.busy,
+                enabled = !uiState.busy && editorReady,
                 onClick = viewModel::submitPost
             )
         }
@@ -619,7 +642,7 @@ internal fun CreatePostScreen(
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        text = "草稿箱 (${uiState.drafts.size})",
+                        text = "草稿箱 (${visibleDrafts.size})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -631,7 +654,7 @@ internal fun CreatePostScreen(
                         CircularProgressIndicator(modifier = Modifier.padding(20.dp))
                     } else if (uiState.draftError != null) {
                         TextButton(onClick = viewModel::loadDrafts) { Text("草稿加载失败，点此重试") }
-                    } else if (uiState.drafts.isEmpty()) {
+                    } else if (visibleDrafts.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -647,7 +670,7 @@ internal fun CreatePostScreen(
                                 .height(320.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            items(uiState.drafts, key = { it.id }) { draft ->
+                            items(visibleDrafts, key = { it.id }) { draft ->
                                 DraftCard(draft = draft, onClick = {
                                     if (uiState.hasContent) replacement = draft else viewModel.applyDraft(draft)
                                 })
@@ -684,7 +707,7 @@ private fun DraftCard(draft: DraftItemDto, onClick: () -> Unit) {
             .padding(14.dp)
     ) {
         Text(
-            text = if (draft.title.isNullOrBlank()) "无标题草稿" else draft.title,
+            text = (if (draft.book != null) "作品 · " else "") + draft.title?.takeIf(String::isNotBlank).orEmpty().ifBlank { "无标题草稿" },
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,

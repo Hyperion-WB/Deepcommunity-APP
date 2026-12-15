@@ -1,6 +1,8 @@
 package top.deepcommunity.app.data.model
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -86,7 +88,8 @@ data class PostItemDto(
     val pollId: String? = null,
     @SerialName("created_at")
     val createdAt: String,
-    val status: String? = null
+    val status: String? = null,
+    @SerialName("group_name") val collectionGroupName: String? = null,
 ) {
     val finalAvatarUrl: String?
         get() = authorAvatar?.takeIf { it.isNotBlank() }
@@ -100,6 +103,7 @@ data class PostItemDto(
         get() = authorUsername?.takeIf { it.isNotBlank() } ?: author?.username
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class CreatePostRequest(
     val title: String,
@@ -117,7 +121,12 @@ data class CreatePostRequest(
     val commentPolicy: String? = "open",
     val tags: List<String> = emptyList(),
     @SerialName("image_urls")
-    val imageUrls: List<String> = emptyList()
+    val imageUrls: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val book: BookWritingDraft? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("draft_id") val draftId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("source_type") val sourceType: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("source_note") val sourceNote: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("source_ack") val sourceAck: Boolean? = null,
 )
 
 // POST /posts and PUT /posts/{id} create the ballot in the same transaction.
@@ -216,7 +225,7 @@ data class DraftItemDto(
     @SerialName("post_type") val postType: String = "post",
     @SerialName("content_type") val contentType: String = "markdown",
     @SerialName("book_id") val bookId: String? = null,
-    val book: kotlinx.serialization.json.JsonObject? = null,
+    val book: BookWritingDraft? = null,
     val declaration: String = "",
     val tags: List<String> = emptyList(),
     val title: String? = null,
@@ -232,6 +241,7 @@ data class DraftItemDto(
     val charCount: Int = 0
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class SaveDraftRequest(
     @SerialName("poll_draft") val pollDraft: PollDraft = PollDraft(),
@@ -246,7 +256,8 @@ data class SaveDraftRequest(
     val categoryId: Int? = null,
     val tags: List<String> = emptyList(),
     @SerialName("image_urls")
-    val imageUrls: List<String> = emptyList()
+    val imageUrls: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val book: BookWritingDraft? = null,
 )
 
 @Immutable
@@ -304,6 +315,12 @@ data class CommentDto(
     val effectiveAuthorUsername: String?
         get() = authorUsername?.takeIf { it.isNotBlank() } ?: author?.username
 }
+
+@Serializable
+data class CommentLocationDto(
+    val root: CommentDto,
+    @SerialName("has_replies") val hasReplies: Boolean = false
+)
 
 @Serializable
 data class CreateCommentRequest(

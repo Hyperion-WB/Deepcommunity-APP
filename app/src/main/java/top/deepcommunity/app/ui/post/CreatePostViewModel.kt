@@ -20,8 +20,11 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import okio.source
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.data.model.BookWritingDraft
 import top.deepcommunity.app.data.model.DraftItemDto
 import top.deepcommunity.app.data.repository.PostRepository
+import top.deepcommunity.app.data.repository.WorkAuthoringRepository
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -33,6 +36,7 @@ sealed interface CreatePostEvent {
 @HiltViewModel
 class CreatePostViewModel @Inject constructor(
     private val postRepository: PostRepository,
+    private val workRepository: WorkAuthoringRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -42,7 +46,63 @@ class CreatePostViewModel @Inject constructor(
     private val _eventFlow = MutableSharedFlow<CreatePostEvent>()
     val eventFlow: SharedFlow<CreatePostEvent> = _eventFlow.asSharedFlow()
 
+    private var workEntryInitialized = false
+
     init { loadCategories() }
+
+    fun startWritingWork(bookId: String?) {
+        if (workEntryInitialized) return
+        workEntryInitialized = true
+        val chapter = !bookId.isNullOrBlank()
+        _uiState.update { state ->
+            if (state.bookDraft != null) state
+            else state.copy(bookDraft = BookWritingDraft(
+                kind = if (chapter) "chapter" else "short",
+                bookId = bookId?.takeIf(String::isNotBlank),
+                requestId = UUID.randomUUID().toString(),
+            ))
+        }
+        if (chapter) loadAuthorSerials()
+    }
+
+    fun chooseWorkKind(kind: String) {
+        if (kind !in listOf("short", "long", "chapter")) return
+        editWork { it.copy(kind = kind) }
+        if (kind == "chapter" && !_uiState.value.serialsLoaded) loadAuthorSerials()
+    }
+
+    fun loadAuthorSerials() {
+        if (_uiState.value.loadingSerials || _uiState.value.bookDraft == null) return
+        _uiState.update { it.copy(loadingSerials = true, serialsError = null, serialsLoaded = false) }
+        viewModelScope.launch {
+            when (val response = workRepository.mySerials()) {
+                is Resource.Success -> _uiState.update { it.copy(authorSerials = response.data,
+                    loadingSerials = false, serialsLoaded = true) }
+                is Resource.Error -> _uiState.update { it.copy(loadingSerials = false, serialsError = response.message) }
+                Resource.Loading -> _uiState.update { it.copy(loadingSerials = false) }
+            }
+        }
+    }
+
+    fun chooseAuthorSerial(id: String) {
+        val state = _uiState.value
+        if (!state.serialsLoaded || state.authorSerials.none { it.id == id && !it.completed }) return
+        editWork { it.copy(bookId = id) }
+    }
+
+    private fun editWork(change: (BookWritingDraft) -> BookWritingDraft) {
+        _uiState.update { state ->
+            val work = state.bookDraft
+            if (state.busy || work == null) state else state.copy(bookDraft = change(work))
+        }
+    }
+
+    fun setBookTitle(title: String) = editWork { it.copy(title = title.take(100)) }
+    fun setBookDescription(value: String) = editWork { it.copy(description = value.take(500)) }
+    fun setBookSource(value: String) = editWork { it.copy(sourceType = value, sourceAck = false) }
+    fun setBookSourceNote(value: String) = editWork { it.copy(sourceNote = value.take(500), sourceAck = false) }
+    fun setBookSourceAck(value: Boolean) = editWork { it.copy(sourceAck = value) }
+    fun clearBookCover() = editWork { it.copy(coverImage = null) }
 
     fun loadCategories() {
         if (_uiState.value.loadingCategories) return
@@ -55,7 +115,8 @@ class CreatePostViewModel @Inject constructor(
                         is Resource.Success -> {
                             val categories = result.data.filterNot { it.slug == "share" || it.name == "好文分享" }
                             val general = categories.firstOrNull { it.slug == "general" || it.name == "综合交流" }
-                            state.copy(categories = categories, loadingCategories = false,
+                            val share = result.data.firstOrNull { it.slug == "share" }
+                            state.copy(categories = categories, shareCategoryId = share?.id, loadingCategories = false,
                                 categoryId = state.categoryId ?: general?.id?.takeIf { state.currentDraftId == null })
                         }
                     }
@@ -172,11 +233,14 @@ class CreatePostViewModel @Inject constructor(
 
     fun applyDraft(draft: DraftItemDto) {
         if (_uiState.value.busy) return
-        if (draft.book != null || draft.bookId != null || draft.postType != "post" || draft.categoryName == "好文分享") {
+        // Already-linked withdrawn chapters and other specialized drafts use the
+        // website's separate republish flow; do not convert them into new chapters.
+        if (draft.bookId != null || draft.postType != "post" || (draft.book == null && draft.categoryName == "好文分享")) {
             toggleDraftsSheet(false)
-            return toast("请在网页专用编辑器打开这份草稿，以保留作品信息")
+            return toast("请在网页专用编辑器打开这份草稿，以保留原作品归属")
         }
         _uiState.update { it.restore(draft) }
+        if (draft.book?.kind == "chapter") loadAuthorSerials()
     }
 
     fun removeImage(index: Int) {
@@ -187,8 +251,10 @@ class CreatePostViewModel @Inject constructor(
         }
     }
 
-    fun uploadSelectedImage(uri: Uri) {
-        if (_uiState.value.busy || _uiState.value.imageUrls.size >= 10) return
+    fun uploadSelectedImage(uri: Uri, cover: Boolean = false) {
+        val state = _uiState.value
+        if (state.busy || (!cover && state.imageUrls.size >= 10) ||
+            (cover && (state.bookDraft == null || state.bookDraft.kind == "chapter"))) return
         _uiState.update { it.copy(isUploadingImage = true) }
         viewModelScope.launch {
             try {
@@ -213,7 +279,13 @@ class CreatePostViewModel @Inject constructor(
                 postRepository.uploadImage(part).collect { result ->
                     when (result) {
                         is Resource.Loading -> Unit
-                        is Resource.Success -> _uiState.update { it.copy(imageUrls = it.imageUrls + result.data) }
+                        is Resource.Success -> {
+                            if (cover && result.data.isBlank()) toast("上传未返回封面地址，请重试")
+                            else _uiState.update { current ->
+                                if (cover) current.copy(bookDraft = current.bookDraft?.copy(coverImage = result.data))
+                                else current.copy(imageUrls = current.imageUrls + result.data)
+                            }
+                        }
                         is Resource.Error -> toast(result.message)
                     }
                 }

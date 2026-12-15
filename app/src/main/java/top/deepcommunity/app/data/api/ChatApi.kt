@@ -59,7 +59,9 @@ interface ChatApi {
         @Query("kind") kind: String,
         @Query("before_id") before: String?,
         @Query("around_id") around: String?,
-        @Query("limit") limit: Int
+        @Query("limit") limit: Int,
+        @Query("day_from") dayFrom: String? = null,
+        @Query("day_until") dayUntil: String? = null
     ): Response<List<top.deepcommunity.app.data.model.ChatHistoryHit>>
 
     @GET("api/chat/conversations/{conversation}/messages/search")
@@ -186,6 +188,30 @@ interface ChatApi {
 
     @GET("api/chat/groups/{room_id}/announcements")
     suspend fun getGroupAnnouncements(@Path("room_id") roomId: String): Response<List<top.deepcommunity.app.data.model.GroupAnnouncement>>
+
+    @POST("api/chat/groups/{room_id}/announcements")
+    suspend fun publishAnnouncement(
+        @Path("room_id") roomId: String,
+        @Body request: top.deepcommunity.app.data.model.PublishAnnouncementRequest
+    ): Response<top.deepcommunity.app.data.model.GroupAnnouncement>
+
+    @DELETE("api/chat/groups/{room_id}/announcements/{id}")
+    suspend fun deleteAnnouncement(
+        @Path("room_id") roomId: String,
+        @Path("id") announcementId: String
+    ): Response<top.deepcommunity.app.data.model.ChatMutationReceipt>
+
+    @GET("api/chat/messages/{id}/original")
+    suspend fun getRecalledDirectOriginal(@Path("id") messageId: String): Response<top.deepcommunity.app.data.model.RecalledOriginal>
+
+    @GET("api/chat/groups/{room_id}/messages/{id}/original")
+    suspend fun getRecalledGroupOriginal(
+        @Path("room_id") roomId: String,
+        @Path("id") messageId: String
+    ): Response<top.deepcommunity.app.data.model.RecalledOriginal>
+
+    @DELETE("api/chat/conversations/{id}/messages")
+    suspend fun clearDirectHistory(@Path("id") conversationId: String): Response<MessageResponse>
 
     @POST("api/chat/groups/{room_id}/announcements/{id}/read")
     suspend fun markAnnouncementRead(@Path("room_id") roomId: String, @Path("id") announcementId: String): Response<Unit>

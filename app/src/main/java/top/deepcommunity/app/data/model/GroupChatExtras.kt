@@ -16,5 +16,15 @@ data class GroupAnnouncement(
     @SerialName("created_by_username") val username: String? = null,
     @SerialName("created_by_nickname") val nickname: String? = null,
     @SerialName("created_at") val createdAt: String,
-    @SerialName("is_read") val isRead: Boolean = false
+    @SerialName("is_read") val isRead: Boolean = false,
+    @SerialName("room_id") val roomId: String? = null
 )
+
+@Serializable
+data class PublishAnnouncementRequest(val content: String)
+
+@Serializable
+data class ChatMutationReceipt(val ok: Boolean = false)
+
+@Serializable
+data class RecalledOriginal(val content: String = "")

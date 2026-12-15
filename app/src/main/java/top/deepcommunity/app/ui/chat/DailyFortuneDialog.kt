@@ -45,7 +45,9 @@ import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.LocalExtendedColors
-import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.component.GlassPlane
+import top.deepcommunity.app.core.designsystem.component.glassNeutralBody
 import top.deepcommunity.app.data.model.FortuneResultDto
 import top.deepcommunity.app.data.model.FortuneStatusDto
 import top.deepcommunity.app.data.repository.ChatRepository
@@ -87,9 +89,9 @@ fun DailyFortuneDialog(
         ) {
             GlassBox(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                backgroundColor = DeepTheme.extended.surfaceElevated,
-                elevation = 20.dp
+                shape = DeepCorners.Panel,
+                backgroundColor = glassNeutralBody(GlassPlane.Sheet, extColors.dark),
+                elevation = 12.dp
             ) {
                 Column(
                     modifier = Modifier

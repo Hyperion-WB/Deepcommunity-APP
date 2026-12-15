@@ -16,7 +16,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 internal fun HapticFeedback.givePulse(pulse: Pulse) {
     if (this is AppHaptics) play(pulse)
-    else ThemeManager.hapticIfEnabled(this)
+    else ThemeManager.hapticIfEnabled(this, when (pulse) {
+        Pulse.Click -> HapticFeedbackType.ContextClick
+        Pulse.Hold -> HapticFeedbackType.LongPress
+        Pulse.Selection -> HapticFeedbackType.GestureEnd
+        Pulse.Tick -> HapticFeedbackType.SegmentFrequentTick
+        Pulse.ToggleOn -> HapticFeedbackType.ToggleOn
+        Pulse.ToggleOff -> HapticFeedbackType.ToggleOff
+        Pulse.Confirm -> HapticFeedbackType.Confirm
+        Pulse.Reject -> HapticFeedbackType.Reject
+    })
 }
 
 internal class AppHaptics(private val view: View) : HapticFeedback {
@@ -34,7 +43,8 @@ internal class AppHaptics(private val view: View) : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
         val pulse = when (hapticFeedbackType) {
             HapticFeedbackType.LongPress, HapticFeedbackType.ContextClick -> Pulse.Hold
-            HapticFeedbackType.Confirm, HapticFeedbackType.GestureEnd -> Pulse.Selection
+            HapticFeedbackType.Confirm -> Pulse.Confirm
+            HapticFeedbackType.GestureEnd -> Pulse.Selection
             HapticFeedbackType.GestureThresholdActivate, HapticFeedbackType.SegmentTick,
             HapticFeedbackType.SegmentFrequentTick, HapticFeedbackType.TextHandleMove,
             HapticFeedbackType.KeyboardTap -> Pulse.Tick
@@ -67,9 +77,11 @@ internal class AppHaptics(private val view: View) : HapticFeedback {
             Pulse.Reject -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT
                 else HapticFeedbackConstants.LONG_PRESS
             Pulse.Click -> HapticFeedbackConstants.VIRTUAL_KEY
-            Pulse.Selection -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+            Pulse.Selection -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
+                else HapticFeedbackConstants.CLOCK_TICK
+            Pulse.Confirm -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
                 else HapticFeedbackConstants.VIRTUAL_KEY
-            Pulse.Tick -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
+            Pulse.Tick -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
                 else HapticFeedbackConstants.CLOCK_TICK
             Pulse.ToggleOn -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_ON
                 else HapticFeedbackConstants.VIRTUAL_KEY

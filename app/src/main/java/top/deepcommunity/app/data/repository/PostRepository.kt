@@ -10,6 +10,7 @@ import top.deepcommunity.app.data.api.PostApi
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.CollectResponse
 import top.deepcommunity.app.data.model.CommentDto
+import top.deepcommunity.app.data.model.CommentLocationDto
 import top.deepcommunity.app.data.model.CreateCommentRequest
 import top.deepcommunity.app.data.model.CreatePostRequest
 import top.deepcommunity.app.data.model.CreateReportRequest
@@ -158,7 +159,7 @@ class PostRepository @Inject constructor(
     fun createPost(request: CreatePostRequest, draftId: String? = null): Flow<Resource<PostItemDto>> = flow {
         emit(Resource.Loading)
         try {
-            val response = if (draftId == null) postApi.createPost(request)
+            val response = if (request.book != null || draftId == null) postApi.createPost(request)
                            else postApi.publishDraft(draftId, request)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
@@ -299,6 +300,20 @@ class PostRepository @Inject constructor(
         page(page, size, "X-Comments-Total", "X-Comments-Has-More") {
             postApi.getComments(postId, page, size)
         }
+
+    fun locateComment(postId: String, commentId: String): Flow<Resource<CommentLocationDto>> = flow {
+        emit(Resource.Loading)
+        try {
+            val response = postApi.locateComment(postId, commentId)
+            val location = response.body()
+            if (response.isSuccessful && location != null) emit(Resource.Success(location))
+            else emit(Resource.Error("未能定位评论", response.code()))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emit(Resource.Error("网络暂时无法访问，稍后重试"))
+        }
+    }.flowOn(Dispatchers.IO)
 
     fun getReplies(id: String): Flow<Resource<List<CommentDto>>> = flow {
         emit(Resource.Loading)

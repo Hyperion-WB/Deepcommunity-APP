@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.graphicsLayer
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -88,8 +89,11 @@ import top.deepcommunity.app.data.model.BookItemDto
 fun BookshelfScreen(
     onBackClick: () -> Unit,
     onPostClick: (String) -> Unit,
+    onWriteWork: (String?) -> Unit = {},
+    active: Boolean = true,
     viewModel: ToolboxViewModel = hiltViewModel(),
     reader: NovelReaderViewModel = hiltViewModel(),
+    management: BookManagementViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -100,6 +104,7 @@ fun BookshelfScreen(
     val readingAccount = remember(accountGeneration) { reader.session() }
     var readingBookId by rememberSaveable(accountGeneration) { mutableStateOf<String?>(null) }
     var readingChapterId by rememberSaveable(accountGeneration) { mutableStateOf<String?>(null) }
+    var readingCloud by rememberSaveable(accountGeneration) { mutableStateOf(false) }
     var readingOwner by rememberSaveable(accountGeneration) { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     val chapterList = rememberLazyListState()
@@ -122,13 +127,16 @@ fun BookshelfScreen(
     var returnQuery by rememberSaveable { mutableStateOf("") }
     var returnIndex by rememberSaveable { mutableIntStateOf(0) }
     var returnOffset by rememberSaveable { mutableIntStateOf(0) }
-    var bookDetail by remember { mutableStateOf<BookDetailDto?>(null) }
+    var bookDetail by remember(accountGeneration) { mutableStateOf<BookDetailDto?>(null) }
     var detailJob by remember { mutableStateOf<Job?>(null) }
     var chapterJob by remember { mutableStateOf<Job?>(null) }
     var detailError by remember { mutableStateOf<String?>(null) }
     var followBusy by remember { mutableStateOf(false) }
     var followChanged by remember { mutableStateOf(false) }
     var bookmarkBusy by remember { mutableStateOf(false) }
+    var authoringReturn by rememberSaveable { mutableStateOf(false) }
+    var completionBusy by remember { mutableStateOf(false) }
+    var confirmCompleted by remember { mutableStateOf<Boolean?>(null) }
     var isDetailLoading by remember { mutableStateOf(false) }
     var isCatalogLoading by remember { mutableStateOf(false) }
     var chapterError by remember { mutableStateOf<String?>(null) }
@@ -228,7 +236,7 @@ fun BookshelfScreen(
         isDetailLoading = true
         detailJob = scope.launch {
             repo.getBookDetail(id).collect { result ->
-                if (selectedBookId != id) return@collect
+                if (selectedBookId != id || readingAccount != reader.session()) return@collect
                 when (result) {
                     is Resource.Success -> {
                         val detail = result.data
@@ -259,9 +267,10 @@ fun BookshelfScreen(
         bookDetail = null
     }
 
-    fun openReader(bookId: String, chapterId: String) {
+    fun openReader(bookId: String, chapterId: String, fromCloud: Boolean = false) {
         focus.clearFocus()
         readingOwner = readingAccount.accountId
+        readingCloud = fromCloud
         readingBookId = bookId
         readingChapterId = chapterId
     }
@@ -270,19 +279,62 @@ fun BookshelfScreen(
         readingBookId = null
         readingChapterId = null
         readingOwner = null
+        readingCloud = false
     }
 
-    fun readChapter(postId: String) {
+    fun readChapter(postId: String, fromCloud: Boolean = false) {
         val bookId = selectedBookId ?: return
         returnIndex = chapterList.firstVisibleItemIndex
         returnOffset = chapterList.firstVisibleItemScrollOffset
-        openReader(bookId, postId)
+        openReader(bookId, postId, fromCloud)
+    }
+
+    fun openAuthoring(bookId: String?) {
+        if (!active || authoringReturn) return
+        focus.clearFocus()
+        if (selectedBookId != null) {
+            returnIndex = chapterList.firstVisibleItemIndex
+            returnOffset = chapterList.firstVisibleItemScrollOffset
+        }
+        authoringReturn = true
+        onWriteWork(bookId)
+    }
+
+    fun applyCompletion(completed: Boolean) {
+        val detail = bookDetail ?: return
+        val id = selectedBookId ?: return
+        if (completionBusy || readingAccount.accountId == null || readingAccount.accountId != detail.authorId ||
+            detail.kind != "long" || detail.completed == completed) return
+        completionBusy = true
+        scope.launch {
+            try {
+                when (val result = management.changeCompletion(id, completed)) {
+                    is Resource.Success -> {
+                        books = books.map { if (it.id == id) it.copy(completed = result.data) else it }
+                        if (selectedBookId == id) bookDetail = bookDetail?.copy(completed = result.data)
+                        // The server owns category membership (e.g. the 完结 tab).
+                        if (kinds[selectedTab].first == "completed") loadBooks()
+                    }
+                    is Resource.Error -> Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                    Resource.Loading -> Unit
+                }
+            } finally {
+                completionBusy = false
+            }
+        }
     }
 
     // Shelf and catalog state stay mounted at this navigation entry while the
     // reader replaces only the visible content. Account changes close that view.
-    LaunchedEffect(Unit) { selectedBookId?.let { loadDetail(it, restoring = true) } }
+    LaunchedEffect(accountGeneration) { selectedBookId?.let { loadDetail(it, restoring = true) } }
     LaunchedEffect(selectedTab, applied) { loadBooks(reset = true) }
+    LaunchedEffect(active) {
+        if (active && authoringReturn) {
+            authoringReturn = false
+            loadBooks()
+            selectedBookId?.let { loadDetail(it, restoring = true) }
+        }
+    }
     val activeBookId = readingBookId
     val activeChapterId = readingChapterId
     if (activeBookId != null && activeChapterId != null && readingOwner == readingAccount.accountId) {
@@ -291,14 +343,21 @@ fun BookshelfScreen(
             account = readingAccount,
             bookId = activeBookId,
             chapterId = activeChapterId,
+            resumeCloud = readingCloud,
             onCatalog = ::closeReader,
-            onChapter = { readingChapterId = it },
+            onChapter = { readingCloud = false; readingChapterId = it },
             onPost = { postId -> closeReader(); onPostClick(postId) },
         )
         return
     }
 
-    ToolboxPageScaffold(title = "社区书架", subtitle = "收藏留给以后，追更只收新章", onBackClick = onBackClick, onRefreshClick = { loadBooks() }) {
+    ToolboxPageScaffold(
+        title = "社区书架", subtitle = "收藏留给以后，追更只收新章", onBackClick = onBackClick,
+        onRefreshClick = { loadBooks() },
+        trailingAction = {
+            TextButton(enabled = active && !authoringReturn, onClick = { openAuthoring(null) }) { Text("写作品") }
+        },
+    ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -348,7 +407,17 @@ fun BookshelfScreen(
         }
     }
 
-    selectedBookId?.let { id ->
+    if (active) confirmCompleted?.let { markCompleted ->
+        AlertDialog(
+            onDismissRequest = { confirmCompleted = null },
+            title = { Text(if (markCompleted) "标为已完结？" else "恢复连载？") },
+            text = { Text(if (markCompleted) "现有章节仍可阅读。再次续写前，需要先恢复连载。"
+                else "作品会重新显示为连载中，可继续发布新章节。") },
+            dismissButton = { TextButton(onClick = { confirmCompleted = null }) { Text("取消") } },
+            confirmButton = { TextButton(onClick = { confirmCompleted = null; applyCompletion(markCompleted) }) { Text("确认") } },
+        )
+    }
+    selectedBookId?.takeIf { active }?.let { id ->
         GlassBottomSheet(onDismissRequest = { closeDetail() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 220.dp, max = 630.dp).padding(horizontal = 20.dp)) {
                 val detail = bookDetail
@@ -362,11 +431,12 @@ fun BookshelfScreen(
                     translationY = 8.dp.toPx() * (1f - reveal)
                 }) {
                     val localResume = reader.checkpoint(readingAccount, id)
+                    val owned = readingAccount.accountId != null && readingAccount.accountId == detail.authorId
                     Text(detail.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("作者：${detail.authorNickname ?: detail.authorUsername} · 共 ${maxOf(detail.chapterCount, detail.chapters.size)} 章",
                         style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (detail.kind == "long") FilledTonalButton(enabled = !followBusy, onClick = {
+                        if (detail.kind == "long" && !owned) FilledTonalButton(enabled = !followBusy, onClick = {
                             followBusy = true
                             scope.launch {
                                 repo.setBookFollowing(id, !detail.following).collect { result ->
@@ -379,13 +449,24 @@ fun BookshelfScreen(
                                 }
                             }
                         }) { Text(if (detail.following) "已追更" else "追更连载") }
+                        if (owned && detail.kind == "long") {
+                            if (!detail.completed) FilledTonalButton(
+                                enabled = !completionBusy && !authoringReturn,
+                                onClick = { openAuthoring(id) },
+                            ) { Text("写下一章") }
+                            TextButton(
+                                enabled = !completionBusy && !authoringReturn,
+                                onClick = { confirmCompleted = !detail.completed },
+                            ) { Text(if (completionBusy) "更新中…" else if (detail.completed) "恢复连载" else "标为已完结") }
+                        }
                         localResume?.let { saved ->
                             TextButton(onClick = { readChapter(saved.chapterId) }) { Text("继续本机阅读") }
                         }
-                        detail.position?.takeIf { it.postId.isNotBlank() && it.postId != localResume?.chapterId }?.let { saved ->
-                            TextButton(onClick = { readChapter(saved.postId) }) {
-                                Text(saved.number?.let { "续读第 $it 章" } ?: "续读上次章节")
-                            }
+                        if (readingAccount.accountId != null && detail.kind == "long" && detail.positionRevision != null) {
+                            val saved = detail.position?.takeIf { it.postId.isNotBlank() }
+                            if (saved != null) TextButton(onClick = { readChapter(saved.postId, fromCloud = true) }) {
+                                Text(saved.number?.let { "继续云端阅读 · 第 $it 章" } ?: "继续云端阅读")
+                            } else TextButton(onClick = { loadDetail(id, restoring = true) }) { Text("刷新云端进度") }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

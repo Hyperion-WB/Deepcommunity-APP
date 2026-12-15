@@ -9,20 +9,21 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
-import top.deepcommunity.app.core.designsystem.component.contentWave
-import top.deepcommunity.app.core.designsystem.component.rememberContentWave
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.LaunchedEffect
@@ -39,20 +40,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,11 +68,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import dagger.hilt.android.EntryPointAccessors
+import top.deepcommunity.app.core.designsystem.component.GlassContextAction
+import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.component.UnreadCountBadge
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
+import top.deepcommunity.app.data.model.ChatMention
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +89,21 @@ fun ConversationListScreen(
     onBack: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val appContext = LocalContext.current.applicationContext
+    val settings = remember(appContext) {
+        EntryPointAccessors.fromApplication(appContext, ConversationSettingsEntryPoint::class.java)
+            .conversationSettings()
+    }
+    val generation by settings.generation.collectAsState()
+    val signedIn by settings.signedIn.collectAsState()
+    val savedPreferences by settings.state.collectAsState()
+    val prefs = savedPreferences.takeIf { signedIn && it.session == generation } ?: ConversationListPreferences()
+    var menu by remember(generation, signedIn) { mutableStateOf<ConversationKey?>(null) }
+    var showDiscovery by remember(generation, signedIn) { mutableStateOf(false) }
+    var showMentions by remember(generation, signedIn) { mutableStateOf(false) }
+    var focusedMention by remember(generation, signedIn) { mutableStateOf<ChatMention?>(null) }
+    val mentionRepository = rememberChatMentionsRepository()
+    LaunchedEffect(generation, signedIn) { settings.refresh() }
     // Retain independent anchors across pager recompositions, loading and
     // returning from a conversation, even if a branch is temporarily empty.
     val privateList = rememberLazyListState()
@@ -95,6 +121,23 @@ fun ConversationListScreen(
     LaunchedEffect(pagerState, viewModel) {
         snapshotFlow { pagerState.settledPage }.collect { viewModel.selectTab(it) }
     }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }.collect { if (it) menu = null }
+    }
+
+    val conversations = remember(uiState.conversations, prefs.privatePins) {
+        pinConversations(uiState.conversations, prefs.privatePins, ConversationDto::id)
+    }
+    val groups = remember(uiState.groups, prefs.groupPins) {
+        pinConversations(uiState.groups.filter { it.isMember }, prefs.groupPins, GroupRoomDto::id)
+    }
+    val openMenu: (ConversationKey) -> Unit = { key ->
+        if (!pagerState.isScrollInProgress) {
+            menu = key
+            settings.refresh()
+        }
+    }
+    val dismissMenu: () -> Unit = { menu = null }
 
     Column(
         modifier = Modifier
@@ -112,8 +155,13 @@ fun ConversationListScreen(
             Text(
                 text = "会话",
                 style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
             )
+            if (pagerState.settledPage == 1 && signedIn) {
+                TextButton(onClick = { showMentions = true }) { Text("@我") }
+                TextButton(onClick = { showDiscovery = true }) { Text("发现／建群") }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -138,31 +186,84 @@ fun ConversationListScreen(
         // 集成现代下拉手势刷新，双向支持手势滑动切换私聊/群聊
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
-            onRefresh = viewModel::pullToRefresh,
+            onRefresh = {
+                viewModel.pullToRefresh()
+                settings.refresh(force = true)
+            },
             modifier = Modifier.fillMaxSize()
         ) {
             HorizontalPager(
                 state = pagerState,
+                // Exactly two pages: retain the neighboring viewport, not all
+                // rows. Pager translation is the only tab-switch animation.
+                beyondViewportPageCount = 1,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
-                when (page) {
-                    0 -> PrivateChatList(
-                        conversations = uiState.conversations,
-                        listState = privateList,
-                        isLoading = uiState.isLoading,
-                        active = pagerState.settledPage == page,
-                        onConversationClick = onConversationClick
-                    )
-                    1 -> GroupChatList(
-                        groups = uiState.groups,
-                        listState = groupList,
-                        isLoading = uiState.isLoading,
-                        active = pagerState.settledPage == page,
-                        onGroupClick = onConversationClick
-                    )
+                val active = pagerState.settledPage == page
+                val pageModifier = Modifier.fillMaxSize().then(
+                    if (active) Modifier else Modifier.semantics { hideFromAccessibility() }
+                )
+                val pageMenu = menu.takeIf { active }
+                Box(pageModifier) {
+                    when (page) {
+                        0 -> PrivateChatList(
+                            conversations = conversations,
+                            listState = privateList,
+                            isLoading = uiState.isLoading,
+                            prefs = prefs,
+                            settings = settings,
+                            menu = pageMenu,
+                            openMenu = openMenu,
+                            dismissMenu = dismissMenu,
+                            onConversationClick = onConversationClick
+                        )
+                        1 -> GroupChatList(
+                            groups = groups,
+                            listState = groupList,
+                            isLoading = uiState.isLoading,
+                            prefs = prefs,
+                            settings = settings,
+                            menu = pageMenu,
+                            openMenu = openMenu,
+                            dismissMenu = dismissMenu,
+                            onGroupClick = onConversationClick
+                        )
+                    }
                 }
             }
         }
+    }
+    if (showDiscovery) {
+        GroupDiscoverySheet(
+            onDismiss = { showDiscovery = false },
+            onOpen = { groupId -> showDiscovery = false; onConversationClick(groupId) },
+            onChanged = viewModel::refreshAll
+        )
+    }
+    val mention = focusedMention
+    val inboxState = if (showMentions) rememberChatMentionsInboxState(generation) else null
+    if (showMentions && mention == null) {
+        ChatMentionsDialog(
+            onDismiss = { showMentions = false },
+            onOpenMessage = { focusedMention = it },
+            load = { mentionRepository.getMentions() },
+            loadMore = { mentionRepository.getMentions(extended = true) },
+            sessionKey = generation,
+            inboxState = requireNotNull(inboxState)
+        )
+    }
+    if (showMentions && mention != null) {
+        ChatMentionContextDialog(
+            mention = mention,
+            onDismiss = { focusedMention = null },
+            onOpenGroup = { groupId ->
+                focusedMention = null
+                showMentions = false
+                onConversationClick(groupId)
+            },
+            load = { mentionRepository.getContext(mention) },
+            sessionKey = generation
+        )
     }
 }
 
@@ -172,13 +273,15 @@ private fun PrivateChatList(
     conversations: List<ConversationDto>,
     listState: LazyListState,
     isLoading: Boolean,
-    active: Boolean,
+    prefs: ConversationListPreferences,
+    settings: ConversationListSettings,
+    menu: ConversationKey?,
+    openMenu: (ConversationKey) -> Unit,
+    dismissMenu: () -> Unit,
     onConversationClick: (String) -> Unit
 ) {
-    val wave = rememberContentWave(active, conversations.isNotEmpty())
-    val anchor = remember(active, conversations.isEmpty()) { listState.firstVisibleItemIndex }
     if (isLoading && conversations.isEmpty()) {
-        WaveChatLoading(active)
+        ChatLoading()
     } else if (conversations.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -194,13 +297,33 @@ private fun PrivateChatList(
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(conversations, key = { _, item -> item.id }, contentType = { _, _ -> "conversation" }) { index, conv ->
-                ConversationItemCard(
-                    conversation = conv,
-                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
-                        placementSpec = tween(205, easing = DeepMotion.glide)).contentWave(wave, index - anchor),
-                    onClick = { onConversationClick(conv.id) }
-                )
+            items(conversations, key = { it.id }, contentType = { "conversation" }) { conv ->
+                val key = ConversationKey(ConversationKind.DIRECT, conv.id)
+                val pinned = prefs.isPinned(key)
+                val muted = prefs.mutes?.contains(key)
+                Box(Modifier.animateItem(
+                    fadeInSpec = null, fadeOutSpec = null,
+                    placementSpec = tween(205, easing = DeepMotion.glide)
+                )) {
+                    ConversationItemCard(
+                        conversation = conv,
+                        pinned = pinned,
+                        muted = muted == true,
+                        onLongClick = { openMenu(key) },
+                        onClick = { onConversationClick(conv.id) }
+                    )
+                    ConversationRowMenu(
+                        expanded = menu == key,
+                        title = conv.displayName,
+                        pinned = pinned,
+                        muted = muted,
+                        loading = prefs.muteLoading,
+                        onDismiss = dismissMenu,
+                        onPin = { settings.setPinned(key, !pinned) },
+                        onMute = { settings.setMuted(key, muted == false) },
+                        onRetry = { settings.refresh(force = true) }
+                    )
+                }
             }
         }
     }
@@ -212,13 +335,15 @@ private fun GroupChatList(
     groups: List<GroupRoomDto>,
     listState: LazyListState,
     isLoading: Boolean,
-    active: Boolean,
+    prefs: ConversationListPreferences,
+    settings: ConversationListSettings,
+    menu: ConversationKey?,
+    openMenu: (ConversationKey) -> Unit,
+    dismissMenu: () -> Unit,
     onGroupClick: (String) -> Unit
 ) {
-    val wave = rememberContentWave(active, groups.isNotEmpty())
-    val anchor = remember(active, groups.isEmpty()) { listState.firstVisibleItemIndex }
     if (isLoading && groups.isEmpty()) {
-        WaveChatLoading(active)
+        ChatLoading()
     } else if (groups.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -234,27 +359,48 @@ private fun GroupChatList(
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(groups, key = { _, item -> item.id }, contentType = { _, _ -> "group" }) { index, group ->
-                GroupItemCard(group = group,
-                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
-                        placementSpec = tween(205, easing = DeepMotion.glide)).contentWave(wave, index - anchor),
-                    onClick = { onGroupClick(group.id) })
+            items(groups, key = { it.id }, contentType = { "group" }) { group ->
+                val key = ConversationKey(ConversationKind.GROUP, group.id)
+                val pinned = prefs.isPinned(key)
+                val muted = prefs.mutes?.contains(key)
+                Box(Modifier.animateItem(
+                    fadeInSpec = null, fadeOutSpec = null,
+                    placementSpec = tween(205, easing = DeepMotion.glide)
+                )) {
+                    GroupItemCard(
+                        group = group,
+                        pinned = pinned,
+                        muted = muted == true,
+                        onLongClick = { openMenu(key) },
+                        onClick = { onGroupClick(group.id) }
+                    )
+                    ConversationRowMenu(
+                        expanded = menu == key,
+                        title = group.name,
+                        pinned = pinned,
+                        muted = muted,
+                        loading = prefs.muteLoading,
+                        onDismiss = dismissMenu,
+                        onPin = { settings.setPinned(key, !pinned) },
+                        onMute = { settings.setMuted(key, muted == false) },
+                        onRetry = { settings.refresh(force = true) }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun WaveChatLoading(active: Boolean) {
-    val phase = rememberContentWave(active, true)
+private fun ChatLoading() {
     val mark = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        repeat(5) { index ->
+        repeat(5) {
             Row(
-                Modifier.fillMaxWidth().height(69.dp).contentWave(phase, index)
+                Modifier.fillMaxWidth().height(69.dp)
                     .communityRow().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -274,15 +420,17 @@ private fun WaveChatLoading(active: Boolean) {
 @Composable
 private fun ConversationItemCard(
     conversation: ConversationDto,
-    modifier: Modifier,
+    pinned: Boolean,
+    muted: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     val lastMsg = conversation.lastMessage
 
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .conversationPress(onClick)
+            .conversationPress(onClick, onLongClick)
             .communityRow()
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -301,6 +449,7 @@ private fun ConversationItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                ConversationMarkers(pinned, muted)
                 Text(
                     text = conversation.displayName,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -352,13 +501,15 @@ private fun ConversationItemCard(
 @Composable
 private fun GroupItemCard(
     group: GroupRoomDto,
-    modifier: Modifier,
+    pinned: Boolean,
+    muted: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .conversationPress(onClick)
+            .conversationPress(onClick, onLongClick)
             .communityRow()
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -394,6 +545,7 @@ private fun GroupItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                ConversationMarkers(pinned, muted)
                 Text(
                     text = group.name,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -439,18 +591,81 @@ private fun GroupItemCard(
     }
 }
 
-/** Animate the painted card, never the click target or the containing list. */
 @Composable
-private fun Modifier.conversationPress(onClick: () -> Unit): Modifier {
+private fun ConversationMarkers(pinned: Boolean, muted: Boolean) {
+    if (pinned) Icon(
+        Icons.Outlined.PushPin, "已置顶",
+        Modifier.padding(end = 4.dp).size(13.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (muted) Icon(
+        Icons.Outlined.NotificationsOff, "已开启免打扰",
+        Modifier.padding(end = 4.dp).size(13.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun ConversationRowMenu(
+    expanded: Boolean,
+    title: String,
+    pinned: Boolean,
+    muted: Boolean?,
+    loading: Boolean,
+    onDismiss: () -> Unit,
+    onPin: () -> Unit,
+    onMute: () -> Unit,
+    onRetry: () -> Unit
+) {
+    GlassContextMenu(expanded = expanded, title = title, onDismissRequest = onDismiss) {
+        GlassContextAction(
+            text = if (pinned) "取消置顶" else "置顶会话",
+            icon = { Icon(Icons.Outlined.PushPin, null, Modifier.size(17.dp)) },
+            onClick = { onDismiss(); onPin() }
+        )
+        when {
+            loading -> Text(
+                "正在读取免打扰…",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            muted == null -> GlassContextAction(
+                text = "重试读取免打扰",
+                icon = { Icon(Icons.Outlined.NotificationsOff, null, Modifier.size(17.dp)) },
+                onClick = onRetry,
+                separate = true
+            )
+            else -> GlassContextAction(
+                text = if (muted) "关闭免打扰" else "开启免打扰",
+                icon = {
+                    Icon(if (muted) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
+                        null, Modifier.size(17.dp))
+                },
+                onClick = { onDismiss(); onMute() },
+                separate = true
+            )
+        }
+    }
+}
+
+/** Animate the painted card, never the click target or the containing list. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.conversationPress(onClick: () -> Unit, onLongClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val squeeze by animateFloatAsState(if (pressed) 1f else 0f,
         DeepMotion.press(pressed), label = "conversation-press")
     val haptic = LocalHapticFeedback.current
-    return clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-        haptic.givePulse(Pulse.Selection)
-        onClick()
-    }.graphicsLayer {
+    return combinedClickable(
+        interactionSource = interaction,
+        indication = null,
+        role = Role.Button,
+        onLongClickLabel = "会话操作",
+        onLongClick = onLongClick,
+        onClick = { haptic.givePulse(Pulse.Selection); onClick() }
+    ).graphicsLayer {
         val p = squeeze.coerceIn(-.10f, 1f)
         scaleX = 1f - .015f * p
         scaleY = 1f - .026f * p

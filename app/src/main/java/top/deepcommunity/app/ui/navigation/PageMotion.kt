@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.foregroundStyle(back: Boolean) =
     when ((if (back) initialState else targetState).destination.route) {
         Screen.WebView.route -> PageMotionStyle.Web
-        Screen.CreatePost.route -> PageMotionStyle.Composer
+        Screen.CreatePost.route, Screen.CreateWork.route -> PageMotionStyle.Composer
         Screen.PostDetail.route -> PageMotionStyle.Article
         Screen.ChatDetail.route, Screen.ChatHistory.route -> PageMotionStyle.Conversation
         else -> PageMotionStyle.Standard

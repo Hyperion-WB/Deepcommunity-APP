@@ -59,6 +59,7 @@ fun MainScreen(
     onNavigateToPostDetail: (String) -> Unit,
     onNavigateToCreatePost: () -> Unit,
     onNavigateToChatDetail: (String) -> Unit,
+    onNavigateToComment: (String, String) -> Unit = { postId, _ -> onNavigateToPostDetail(postId) },
     onNavigateToDiscover: () -> Unit = {},
     onNavigateRoute: (String) -> Unit = {},
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
@@ -190,11 +191,12 @@ fun MainScreen(
                     MainTab.CREATE -> {} // 浮动发帖按钮
                     MainTab.NOTIFICATION -> NotificationScreen(
                         viewModel = notificationViewModel,
-                        onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail) }
+                        onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment) }
                     )
                     MainTab.PROFILE -> ProfileScreen(
                         onLogoutSuccess = onLogoutSuccess,
-                        onPostClick = onNavigateToPostDetail
+                        onPostClick = onNavigateToPostDetail,
+                        onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) }
                     )
                 }
             }

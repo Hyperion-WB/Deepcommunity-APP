@@ -39,6 +39,7 @@ import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.ui.main.MainScreen
 import top.deepcommunity.app.ui.post.CreatePostScreen
 import top.deepcommunity.app.ui.post.PostDetailScreen
+import top.deepcommunity.app.ui.profile.AccountSecurityScreen
 import top.deepcommunity.app.ui.toolbox.BookshelfScreen
 import top.deepcommunity.app.ui.toolbox.FeedbackScreen
 import top.deepcommunity.app.ui.toolbox.FriendLinksScreen
@@ -115,6 +116,11 @@ private fun CommunityGraph(
                     onNavigateToCreatePost = {
                         navController.navigate(Screen.CreatePost.route)
                     },
+                    onNavigateToComment = { postId, commentId ->
+                        if (navController.currentBackStackEntry == entry) {
+                            navController.navigate(Screen.PostDetail.createRoute(postId, commentId)) { launchSingleTop = true }
+                        }
+                    },
                     onNavigateToChatDetail = { convId ->
                         navController.navigate(Screen.ChatDetail.createRoute(convId)) { launchSingleTop = true }
                     },
@@ -150,7 +156,10 @@ private fun CommunityGraph(
                 onNotificationClick = { notice ->
                     notice.openTarget(
                         onChat = { navController.navigate(Screen.ChatDetail.createRoute(it)) },
-                        onPost = { navController.navigate(Screen.PostDetail.createRoute(it)) }
+                        onPost = { navController.navigate(Screen.PostDetail.createRoute(it)) },
+                        onComment = { postId, commentId ->
+                            navController.navigate(Screen.PostDetail.createRoute(postId, commentId)) { launchSingleTop = true }
+                        }
                     )
                 }
             )
@@ -174,7 +183,10 @@ private fun CommunityGraph(
         // 帖子详情页面
         composable(
             route = Screen.PostDetail.route,
-            arguments = listOf(navArgument("postId") { type = NavType.StringType })
+            arguments = listOf(
+                navArgument("postId") { type = NavType.StringType },
+                navArgument("commentId") { type = NavType.StringType; nullable = true; defaultValue = null }
+            )
         ) { entry ->
             val postId = entry.arguments?.getString("postId").orEmpty()
             CompositionLocalProvider(LocalPostCardMotion provides PostCardMotionScope(sharedScope, this)) {
@@ -200,6 +212,38 @@ private fun CommunityGraph(
                 resolveShare = { id, accept ->
                     if (navController.currentBackStackEntry == entry) currentShareResolver.value(id, accept)
                 },
+            )
+        }
+
+        composable(
+            Screen.CreateWork.route,
+            arguments = listOf(navArgument("bookId") { type = NavType.StringType; nullable = true; defaultValue = null })
+        ) { entry ->
+            val top by navController.currentBackStackEntryAsState()
+            CreatePostScreen(
+                onBackClick = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                onPostSuccess = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                active = top == entry,
+                share = null,
+                resolveShare = { _, _ -> },
+                initialWorkMode = true,
+                initialBookId = entry.arguments?.getString("bookId")
+            )
+        }
+
+        composable(Screen.AccountSecurity.route) { entry ->
+            val context = androidx.compose.ui.platform.LocalContext.current
+            AccountSecurityScreen(
+                onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                onSignedOut = { message ->
+                    if (message.isNotBlank()) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                    if (navController.currentBackStackEntry == entry) {
+                        navController.navigate(Screen.Login.route) {
+                            popUpTo(Screen.Main.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                }
             )
         }
 
@@ -236,12 +280,19 @@ private fun CommunityGraph(
         composable(Screen.HabitCheckin.route) {
             HabitCheckinScreen(onBackClick = { navController.popBackStack() })
         }
-        composable(Screen.Bookshelf.route) {
+        composable(Screen.Bookshelf.route) { entry ->
+            val top by navController.currentBackStackEntryAsState()
             BookshelfScreen(
                 onBackClick = { navController.popBackStack() },
                 onPostClick = { postId ->
                     navController.navigate(Screen.PostDetail.createRoute(postId))
-                }
+                },
+                onWriteWork = { bookId ->
+                    if (navController.currentBackStackEntry == entry) navController.navigate(Screen.CreateWork.createRoute(bookId)) {
+                        launchSingleTop = true
+                    }
+                },
+                active = top == entry
             )
         }
         composable(Screen.Feedback.route) {
@@ -267,8 +318,11 @@ private fun CommunityGraph(
             route = Screen.ChatDetail.route,
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
         ) { entry ->
+            val main = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
+            val conversationList: ConversationListViewModel = hiltViewModel(main)
             ChatScreen(
                 lifecycle = entry.lifecycle,
+                onGroupsChanged = conversationList::refreshAll,
                 // The outgoing toolbar is still drawn during pop. A second
                 // tap (or a late "leave group" callback) must not pop Main.
                 onBackClick = {

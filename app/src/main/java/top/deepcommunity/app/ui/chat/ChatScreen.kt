@@ -16,6 +16,21 @@ import android.net.Uri
 import java.util.regex.Pattern
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import top.deepcommunity.app.core.common.findMentionQuery
+import top.deepcommunity.app.core.common.MENTION_ALL_NAME
+import top.deepcommunity.app.core.common.MentionAllStatus
+import top.deepcommunity.app.core.common.mayOfferMentionAll
+import top.deepcommunity.app.core.common.replaceMention
+import top.deepcommunity.app.core.designsystem.component.GlassSwitch
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import top.deepcommunity.app.core.designsystem.component.GlassPlane
+import top.deepcommunity.app.core.designsystem.component.glassFaceLighting
+import top.deepcommunity.app.core.designsystem.component.glassNeutralBody
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -53,6 +68,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import top.deepcommunity.app.core.common.ThemeManager
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -152,6 +169,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.common.ChatContentParser
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.component.GlassComposer
@@ -183,9 +201,63 @@ fun ChatScreen(
     lifecycle: Lifecycle,
     onBackClick: () -> Unit,
     onSearch: (String, Boolean) -> Unit = { _, _ -> },
+    onGroupsChanged: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var draftField by remember(viewModel) { mutableStateOf(TextFieldValue(uiState.inputText, TextRange(uiState.inputText.length))) }
+    var composerFocused by remember(viewModel) { mutableStateOf(false) }
+    // The local field updates immediately; collectAsState can be a frame behind
+    // the synchronous ViewModel write. Compare against its current value.
+    val currentDraft = viewModel.uiState.value.inputText
+    val displayedDraft = if (draftField.text == currentDraft) draftField
+        else TextFieldValue(currentDraft, TextRange(currentDraft.length))
+    val keyboard = LocalSoftwareKeyboardController.current
+    val activeMention = remember(uiState.isGroupChat, uiState.showStickerPanel, displayedDraft, composerFocused) {
+        if (uiState.isGroupChat && composerFocused && !uiState.showStickerPanel) {
+            findMentionQuery(displayedDraft.text, displayedDraft.selection.start, displayedDraft.selection.end,
+                displayedDraft.composition != null)
+        } else null
+    }
+    LaunchedEffect(activeMention != null, viewModel) {
+        if (activeMention != null) viewModel.ensureGroupMembers()
+    }
+    val mentionRepository = rememberChatMentionsRepository()
+    val mentionGeneration by mentionRepository.sessionGeneration.collectAsState()
+    val mentionAll = rememberMentionAllStatus(
+        roomId = viewModel.convId.takeIf { uiState.isGroupChat },
+        active = activeMention != null,
+        eligible = mayOfferMentionAll(uiState.myRole, viewModel.siteChatRole),
+        sessionKey = mentionGeneration,
+        load = mentionRepository::getAllQuota
+    )
+    fun chooseMention(username: String) {
+        val mention = activeMention ?: return
+        replaceMention(displayedDraft.text, mention, username)?.let { result ->
+            draftField = TextFieldValue(result.text, TextRange(result.cursor))
+            viewModel.onInputTextChange(result.text)
+            keyboard?.show()
+        }
+    }
+    val mentionText = activeMention?.query.orEmpty()
+    val mentionMatches = remember(mentionText, uiState.groupMembers, uiState.currentUserId) {
+        val members = uiState.groupMembers.asSequence()
+            .filter { it.userId != uiState.currentUserId && it.username.isNotBlank() }
+            .distinctBy { it.userId }
+        val filtered = if (mentionText.isEmpty()) members.take(40).toList() else members
+            .filter { it.username.contains(mentionText, ignoreCase = true) || it.displayName.contains(mentionText, ignoreCase = true) }
+            .sortedBy { if (it.username.startsWith(mentionText, ignoreCase = true)) 0
+                else if (it.displayName.startsWith(mentionText, ignoreCase = true)) 1 else 2 }
+            .take(40).toList()
+        filtered.map { MentionSuggestion(it.userId, it.username, it.displayName, it.finalAvatarUrl) }
+    }
+    val roomBadges = remember(uiState.showGroupBadges, uiState.groupMembers) {
+        if (!uiState.showGroupBadges) emptyMap() else uiState.groupMembers.mapNotNull { member ->
+            val label = member.badgeName?.trim()?.takeIf(String::isNotEmpty)
+                ?: member.groupLevel?.takeIf { it > 0 }?.let { "群 Lv.$it" }
+            label?.let { member.userId to it }
+        }.toMap()
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -198,10 +270,20 @@ fun ChatScreen(
     var previewChatImageUrl by remember { mutableStateOf<String?>(null) }
     var showGroupRequestsSheet by remember { mutableStateOf(false) }
     var showAnnouncement by remember { mutableStateOf(false) }
-    val openAnnouncements = {
-        showAnnouncement = true
-        viewModel.loadAnnouncements()
-    }
+    var showGroupManagement by remember { mutableStateOf(false) }
+    var showGroupLevels by remember(viewModel) { mutableStateOf(false) }
+    var showGroupCheckinSettings by remember(viewModel) { mutableStateOf(false) }
+    var showGroupBadgeSettings by remember(viewModel) { mutableStateOf(false) }
+    val announcements = rememberGroupAnnouncements(viewModel.convId, viewModel.chatRepo, uiState.isGroupChat, lifecycle)
+    val announcementState by announcements.state.collectAsState()
+    val openAnnouncements: () -> Unit = { showAnnouncement = true }
+    val historyActions = rememberNativeChatHistoryActions(
+        viewModel.convId, viewModel.chatRepo, uiState.isGroupChat, uiState.currentUserId,
+        draft = { viewModel.uiState.value.inputText },
+        onRestore = viewModel::restoreRecalledDraft,
+        onCleared = viewModel::onDirectHistoryCleared,
+        onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+    )
     var selectedChatUserId by remember { mutableStateOf<String?>(null) }
     var selectedChatUsername by remember { mutableStateOf<String?>(null) }
     var showDailyFortuneDialog by remember { mutableStateOf(false) }
@@ -212,12 +294,17 @@ fun ChatScreen(
     var showLunchWheelSheet by remember { mutableStateOf(false) }
     var showGroupPollSheet by remember { mutableStateOf(false) }
 
-    // 相册选图发送
+    // The system picker only stages a local preview; the preview's primary
+    // action is the sole route to a network upload and a durable outbox entry.
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.uploadAndSendImage(uri)
+    ) { uri -> uri?.let(viewModel::stageChatPhoto) }
+    val chooseChatPhoto: () -> Unit = {
+        keyboard?.hide()
+        runCatching { imagePickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        ) }.onFailure {
+            scope.launch { snackbarHostState.showSnackbar("暂时无法打开系统相册") }
         }
     }
 
@@ -248,7 +335,12 @@ fun ChatScreen(
             try {
                 // History readers are not at the tail; a new message can still
                 // notify. Only a resumed view of this exact group is suppressed.
-                snapshotFlow { uiState.isGroupChat && !uiState.isLoading && isStrictlyAtBottom }
+                snapshotFlow {
+                    val newest = uiState.messages.lastOrNull()?.id
+                    uiState.isGroupChat && !uiState.isLoading && isStrictlyAtBottom &&
+                        uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
+                        (newest == null || listState.layoutInfo.visibleItemsInfo.any { it.key == newest })
+                }
                     .collect { viewModel.setGroupAlertFocus(it) }
             } finally {
                 viewModel.setGroupAlertFocus(false)
@@ -259,8 +351,11 @@ fun ChatScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
                 val newest = uiState.messages.lastOrNull()?.id
-                val visible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key
-                newest?.takeIf { it == visible && isStrictlyAtBottom && !uiState.isLoading }
+                newest?.takeIf { id ->
+                    isStrictlyAtBottom && !uiState.isLoading &&
+                        uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
+                        listState.layoutInfo.visibleItemsInfo.any { it.key == id }
+                }
             }.conflate().collect { id ->
                 if (id != null) {
                     viewModel.confirmVisibleTail(id)
@@ -293,6 +388,16 @@ fun ChatScreen(
                         if (index != null && !loaded.isJumpingToUnread && !listState.isScrollInProgress) {
                             listState.scrollToItem(messageIndex(index, loaded.hasMoreHistory || loaded.isLoadingOlder))
                         }
+                    }
+                }
+                is ChatEvent.ShowQueuedTail -> {
+                    val state = viewModel.uiState.value
+                    val expected = state.messages.size + state.queuedMessages.size +
+                        if (state.isLoadingOlder || (state.hasMoreHistory && state.messages.isNotEmpty())) 1 else 0
+                    if (expected > 0) {
+                        withTimeoutOrNull(450) {
+                            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= expected }
+                        }?.let { listState.animateScrollToItem(it - 1) }
                     }
                 }
                 is ChatEvent.SelfSentScrollToBottom -> {
@@ -381,6 +486,14 @@ fun ChatScreen(
                                 onDismissRequest = { showPrivateMenu = false },
                                 title = "会话操作"
                             ) {
+                                if (!uiState.isLoading && uiState.currentUserId != null) {
+                                    GlassContextAction(
+                                        text = "清空我的聊天记录",
+                                        icon = { Icon(Icons.Default.Undo, null, Modifier.size(18.dp)) },
+                                        destructive = true,
+                                        onClick = { showPrivateMenu = false; historyActions.requestClear() }
+                                    )
+                                }
                                 GlassContextAction(
                                     text = "加入黑名单 / 屏蔽消息",
                                     icon = { Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -394,17 +507,22 @@ fun ChatScreen(
                         }
                     }
                 }
-                if (uiState.isGroupChat && uiState.groupAnnouncement.isNotBlank()) {
+                if (uiState.isGroupChat) announcementState.pinned?.let { pinned ->
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = "展开群公告", onClick = openAnnouncements)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                            .clip(DeepCorners.Card)
+                            .background(glassNeutralBody(GlassPlane.Panel, DeepTheme.extended.dark))
+                            .glassFaceLighting(GlassPlane.Panel, DeepTheme.extended.dark)
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("群公告  ", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                        Text(uiState.groupAnnouncement.lineSequence().firstOrNull { it.isNotBlank() }
-                            ?.trimStart('#', ' ').orEmpty(), Modifier.weight(1f), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-                        Text("  展开", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                        Text("群公告", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                        Text(pinned.content.lineSequence().firstOrNull { it.isNotBlank() }
+                            ?.trimStart('#', ' ').orEmpty(),
+                            Modifier.weight(1f).clickable(onClickLabel = "展开群公告", onClick = openAnnouncements)
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                        TextButton(onClick = { announcements.markRead(pinned.id) }) { Text("已读") }
                     }
                 }
             }
@@ -548,20 +666,34 @@ fun ChatScreen(
                     }
                 }
 
+                GroupMentionPicker(
+                    expanded = activeMention != null,
+                    query = mentionText,
+                    suggestions = mentionMatches,
+                    loading = uiState.isLoadingGroupMembers || (!uiState.groupMembersReady && !uiState.groupMembersError),
+                    error = "成员加载失败，点此重试".takeIf { uiState.groupMembersError && !uiState.groupMembersReady },
+                    onRetry = viewModel::loadGroupMembers,
+                    onSelect = { member -> chooseMention(member.username) },
+                    mentionAll = mentionAll.status,
+                    onSelectAll = { if (mentionAll.status is MentionAllStatus.Available) chooseMention(MENTION_ALL_NAME) },
+                    onRetryAll = mentionAll.retry
+                )
                 GlassComposer(
                     text = uiState.inputText,
                     onTextChange = viewModel::onInputTextChange,
                     hint = "发送消息…",
                     panelOpen = uiState.showStickerPanel,
                     onPanelChange = { viewModel.toggleStickerPanel(it) },
-                    onAttach = {
-                        imagePickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                    onAttach = chooseChatPhoto,
                     uploading = uiState.isUploadingImage,
                     sending = uiState.isSending,
-                    onSend = viewModel::sendMessage
+                    onSend = viewModel::sendMessage,
+                    textFieldValue = displayedDraft,
+                    onTextFieldValueChange = { field ->
+                        draftField = field
+                        if (field.text != viewModel.uiState.value.inputText) viewModel.onInputTextChange(field.text)
+                    },
+                    onEditingChange = { composerFocused = it }
                 )
 
                 // 表情面板（Emoji + 自定义表情双 Tab）
@@ -593,11 +725,11 @@ fun ChatScreen(
             }
         }
     ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .communityCanvas()
-                .padding(paddingValues)
+        ChatRealtimeSurface(
+            status = uiState.realtimeSync,
+            onResume = viewModel::resumeChatCatchup,
+            onReload = viewModel::reloadChatHistory,
+            modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues)
         ) {
             LazyColumn(
                 state = listState,
@@ -658,6 +790,8 @@ fun ChatScreen(
                         message = msg,
                         isMe = isMe,
                         isGroup = uiState.isGroupChat,
+                        groupBadge = roomBadges[msg.senderId],
+                        onReedit = if (historyActions.canReedit(msg)) ({ historyActions.reedit(msg) }) else null,
                         isHighlighted = (msg.id == highlightedMsgId),
                         onAvatarLongClick = {
                             // 长按头像快捷 @该成员（优先取系统的唯一用户名 username，绝不显示长串 UUID）
@@ -708,6 +842,15 @@ fun ChatScreen(
                             selectedChatUsername = uName
                             selectedChatUserId = uId
                         }
+                    )
+                }
+                items(uiState.queuedMessages, key = { "pending:" + it.clientId }, contentType = { "outbox" }) { item ->
+                    ChatQueuedRow(
+                        item = item,
+                        transmitting = uiState.activeSendId == item.clientId,
+                        canAct = !uiState.isSending && !uiState.isUploadingImage,
+                        retry = { viewModel.retryQueued(item.clientId) },
+                        discard = { viewModel.discardQueued(item.clientId) }
                     )
                 }
             }
@@ -849,7 +992,12 @@ fun ChatScreen(
         }
 
         if (showAnnouncement && uiState.isGroupChat) {
-            GroupAnnouncementSheet(ui = uiState, vm = viewModel, close = { showAnnouncement = false })
+            GroupAnnouncementSheet(
+                legacyAnnouncement = uiState.groupAnnouncement,
+                canManage = canManageGroupAnnouncements(uiState.myRole, viewModel.siteChatRole),
+                controller = announcements,
+                close = { showAnnouncement = false }
+            )
         }
 
         // 群信息半屏抽屉
@@ -876,13 +1024,23 @@ fun ChatScreen(
             ) {
                 GroupInfoSheetContent(
                     roomTitle = uiState.chatTitle,
-                    announcement = uiState.groupAnnouncement,
+                    announcement = if (announcementState.loaded) announcementState.items.firstOrNull()?.content.orEmpty() else uiState.groupAnnouncement,
+                    onManage = if (mayOfferMentionAll(uiState.myRole, viewModel.siteChatRole))
+                        ({ afterGroupSheet { showGroupManagement = true } }) else null,
                     openAnnouncements = { afterGroupSheet { openAnnouncements() } },
+                    onOpenLevels = { afterGroupSheet { showGroupLevels = true } },
+                    onOpenCheckinSettings = if (canManageGroupAnnouncements(uiState.myRole, viewModel.siteChatRole))
+                        ({ afterGroupSheet { showGroupCheckinSettings = true } }) else null,
+                    onOpenBadges = uiState.currentUserId?.let {
+                        { afterGroupSheet { showGroupBadgeSettings = true } }
+                    },
                     members = uiState.groupMembers,
                     isLoading = uiState.isLoadingGroupMembers,
                     myRole = uiState.myRole,
                     currentUserId = uiState.currentUserId,
                     groupCheckinStatus = uiState.groupCheckinStatus,
+                    showGroupBadges = uiState.showGroupBadges,
+                    onShowGroupBadgesChange = viewModel::setShowGroupBadges,
                     onMemberClick = { member ->
                         val atUsername = member.username.takeIf { it.isNotBlank() } ?: member.displayName
                         afterGroupSheet { viewModel.appendText("@$atUsername ") }
@@ -893,7 +1051,7 @@ fun ChatScreen(
                     onUnmuteMember = viewModel::unmuteMember,
                     onOpenRequests = { showGroupRequestsSheet = true },
                     onLeaveGroup = {
-                        afterGroupSheet { viewModel.leaveCurrentGroup(onBackClick) }
+                        afterGroupSheet { viewModel.leaveCurrentGroup { onGroupsChanged(); onBackClick() } }
                     }
                 )
             }
@@ -915,6 +1073,18 @@ fun ChatScreen(
             )
         }
 
+        uiState.photoDraft?.let { photo ->
+            ChatPhotoPreview(
+                draft = photo,
+                replyName = uiState.replyingToMessage?.displayName,
+                sending = uiState.isSending || uiState.isUploadingImage,
+                onCaptionChange = viewModel::editChatPhotoCaption,
+                onChooseAnother = chooseChatPhoto,
+                onRemove = viewModel::removeChatPhoto,
+                onSend = viewModel::sendChatPhoto
+            )
+        }
+
         // 沉浸式专业看图弹层（双指缩放/双击放大/下拉退出/一键保存相册）
         ImageViewerDialog(
             imageUrl = previewChatImageUrl,
@@ -922,6 +1092,39 @@ fun ChatScreen(
         )
 
         // 入群审批中心抽屉
+        if (showGroupLevels && uiState.isGroupChat) {
+            GroupLevelsSheet(roomId = viewModel.convId, onDismiss = { showGroupLevels = false })
+        }
+        if (showGroupCheckinSettings && uiState.isGroupChat) {
+            GroupCheckinSettingsSheet(
+                roomId = viewModel.convId,
+                canManage = canManageGroupAnnouncements(uiState.myRole, viewModel.siteChatRole),
+                onDismiss = { showGroupCheckinSettings = false },
+                onSaved = viewModel::loadGroupCheckinStatus
+            )
+        }
+        if (showGroupBadgeSettings && uiState.isGroupChat) {
+            uiState.currentUserId?.let { userId ->
+                GroupBadgesSheet(
+                    groupId = viewModel.convId,
+                    currentUserId = userId,
+                    groupRole = uiState.myRole,
+                    siteRole = viewModel.siteChatRole,
+                    members = uiState.groupMembers,
+                    onDismiss = { showGroupBadgeSettings = false },
+                    onBadgesChanged = viewModel::loadGroupMembers
+                )
+            }
+        }
+        if (showGroupManagement && uiState.isGroupChat) {
+            GroupManagementSheet(
+                groupId = viewModel.convId,
+                onDismiss = { showGroupManagement = false },
+                onChanged = { viewModel.loadGroupMembers(); onGroupsChanged() },
+                onDissolved = { showGroupManagement = false; onGroupsChanged(); onBackClick() }
+            )
+        }
+
         if (showGroupRequestsSheet) {
             GroupRequestsBottomSheet(
                 groupId = viewModel.convId,
@@ -1104,8 +1307,10 @@ private fun EnhancedStickerDrawer(
         modifier = Modifier
             .fillMaxWidth()
             .height(240.dp)
-            .background(DeepTheme.extended.surfaceElevated)
-            .border(1.dp, DeepTheme.extended.border)
+            .padding(horizontal = 12.dp)
+            .clip(DeepCorners.Panel)
+            .background(glassNeutralBody(GlassPlane.Sheet, DeepTheme.extended.dark))
+            .glassFaceLighting(GlassPlane.Sheet, DeepTheme.extended.dark)
             .padding(8.dp)
     ) {
         // Tab 胶囊切换
@@ -1115,33 +1320,7 @@ private fun EnhancedStickerDrawer(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.Center
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                    .padding(2.dp)
-            ) {
-                val tabs = listOf("常用表情", "我的表情", "官方表情")
-                tabs.forEachIndexed { index, name ->
-                    val isSelected = selectedTab == index
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .clickable { onTabChange(index) }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = name,
-                            fontSize = 11.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary
-                        )
-                    }
-                }
-            }
+            GlassTabs(listOf("常用表情", "我的表情", "官方表情"), selectedTab, onTabChange)
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -1221,6 +1400,8 @@ private fun ChatMessageBubble(
     message: ChatMessageDto,
     isMe: Boolean,
     isGroup: Boolean,
+    groupBadge: String? = null,
+    onReedit: (() -> Unit)? = null,
     isHighlighted: Boolean = false,
     onAvatarLongClick: () -> Unit,
     onQuoteClick: (String) -> Unit,
@@ -1243,11 +1424,13 @@ private fun ChatMessageBubble(
                 .padding(vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = if (isMe) "你撤回了一条消息" else "${message.displayName} 撤回了一条消息",
-                fontSize = 11.sp,
-                color = DeepTheme.extended.textTertiary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (isMe) "你撤回了一条消息" else "${message.displayName} 撤回了一条消息",
+                    fontSize = 11.sp, color = DeepTheme.extended.textTertiary
+                )
+                onReedit?.let { TextButton(onClick = it) { Text("重新编辑", fontSize = 11.sp) } }
+            }
         }
         return
     }
@@ -1261,6 +1444,7 @@ private fun ChatMessageBubble(
     val parsed = remember(message.content, message.msgType) {
         ChatContentParser.parse(message.content, message.msgType)
     }
+    val standaloneMedia = parsed.drawStandaloneMedia
 
     // 高亮定位动画
     val highlightColor by animateColorAsState(
@@ -1325,23 +1509,16 @@ private fun ChatMessageBubble(
                         fontWeight = FontWeight.Medium,
                         color = DeepTheme.extended.textSecondary
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = "Lv.${message.senderLevel}",
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    if (groupBadge != null) {
+                        Spacer(modifier = Modifier.width(5.dp))
+                        ChatGroupBadge(groupBadge)
                     }
                 }
             }
 
+            if (isMe && isGroup && groupBadge != null) {
+                ChatGroupBadge(groupBadge, Modifier.padding(end = 2.dp, bottom = 4.dp))
+            }
             // 气泡本体 + 长按弹出操作条
             Box {
                 val bubbleInteractionSource = remember { MutableInteractionSource() }
@@ -1358,7 +1535,8 @@ private fun ChatMessageBubble(
                             )
                         )
                         .then(
-                            if (parsed.envelope != null) Modifier.background(envelopeSurface)
+                            if (standaloneMedia) Modifier
+                            else if (parsed.envelope != null) Modifier.background(envelopeSurface)
                             else Modifier.background(if (isMe) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
                         )
                         .combinedClickable(
@@ -1369,7 +1547,8 @@ private fun ChatMessageBubble(
                             onLongClickLabel = "消息操作",
                             onLongClick = { showMenu = true }
                         )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = if (standaloneMedia) 0.dp else 12.dp,
+                            vertical = if (standaloneMedia) 2.dp else 8.dp)
                 ) {
                     // 若有被引用的回复快照（智能折叠图片，绝不暴露裸露地址）
                     val replySnippetFormatted = remember(message.replySnippet, isGroup) {
@@ -1380,7 +1559,11 @@ private fun ChatMessageBubble(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (isMe) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface)
+                                .background(when {
+                                    standaloneMedia -> MaterialTheme.colorScheme.surfaceVariant
+                                    isMe -> Color.White.copy(alpha = .15f)
+                                    else -> MaterialTheme.colorScheme.surface
+                                })
                                 .clickable {
                                     message.effectiveReplyId?.let { onQuoteClick(it) }
                                 }
@@ -1391,7 +1574,11 @@ private fun ChatMessageBubble(
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                color = if (isMe) Color.White.copy(alpha = 0.8f) else DeepTheme.extended.textTertiary
+                                color = when {
+                                    standaloneMedia -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    isMe -> MaterialTheme.colorScheme.onPrimary
+                                    else -> DeepTheme.extended.textSecondary
+                                }
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1717,9 +1904,14 @@ private fun ChatMessageBubble(
                                     model = fullUrl,
                                     contentDescription = "图片",
                                     modifier = Modifier
-                                        .widthIn(max = if (parsed.isPureImage) 200.dp else 180.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onImageClick(fullUrl) }
+                                        .widthIn(max = if (standaloneMedia) 208.dp else 180.dp)
+                                        .clip(if (message.msgType == "sticker") RoundedCornerShape(2.dp) else DeepCorners.Media)
+                                        .combinedClickable(
+                                            onClickLabel = "查看图片",
+                                            onClick = { onImageClick(fullUrl) },
+                                            onLongClickLabel = "消息操作",
+                                            onLongClick = { showMenu = true }
+                                        )
                                         .padding(vertical = 2.dp),
                                     contentScale = ContentScale.Fit
                                 )
@@ -1787,17 +1979,35 @@ private fun ChatMessageBubble(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatGroupBadge(label: String, modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    Text(
+        text = label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, color = accent,
+        modifier = modifier.widthIn(max = 90.dp).clip(CircleShape)
+            .background(accent.copy(alpha = .10f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun GroupInfoSheetContent(
     roomTitle: String,
     announcement: String,
     openAnnouncements: () -> Unit,
+    onManage: (() -> Unit)?,
+    onOpenLevels: () -> Unit,
+    onOpenCheckinSettings: (() -> Unit)?,
+    onOpenBadges: (() -> Unit)?,
     members: List<GroupMemberDto>,
     isLoading: Boolean,
     myRole: String?,
     currentUserId: String?,
     groupCheckinStatus: GroupCheckinStatusDto? = null,
+    showGroupBadges: Boolean,
+    onShowGroupBadgesChange: (Boolean) -> Unit,
     onMemberClick: (GroupMemberDto) -> Unit,
     onKickMember: (String) -> Unit,
     onUpdateRole: (String, String) -> Unit,
@@ -1823,6 +2033,33 @@ private fun GroupInfoSheetContent(
         )
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            Modifier.fillMaxWidth().clip(DeepCorners.Card)
+                .background(glassNeutralBody(GlassPlane.Panel, DeepTheme.extended.dark))
+                .glassFaceLighting(GlassPlane.Panel, DeepTheme.extended.dark)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("显示群聊勋章", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("只影响我在这个群里看到的消息", color = DeepTheme.extended.textSecondary, fontSize = 12.sp)
+            }
+            GlassSwitch(showGroupBadges, onShowGroupBadgesChange, modifier = Modifier.semantics {
+                contentDescription = "显示群聊勋章"
+            })
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            TextButton(onClick = onOpenLevels) { Text("群等级榜") }
+            onOpenBadges?.let { TextButton(onClick = it) { Text("我的群铭牌") } }
+            onOpenCheckinSettings?.let { TextButton(onClick = it) { Text("签到设置") } }
+        }
 
         // 群专属签到与等级进度卡片
         if (groupCheckinStatus != null) {
@@ -1889,6 +2126,12 @@ private fun GroupInfoSheetContent(
                 overflow = TextOverflow.Ellipsis,
                 color = DeepTheme.extended.textSecondary
             )
+        }
+
+        onManage?.let { openManagement ->
+            TextButton(onClick = openManagement, modifier = Modifier.fillMaxWidth()) {
+                Text("群管理：邀请、转让或解散")
+            }
         }
 
         // 管理员入群审批中心入口

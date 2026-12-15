@@ -1,6 +1,13 @@
 package top.deepcommunity.app.ui.chat
 
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -18,7 +25,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
+import okio.source
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.GroupCheckinStatusDto
@@ -28,9 +37,9 @@ import top.deepcommunity.app.data.model.OfficialStickerSeries
 import top.deepcommunity.app.data.model.GroupAnnouncement
 import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.ChatRepository
-import top.deepcommunity.app.data.repository.PostRepository
+import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.repository.UserRepository
-import java.io.InputStream
+import java.util.UUID
 import javax.inject.Inject
 
 data class ChatUiState(
@@ -40,8 +49,12 @@ data class ChatUiState(
     val chatTitle: String = "会话详情",
     val inputText: String = "",
     val isLoading: Boolean = false,
+    val realtimeSync: ChatRealtimeSync = ChatRealtimeSync.Idle,
     val isSending: Boolean = false,
+    val queuedMessages: List<ChatQueuedMessage> = emptyList(),
+    val activeSendId: String? = null,
     val isUploadingImage: Boolean = false,
+    val photoDraft: ChatPhotoDraft? = null,
     // 引用回复
     val replyingToMessage: ChatMessageDto? = null,
     // 表情面板（0: Emoji, 1: 自选表情包）
@@ -60,6 +73,9 @@ data class ChatUiState(
     // 群设置抽屉
     val showGroupInfoSheet: Boolean = false,
     val groupMembers: List<GroupMemberDto> = emptyList(),
+    val groupMembersReady: Boolean = false,
+    val groupMembersError: Boolean = false,
+    val showGroupBadges: Boolean = false,
     val groupAnnouncement: String = "",
     val myRole: String? = null,
     val isLoadingGroupMembers: Boolean = false,
@@ -79,13 +95,15 @@ sealed interface ChatEvent {
     data class ScrollToIndex(val index: Int) : ChatEvent
     data object InitialScrollToBottom : ChatEvent
     data object SelfSentScrollToBottom : ChatEvent
+    data object ShowQueuedTail : ChatEvent
     data object IncomingNewMessage : ChatEvent
 }
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
-    private val postRepository: PostRepository,
+    private val tokens: TokenManager,
+    private val chatWork: ChatWorkStore,
     private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
     private val groupAlerts: top.deepcommunity.app.core.notification.GroupChatAlerts,
@@ -93,10 +111,31 @@ class ChatViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
+    val siteChatRole: String? get() = authRepository.getSavedUser()?.role
     val chatRepo: ChatRepository get() = chatRepository
     val userRepo: UserRepository get() = userRepository
     val convId: String = checkNotNull(savedStateHandle["convId"])
 
+    private val badgePrefs = context.getSharedPreferences("chat_display", Context.MODE_PRIVATE)
+    private val accountAtOpen = authRepository.getSavedUser()
+    private val sessionGeneration = tokens.chatSessionGeneration.value
+    private val workKey = accountAtOpen?.id?.takeIf { it.isNotBlank() }?.let { ChatWorkKey(it, convId) }
+    private var knownGroup: Boolean? = null
+    private var historyEpoch = 0L
+    private var historyReady = false
+    // Only a bridged HTTP snapshot advances the tail; a new outbound receipt or
+    // websocket event alone may jump over remote messages missed while offline.
+    private var confirmedServerTail: String? = null
+    private var catchupWindow: ChatCatchupWindow<ChatMessageDto>? = null
+    private var needFullCatchup = false
+    private var needCatchup = false
+    private var permitPausedAttempt = false
+    private val realtimeWakes = Channel<Unit>(Channel.CONFLATED)
+    private val recallTombstones = LinkedHashSet<Pair<Boolean, String>>()
+    private var draftReady = false
+    private var draftRevision = 0L
+
+    private var groupMembersJob: kotlinx.coroutines.Job? = null
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
@@ -104,27 +143,145 @@ class ChatViewModel @Inject constructor(
     val eventFlow: SharedFlow<ChatEvent> = _eventFlow.asSharedFlow()
 
     init {
-        val currentUser = authRepository.getSavedUser()
-        _uiState.update { it.copy(currentUserId = currentUser?.id) }
+        val currentUser = accountAtOpen
+        _uiState.update {
+            it.copy(currentUserId = currentUser?.id,
+                showGroupBadges = currentUser?.id?.let { id -> badgePrefs.getBoolean(badgeKey(id), false) } ?: false)
+        }
 
+        viewModelScope.launch {
+            combine(tokens.isLoggedIn, tokens.chatSessionGeneration) { loggedIn, generation ->
+                loggedIn && generation == sessionGeneration
+            }.collect { sameSession ->
+                if (!sameSession) _uiState.update {
+                    it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(),
+                        isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null)
+                }
+            }
+        }
+        restoreChatWork()
         loadHistory()
         listenRealtime()
     }
 
+    private fun currentBearer(): String? {
+        if (workKey == null || !tokens.isLoggedIn.value || tokens.chatSessionGeneration.value != sessionGeneration) return null
+        val token = tokens.getAccessToken()?.takeIf { it.isNotBlank() } ?: return null
+        if (!tokens.isLoggedIn.value || tokens.chatSessionGeneration.value != sessionGeneration ||
+            authRepository.getSavedUser()?.id != workKey.account) return null
+        return "Bearer " + token
+    }
+
+    private fun sameSession() = workKey != null && tokens.isLoggedIn.value &&
+        tokens.chatSessionGeneration.value == sessionGeneration
+
+    private fun readDraft(): ChatDraftWork {
+        val state = _uiState.value
+        return ChatDraftWork(state.inputText, state.replyingToMessage?.let {
+            ChatDraftQuote(it.id, it.displayName.take(120), it.content.take(400), it.msgType)
+        })
+    }
+
+    private fun stageDraft(immediate: Boolean = false) {
+        workKey?.takeIf { sameSession() }?.let { chatWork.stageDraft(it, readDraft(), immediate) }
+    }
+
+    internal fun restoreRecalledDraft(text: String) {
+        if (!sameSession() || text.isBlank()) return
+        val before = _uiState.value.inputText
+        val restored = when {
+            before.isBlank() -> text
+            before == text -> before
+            else -> before + "\n\n" + text
+        }
+        if (restored.length > 12_000) return messageToast("当前草稿过长，撤回的内容未追加")
+        draftRevision++
+        _uiState.update {
+            it.copy(inputText = restored, replyingToMessage = null, showStickerPanel = false)
+        }
+        stageDraft(immediate = true)
+    }
+
+    internal fun onDirectHistoryCleared() {
+        if (!sameSession() || knownGroup == true || _uiState.value.isGroupChat) return
+        historyEpoch++
+        confirmedTail = null
+        confirmedServerTail = null
+        historyReady = true
+        catchupWindow = null
+        recallTombstones.clear()
+        _uiState.update {
+            it.copy(messages = emptyList(), currentPage = 1, hasMoreHistory = false,
+                realtimeSync = ChatRealtimeSync.Idle,
+                isLoading = false, isLoadingOlder = false, isJumpingToUnread = false, unreadAtEntry = 0)
+        }
+    }
+
+
+    private fun restoreChatWork() {
+        val key = workKey ?: return
+        viewModelScope.launch {
+            try {
+                val stored = chatWork.load(key)
+                if (!sameSession()) return@launch
+                if (knownGroup == null) knownGroup = stored.knownGroup
+                _uiState.update { state ->
+                    val current = state.copy(queuedMessages = stored.pending,
+                        isGroupChat = knownGroup ?: state.isGroupChat)
+                    if (draftRevision != 0L) current else current.copy(
+                        inputText = stored.draft.text,
+                        replyingToMessage = stored.draft.quote?.let {
+                            ChatMessageDto(id = it.id, senderId = "", senderNickname = it.name,
+                                content = it.excerpt, msgType = it.type, createdAt = "")
+                        }
+                    )
+                }
+                draftReady = true
+                reconcileOutbox(_uiState.value.messages)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                messageToast("无法读取本机待发记录，原稿未覆盖")
+            }
+        }
+    }
+
+    private fun messageToast(message: String) {
+        viewModelScope.launch { _eventFlow.emit(ChatEvent.ShowToast(message)) }
+    }
+
+    override fun onCleared() {
+        workKey?.let(chatWork::flushDraft)
+        super.onCleared()
+    }
+
     internal fun setGroupAlertFocus(focused: Boolean) =
-        groupAlerts.setFocus(this, convId.takeIf { focused })
+        groupAlerts.setFocus(this, convId.takeIf {
+            focused && sameSession() && _uiState.value.realtimeSync == ChatRealtimeSync.Idle &&
+                (confirmedServerTail == _uiState.value.messages.lastOrNull()?.id)
+        })
 
     fun onInputTextChange(text: String) {
+        if (text == _uiState.value.inputText || !sameSession()) return
+        if (text.length > 12_000) {
+            messageToast("草稿太长，单条消息最多发送 5000 字符")
+            return
+        }
+        draftRevision++
         _uiState.update { it.copy(inputText = text) }
+        stageDraft()
     }
 
     fun appendText(text: String) {
-        _uiState.update { it.copy(inputText = it.inputText + text) }
+        onInputTextChange(_uiState.value.inputText + text)
     }
 
     // 引用回复
     fun setReplyMessage(message: ChatMessageDto?) {
+        if (!sameSession() || _uiState.value.replyingToMessage == message) return
+        draftRevision++
         _uiState.update { it.copy(replyingToMessage = message) }
+        stageDraft()
     }
 
     // 表情面板控制
@@ -207,6 +364,22 @@ class ChatViewModel @Inject constructor(
     }
 
     // 群设置抽屉
+    private fun badgeKey(account: String) = "badges/$account/$convId"
+
+    fun setShowGroupBadges(enabled: Boolean) {
+        val state = _uiState.value
+        val account = state.currentUserId ?: return
+        if (!state.isGroupChat) return
+        badgePrefs.edit().putBoolean(badgeKey(account), enabled).apply()
+        _uiState.update { it.copy(showGroupBadges = enabled) }
+        if (enabled) ensureGroupMembers()
+    }
+
+    fun ensureGroupMembers() {
+        val state = _uiState.value
+        if (state.isGroupChat && !state.groupMembersReady && !state.groupMembersError) loadGroupMembers()
+    }
+
     fun toggleGroupInfoSheet(show: Boolean) {
         _uiState.update { it.copy(showGroupInfoSheet = show) }
         if (show && _uiState.value.isGroupChat) {
@@ -215,22 +388,25 @@ class ChatViewModel @Inject constructor(
     }
 
     fun loadGroupMembers() {
-        viewModelScope.launch {
+        if (!_uiState.value.isGroupChat || groupMembersJob?.isActive == true) return
+        groupMembersJob = viewModelScope.launch {
             chatRepository.getGroupMembers(convId).collect { result ->
                 when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isLoadingGroupMembers = true) }
+                    is Resource.Loading -> _uiState.update { it.copy(isLoadingGroupMembers = true, groupMembersError = false) }
                     is Resource.Success -> {
                         val members = result.data
                         val myRole = members.find { it.userId == _uiState.value.currentUserId }?.role
                         _uiState.update {
                             it.copy(
                                 groupMembers = members,
-                                myRole = myRole,
+                                groupMembersReady = true,
+                                groupMembersError = false,
+                                myRole = myRole ?: it.myRole,
                                 isLoadingGroupMembers = false
                             )
                         }
                     }
-                    is Resource.Error -> _uiState.update { it.copy(isLoadingGroupMembers = false) }
+                    is Resource.Error -> _uiState.update { it.copy(isLoadingGroupMembers = false, groupMembersError = true) }
                 }
             }
         }
@@ -320,36 +496,107 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    // 发送图片消息（支持文字+图片图文混排）
-    fun uploadAndSendImage(uri: Uri) {
+    internal fun stageChatPhoto(source: Uri) {
+        if (!sameSession()) return
+        if (source.scheme != "content") return messageToast("无法从相册读取这张图片")
+        if (!draftReady || knownGroup == null) return messageToast("会话尚未加载，请稍后选图")
+        _uiState.update { state ->
+            if (state.isSending || state.isUploadingImage) state else state.copy(
+                photoDraft = if (state.photoDraft?.source == source) state.photoDraft?.copy(error = null)
+                    else ChatPhotoDraft(source, state.photoDraft?.caption ?: state.inputText),
+                showStickerPanel = false
+            )
+        }
+    }
+
+    internal fun editChatPhotoCaption(caption: String) {
+        if (!sameSession()) return
+        val nextLength = photoCaptionLength(caption)
+        _uiState.update { state ->
+            val old = state.photoDraft
+            if (old == null || state.isSending || state.isUploadingImage || caption.length > 12_000 ||
+                (nextLength > CHAT_PHOTO_CAPTION_MAX && nextLength >= photoCaptionLength(old.caption))
+            ) state
+            else state.copy(photoDraft = old.copy(caption = caption, error = null))
+        }
+    }
+
+    internal fun removeChatPhoto() {
+        _uiState.update { state ->
+            if (state.isSending || state.isUploadingImage) state else state.copy(photoDraft = null)
+        }
+    }
+
+    private fun failChatPhoto(source: Uri, message: String) {
+        if (!sameSession()) return
+        _uiState.update { state ->
+            val photo = state.photoDraft
+            if (photo?.source != source) state
+            else state.copy(photoDraft = photo.copy(error = message))
+        }
+    }
+
+    /** This is the only upload entry. Choosing/previewing/replacing never sends. */
+    internal fun sendChatPhoto() {
+        val key = workKey ?: return
+        val bearer = currentBearer() ?: return
+        val kind = knownGroup ?: return messageToast("会话尚未加载，图片未发送")
+        val state = _uiState.value
+        val photo = state.photoDraft ?: return
+        if (photoCaptionLength(photo.caption) > CHAT_PHOTO_CAPTION_MAX)
+            return failChatPhoto(photo.source, "说明过长，请缩短后发送")
+        if (!draftReady || state.isSending || state.isUploadingImage || !chatWork.reserve(key)) return
+        val captured = readDraft()
+        val revision = draftRevision
+        _uiState.update { it.copy(isUploadingImage = true, photoDraft = photo.copy(error = null)) }
         viewModelScope.launch {
             try {
-                val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
-                val bytes = inputStream?.readBytes() ?: return@launch
-                val requestBody = bytes.toRequestBody("image/*".toMediaTypeOrNull())
-                val part = MultipartBody.Part.createFormData("file", "chat_${System.currentTimeMillis()}.jpg", requestBody)
-
-                postRepository.uploadImage(part).collect { result ->
-                    when (result) {
-                        is Resource.Loading -> _uiState.update { it.copy(isUploadingImage = true) }
-                        is Resource.Success -> {
-                            _uiState.update { it.copy(isUploadingImage = false) }
-                            val currentInput = _uiState.value.inputText.trim()
-                            val imageUrl = result.data
-                            _uiState.update { it.copy(inputText = "") }
-                            // 如果用户输入了文字，则将文字与图片路径组装为图文消息
-                            val finalContent = if (currentInput.isNotBlank()) "$currentInput\n$imageUrl" else imageUrl
-                            doSend(finalContent)
-                        }
-                        is Resource.Error -> {
-                            _uiState.update { it.copy(isUploadingImage = false) }
-                            _eventFlow.emit(ChatEvent.ShowToast("图片上传失败: ${result.message}"))
+                val path = photo.readyUploadPath ?: run {
+                    val resolver = context.contentResolver
+                    val mediaType = withContext(Dispatchers.IO) {
+                        resolver.getType(photo.source)?.takeIf { it.startsWith("image/") }
+                            ?.toMediaTypeOrNull() ?: "image/*".toMediaTypeOrNull()
+                    }
+                    val body = object : RequestBody() {
+                        override fun contentType() = mediaType
+                        // Upload quota is not idempotent; leave an ambiguous
+                        // failure visible instead of letting OkHttp resend it.
+                        override fun isOneShot() = true
+                        override fun writeTo(sink: BufferedSink) {
+                            val input = resolver.openInputStream(photo.source) ?: throw java.io.IOException("图片不可读")
+                            input.source().use { sink.writeAll(it) }
                         }
                     }
+                    if (!sameSession()) return@launch
+                    val part = MultipartBody.Part.createFormData("file", "chat_photo.jpg", body)
+                    when (val result = chatRepository.uploadChatImage(bearer, part)) {
+                        is Resource.Success -> uploadChatPhotoPath(result.data.finalUrl)
+                            ?: return@launch failChatPhoto(photo.source, "图片地址未确认，请重试")
+                        is Resource.Error -> return@launch failChatPhoto(photo.source, result.message)
+                        is Resource.Loading -> return@launch failChatPhoto(photo.source, "上传结果未确认，请重试")
+                    }
                 }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isUploadingImage = false) }
-                _eventFlow.emit(ChatEvent.ShowToast("读取图片失败"))
+                if (!sameSession()) return@launch
+                _uiState.update { current ->
+                    current.copy(photoDraft = current.photoDraft?.copy(readyUploadPath = path))
+                }
+                val content = chatPhotoMessage(photo.caption, path)
+                    ?: return@launch failChatPhoto(photo.source, "图片和说明超过单条消息上限，请缩短说明")
+                val item = queued(content, captured.quote?.id, kind, "图片消息")
+                _uiState.update { it.copy(isSending = true, activeSendId = item.clientId) }
+                var stored = false
+                queueAndSend(key, item, captured, revision, clearText = chatPhotoConsumesComposer(photo.caption, captured.text),
+                    onQueued = {
+                        stored = true
+                        _uiState.update { it.copy(isUploadingImage = false, photoDraft = null) }
+                    })
+                if (!stored) failChatPhoto(photo.source, "图片未写入待发箱；原草稿与预览均已保留")
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                failChatPhoto(photo.source, "暂时无法读取或发送图片，请重试或换一张")
+            } finally {
+                finishSending(key)
             }
         }
     }
@@ -457,20 +704,32 @@ class ChatViewModel @Inject constructor(
     internal suspend fun confirmVisibleTail(id: String) {
         val state = _uiState.value
         val last = state.messages.lastOrNull() ?: return
-        if (last.id != id || confirmedTail == id || state.isLoading) return
-        if (chatRepository.acknowledgeVisible(convId, state.isGroupChat, last)) confirmedTail = id
+        if (!sameSession() || last.id != id || confirmedTail == id || state.isLoading ||
+            state.realtimeSync != ChatRealtimeSync.Idle || confirmedServerTail != id) return
+        val epoch = historyEpoch
+        if (chatRepository.acknowledgeVisible(convId, state.isGroupChat, last) && epoch == historyEpoch && sameSession()) {
+            confirmedTail = id
+        }
     }
 
     private fun loadHistory() {
+        if (knownGroup == true) {
+            loadGroupHistory()
+            return
+        }
+        val epoch = historyEpoch
         viewModelScope.launch {
             checkUnreadForConversation()
             chatRepository.getMessages(convId, page = 1, size = 50).collect { result ->
+                if (epoch != historyEpoch) return@collect
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isLoading = true) }
                     is Resource.Success -> {
+                        rememberConversationKind(false)
                         _uiState.update {
                             it.copy(
-                                messages = result.data,
+                                messages = result.data.map { rememberRecall(false, it) },
+                                realtimeSync = ChatRealtimeSync.Idle,
                                 isGroupChat = false,
                                 chatTitle = "私信会话",
                                 isLoading = false,
@@ -478,6 +737,7 @@ class ChatViewModel @Inject constructor(
                                 hasMoreHistory = result.data.size >= 50
                             )
                         }
+                        initialServerPage(result.data)
                         _eventFlow.emit(ChatEvent.InitialScrollToBottom)
                     }
                     is Resource.Error -> {
@@ -489,15 +749,19 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun loadGroupHistory() {
+        val epoch = historyEpoch
         viewModelScope.launch {
             checkUnreadForGroup()
             chatRepository.getGroupMessages(convId, page = 1, size = 50).collect { result ->
+                if (epoch != historyEpoch) return@collect
                 when (result) {
                     is Resource.Loading -> {}
                     is Resource.Success -> {
+                        rememberConversationKind(true)
                         _uiState.update {
                             it.copy(
-                                messages = result.data,
+                                messages = result.data.map { rememberRecall(true, it) },
+                                realtimeSync = ChatRealtimeSync.Idle,
                                 isGroupChat = true,
                                 chatTitle = it.chatTitle.takeUnless { title -> title.isBlank() || title == "私信会话" } ?: "社区群聊",
                                 isLoading = false,
@@ -506,10 +770,12 @@ class ChatViewModel @Inject constructor(
                             )
                         }
                         loadGroupCheckinStatus()
+                        if (_uiState.value.showGroupBadges) ensureGroupMembers()
+                        initialServerPage(result.data)
                         _eventFlow.emit(ChatEvent.InitialScrollToBottom)
                     }
                     is Resource.Error -> {
-                        _uiState.update { it.copy(isLoading = false) }
+                        _uiState.update { it.copy(isLoading = false, realtimeSync = ChatRealtimeSync.Reload) }
                     }
                 }
             }
@@ -517,8 +783,10 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun checkUnreadForGroup() {
+        val epoch = historyEpoch
         viewModelScope.launch {
             chatRepository.getGroups().collect { res ->
+                if (epoch != historyEpoch) return@collect
                 if (res is Resource.Success) {
                     val g = res.data.find { it.id == convId }
                     if (g != null) {
@@ -531,8 +799,10 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun checkUnreadForConversation() {
+        val epoch = historyEpoch
         viewModelScope.launch {
             chatRepository.getConversations().collect { res ->
+                if (epoch != historyEpoch) return@collect
                 if (res is Resource.Success) {
                     val c = res.data.find { it.id == convId }
                     if (c != null && c.unreadCount > 0 && _uiState.value.unreadAtEntry == 0) {
@@ -550,87 +820,61 @@ class ChatViewModel @Inject constructor(
 
     fun loadMoreHistory() {
         val state = _uiState.value
-        if (state.isLoadingOlder || !state.hasMoreHistory) return
-
-        val nextPage = state.currentPage + 1
+        if (state.isLoadingOlder || state.isJumpingToUnread || !state.hasMoreHistory) return
+        val epoch = historyEpoch
+        _uiState.update { it.copy(isLoadingOlder = true) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingOlder = true) }
             try {
-                kotlinx.coroutines.withTimeoutOrNull(15_000) {
-                    val flow = if (state.isGroupChat) {
-                        chatRepository.getGroupMessages(convId, page = nextPage, size = 50)
-                    } else {
-                        chatRepository.getMessages(convId, page = nextPage, size = 50)
-                    }
-                    flow.collect { result ->
-                        when (result) {
-                            is Resource.Success -> {
-                                val older = result.data
-                                val currentList = _uiState.value.messages
-                                val ids = currentList.mapTo(HashSet()) { it.id }
-                                val newOlder = older.filter { ids.add(it.id) }
-                                if (newOlder.isNotEmpty()) {
-                                    _uiState.update { current ->
-                                        current.copy(
-                                            messages = newOlder + current.messages,
-                                            currentPage = nextPage,
-                                            hasMoreHistory = older.size >= 50,
-                                            isLoadingOlder = false
-                                        )
-                                    }
-                                } else {
-                                    _uiState.update {
-                                        it.copy(
-                                            hasMoreHistory = false,
-                                            isLoadingOlder = false
-                                        )
-                                    }
-                                }
-                            }
-                            is Resource.Error -> {
-                                _uiState.update { it.copy(isLoadingOlder = false) }
-                            }
-                            else -> {}
-                        }
-                    }
-                }
+                if (!readOlderPage(epoch)) messageToast("更早的消息未加载，请重试")
             } finally {
-                _uiState.update { it.copy(isLoadingOlder = false) }
+                if (epoch == historyEpoch) _uiState.update { it.copy(isLoadingOlder = false) }
             }
         }
     }
 
-    // 定位到未读消息位置 (对齐 Web 端 jumpToUnread)
+    private suspend fun readOlderPage(epoch: Long): Boolean {
+        if (epoch != historyEpoch || !sameSession()) return false
+        val oldest = _uiState.value.messages.firstOrNull() ?: return false
+        val group = knownGroup ?: return false
+        val bearer = currentBearer() ?: return false
+        val cursor = olderChatCursor(group, oldest.id, oldest.createdAt, oldest.seqId)
+        val page = chatRepository.chatHistoryPage(convId, group, bearer, cursor, size = 50) ?: return false
+        if (epoch != historyEpoch || !sameSession()) return false
+        if (!pageMatchesConversation(group, page.ascending)) return false
+        val existing = _uiState.value.messages.mapTo(HashSet()) { it.id }
+        // An older server might ignore the cursor; don't pretend the history ended.
+        if (page.ascending.any { it.id == oldest.id } ||
+            (page.ascending.isNotEmpty() && page.ascending.none { it.id !in existing })) return false
+        reconcileOutbox(page.ascending)
+        _uiState.update { state ->
+            val (merged, _) = mergeConversationMessages(state.messages, page.ascending, group)
+            state.copy(messages = merged, currentPage = state.currentPage + 1, hasMoreHistory = page.hasMore)
+        }
+        return true
+    }
+
     fun jumpToUnread() {
         val state = _uiState.value
         val unread = state.unreadAtEntry
-        if (unread <= 0 || state.isJumpingToUnread) return
-
+        if (unread <= 0 || state.isJumpingToUnread || state.isLoadingOlder) return
+        val epoch = historyEpoch
+        _uiState.update { it.copy(isJumpingToUnread = true) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isJumpingToUnread = true) }
-            val pagesNeeded = Math.min(6, Math.max(1, (unread + 49) / 50))
-            var curPage = state.currentPage
-            while (curPage < pagesNeeded && _uiState.value.hasMoreHistory) {
-                val nextPage = curPage + 1
-                val res = if (state.isGroupChat) {
-                    chatRepository.getGroupMessages(convId, page = nextPage)
-                } else {
-                    chatRepository.getMessages(convId, page = nextPage)
-                }
-                res.collect { r ->
-                    if (r is Resource.Success && r.data.isNotEmpty()) {
-                        val currentIds = _uiState.value.messages.map { it.id }.toSet()
-                        val newOlder = r.data.filter { it.id !in currentIds }
-                        _uiState.update { it.copy(messages = newOlder + it.messages, currentPage = nextPage) }
+            try {
+                val pagesNeeded = ((unread.toLong() + 49) / 50).coerceIn(1, 6).toInt()
+                while (epoch == historyEpoch && _uiState.value.currentPage < pagesNeeded && _uiState.value.hasMoreHistory) {
+                    if (!readOlderPage(epoch)) {
+                        if (epoch == historyEpoch) messageToast("未读位置暂时无法加载，请重试")
+                        return@launch
                     }
                 }
-                curPage = nextPage
+                if (epoch != historyEpoch) return@launch
+                val messages = _uiState.value.messages
+                _uiState.update { it.copy(unreadAtEntry = 0) }
+                if (messages.isNotEmpty()) _eventFlow.emit(ChatEvent.ScrollToIndex((messages.size - unread).coerceAtLeast(0)))
+            } finally {
+                if (epoch == historyEpoch) _uiState.update { it.copy(isJumpingToUnread = false) }
             }
-
-            val allMsgs = _uiState.value.messages
-            val targetIndex = Math.max(0, allMsgs.size - unread)
-            _uiState.update { it.copy(isJumpingToUnread = false, unreadAtEntry = 0) }
-            _eventFlow.emit(ChatEvent.ScrollToIndex(targetIndex))
         }
     }
 
@@ -638,89 +882,282 @@ class ChatViewModel @Inject constructor(
         _uiState.update { it.copy(unreadAtEntry = 0) }
     }
     private fun listenRealtime() {
+        val openedAtEntry = chatRepository.openedChatConnections.value
         viewModelScope.launch {
-            chatRepository.incomingRealtime.conflate().collect {
-                handleRealtimeUpdate()
+            chatRepository.openedChatConnections.collect { stamp ->
+                if (stamp != null && stamp != openedAtEntry && stamp.session == sessionGeneration && sameSession()) {
+                    scheduleChatCatchup(full = true, resume = true)
+                }
+            }
+        }
+        viewModelScope.launch {
+            chatRepository.incomingRealtime.mapNotNull { parseChatRealtime(it) }
+                .flowOn(Dispatchers.Default).collect { signal ->
+                    if (!sameSession() || signal.conversation != convId ||
+                        (knownGroup != null && knownGroup != signal.group)) return@collect
+                    val recalled = signal.recallId
+                    if (recalled != null) {
+                        recallTombstones.add(signal.group to recalled)
+                        if (recallTombstones.size > 1024) recallTombstones.remove(recallTombstones.first())
+                        if (knownGroup == signal.group) {
+                            _uiState.update { state ->
+                                val existing = state.messages.firstOrNull { it.id == recalled && !it.isRecalled }
+                                if (existing == null) state else state.copy(
+                                    messages = state.messages.map { if (it.id == recalled) it.recalled() else it },
+                                    replyingToMessage = state.replyingToMessage?.let {
+                                        if (it.id == recalled) it.recalled() else it
+                                    }
+                                )
+                            }
+                        }
+                    } else scheduleChatCatchup()
+                }
+        }
+        viewModelScope.launch {
+            for (ignored in realtimeWakes) {
+                delay(145)
+                val status = _uiState.value.realtimeSync
+                if (!sameSession() || !historyReady || !needCatchup || status == ChatRealtimeSync.Reload ||
+                    (!permitPausedAttempt && (status == ChatRealtimeSync.Continue || status == ChatRealtimeSync.Retry))) continue
+                permitPausedAttempt = false
+                needCatchup = false
+                syncChatWindow()
             }
         }
     }
 
-    // 接收到实时消息时，只增量抓取最新消息，绝不重置或强制拉回用户浏览位置
-    private suspend fun handleRealtimeUpdate() {
-        val flow = if (_uiState.value.isGroupChat) {
-            chatRepository.getGroupMessages(convId, page = 1, size = 20)
-        } else {
-            chatRepository.getMessages(convId, page = 1, size = 20)
+    private fun initialServerPage(rows: List<ChatMessageDto>) {
+        confirmedServerTail = rows.lastOrNull()?.id
+        historyReady = true
+        reconcileOutbox(rows)
+        if (needCatchup) realtimeWakes.trySend(Unit)
+    }
+
+    private fun scheduleChatCatchup(full: Boolean = false, resume: Boolean = false) {
+        needCatchup = true
+        needFullCatchup = needFullCatchup || full
+        permitPausedAttempt = permitPausedAttempt || resume
+        realtimeWakes.trySend(Unit)
+    }
+
+    fun resumeChatCatchup() = scheduleChatCatchup(resume = true)
+
+    fun reloadChatHistory() {
+        if (!sameSession()) return
+        historyEpoch++
+        historyReady = false
+        confirmedServerTail = null
+        confirmedTail = null
+        catchupWindow = null
+        needFullCatchup = false
+        _uiState.update {
+            it.copy(messages = emptyList(), isLoading = true, isLoadingOlder = false,
+                isJumpingToUnread = false, hasMoreHistory = true, currentPage = 1,
+                realtimeSync = ChatRealtimeSync.Syncing)
         }
-        flow.collect { result ->
-            if (result is Resource.Success) {
-                val currentList = _uiState.value.messages
-                val known = currentList.mapTo(HashSet()) { it.id }
-                val newIncoming = result.data.filter { known.add(it.id) }
-                if (newIncoming.isNotEmpty()) {
-                    _uiState.update { it.copy(messages = currentList + newIncoming) }
-                    val hasOthers = newIncoming.any { it.senderId != _uiState.value.currentUserId }
-                    if (hasOthers) {
-                        _eventFlow.emit(ChatEvent.IncomingNewMessage)
-                    } else {
-                        _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
-                    }
+        loadHistory()
+    }
+
+    private suspend fun syncChatWindow() {
+        val epoch = historyEpoch
+        val group = knownGroup ?: return
+        var work = catchupWindow ?: ChatCatchupWindow(
+            boundary = if (needFullCatchup) _uiState.value.messages.firstOrNull()?.id else confirmedServerTail
+        )
+        if (catchupWindow == null) needFullCatchup = false
+        _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Syncing) }
+        repeat(4) {
+            val bearer = currentBearer() ?: return
+            val page = chatRepository.chatHistoryPage(convId, group, bearer, work.cursor)
+            if (!sameSession() || epoch != historyEpoch) return
+            if (page == null || !pageMatchesConversation(group, page.ascending)) {
+                catchupWindow = work
+                _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Retry) }
+                return
+            }
+            when (val step = work.advance(page, ChatMessageDto::id)) {
+                is ChatCatchupStep.More -> { work = step.resume; catchupWindow = work }
+                ChatCatchupStep.CannotBridge -> {
+                    catchupWindow = null
+                    _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Reload) }
+                    return
+                }
+                is ChatCatchupStep.Complete -> {
+                    catchupWindow = null
+                    confirmedServerTail = step.ascending.lastOrNull()?.id ?: confirmedServerTail
+                    reconcileOutbox(step.ascending)
+                    val (messages, added) = mergeConversationMessages(_uiState.value.messages, step.ascending, group)
+                    _uiState.update { it.copy(messages = messages, realtimeSync = ChatRealtimeSync.Idle) }
+                    if (added.isNotEmpty()) viewModelScope.launch { _eventFlow.emit(ChatEvent.IncomingNewMessage) }
+                    if (needFullCatchup || needCatchup) scheduleChatCatchup()
+                    return
                 }
             }
         }
+        _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Continue) }
+    }
+
+    private fun pageMatchesConversation(group: Boolean, rows: List<ChatMessageDto>) =
+        rows.none { message ->
+            if (group) message.conversationId != null || (message.roomId != null && message.roomId != convId)
+            else message.roomId != null || (message.conversationId != null && message.conversationId != convId)
+        }
+
+    private fun mergeConversationMessages(current: List<ChatMessageDto>, rows: List<ChatMessageDto>, group: Boolean) =
+        mergeLiveChat(current, rows, { ChatOrder(it.createdAt, it.seqId, it.id) }) { before, incoming ->
+            if (before?.isRecalled == true || incoming.isRecalled) incoming.recalled()
+            else rememberRecall(group, incoming)
+        }
+
+    private fun rememberRecall(group: Boolean, message: ChatMessageDto) =
+        if (message.isRecalled || (group to message.id) in recallTombstones) message.recalled() else message
+
+    private fun ChatMessageDto.recalled() = if (isRecalled && content == "[该消息已撤回]") this
+        else copy(isRecalled = true, content = "[该消息已撤回]")
+
+    private fun rememberConversationKind(group: Boolean) {
+        knownGroup = group
+        val key = workKey?.takeIf { sameSession() } ?: return
+        viewModelScope.launch {
+            try { chatWork.update(key) { it.copy(knownGroup = group) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Sending still checks the next durable write. */ }
+        }
+    }
+
+    private fun reconcileOutbox(messages: List<ChatMessageDto>) {
+        val key = workKey?.takeIf { sameSession() } ?: return
+        val pending = _uiState.value.queuedMessages.mapTo(HashSet()) { it.clientId }
+        if (pending.isEmpty()) return
+        val acknowledged = messages.asSequence().filter { it.senderId == key.account }
+            .mapNotNull { it.clientMsgId }.filter { it in pending }.toSet()
+        if (acknowledged.isEmpty()) return
+        viewModelScope.launch { clearQueued(key, acknowledged) }
     }
 
     fun sendSticker(sticker: StickerItemDto) {
         _uiState.update { it.copy(showStickerPanel = false) }
-        doSend(sticker.finalUrl)
+        sendNew(sticker.finalUrl, clearText = false, attachmentLabel = "表情消息")
     }
 
-    fun sendMessage() {
-        val content = _uiState.value.inputText.trim()
+    fun sendMessage() = sendNew(_uiState.value.inputText.trim(), clearText = true)
+    fun sendPlainText(text: String) = sendNew(text.trim(), clearText = false)
+
+    private fun queued(content: String, replyId: String?, group: Boolean, attachmentLabel: String?) =
+        ChatQueuedMessage(UUID.randomUUID().toString(), content, replyId, group, attachmentLabel)
+
+    private fun sendNew(content: String, clearText: Boolean, attachmentLabel: String? = null) {
         if (content.isBlank()) return
-        _uiState.update { it.copy(inputText = "") }
-        doSend(content)
-    }
-
-    fun sendPlainText(text: String) {
-        val content = text.trim()
-        if (content.isBlank()) return
-        doSend(content)
-    }
-
-    private fun doSend(content: String) {
-        val replyId = _uiState.value.replyingToMessage?.id
-        _uiState.update { it.copy(replyingToMessage = null) }
-
+        if (!validOutgoingChatText(content)) return messageToast("单条消息最多发送 5000 字符，草稿未清除")
+        val key = workKey ?: return messageToast("请先登录")
+        val group = knownGroup ?: return messageToast("会话尚未加载，草稿未清除")
+        if (!sameSession() || !draftReady || _uiState.value.isSending ||
+            _uiState.value.isUploadingImage || !chatWork.reserve(key)) return
+        val captured = readDraft()
+        val revision = draftRevision
+        val item = queued(content, captured.quote?.id, group, attachmentLabel)
+        _uiState.update { it.copy(isSending = true, activeSendId = item.clientId) }
         viewModelScope.launch {
-            val flow = if (_uiState.value.isGroupChat) {
-                chatRepository.sendGroupMessage(convId, content, replyToMessageId = replyId)
-            } else {
-                chatRepository.sendMessage(convId, content, replyToMessageId = replyId)
-            }
-
-            flow.collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isSending = true) }
-                    is Resource.Success -> {
-                        val sentMsg = result.data
-                        _uiState.update { state ->
-                            val updated = if (state.messages.none { it.id == sentMsg.id }) {
-                                state.messages + sentMsg
-                            } else state.messages
-                            state.copy(
-                                messages = updated,
-                                isSending = false
-                            )
-                        }
-                        _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
-                    }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isSending = false) }
-                        _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    }
-                }
-            }
+            try { queueAndSend(key, item, captured, revision, clearText) }
+            finally { finishSending(key) }
         }
+    }
+
+    private suspend fun queueAndSend(key: ChatWorkKey, item: ChatQueuedMessage, captured: ChatDraftWork,
+                                     revision: Long, clearText: Boolean, onQueued: (() -> Unit)? = null) {
+        if (!sameSession()) return
+        val recent = readDraft()
+        val snapshot = try {
+            chatWork.queue(key, item, recent, captured.takeIf { draftRevision == revision }, clearText)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            messageToast("无法保存待发消息，草稿未清除")
+            return
+        }
+        if (snapshot == null) {
+            messageToast("待发箱最多保存 30 条，请先重试或移除旧消息")
+            return
+        }
+        if (!sameSession()) return
+        _uiState.update { state ->
+            val withQueue = state.copy(queuedMessages = snapshot.pending)
+            if (draftRevision != revision) withQueue else withQueue.copy(
+                inputText = if (clearText) "" else state.inputText,
+                replyingToMessage = null
+            )
+        }
+        onQueued?.invoke()
+        _eventFlow.emit(ChatEvent.ShowQueuedTail)
+        transmit(key, item)
+    }
+
+    fun retryQueued(clientId: String) {
+        val key = workKey?.takeIf { sameSession() } ?: return
+        val item = _uiState.value.queuedMessages.firstOrNull { it.clientId == clientId } ?: return
+        if (knownGroup != item.group) return messageToast("会话类型尚未确认，未重发")
+        if (_uiState.value.isSending || _uiState.value.isUploadingImage || !chatWork.reserve(key)) return
+        _uiState.update { it.copy(isSending = true, activeSendId = clientId) }
+        viewModelScope.launch {
+            try { transmit(key, item) } finally { finishSending(key) }
+        }
+    }
+
+    fun discardQueued(clientId: String) {
+        val key = workKey?.takeIf { sameSession() } ?: return
+        if (_uiState.value.isSending || _uiState.value.isUploadingImage || !chatWork.reserve(key)) return
+        viewModelScope.launch {
+            try { clearQueued(key, setOf(clientId)) } finally { chatWork.release(key) }
+        }
+    }
+
+    private suspend fun clearQueued(key: ChatWorkKey, ids: Set<String>) {
+        try {
+            val saved = chatWork.update(key) { it.acknowledge(ids) }
+            if (sameSession()) _uiState.update { it.copy(queuedMessages = saved.pending) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            messageToast("待发记录暂时无法更新，重试会沿用原发送编号")
+        }
+    }
+
+    private suspend fun transmit(key: ChatWorkKey, item: ChatQueuedMessage) {
+        val bearer = currentBearer() ?: return messageToast("当前账号已退出，未重发")
+        if (_uiState.value.messages.any { it.senderId == key.account && it.clientMsgId == item.clientId }) {
+            clearQueued(key, setOf(item.clientId))
+            return
+        }
+        val epoch = historyEpoch
+        when (val result = chatRepository.sendQueued(convId, bearer, item)) {
+            is Resource.Success -> {
+                if (!sameSession()) return
+                val sent = result.data
+                if (sent.senderId != key.account ||
+                    (sent.clientMsgId != null && sent.clientMsgId != item.clientId) ||
+                    (sent.roomId != null && (!item.group || sent.roomId != convId)) ||
+                    (sent.conversationId != null && (item.group || sent.conversationId != convId))) {
+                    messageToast("发送回执未确认，待发记录已保留")
+                    return
+                }
+                clearQueued(key, setOf(item.clientId))
+                if (!sameSession() || epoch != historyEpoch) return
+                _uiState.update { s ->
+                    if (s.messages.any { it.id == sent.id || (it.senderId == key.account && it.clientMsgId == item.clientId) }) s
+                    else s.copy(messages = s.messages + sent)
+                }
+                scheduleChatCatchup()
+                _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
+            }
+            is Resource.Error -> if (sameSession() && _uiState.value.queuedMessages.any { it.clientId == item.clientId }) {
+                messageToast(result.message)
+            }
+            is Resource.Loading -> Unit
+        }
+    }
+
+    private fun finishSending(key: ChatWorkKey) {
+        chatWork.release(key)
+        if (sameSession()) _uiState.update { it.copy(isSending = false, isUploadingImage = false, activeSendId = null) }
     }
 }

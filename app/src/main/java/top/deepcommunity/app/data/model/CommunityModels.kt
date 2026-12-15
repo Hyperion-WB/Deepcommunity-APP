@@ -131,6 +131,10 @@ data class BookDetailDto(
     val coverImage: String? = null,
     val kind: String = "short",
     val completed: Boolean = false,
+    @SerialName("author_id")
+    val authorId: String? = null,
+    @SerialName("next_chapter")
+    val nextChapter: Int? = null,
     @SerialName("author_username")
     val authorUsername: String = "",
     @SerialName("author_nickname")
@@ -138,13 +142,20 @@ data class BookDetailDto(
     @SerialName("chapter_count") val chapterCount: Int = 0,
     val following: Boolean = false,
     val position: BookResumeDto? = null,
+    @SerialName("position_revision") val positionRevision: Int? = null,
     val chapters: List<BookChapterDto> = emptyList(),
     @SerialName("bookmark_ids")
     val bookmarkIds: List<String> = emptyList()
 )
 
 @Serializable
-data class BookResumeDto(@SerialName("post_id") val postId: String, val number: Int? = null)
+data class BookResumeDto(
+    @SerialName("post_id") val postId: String,
+    val number: Int? = null,
+    val paragraph: Int? = null,
+    val fraction: Int? = null,
+    val fingerprint: String? = null,
+)
 
 @Serializable
 data class BookFollowResponse(val following: Boolean)

@@ -5,12 +5,22 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,6 +45,7 @@ import top.deepcommunity.app.core.designsystem.component.DockVisibilityFrame
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.updateTransition
@@ -228,6 +239,44 @@ private fun PostDetailPage(
     var selectedUsername by remember { mutableStateOf<String?>(null) }
 
     val comments = rememberLazyListState()
+    val anchor = uiState.commentAnchor
+    val anchorRequester = remember(anchor?.targetId) { BringIntoViewRequester() }
+    var anchorPlaced by remember(anchor?.targetId, anchor?.rootId) { mutableStateOf(false) }
+    var highlightedComment by remember(anchor?.targetId) { mutableStateOf<String?>(null) }
+    var positionedAnchor by rememberSaveable(anchor?.targetId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(post?.id, article != null, anchor?.targetId, anchor?.rootId, anchor?.locating, writing) {
+        val state = anchor ?: return@LaunchedEffect
+        val blocks = article ?: return@LaunchedEffect
+        if (post == null || state.locating || writing || positionedAnchor == state.targetId) return@LaunchedEffect
+        val heading = commentHeadingIndex(blocks.size)
+        val rootIndex = uiState.comments.indexOfFirst { it.id == state.rootId }
+        if (rootIndex < 0) {
+            comments.scrollToItem(heading)
+            return@LaunchedEffect
+        }
+        // The lazy list first mounts the owning thread (including a deep reply).
+        // Only then ask the exact row to become visible, not the entire thread.
+        highlightedComment = state.targetId
+        try {
+            comments.scrollToItem(heading + 1 + rootIndex)
+            if (withTimeoutOrNull(1800) { snapshotFlow { anchorPlaced }.first { it } } == true) {
+                anchorRequester.bringIntoView()
+                positionedAnchor = state.targetId
+            }
+            delay(2200)
+        } finally {
+            highlightedComment = null
+        }
+    }
+    val anchorAccent by animateColorAsState(
+        MaterialTheme.colorScheme.primary.copy(alpha = if (highlightedComment != null &&
+            highlightedComment == anchor?.targetId) .16f else 0f),
+        label = "comment-notification-highlight"
+    )
+    val anchorModifier = Modifier.bringIntoViewRequester(anchorRequester)
+        .onGloballyPositioned { anchorPlaced = true }
+        .semantics { stateDescription = "通知中的评论" }
+        .background(anchorAccent, DeepCorners.Control)
     val commentGlass = rememberDockBackdrop()
     LaunchedEffect(writing) { if (writing) comments.stopScroll() }
     val atEdge by remember(comments) { derivedStateOf { !comments.canScrollBackward || !comments.canScrollForward } }
@@ -525,6 +574,17 @@ private fun PostDetailPage(
                                 Text("${uiState.discussionCount} 条", style = MaterialTheme.typography.labelMedium,
                                     color = DeepTheme.extended.textSecondary)
                             }
+                            when {
+                                anchor?.locating == true -> Text("正在定位评论…", Modifier.padding(top = 7.dp),
+                                    style = MaterialTheme.typography.labelMedium, color = DeepTheme.extended.textSecondary)
+                                anchor?.unavailable == true -> Text("该评论已删除或不可查看", Modifier.padding(top = 7.dp),
+                                    style = MaterialTheme.typography.bodySmall, color = DeepTheme.extended.textSecondary)
+                                anchor?.retryable == true -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("暂时无法定位评论", Modifier.weight(1f), color = DeepTheme.extended.textSecondary,
+                                        style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = viewModel::retryCommentAnchor) { Text("重试") }
+                                }
+                            }
                         }
                     }
 
@@ -534,6 +594,9 @@ private fun PostDetailPage(
                             comment = comment,
                             reactions = uiState.commentReactions[comment.id],
                             loadingReplies = comment.id in uiState.loadingReplies,
+                            anchorId = anchor?.targetId?.takeIf { comment.id == anchor?.rootId },
+                            anchorModifier = anchorModifier,
+                            anchorCanFetch = anchor?.rootId == comment.id && anchor?.hasUnloadedReplies == true,
                             onExpand = { viewModel.expandReplies(comment.id) },
                             onReplyClick = { commentId, authorName ->
                                 viewModel.setReplyTo(commentId, authorName)
@@ -650,6 +713,9 @@ private fun CommentItem(
     comment: CommentDto,
     reactions: ReactionSummaryDto? = null,
     loadingReplies: Boolean,
+    anchorId: String?,
+    anchorModifier: Modifier,
+    anchorCanFetch: Boolean,
     onExpand: () -> Unit,
     onReplyClick: (String, String) -> Unit,
     onCommentLikeClick: (String) -> Unit,
@@ -675,7 +741,10 @@ private fun CommentItem(
             Text("该评论已删除", Modifier.padding(vertical = 12.dp), color = muted,
                 style = MaterialTheme.typography.bodySmall)
         } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().then(if (comment.id == anchorId) anchorModifier else Modifier),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 CommentAvatar(comment, 38, onUserClick, onAvatarLongClick)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -760,16 +829,21 @@ private fun CommentItem(
         }
 
         val available = comment.replies.size
-        val needsFetch = comment.replyTotal > available
+        val needsFetch = comment.replyTotal > available || anchorCanFetch
         if (available > 0 || needsFetch) {
             Column(
                 Modifier.fillMaxWidth().padding(start = 30.dp, bottom = 10.dp)
                     .clip(DeepCorners.Card).background(DeepTheme.extended.surfaceElevated.copy(alpha = .68f))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                comment.replies.take(shownReplies).forEachIndexed { index, reply ->
-                    if (index > 0) HorizontalDivider(color = DeepTheme.extended.border.copy(alpha = .36f))
-                    SubCommentItem(reply, onReplyClick, onCommentLikeClick, onImageClick, onUserClick, onAvatarLongClick)
+                previewAnchoredReplies(comment.replies, shownReplies, anchorId).forEachIndexed { index, reply ->
+                    key(reply.id) {
+                        if (index > 0) HorizontalDivider(color = DeepTheme.extended.border.copy(alpha = .36f))
+                        SubCommentItem(
+                            reply, onReplyClick, onCommentLikeClick, onImageClick, onUserClick, onAvatarLongClick,
+                            modifier = if (reply.id == anchorId) anchorModifier else Modifier
+                        )
+                    }
                 }
                 if (loadingReplies || needsFetch || available > shownReplies || shownReplies > 2) {
                     val hiddenLoaded = (available - shownReplies).coerceAtLeast(0)
@@ -788,6 +862,7 @@ private fun CommentItem(
                         Text(when {
                             loadingReplies -> "正在加载回复…"
                             hiddenLoaded > 0 -> "查看更多回复（$hiddenLoaded）"
+                            needsFetch && anchorCanFetch -> "查看本楼回复"
                             needsFetch -> "展开回复 · ${comment.replyTotal} 条"
                             else -> "收起回复"
                         })
@@ -860,14 +935,15 @@ private fun CommentLikeAction(comment: CommentDto, onLike: (String) -> Unit) {
 private fun SubCommentItem(
     subComment: CommentDto, onReplyClick: (String, String) -> Unit, onCommentLikeClick: (String) -> Unit,
     onImageClick: (String) -> Unit, onUserClick: (username: String?, userId: String?) -> Unit,
-    onAvatarLongClick: (String) -> Unit
+    onAvatarLongClick: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     if (subComment.isDeleted) {
         Text("该回复已删除", Modifier.padding(vertical = 8.dp), color = DeepTheme.extended.textSecondary,
             style = MaterialTheme.typography.bodySmall)
         return
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         CommentAvatar(subComment, 28, onUserClick, onAvatarLongClick)
         Column(Modifier.weight(1f).padding(start = 5.dp, top = 8.dp)) {
             Text(subComment.displayAuthorName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

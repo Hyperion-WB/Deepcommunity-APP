@@ -14,6 +14,7 @@ import retrofit2.http.Query
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.CollectResponse
 import top.deepcommunity.app.data.model.CommentDto
+import top.deepcommunity.app.data.model.CommentLocationDto
 import top.deepcommunity.app.data.model.CreateCommentRequest
 import top.deepcommunity.app.data.model.CreatePostRequest
 import top.deepcommunity.app.data.model.CreateReportRequest
@@ -104,6 +105,12 @@ interface PostApi {
         @Query("page") page: Int = 1,
         @Query("size") size: Int = 20
     ): Response<List<CommentDto>>
+
+    @GET("api/comments/post/{post_id}/locate/{comment_id}")
+    suspend fun locateComment(
+        @Path("post_id") postId: String,
+        @Path("comment_id") commentId: String
+    ): Response<CommentLocationDto>
 
     @GET("api/comments/{id}/replies")
     suspend fun getReplies(@Path("id") id: String): Response<List<CommentDto>>

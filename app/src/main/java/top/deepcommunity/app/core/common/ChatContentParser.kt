@@ -14,7 +14,9 @@ data class ParsedChatContent(
     val isPoll: Boolean = false,
     val isFeihua: Boolean = false,
     val envelope: FireworksEnvelope? = null
-)
+) {
+    val drawStandaloneMedia: Boolean get() = envelope == null && pureText.isBlank() && imageUrls.isNotEmpty()
+}
 
 object ChatContentParser {
 

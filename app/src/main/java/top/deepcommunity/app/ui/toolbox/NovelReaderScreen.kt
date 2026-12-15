@@ -45,6 +45,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -72,18 +75,21 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.onEach
 import top.deepcommunity.app.core.designsystem.component.ArticleBlock
 import top.deepcommunity.app.core.designsystem.component.ArticleBlockView
 import top.deepcommunity.app.core.designsystem.component.ArticleContent
 import top.deepcommunity.app.core.designsystem.component.ArticleParser
 import top.deepcommunity.app.core.designsystem.component.ArticleReadingTypography
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
 import top.deepcommunity.app.core.designsystem.component.rememberArticleBlocks
 import top.deepcommunity.app.core.designsystem.component.contentWave
 import top.deepcommunity.app.core.designsystem.component.rememberContentWave
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
 
 @Composable
 internal fun NovelReaderScreen(
@@ -91,37 +97,113 @@ internal fun NovelReaderScreen(
     account: NovelSession,
     bookId: String,
     chapterId: String,
+    resumeCloud: Boolean = false,
     onCatalog: () -> Unit,
     onChapter: (String) -> Unit,
     onPost: (String) -> Unit,
 ) {
-    var content by remember(account, bookId, chapterId) { mutableStateOf<NovelReadingLoad>(NovelReadingLoad.Loading) }
+    var ready by remember(account, bookId) { mutableStateOf<NovelReadingLoad.Ready?>(null) }
+    var loadError by remember(account, bookId) { mutableStateOf<String?>(null) }
+    var fetching by remember(account, bookId) { mutableStateOf(true) }
     var attempt by remember(account, bookId, chapterId) { mutableIntStateOf(0) }
     var preferences by remember(account) { mutableStateOf(viewModel.preferences(account)) }
+    var openCatalog by remember(account, bookId) { mutableStateOf(false) }
+    var sync by remember(account, bookId) { mutableStateOf<NovelPositionSync?>(null) }
+    var syncInitialized by remember(account, bookId) { mutableStateOf(false) }
+    var advancedChapter by remember(account, bookId) { mutableStateOf<String?>(null) }
+    val closingSync by rememberUpdatedState(sync)
+    DisposableEffect(account, bookId) {
+        onDispose { viewModel.flushAfterReaderExit(closingSync) }
+    }
     BackHandler(onBack = onCatalog)
 
-    LaunchedEffect(account, bookId, chapterId, attempt) {
-        content = NovelReadingLoad.Loading
-        content = viewModel.load(account, bookId, chapterId)
+    LaunchedEffect(account, bookId, chapterId, resumeCloud, attempt) {
+        fetching = true
+        loadError = null
+        when (val result = viewModel.load(account, bookId, chapterId, resumeCloud)) {
+            is NovelReadingLoad.Ready -> {
+                val previous = ready
+                advancedChapter = result.chapter.id.takeIf { !resumeCloud && previous != null && previous.chapter.id != it }
+                if (!syncInitialized) {
+                    sync = viewModel.beginPositionSync(account, result.book)
+                    syncInitialized = true
+                }
+                ready = result
+            }
+            is NovelReadingLoad.Failed -> loadError = result.message
+            NovelReadingLoad.Loading -> Unit
+        }
+        fetching = false
     }
     val theme = novelColors(MaterialTheme.colorScheme, preferences.paper)
     MaterialTheme(colorScheme = theme) {
         Surface(Modifier.fillMaxSize(), color = theme.background, contentColor = theme.onBackground) {
-            when (val current = content) {
-                NovelReadingLoad.Loading -> NovelReaderStatus(onCatalog = onCatalog)
-                is NovelReadingLoad.Failed -> NovelReaderStatus(current.message, onCatalog, onRetry = { attempt++ })
-                is NovelReadingLoad.Ready -> NovelReaderChapter(
-                    current, preferences,
-                    resume = remember(account, bookId, chapterId) {
-                        viewModel.checkpoint(account, bookId)?.takeIf { it.chapterId == chapterId }?.anchor
-                    },
-                    onPreferences = {
-                        preferences = it.normalized()
-                        viewModel.setPreferences(account, preferences)
-                    },
-                    onCheckpoint = { viewModel.saveCheckpoint(account, bookId, NovelCheckpoint(chapterId, it)) },
-                    onCatalog = onCatalog, onChapter = onChapter, onPost = { onPost(chapterId) },
+            val current = ready
+            if (current == null) {
+                NovelReaderStatus(if (fetching) null else loadError, onCatalog, onRetry = { attempt++ })
+            } else Box(Modifier.fillMaxSize()) {
+                val visibleId = current.chapter.id
+                // Keep the old chapter readable while the next request runs;
+                // anchor writes always belong to the chapter currently rendered.
+                androidx.compose.runtime.key(visibleId) {
+                    val cloud = current.book.position.takeIf { resumeCloud && it?.postId == visibleId }
+                    val cloudPoint = CloudNovelAnchor.from(cloud)
+                    val fallbackResume = remember(account, bookId, visibleId) {
+                        viewModel.checkpoint(account, bookId)?.takeIf { it.chapterId == visibleId }?.anchor
+                    }
+                    val status = sync?.status?.collectAsState()?.value ?: NovelPositionStatus.Idle
+                    NovelReaderChapter(
+                        current, preferences,
+                        resume = fallbackResume,
+                        cloudResume = cloudPoint,
+                        cloudRequested = resumeCloud,
+                        deliberateChapterChange = advancedChapter == visibleId,
+                        positionStatus = status,
+                        onPreferences = {
+                            preferences = it.normalized()
+                            viewModel.setPreferences(account, preferences)
+                        },
+                        onCheckpoint = { local, remote ->
+                            viewModel.saveCheckpoint(account, bookId, NovelCheckpoint(visibleId, local))
+                            if (remote != null) sync?.offer(CloudNovelPosition(visibleId, remote))
+                        },
+                        onFlush = { sync?.flush() },
+                        onCatalog = if (current.book.kind == "long") ({ openCatalog = true }) else onCatalog,
+                        onChapter = onChapter, onPost = { onPost(visibleId) },
+                    )
+                }
+                if (fetching && visibleId != chapterId) GlassProgress(
+                    Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing)
                 )
+                if (!fetching && visibleId != chapterId && loadError != null) {
+                    Row(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = 12.dp, vertical = 44.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Surface(shape = top.deepcommunity.app.core.designsystem.theme.DeepCorners.Control,
+                            color = theme.surfaceVariant) {
+                            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("目标章未加载，仍显示原章节", color = theme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium)
+                                TextButton(onClick = { attempt++ }) { Text("重试") }
+                            }
+                        }
+                    }
+                }
+                if (openCatalog) {
+                    NovelCatalogSheet(
+                        current = current.chapter, bookTitle = current.book.title,
+                        canUseBookmarks = account.accountId != null,
+                        load = { request ->
+                            viewModel.loadCatalog(account, bookId, request.page, request.query, request.bookmarksOnly,
+                                around = visibleId.takeIf { request.around })
+                        },
+                        onDismiss = { openCatalog = false },
+                        onChapter = { selected ->
+                            openCatalog = false
+                            if (selected != visibleId) onChapter(selected)
+                        },
+                    )
+                }
             }
         }
     }
@@ -180,6 +262,15 @@ private fun novelSignature(block: ArticleBlock): String = NovelReaderPolicy.sign
     ArticleContent.Divider -> "divider"
 })
 
+private data class NovelChapterAnchors(val local: List<String>, val cloud: NovelCloudProjection?)
+
+private fun novelWebSignature(block: ArticleBlock): String = webNovelFingerprint(when (val body = block.content) {
+    is ArticleContent.Paragraph -> body.runs.joinToString("") { it.text }
+    is ArticleContent.Code -> body.code
+    is ArticleContent.TableRow -> body.cells.joinToString("") { cell -> cell.joinToString("") { it.text } }
+    is ArticleContent.Picture, ArticleContent.Divider -> ""
+})
+
 private fun visibleNovelAnchor(list: LazyListState, signatures: List<String>): NovelAnchor? {
     val index = list.firstVisibleItemIndex
     val hash = signatures.getOrNull(index) ?: return null
@@ -220,13 +311,19 @@ private fun NovelReaderChapter(
     page: NovelReadingLoad.Ready,
     preferences: NovelReaderPreferences,
     resume: NovelAnchor?,
+    cloudResume: CloudNovelAnchor?,
+    cloudRequested: Boolean,
+    deliberateChapterChange: Boolean,
+    positionStatus: NovelPositionStatus,
     onPreferences: (NovelReaderPreferences) -> Unit,
-    onCheckpoint: (NovelAnchor) -> Unit,
+    onCheckpoint: (NovelAnchor, CloudNovelAnchor?) -> Unit,
+    onFlush: () -> Unit,
     onCatalog: () -> Unit,
     onChapter: (String) -> Unit,
     onPost: () -> Unit,
 ) {
     val chapterId = page.chapter.id
+    val feedback = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val list = rememberLazyListState()
     var focused by rememberSaveable { mutableStateOf(false) }
@@ -242,22 +339,39 @@ private fun NovelReaderChapter(
         }
     }
     val title = page.chapter.title.ifBlank { page.post.title }
-    val signatures by produceState(emptyList<String>(), blocks, title) {
+    val anchorData by produceState<NovelChapterAnchors?>(null, blocks, title, page.post.contentType) {
+        val prose = blocks ?: return@produceState
         value = withContext(Dispatchers.Default) {
-            if (blocks == null) emptyList()
-            else listOf(NovelReaderPolicy.signature("heading:$title")) + blocks.map(::novelSignature)
+            val local = listOf(NovelReaderPolicy.signature("heading:$title")) + prose.map(::novelSignature)
+            val plain = page.post.contentMd?.takeIf { it.isNotBlank() } ?: page.post.contentHtml.orEmpty()
+            val projection = if (page.post.contentType == "plain") {
+                NovelCloudProjection.plain(local, plain, parsed.orEmpty().map { block ->
+                    (block.content as? ArticleContent.Paragraph)?.runs?.sumOf { it.text.length } ?: 0
+                })
+            } else NovelCloudProjection.rich(local, prose.map(::novelWebSignature))
+            NovelChapterAnchors(local, projection)
         }
     }
+    val signatures = anchorData?.local.orEmpty()
+    var cloudHint by remember(chapterId, cloudRequested) {
+        mutableStateOf(if (cloudRequested && cloudResume == null) "云端进度不可用，已保留本机位置" else null)
+    }
+    var initialResolved by remember(chapterId) { mutableStateOf(false) }
     var pendingAnchor by remember(chapterId) { mutableStateOf(resume) }
     var restorePass by remember(chapterId) { mutableIntStateOf(0) }
-    var isRestoring by remember(chapterId) { mutableStateOf(resume != null) }
+    var isRestoring by remember(chapterId) { mutableStateOf(resume != null || cloudResume != null) }
+    var dirtyScroll by remember(chapterId) { mutableStateOf(false) }
 
     fun checkpoint() {
-        if (!isRestoring) visibleNovelAnchor(list, signatures)?.let(onCheckpoint)
+        if (isRestoring || !dirtyScroll) return
+        val anchor = visibleNovelAnchor(list, signatures) ?: return
+        dirtyScroll = false
+        onCheckpoint(anchor, anchorData?.cloud?.capture(anchor))
     }
 
     fun updatePreferences(value: NovelReaderPreferences) {
         if (value.size != preferences.size || value.spacing != preferences.spacing) {
+            checkpoint()
             val anchor = visibleNovelAnchor(list, signatures)
             if (anchor != null) {
                 pendingAnchor = anchor
@@ -270,12 +384,27 @@ private fun NovelReaderChapter(
 
     LaunchedEffect(chapterId, signatures, restorePass) {
         if (signatures.isEmpty()) return@LaunchedEffect
-        val saved = pendingAnchor
+        var saved = pendingAnchor
+        if (!initialResolved) {
+            initialResolved = true
+            if (cloudResume != null) {
+                val mapped = anchorData?.cloud?.restore(cloudResume)
+                cloudHint = when {
+                    mapped == null -> "云端段落无法定位，已保留本机位置"
+                    !mapped.exactText -> "两端排版或章节内容不同，已定位到相近段落"
+                    else -> null
+                }
+                if (mapped != null) saved = mapped.local
+            }
+            if (deliberateChapterChange && saved == null && signatures.size > 1) {
+                val firstProse = NovelAnchor(1, 0, signatures[1])
+                onCheckpoint(firstProse, anchorData?.cloud?.capture(firstProse))
+            }
+        }
         if (saved != null) {
             val index = NovelReaderPolicy.restoreIndex(saved, signatures)
             list.scrollToItem(index)
-            // Lazy rows report their measured size on the next frame; restore a fraction,
-            // not an old pixel offset, so font changes and device density do not corrupt place.
+            // Keep the existing precise device-local paragraph offset.
             withFrameNanos { }
             val height = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: 0
             if (height > 0 && signatures[index] == saved.signature) {
@@ -285,16 +414,33 @@ private fun NovelReaderChapter(
         }
         isRestoring = false
     }
-    LaunchedEffect(chapterId, signatures, isRestoring) {
-        if (signatures.isEmpty() || isRestoring) return@LaunchedEffect
-        snapshotFlow { visibleNovelAnchor(list, signatures) }.filterNotNull().debounce(500)
-            .collect { onCheckpoint(it) }
+    LaunchedEffect(chapterId, signatures) {
+        if (signatures.isEmpty()) return@LaunchedEffect
+        snapshotFlow { Triple(list.isScrollInProgress, isRestoring, visibleNovelAnchor(list, signatures)) }
+            .onEach { (scrolling, restoring, anchor) ->
+                if (!restoring && scrolling && anchor != null) dirtyScroll = true
+            }
+            .debounce(500)
+            .collect { checkpoint() }
     }
-    DisposableEffect(chapterId, signatures) {
-        onDispose {
-            // last-minute Back or load of the next chapter should not lose a debounced position
-            checkpoint()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val finishPosition by rememberUpdatedState<() -> Unit>({ checkpoint(); onFlush() })
+    DisposableEffect(chapterId, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) finishPosition()
         }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            finishPosition()
+        }
+    }
+    val positionNote = when (positionStatus) {
+        NovelPositionStatus.Conflict -> "云端进度已变化，本机位置已保留。回书架重新打开后再同步。"
+        NovelPositionStatus.Unavailable -> "本章云端位置不可用，本机位置已保留。"
+        NovelPositionStatus.LocalOnly -> "未确认云端同步，本机位置已保留。"
+        NovelPositionStatus.Saved -> cloudHint ?: "阅读进度已同步"
+        else -> cloudHint
     }
 
     val headingWave = rememberContentWave(active = true, contentReady = blocks != null, key = chapterId)
@@ -313,13 +459,19 @@ private fun NovelReaderChapter(
                         Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = { checkpoint(); onCatalog() }) { Text(if (page.book.kind == "long") "目录" else "书架") }
+                        TextButton(onClick = { feedback.givePulse(Pulse.Selection); checkpoint(); onCatalog() }) {
+                            Text(if (page.book.kind == "long") "目录" else "书架")
+                        }
                         Text(
                             page.book.title, Modifier.weight(1f).padding(horizontal = 4.dp),
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         TextButton(onClick = { showSettings = true }) { Text("排版") }
-                        TextButton(onClick = { focused = true }) { Text("专注") }
+                        TextButton(onClick = { feedback.givePulse(Pulse.ToggleOn); focused = true }) { Text("专注") }
+                    }
+                    positionNote?.let {
+                        Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 5.dp))
                     }
                     HorizontalDivider(color = colors.outlineVariant)
                 }
@@ -354,7 +506,7 @@ private fun NovelReaderChapter(
                 }
             }
             if (focused) {
-                TextButton(onClick = { focused = false }) { Text("显示阅读工具") }
+                TextButton(onClick = { feedback.givePulse(Pulse.ToggleOff); focused = false }) { Text("显示阅读工具") }
             } else {
                 HorizontalDivider(color = colors.outlineVariant)
                 Row(
@@ -363,11 +515,11 @@ private fun NovelReaderChapter(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     TextButton(enabled = page.previous != null, onClick = {
-                        page.previous?.let { checkpoint(); onChapter(it.id) }
+                        page.previous?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
                     }) { Text("上一章") }
                     TextButton(onClick = { checkpoint(); onPost() }) { Text("查看原帖") }
                     TextButton(enabled = page.next != null, onClick = {
-                        page.next?.let { checkpoint(); onChapter(it.id) }
+                        page.next?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
                     }) { Text("下一章") }
                 }
             }

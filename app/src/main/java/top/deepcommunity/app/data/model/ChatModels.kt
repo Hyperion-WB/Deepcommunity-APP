@@ -99,6 +99,9 @@ data class GroupMemberDto(
     @SerialName("avatar_url")
     val avatarUrl: String? = null,
     val level: Int = 1,
+    @SerialName("group_level") val groupLevel: Int? = null,
+    @SerialName("badge_name") val badgeName: String? = null,
+    @SerialName("badge_kind") val badgeKind: String? = null,
     val role: String = "member", // owner / admin / member
     @SerialName("joined_at")
     val joinedAt: String = ""
@@ -149,7 +152,9 @@ data class ChatMessageDto(
     @SerialName("is_recalled")
     val isRecalled: Boolean = false,
     @SerialName("created_at")
-    val createdAt: String
+    val createdAt: String,
+    @SerialName("seq_id")
+    val seqId: Long? = null
 ) {
     val effectiveReplyId: String?
         get() = replyToId ?: replyToMessageId

@@ -1,6 +1,6 @@
 package top.deepcommunity.app.core.common
 
-internal enum class Pulse { Click, Hold, Selection, Tick, ToggleOn, ToggleOff, Reject }
+internal enum class Pulse { Click, Hold, Selection, Tick, ToggleOn, ToggleOff, Confirm, Reject }
 
 /** Shared across controls on the same view. Fast drags should feel like detents,
  * not a continuous buzz; don't stack a click on a just-crossed boundary. */

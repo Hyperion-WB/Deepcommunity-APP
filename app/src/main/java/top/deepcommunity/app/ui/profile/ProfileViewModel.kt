@@ -33,9 +33,7 @@ import javax.inject.Inject
 
 data class ProfileUiState(
     val user: UserDto? = null,
-    val selectedTab: Int = 0, // 0: 我的动态, 1: 我的收藏
     val myPosts: List<PostItemDto> = emptyList(),
-    val myCollections: List<PostItemDto> = emptyList(),
     val isCheckedIn: Boolean = false,
     val isLoadingList: Boolean = false,
     val isCheckingIn: Boolean = false,
@@ -78,7 +76,6 @@ class ProfileViewModel @Inject constructor(
 
     init {
         refreshProfile()
-        loadTabContent(0)
         loadCheckinStatus()
         loadAchievements()
     }
@@ -101,30 +98,15 @@ class ProfileViewModel @Inject constructor(
         _uiState.update { it.copy(showEditDialog = show) }
     }
 
-    fun selectTab(index: Int) {
-        if (_uiState.value.selectedTab != index) {
-            _uiState.update { it.copy(selectedTab = index) }
-            loadTabContent(index)
-        }
-    }
-
-    private fun loadTabContent(tab: Int) {
+    fun refreshMyPosts() {
+        if (_uiState.value.isLoadingList) return
+        _uiState.update { it.copy(isLoadingList = true) }
         viewModelScope.launch {
-            if (tab == 0) {
-                userRepository.getMyPosts().collect { result ->
-                    when (result) {
-                        is Resource.Loading -> _uiState.update { it.copy(isLoadingList = true) }
-                        is Resource.Success -> _uiState.update { it.copy(myPosts = result.data, isLoadingList = false) }
-                        is Resource.Error -> _uiState.update { it.copy(isLoadingList = false) }
-                    }
-                }
-            } else {
-                userRepository.getMyCollections().collect { result ->
-                    when (result) {
-                        is Resource.Loading -> _uiState.update { it.copy(isLoadingList = true) }
-                        is Resource.Success -> _uiState.update { it.copy(myCollections = result.data, isLoadingList = false) }
-                        is Resource.Error -> _uiState.update { it.copy(isLoadingList = false) }
-                    }
+            userRepository.getMyPosts().collect { result ->
+                when (result) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> _uiState.update { it.copy(myPosts = result.data, isLoadingList = false) }
+                    is Resource.Error -> _uiState.update { it.copy(isLoadingList = false) }
                 }
             }
         }

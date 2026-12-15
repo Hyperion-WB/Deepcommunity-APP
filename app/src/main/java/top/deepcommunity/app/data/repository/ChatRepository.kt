@@ -54,7 +54,24 @@ import top.deepcommunity.app.data.model.UndercoverActionRequest
 import top.deepcommunity.app.data.model.UndercoverStateDto
 import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
 import top.deepcommunity.app.data.model.UpdateMemberRoleRequest
-import java.util.UUID
+import okhttp3.Authenticator
+import okhttp3.CookieJar
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.http.Body
+import retrofit2.http.Header
+import retrofit2.http.GET
+import retrofit2.http.Query
+import retrofit2.http.Multipart
+import retrofit2.http.POST
+import retrofit2.http.Part
+import retrofit2.http.Path
+import top.deepcommunity.app.data.model.UploadImageResponse
+import top.deepcommunity.app.ui.chat.ChatQueuedMessage
+import top.deepcommunity.app.ui.chat.ChatHistoryCursor
+import top.deepcommunity.app.ui.chat.ChatHistoryPage
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -62,8 +79,77 @@ import javax.inject.Singleton
 class ChatRepository @Inject constructor(
     private val chatApi: ChatApi,
     private val webSocketManager: WebSocketManager,
-    private val json: Json
+    private val json: Json,
+    retrofit: Retrofit,
+    client: OkHttpClient
 ) {
+    // Sending/retrying must never be re-authenticated as a different account.
+    private val signedChat by lazy {
+        retrofit.newBuilder().client(
+            client.newBuilder()
+                .apply { interceptors().clear(); networkInterceptors().clear() }
+                .authenticator(Authenticator.NONE)
+                .cookieJar(CookieJar.NO_COOKIES)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        ).build().create(SignedChatApi::class.java)
+    }
+
+    internal suspend fun sendQueued(convId: String, bearer: String, queued: ChatQueuedMessage): Resource<ChatMessageDto> =
+        signedRequest("消息未确认") {
+            val body = SendMessageRequest(queued.content, queued.clientId, queued.replyId)
+            if (queued.group) signedChat.sendGroup(bearer, convId, body) else signedChat.sendDirect(bearer, convId, body)
+        }
+
+    internal suspend fun uploadChatImage(bearer: String, part: MultipartBody.Part): Resource<UploadImageResponse> =
+        signedRequest("图片上传失败") { signedChat.uploadImage(bearer, part) }
+
+    internal val openedChatConnections get() = webSocketManager.openedConnections
+
+    /** Fixed caller bearer; do not re-authenticate a catch-up page as another account. */
+    internal suspend fun chatHistoryPage(id: String, group: Boolean, bearer: String,
+                                         cursor: ChatHistoryCursor?, size: Int = 60): ChatHistoryPage<ChatMessageDto>? {
+        return try {
+            val response = if (group) signedChat.groupHistory(
+                bearer, id, size, (cursor as? ChatHistoryCursor.Group)?.value,
+                (cursor as? ChatHistoryCursor.GroupLegacy)?.seq
+            ) else signedChat.directHistory(bearer, id, size, (cursor as? ChatHistoryCursor.Direct)?.id)
+            val rows = response.body()
+            if (!response.isSuccessful || rows == null) {
+                response.errorBody()?.close()
+                return null
+            }
+            val hasMore = when (response.headers()["X-Has-More"]) {
+                "0" -> false
+                "1" -> true
+                else -> rows.size >= size
+            }
+            val next = if (!hasMore) null else if (group) {
+                response.headers()["X-Next-History-Cursor"]?.takeIf { it.isNotBlank() }
+                    ?.let { ChatHistoryCursor.Group(it) }
+                    ?: response.headers()["X-Next-Cursor"]?.toLongOrNull()?.let { ChatHistoryCursor.GroupLegacy(it) }
+            } else rows.firstOrNull()?.let { ChatHistoryCursor.Direct(it.id) }
+            ChatHistoryPage(rows, next, hasMore)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun <T> signedRequest(failure: String, request: suspend () -> Response<T>): Resource<T> =
+        try {
+            val result = request()
+            val body = result.body()
+            if (result.isSuccessful && body != null) Resource.Success(body)
+            else Resource.Error(parseError(result.errorBody()?.string()) ?: failure)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Resource.Error(failure)
+        }
+
     // 监听 WebSocket 推送消息
     val incomingRealtime: Flow<String> = webSocketManager.incomingMessages
 
@@ -107,29 +193,6 @@ class ChatRepository @Inject constructor(
             }
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
-        }
-    }.flowOn(Dispatchers.IO)
-
-    fun sendMessage(
-        convId: String,
-        content: String,
-        replyToMessageId: String? = null
-    ): Flow<Resource<ChatMessageDto>> = flow {
-        val clientMsgId = UUID.randomUUID().toString()
-        val request = SendMessageRequest(
-            content = content,
-            clientMsgId = clientMsgId,
-            replyToMessageId = replyToMessageId
-        )
-        try {
-            val response = chatApi.sendMessage(convId, request)
-            if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
-            } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string())))
-            }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "发送异常"))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -202,29 +265,6 @@ class ChatRepository @Inject constructor(
             }
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
-        }
-    }.flowOn(Dispatchers.IO)
-
-    fun sendGroupMessage(
-        roomId: String,
-        content: String,
-        replyToMessageId: String? = null
-    ): Flow<Resource<ChatMessageDto>> = flow {
-        val clientMsgId = UUID.randomUUID().toString()
-        val request = SendMessageRequest(
-            content = content,
-            clientMsgId = clientMsgId,
-            replyToMessageId = replyToMessageId
-        )
-        try {
-            val response = chatApi.sendGroupMessage(roomId, request)
-            if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
-            } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string())))
-            }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "发送异常"))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -321,6 +361,22 @@ class ChatRepository @Inject constructor(
         })
     }.flowOn(Dispatchers.IO)
     fun getAnnouncements(roomId: String) = chatResource("群公告暂时无法加载") { chatApi.getGroupAnnouncements(roomId) }
+
+    fun publishAnnouncement(roomId: String, content: String) =
+        chatResource("公告发布失败，请重试") {
+            chatApi.publishAnnouncement(roomId, top.deepcommunity.app.data.model.PublishAnnouncementRequest(content))
+        }
+
+    fun deleteAnnouncement(roomId: String, id: String) =
+        chatResource("公告删除失败，请重试") { chatApi.deleteAnnouncement(roomId, id) }
+
+    fun getRecalledOriginal(roomId: String?, id: String) =
+        chatResource("撤回原文已不可用") {
+            if (roomId == null) chatApi.getRecalledDirectOriginal(id) else chatApi.getRecalledGroupOriginal(roomId, id)
+        }
+
+    fun clearDirectHistory(conversationId: String) =
+        chatResource("未能清空私聊记录，请重试") { chatApi.clearDirectHistory(conversationId) }
 
     suspend fun markAnnouncementRead(roomId: String, id: String): Boolean =
         chatApi.markAnnouncementRead(roomId, id).isSuccessful
@@ -904,4 +960,29 @@ class ChatRepository @Inject constructor(
             "服务开小差了，请稍后再试"
         }
     }
+}
+
+
+internal interface SignedChatApi {
+    @GET("api/chat/{id}/messages?mark_read=false")
+    suspend fun directHistory(@Header("Authorization") bearer: String, @Path("id") id: String,
+                              @Query("size") size: Int, @Query("before_message_id") before: String?): Response<List<ChatMessageDto>>
+
+    @GET("api/chat/groups/{id}/messages")
+    suspend fun groupHistory(@Header("Authorization") bearer: String, @Path("id") id: String,
+                             @Query("size") size: Int, @Query("before_cursor") before: String?,
+                             @Query("before_seq_id") beforeSeq: Long?): Response<List<ChatMessageDto>>
+
+    @POST("api/chat/{id}/messages")
+    suspend fun sendDirect(@Header("Authorization") bearer: String, @Path("id") id: String,
+                           @Body body: SendMessageRequest): Response<ChatMessageDto>
+
+    @POST("api/chat/groups/{id}/messages")
+    suspend fun sendGroup(@Header("Authorization") bearer: String, @Path("id") id: String,
+                          @Body body: SendMessageRequest): Response<ChatMessageDto>
+
+    @Multipart
+    @POST("api/posts/upload-image")
+    suspend fun uploadImage(@Header("Authorization") bearer: String,
+                            @Part part: MultipartBody.Part): Response<UploadImageResponse>
 }

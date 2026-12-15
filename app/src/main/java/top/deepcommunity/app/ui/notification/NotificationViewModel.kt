@@ -77,6 +77,7 @@ class NotificationViewModel @Inject constructor(
     private val requests = Mutex()
     private var listJob: kotlinx.coroutines.Job? = null
     private var detailJob: kotlinx.coroutines.Job? = null
+    private var detailRequest = 0L
 
     fun toggleStack(anchor: String) {
         detailJob?.cancel()
@@ -89,6 +90,7 @@ class NotificationViewModel @Inject constructor(
         val stack = _uiState.value.expanded ?: return
         if (stack.loading || !stack.hasMore) return
         val pending = stack.copy(loading = true, error = null)
+        val request = ++detailRequest
         _uiState.update { it.copy(expanded = pending) }
         detailJob = viewModelScope.launch {
             val next = try {
@@ -104,7 +106,11 @@ class NotificationViewModel @Inject constructor(
             } catch (_: Exception) {
                 stack.copy(error = "网络异常")
             }
-            _uiState.update { if (it.expanded === pending) it.copy(expanded = next) else it }
+            _uiState.update { state ->
+                val shown = state.expanded
+                if (request != detailRequest || shown == null || shown.anchor != pending.anchor || !shown.loading) state
+                else state.copy(expanded = next.copy(items = mergeInboxDetails(shown.items, next.items, NotificationDto::id)))
+            }
         }
     }
 
@@ -259,8 +265,30 @@ class NotificationViewModel @Inject constructor(
         state.copy(expanded = null, notifications = state.notifications.map { it.readCopy() }, unreadCount = 0, hasNew = false)
     }
 
-    fun markSingleAsRead(id: String) = updateInbox(postRepository.markSingleNotificationRead(id), refreshPage = true) { state ->
-        state.copy(expanded = null, notifications = state.notifications.map { if (it.id == id && !it.isStack) it.readCopy() else it })
+    fun markSingleAsRead(id: String) {
+        val opened = _uiState.value.expanded
+            ?.takeIf { stack -> stack.items.any { it.id == id && !it.isRead } }?.anchor
+        updateInbox(postRepository.markSingleNotificationRead(id), refreshPage = opened == null) { state ->
+            if (opened == null) {
+                state.copy(expanded = null,
+                    notifications = state.notifications.map { if (it.id == id && !it.isStack) it.readCopy() else it })
+            } else {
+                // Preserve the group and lazy-list anchor when a child is opened/read.
+                // The server mutation succeeded; only the unread badge needs refreshing.
+                val expanded = state.expanded
+                state.copy(
+                    expanded = if (expanded != null && expanded.anchor == opened) {
+                        expanded.copy(items = expanded.items.map { if (it.id == id) it.readCopy() else it })
+                    } else expanded,
+                    notifications = state.notifications.map { head ->
+                        if (head.id != opened) head else {
+                            val count = (head.groupUnreadCount - 1).coerceAtLeast(0)
+                            head.copy(groupUnreadCount = count, isRead = count == 0)
+                        }
+                    }
+                )
+            }
+        }
     }
 
     fun deleteNotification(id: String) = updateInbox(postRepository.deleteSingleNotification(id), refreshPage = true) { state ->
