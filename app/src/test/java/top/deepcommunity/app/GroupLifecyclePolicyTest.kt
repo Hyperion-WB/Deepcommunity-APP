@@ -14,8 +14,12 @@ class GroupLifecyclePolicyTest {
         assertEquals(GroupEntry.Open, p.entry(room.copy(member = true), "user"))
         assertEquals(GroupEntry.Request, p.entry(room, "moderator"))
         assertEquals(GroupEntry.Pending, p.entry(room.copy(pending = true), "user"))
-        assertEquals(GroupEntry.Join, p.entry(room, "admin"))
-        assertEquals(GroupEntry.Hidden, p.entry(room.copy(public = false), "user"))
+        assertEquals(GroupEntry.Request, p.entry(room, "admin"))
+        assertEquals(GroupEntry.Join, p.entry(room, "super_admin"))
+        for (actor in listOf("user", "admin", "super_admin", "moderator")) {
+            assertEquals(GroupEntry.Hidden, p.entry(room.copy(public = false), actor))
+            assertEquals(GroupEntry.Open, p.entry(room.copy(public = false, member = true), actor))
+        }
         val decoded = json.decodeFromString<DiscoverGroup>(
             """{"id":"r","name":"群","is_public":true,"is_member":false,"has_pending_apply":true,"creator_id":"u"}"""
         )
@@ -26,6 +30,9 @@ class GroupLifecyclePolicyTest {
     @Test fun managerialAuthorityDoesNotConfuseRoomAndSiteRoles() {
         val p = GroupLifecyclePolicy
         assertFalse(p.canInvite(room, "moderator"))
+        assertFalse(p.canInvite(room, "admin"))
+        assertFalse(p.canInvite(room, "super_admin"))
+        assertFalse(p.canInvite(room.copy(member = true, myRole = "member"), "admin"))
         assertFalse(p.canInvite(room.copy(myRole = "admin"), "user"))
         assertTrue(p.canInvite(room.copy(member = true, myRole = "admin"), "user"))
         assertFalse(p.canTransfer(room.copy(member = true, myRole = "admin"), "user"))

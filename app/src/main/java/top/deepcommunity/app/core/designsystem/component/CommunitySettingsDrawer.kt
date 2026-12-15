@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +24,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
@@ -71,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -107,10 +110,11 @@ fun CommunitySettingsDrawer(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val checkUpdates = LocalCheckUpdates.current
-    val settingsScroll = rememberScrollState()
+    val settingsScroll = rememberLazyListState()
     val paletteScroll = rememberLazyGridState()
     var choosingColor by rememberSaveable { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    var bodyReady by remember { mutableStateOf(false) }
 
     // Do not navigate through a moving dialog or enqueue a second route on a double tap.
     fun closeThen(action: () -> Unit = {}) {
@@ -130,13 +134,18 @@ fun CommunitySettingsDrawer(
     }
 
     GlassBottomSheet(onDismissRequest = onCloseDrawer, sheetState = sheet) {
+        LaunchedEffect(sheet) { awaitGlassShell(); bodyReady = true }
         BackHandler(enabled = choosingColor) { choosingColor = false }
         // Leave a clear scrim region above the sheet, also on shorter displays.
         // Both pages share this viewport so the native bottom anchor stays put.
         Column(modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding()) {
             SettingsHeader(choosingColor, onBack = { choosingColor = false }, onClose = { closeThen() })
             HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.6.dp)
-            Crossfade(
+            if (!bodyReady) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    QuietActivityDots(true)
+                }
+            } else Crossfade(
                 targetState = choosingColor,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 animationSpec = tween(145),
@@ -146,7 +155,8 @@ fun CommunitySettingsDrawer(
                     AccentGrid(paletteScroll) { ThemeManager.setAccent(context, it) }
                 } else {
                     SettingsList(
-                        modifier = Modifier.fillMaxSize().verticalScroll(settingsScroll),
+                        modifier = Modifier.fillMaxSize(),
+                        listState = settingsScroll,
                         onOpenColors = { choosingColor = true },
                         onOpenDiscover = { closeThen(onOpenDiscover) },
                         onNavigateRoute = { route -> closeThen { onNavigateRoute(route) } },
@@ -203,6 +213,7 @@ private fun SettingsHeader(choosingColor: Boolean, onBack: () -> Unit, onClose: 
 @Composable
 private fun SettingsList(
     modifier: Modifier,
+    listState: LazyListState,
     onOpenColors: () -> Unit,
     onOpenDiscover: () -> Unit,
     onNavigateRoute: (String) -> Unit,
@@ -213,234 +224,265 @@ private fun SettingsList(
     val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
     var cacheSizeText by remember { mutableStateOf<String?>(null) }
     var cacheClearedToast by remember { mutableStateOf(false) }
+    var cacheClearing by remember { mutableStateOf(false) }
+    var cacheClearFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     // Walking a large cache on the UI thread would block the entrance animation.
     LaunchedEffect(context) {
         cacheSizeText = withContext(Dispatchers.IO) { getCacheSize(context) }
     }
-    Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-        // 外观与主题设置
-        Text(
-            text = "外观与主题",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = DeepTheme.extended.textSecondary
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        val modes = AppThemeMode.entries
-        GlassTabs(
-            tabs = listOf("系统", "浅色", "深色"),
-            icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
-            selectedIndex = modes.indexOf(currentThemeMode),
-            onSelect = { if (modes[it] != currentThemeMode) ThemeManager.setThemeMode(context, modes[it]) }
-        )
-        val appearance = when (currentThemeMode) {
-            AppThemeMode.FOLLOW_SYSTEM -> if (isSystemInDarkTheme()) "跟随系统 · 当前深色" else "跟随系统 · 当前浅色"
-            AppThemeMode.LIGHT, AppThemeMode.DARK -> "固定使用" + currentThemeMode.title
-        }
-        Text(appearance, modifier = Modifier.padding(top = 6.dp), color = DeepTheme.extended.textSecondary,
-            style = MaterialTheme.typography.bodySmall)
-
-        Spacer(modifier = Modifier.height(16.dp))
-        AccentPicker(onOpenColors)
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // 触感反馈设置
-        Text(
-            text = "触感与交互",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = DeepTheme.extended.textSecondary
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(DeepCorners.Control)
-                .background(DeepTheme.extended.surfaceElevated)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Vibration,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "触感反馈",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            GlassSwitch(
-                checked = isHapticEnabled,
-                onCheckedChange = { ThemeManager.setHapticEnabled(context, it) },
-                modifier = Modifier.semantics { contentDescription = "触感反馈" }
+    LazyColumn(modifier, state = listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+        item("appearance") { Column {
+            // 外观与主题设置
+            Text(
+                text = "外观与主题",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = DeepTheme.extended.textSecondary
             )
-        }
 
-        Text(if (isHapticEnabled) "已启用，遵循系统的触感设置" else "应用内触感反馈已关闭", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-        // 缓存管理
-        Text(
-            text = "存储与清理",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = DeepTheme.extended.textSecondary
-        )
+            val modes = AppThemeMode.entries
+            GlassTabs(
+                tabs = listOf("系统", "浅色", "深色"),
+                icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
+                selectedIndex = modes.indexOf(currentThemeMode),
+                onSelect = { if (modes[it] != currentThemeMode) ThemeManager.setThemeMode(context, modes[it]) }
+            )
+            val appearance = when (currentThemeMode) {
+                AppThemeMode.FOLLOW_SYSTEM -> if (isSystemInDarkTheme()) "跟随系统 · 当前深色" else "跟随系统 · 当前浅色"
+                AppThemeMode.LIGHT, AppThemeMode.DARK -> "固定使用" + currentThemeMode.title
+            }
+            Text(appearance, modifier = Modifier.padding(top = 6.dp), color = DeepTheme.extended.textSecondary,
+                style = MaterialTheme.typography.bodySmall)
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+            AccentPicker(onOpenColors)
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(DeepCorners.Control)
-                .background(DeepTheme.extended.surfaceElevated)
-                .clickable(enabled = cacheSizeText != null, role = Role.Button) {
-                    clearImageCache(context)
-                    cacheSizeText = "0.0 MB"
-                    cacheClearedToast = true
-                }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.CleaningServices,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
+            Spacer(modifier = Modifier.height(24.dp))
+
+        } }
+        item("haptics") { Column {
+            // 触感反馈设置
+            Text(
+                text = "触感与交互",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = DeepTheme.extended.textSecondary
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(DeepCorners.Control)
+                    .background(DeepTheme.extended.surfaceElevated)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Vibration,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "清理图片与离线缓存",
+                        text = "触感反馈",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = cacheSizeText?.let { "已占用 $it" } ?: "正在统计…",
-                        fontSize = 11.sp,
-                        color = DeepTheme.extended.textTertiary
-                    )
                 }
+                GlassSwitch(
+                    checked = isHapticEnabled,
+                    onCheckedChange = { ThemeManager.setHapticEnabled(context, it) },
+                    modifier = Modifier.semantics { contentDescription = "触感反馈" }
+                )
             }
+
+            Text(if (isHapticEnabled) "已启用，遵循系统的触感设置" else "应用内触感反馈已关闭", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+            Spacer(modifier = Modifier.height(16.dp))
+
+        } }
+        item("cache") { Column {
+            // 缓存管理
             Text(
-                text = if (cacheClearedToast) "已清空" else "立即清理",
+                text = "存储与清理",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
+                color = DeepTheme.extended.textSecondary
             )
-        }
 
-        Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-        // 社区功能百宝箱
-        Text(
-            text = "社区百宝箱",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = DeepTheme.extended.textSecondary
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(DeepCorners.Control)
-                .background(DeepTheme.extended.surfaceElevated)
-        ) {
-            DrawerActionItem(icon = Icons.Outlined.NotificationsNone, title = "通知偏好", onClick = { onNavigateRoute(Screen.NoticePreferences.route) })
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(icon = Icons.Outlined.Flag, title = "我的举报", onClick = { onNavigateRoute(Screen.OwnReports.route) })
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.Explore,
-                title = "发现与全站百宝箱",
-                onClick = onOpenDiscover
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.FactCheck,
-                title = "习惯打卡",
-                onClick = { onNavigateRoute(Screen.HabitCheckin.route) }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.AutoStories,
-                title = "社区书架",
-                onClick = { onNavigateRoute(Screen.Bookshelf.route) }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.Feedback,
-                title = "反馈与建议",
-                onClick = { onNavigateRoute(Screen.Feedback.route) }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.HelpOutline,
-                title = "帮助中心",
-                onClick = { onNavigateRoute(Screen.HelpCenter.route) }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.Gavel,
-                title = "社区规范与免责声明",
-                onClick = { onNavigateRoute(Screen.Rules.route) }
-            )
-            HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-            DrawerActionItem(
-                icon = Icons.Outlined.Eco,
-                title = "社区菜园",
-                onClick = { onNavigateRoute(Screen.NativeFarm.route) }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        DrawerActionItem(
-            icon = Icons.Outlined.Info,
-            title = "检查更新",
-            onClick = onCheckUpdates
-        )
-
-        // 底部关于
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Info,
-                contentDescription = null,
-                tint = DeepTheme.extended.textTertiary,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            val versionName = remember(context) {
-                runCatching {
-                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull() ?: "2.0.9"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(DeepCorners.Control)
+                    .background(DeepTheme.extended.surfaceElevated)
+                    .clickable(enabled = cacheSizeText != null && !cacheClearing, role = Role.Button) {
+                        if (cacheClearing) return@clickable
+                        cacheClearing = true
+                        cacheClearedToast = false
+                        cacheClearFailed = false
+                        scope.launch {
+                            try {
+                                val (cleared, currentSize) = withContext(Dispatchers.IO) {
+                                    clearImageCache(context) to getCacheSize(context)
+                                }
+                                cacheSizeText = currentSize
+                                cacheClearedToast = cleared
+                                cacheClearFailed = !cleared
+                            } finally {
+                                cacheClearing = false
+                            }
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.CleaningServices,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "清理图片与离线缓存",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = cacheSizeText?.let { "已占用 $it" } ?: "正在统计…",
+                            fontSize = 11.sp,
+                            color = DeepTheme.extended.textTertiary
+                        )
+                    }
+                }
+                Text(
+                    text = when {
+                        cacheClearing -> "正在清理"
+                        cacheClearedToast -> "已清空"
+                        cacheClearFailed -> "清理未完成 · 重试"
+                        else -> "立即清理"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+        } }
+        item("community") { Column {
+            // 社区功能百宝箱
             Text(
-                text = "深度社区 Android v$versionName",
-                fontSize = 11.sp,
-                color = DeepTheme.extended.textTertiary
+                text = "社区百宝箱",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = DeepTheme.extended.textSecondary
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(DeepCorners.Control)
+                    .background(DeepTheme.extended.surfaceElevated)
+            ) {
+                DrawerActionItem(icon = Icons.Outlined.NotificationsNone, title = "通知偏好", onClick = { onNavigateRoute(Screen.NoticePreferences.route) })
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(icon = Icons.Outlined.Flag, title = "我的举报", onClick = { onNavigateRoute(Screen.OwnReports.route) })
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.Explore,
+                    title = "发现与全站百宝箱",
+                    onClick = onOpenDiscover
+                )
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.FactCheck,
+                    title = "习惯打卡",
+                    onClick = { onNavigateRoute(Screen.HabitCheckin.route) }
+                )
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.AutoStories,
+                    title = "社区书架",
+                    onClick = { onNavigateRoute(Screen.Bookshelf.route) }
+                )
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.Feedback,
+                    title = "反馈与建议",
+                    onClick = { onNavigateRoute(Screen.Feedback.route) }
+                )
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.HelpOutline,
+                    title = "帮助中心",
+                    onClick = { onNavigateRoute(Screen.HelpCenter.route) }
+                )
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.Gavel,
+                    title = "社区规范与免责声明",
+                    onClick = { onNavigateRoute(Screen.Rules.route) }
+                )
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.Eco,
+                    title = "社区菜园",
+                    onClick = { onNavigateRoute(Screen.NativeFarm.route) }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            DrawerActionItem(
+                icon = Icons.Outlined.Info,
+                title = "检查更新",
+                onClick = onCheckUpdates
+            )
+
+        } }
+        item("about") {
+            // 底部关于
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = DeepTheme.extended.textTertiary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                val versionName = remember(context) {
+                    runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull() ?: "2.0.9"
+                }
+                Text(
+                    text = "深度社区 Android v$versionName",
+                    fontSize = 11.sp,
+                    color = DeepTheme.extended.textTertiary
+                )
+            }
         }
     }
 }
@@ -535,10 +577,18 @@ private fun DrawerActionItem(
     title: String,
     onClick: () -> Unit
 ) {
+    val source = remember { MutableInteractionSource() }
+    val feedback = LocalHapticFeedback.current
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = source, indication = null, role = Role.Button) {
+                feedback.givePulse(Pulse.Click)
+                onClick()
+            }
+            .surfacePress(source)
+            .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .25f)
             .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -577,8 +627,5 @@ private fun getCacheSize(context: Context): String {
     }
 }
 
-private fun clearImageCache(context: Context) {
-    try {
-        context.cacheDir.deleteRecursively()
-    } catch (_: Exception) {}
-}
+private fun clearImageCache(context: Context): Boolean =
+    runCatching { context.cacheDir.deleteRecursively() }.getOrDefault(false)

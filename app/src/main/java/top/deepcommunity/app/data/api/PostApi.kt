@@ -37,7 +37,7 @@ import top.deepcommunity.app.data.model.ReactionToggleRequest
 import top.deepcommunity.app.data.model.SaveDraftRequest
 import top.deepcommunity.app.data.model.DraftSaved
 import top.deepcommunity.app.data.model.VoteReceipt
-import top.deepcommunity.app.data.model.SystemAnnouncementDto
+import kotlinx.serialization.json.JsonElement
 import top.deepcommunity.app.data.model.UnreadCountDto
 import top.deepcommunity.app.data.model.UploadImageResponse
 
@@ -175,7 +175,7 @@ interface PostApi {
 
     // 全站广播系统公告
     @GET("api/admin/announcement/current")
-    suspend fun getCurrentAnnouncement(): Response<SystemAnnouncementDto>
+    suspend fun getCurrentAnnouncement(): Response<JsonElement>
 
     // 关注博主专属动态流
     @GET("api/posts/feed/following")

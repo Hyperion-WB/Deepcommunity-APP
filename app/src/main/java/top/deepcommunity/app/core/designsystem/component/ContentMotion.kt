@@ -56,9 +56,16 @@ internal fun Modifier.contentWave(phase: State<Float>, rank: Int): Modifier = gr
 @Composable
 internal fun Modifier.surfacePress(source: MutableInteractionSource, enabled: Boolean = true): Modifier {
     val pressed by source.collectIsPressedAsState()
-    val amount by animateFloatAsState(if (pressed && enabled) .981f else 1f,
-        animationSpec = DeepMotion.press(pressed && enabled), label = "surface-contact")
-    return graphicsLayer { scaleX = amount; scaleY = amount }
+    val down = pressed && enabled
+    val contact = animateFloatAsState(if (down) 1f else 0f,
+        animationSpec = DeepMotion.press(down), label = "surface-contact")
+    return graphicsLayer {
+        // Light compression in place. No hit-area, sibling or list remeasurement.
+        val pressure = contact.value.coerceIn(-.08f, 1f)
+        scaleX = 1f - .012f * pressure
+        scaleY = 1f - .024f * pressure
+        translationY = .65.dp.toPx() * pressure
+    }
 }
 
 /** An inline waiting mark; no separate progress track or global strip. */

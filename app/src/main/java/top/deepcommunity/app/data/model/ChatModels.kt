@@ -89,6 +89,14 @@ data class GroupRoomDto(
         }
 }
 
+/** Conversation lists/metadata retain only rooms the server marked as joined.
+ * Public discovery and the verified super-admin directory use small, separate projections. */
+internal fun memberConversationRooms(rows: List<GroupRoomDto>): List<GroupRoomDto> =
+    rows.filter { it.isMember }
+
+internal fun joinedRoom(rows: List<GroupRoomDto>, id: String): GroupRoomDto? =
+    rows.firstOrNull { it.isMember && it.id == id }
+
 @Immutable
 @Serializable
 data class GroupMemberDto(
@@ -276,17 +284,19 @@ data class MuteMemberRequest(
 )
 
 @Serializable
+data class GroupCheckinWindowDto(val name: String, val start: String, val end: String)
+
+@Serializable
 data class GroupCheckinStatusDto(
-    @SerialName("is_checked_in")
-    val isCheckedIn: Boolean = false,
-    @SerialName("checkin_count")
-    val checkinCount: Int = 0,
-    @SerialName("checkin_word")
-    val checkinWord: String = "打卡",
-    @SerialName("group_level")
-    val groupLevel: Int = 1,
-    @SerialName("group_exp")
-    val groupExp: Int = 0
+    val text: String? = null,
+    val used: Int? = null,
+    val remaining: Int? = null,
+    @SerialName("times_per_day") val timesPerDay: Int? = null,
+    @SerialName("today_exp") val todayExp: Int? = null,
+    val slots: List<GroupCheckinWindowDto>? = null,
+    @SerialName("current_slot") val currentSlot: String? = null,
+    @SerialName("in_slot") val inSlot: Boolean? = null,
+    @SerialName("done_slots") val doneSlots: List<String?>? = null,
 )
 
 @Serializable

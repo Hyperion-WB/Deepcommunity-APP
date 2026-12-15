@@ -10,7 +10,6 @@ import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material.icons.outlined.FactCheck
@@ -58,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,7 +72,6 @@ import top.deepcommunity.app.ui.navigation.Screen
 private sealed interface ToolboxTarget {
     data class NativeRoute(val route: String) : ToolboxTarget
     data class WebTab(val tab: String) : ToolboxTarget
-    data object NativeCheckIn : ToolboxTarget
 }
 
 private data class ToolboxEntry(
@@ -88,7 +84,6 @@ private data class ToolboxEntry(
 private val COMMUNITY_TOOLBOX_ITEMS = listOf(
     ToolboxEntry("习惯打卡", "每日自律追踪", ToolboxTarget.NativeRoute(Screen.HabitCheckin.route), Icons.Outlined.FactCheck),
     ToolboxEntry("社区书架", "精选技术藏书", ToolboxTarget.NativeRoute(Screen.Bookshelf.route), Icons.Outlined.AutoStories),
-    ToolboxEntry("每日签到", "原生一键签到", ToolboxTarget.NativeCheckIn, Icons.Outlined.CalendarMonth),
     ToolboxEntry("友链导航", "极客站点推荐", ToolboxTarget.NativeRoute(Screen.FriendLinks.route), Icons.Outlined.Link),
     ToolboxEntry("反馈建议", "问题与优化", ToolboxTarget.NativeRoute(Screen.Feedback.route), Icons.Outlined.Feedback),
     ToolboxEntry("帮助中心", "使用指南 FAQ", ToolboxTarget.NativeRoute(Screen.HelpCenter.route), Icons.Outlined.HelpOutline),
@@ -104,7 +99,6 @@ fun DiscoverScreen(
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     viewModel: DiscoverViewModel = hiltViewModel()
 ) {
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val uiState by viewModel.uiState.collectAsState()
     val searchWave = rememberContentWave(true, uiState.posts.isNotEmpty())
@@ -282,11 +276,6 @@ fun DiscoverScreen(
                                     when (val target = entry.target) {
                                         is ToolboxTarget.NativeRoute -> onNavigateRoute(target.route)
                                         is ToolboxTarget.WebTab -> onOpenWebPage("${Constants.BASE_URL}?tab=${target.tab}", entry.title)
-                                        ToolboxTarget.NativeCheckIn -> {
-                                            viewModel.checkIn { _, msg ->
-                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
                                     }
                                 }
                             )

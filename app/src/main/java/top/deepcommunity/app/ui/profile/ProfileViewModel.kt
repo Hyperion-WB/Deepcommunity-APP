@@ -6,7 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.last
+import top.deepcommunity.app.core.network.TokenManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,15 +29,14 @@ import top.deepcommunity.app.data.model.UserDto
 import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.UserRepository
 import java.io.InputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import javax.inject.Inject
 
 data class ProfileUiState(
     val user: UserDto? = null,
     val myPosts: List<PostItemDto> = emptyList(),
     val isCheckedIn: Boolean = false,
+    val checkinKnown: Boolean = false,
+    val checkinError: Boolean = false,
     val isLoadingList: Boolean = false,
     val isCheckingIn: Boolean = false,
     val isUploadingAvatar: Boolean = false,
@@ -56,18 +58,23 @@ sealed interface ProfileEvent {
 class ProfileViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
+    private val tokens: TokenManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     val userRepo: UserRepository get() = userRepository
 
-    private val prefs = context.getSharedPreferences("deep_checkin_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("profile_daily_checkin_v2", Context.MODE_PRIVATE)
+    private val sessionAtOpen = tokens.chatSessionGeneration.value
+    private var clockDay = siteCheckinDay()
+    private var serverDay: String? = null
+    private var statusJob: Job? = null
+    private var checkinWorkRevision = 0L
+    private val initialUser = authRepository.getSavedUser()
+    private val initialChecked = initialUser?.id?.let { prefs.getString(it, null) == clockDay } ?: false
 
     private val _uiState = MutableStateFlow(
-        ProfileUiState(
-            user = authRepository.getSavedUser(),
-            isCheckedIn = checkTodayAlreadyCheckedIn()
-        )
+        ProfileUiState(user = initialUser, isCheckedIn = initialChecked, checkinKnown = initialChecked)
     )
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
@@ -80,18 +87,15 @@ class ProfileViewModel @Inject constructor(
         loadAchievements()
     }
 
-    private fun getTodayDateStr(): String {
-        return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-    }
+    private fun sameCheckinAccount(id: String): Boolean =
+        tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == sessionAtOpen &&
+            authRepository.getSavedUser()?.id == id
 
-    private fun checkTodayAlreadyCheckedIn(): Boolean {
-        val lastDate = prefs.getString("last_checkin_date", null)
-        return lastDate == getTodayDateStr()
-    }
-
-    private fun saveTodayCheckedIn() {
-        prefs.edit().putString("last_checkin_date", getTodayDateStr()).apply()
-        _uiState.update { it.copy(isCheckedIn = true) }
+    private fun renderConfirmedCheckin(id: String, day: String, checked: Boolean) {
+        serverDay = day
+        if (checked) prefs.edit().putString(id, day).apply()
+        else if (prefs.getString(id, null) == day) prefs.edit().remove(id).apply()
+        _uiState.update { it.copy(isCheckedIn = checked, checkinKnown = true, checkinError = false) }
     }
 
     fun setShowEditDialog(show: Boolean) {
@@ -166,29 +170,39 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun checkIn() {
-        if (_uiState.value.isCheckedIn) return
+        val snapshot = _uiState.value
+        val id = snapshot.user?.id ?: return
+        if (!sameCheckinAccount(id) || snapshot.isCheckedIn || !snapshot.checkinKnown || snapshot.isCheckingIn) return
+        if (clockDay != siteCheckinDay()) {
+            loadCheckinStatus()
+            return
+        }
 
+        val revision = ++checkinWorkRevision
+        statusJob?.cancel()
+        statusJob = null
+        _uiState.update { it.copy(isCheckingIn = true) }
         viewModelScope.launch {
-            userRepository.checkIn().collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isCheckingIn = true) }
-                    is Resource.Success -> {
-                        saveTodayCheckedIn()
-                        _uiState.update { it.copy(isCheckingIn = false) }
-                        _eventFlow.emit(ProfileEvent.ShowToast("签到成功！已获得经验奖励"))
-                        refreshProfile()
-                    }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isCheckingIn = false) }
-                        if (result.message.contains("已签到")) {
-                            saveTodayCheckedIn()
-                            _eventFlow.emit(ProfileEvent.ShowToast("今日已完成签到"))
-                        } else {
-                            _eventFlow.emit(ProfileEvent.ShowToast(result.message))
-                        }
-                    }
-                }
+            val receipt = userRepository.checkIn().last()
+            if (!sameCheckinAccount(id) || revision != checkinWorkRevision) return@launch
+            val alreadyChecked = receipt is Resource.Error && duplicateDailyCheckin(receipt.code, receipt.message)
+            if (receipt is Resource.Success || alreadyChecked) {
+                // Use a server day when known. Don't guess when the request
+                // straddled midnight; wait for the new status instead.
+                if (clockDay == siteCheckinDay()) renderConfirmedCheckin(id, serverDay ?: clockDay, true)
+                refreshProfile()
             }
+            _uiState.update { it.copy(isCheckingIn = false) }
+            // Reconcile other devices and refresh actual streak/reward data
+            // before leaving the current card in an invented state.
+            loadCheckinStatus()
+            val message = when {
+                receipt is Resource.Success -> receipt.data
+                alreadyChecked -> "今日已签到"
+                receipt is Resource.Error -> receipt.message
+                else -> "签到结果未确认，请重试"
+            }
+            _eventFlow.emit(ProfileEvent.ShowToast(message))
         }
     }
 
@@ -196,7 +210,9 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             authRepository.fetchCurrentUser().collect { result ->
                 if (result is Resource.Success) {
+                    val before = _uiState.value.user?.id
                     _uiState.update { it.copy(user = result.data) }
+                    if (before == null) loadCheckinStatus()
                 }
             }
         }
@@ -248,11 +264,33 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun loadCheckinStatus() {
-        viewModelScope.launch {
-            userRepository.getCheckinStatus().collect { result ->
-                if (result is Resource.Success) {
-                    _uiState.update { it.copy(checkinStatus = result.data) }
+        val id = _uiState.value.user?.id ?: return
+        if (!sameCheckinAccount(id) || _uiState.value.isCheckingIn || statusJob?.isActive == true) return
+        val requestedOn = siteCheckinDay()
+        if (requestedOn != clockDay) {
+            clockDay = requestedOn
+            serverDay = null
+            val cached = prefs.getString(id, null) == requestedOn
+            _uiState.update { it.copy(checkinKnown = cached, isCheckedIn = cached, checkinError = false) }
+        }
+        val revision = ++checkinWorkRevision
+        _uiState.update { it.copy(checkinError = false) }
+        statusJob = viewModelScope.launch {
+            val response = userRepository.getCheckinStatus().last()
+            if (!sameCheckinAccount(id) || revision != checkinWorkRevision) return@launch
+            if (requestedOn != siteCheckinDay()) {
+                statusJob = null
+                loadCheckinStatus()
+                return@launch
+            }
+            when (response) {
+                is Resource.Success -> {
+                    val confirmedOn = verifiedCheckinDay(response.data.today, requestedOn)
+                    renderConfirmedCheckin(id, confirmedOn, response.data.checkedToday)
+                    _uiState.update { it.copy(checkinStatus = response.data) }
                 }
+                is Resource.Error -> _uiState.update { it.copy(checkinError = true) }
+                Resource.Loading -> Unit
             }
         }
     }

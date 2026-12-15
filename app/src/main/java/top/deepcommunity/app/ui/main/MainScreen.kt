@@ -181,6 +181,9 @@ fun MainScreen(
                             onPostClick = onNavigateToPostDetail,
                             onOpenDrawer = { settingsOpen = true },
                             onOpenDiscover = onNavigateToDiscover,
+                            onOpenWebsiteQrLogin = {
+                                onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route)
+                            },
                             refreshTrigger = homeRefreshTrigger
                         )
                         MainTab.CHAT -> ConversationListScreen(

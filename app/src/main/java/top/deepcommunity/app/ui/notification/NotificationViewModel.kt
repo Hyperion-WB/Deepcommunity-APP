@@ -1,6 +1,7 @@
 package top.deepcommunity.app.ui.notification
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,14 +42,11 @@ data class NotificationStack(
     }
 }
 
-enum class InboxCategory(val title: String, val wire: String?) {
-    ALL("全部", null), INTERACTION("互动", "interaction"), FOLLOW("关注", "follow"),
-    SYSTEM("系统", "system"), CHAT("聊天", "chat"), FARM("菜园", "farm")
-}
-
 data class NotificationUiState(
     val category: InboxCategory = InboxCategory.ALL,
     val requested: InboxCategory? = null,
+    val displayedReady: Boolean = false,
+    val hasAnyNotifications: Boolean = false,
     val retryCategory: InboxCategory = InboxCategory.ALL,
     val expanded: NotificationStack? = null,
     val notifications: List<NotificationDto> = emptyList(),
@@ -76,10 +74,18 @@ class NotificationViewModel @Inject constructor(
     val uiState: StateFlow<NotificationUiState> = _uiState.asStateFlow()
     private val requests = Mutex()
     private var listJob: kotlinx.coroutines.Job? = null
+    private var unreadJob: kotlinx.coroutines.Job? = null
+    private val pages = InboxPageCache<NotificationDto>()
+    private val listOrder = InboxRequestOrder()
+    private var activeKey: InboxPageKey? = null
+    // Page remembered for each filter; changing the filter never invents a page.
+    private val lastPage = mutableMapOf<InboxCategory, Int>()
+    private val currentSession = session.chatSessionGeneration.value
     private var detailJob: kotlinx.coroutines.Job? = null
     private var detailRequest = 0L
 
     fun toggleStack(anchor: String) {
+        if (_uiState.value.requested != null || _uiState.value.isUpdating) return
         detailJob?.cancel()
         val opening = _uiState.value.expanded?.anchor != anchor
         _uiState.update { it.copy(expanded = if (opening) NotificationStack(anchor) else null) }
@@ -118,16 +124,34 @@ class NotificationViewModel @Inject constructor(
 
     init {
         loadNotifications()
+        checkUnread()
+        viewModelScope.launch {
+            session.chatSessionGeneration.collect { generation ->
+                if (generation != currentSession) {
+                    listOrder.next()
+                    activeKey = null
+                    pages.clear()
+                    lastPage.clear()
+                    listJob?.cancel()
+                    unreadJob?.cancel()
+                    detailJob?.cancel()
+                    _uiState.value = NotificationUiState()
+                }
+            }
+        }
         viewModelScope.launch {
             chatRepository.confirmedReads.collect { read ->
-                // Only the private-chat read endpoint also marks inbox entries.
-                if (!read.group) requests.withLock {
+                // Group acknowledgements don't mark the inbox, private chat does.
+                if (!read.group && sameInboxSession()) {
+                    pages.clear()
                     val state = _uiState.value
                     val hasRow = state.notifications.any {
                         it.actionType == "chat_message" && it.targetId == read.id && !it.isRead
                     }
-                    if (hasRow && state.expanded == null) fetchPage(state.page)
-                    if (hasRow || state.unreadCount > 0) refreshUnread(force = true)
+                    if (hasRow && state.expanded == null && state.requested == null && !state.isUpdating) {
+                        loadNotifications(isRefresh = true)
+                    }
+                    if (hasRow || state.unreadCount > 0) checkUnread(force = true)
                 }
             }
         }
@@ -144,9 +168,15 @@ class NotificationViewModel @Inject constructor(
         }
     }
 
+    private fun sameInboxSession(): Boolean =
+        session.isLoggedIn.value && session.chatSessionGeneration.value == currentSession
+
     fun selectCategory(category: InboxCategory) {
         val state = _uiState.value
-        if ((state.requested ?: state.category) != category) loadNotifications(page = 1, category = category)
+        if (state.isUpdating || (state.requested ?: state.category) == category) return
+        // Going back to the still-visible page simply cancels a cold switch.
+        val page = if (category == state.category) state.page else lastPage[category] ?: 1
+        loadNotifications(page = page, category = category)
     }
 
     fun loadNotifications(
@@ -154,51 +184,92 @@ class NotificationViewModel @Inject constructor(
         category: InboxCategory = _uiState.value.category
     ) {
         val state = _uiState.value
-        if (state.isUpdating || state.requested == category) return
-        // Selection may overtake a previous read. Keep the displayed page (and
-        // its expanded group) until the replacement actually succeeds.
+        if (!sameInboxSession() || state.isUpdating) return
+        val key = InboxPageKey(category, page.coerceAtLeast(1))
+        if (activeKey == key) return
+        val ticket = listOrder.next()
         listJob?.cancel()
-        _uiState.update { it.copy(requested = category, isLoading = !isRefresh, isRefreshing = isRefresh, errorMessage = null) }
+        activeKey = key
+        val now = SystemClock.elapsedRealtime()
+        val cached = if (!isRefresh) pages.find(key, now) else null
+        if (cached != null) {
+            displayPage(key, cached)
+            if (pages.fresh(cached, now)) {
+                activeKey = null
+                return
+            }
+        } else if (!isRefresh && state.requested != null &&
+            state.displayedReady && key == InboxPageKey(state.category, state.page)) {
+            _uiState.update { it.copy(requested = null, isLoading = false, isRefreshing = false, errorMessage = null) }
+            activeKey = null
+            return
+        }
+        _uiState.update {
+            it.copy(requested = key.category, isLoading = !it.displayedReady,
+                isRefreshing = it.displayedReady, errorMessage = null)
+        }
         listJob = viewModelScope.launch {
             try {
-                requests.withLock {
-                    fetchPage(page, category)
-                    refreshUnread()
-                }
+                fetchPage(key, ticket)
             } finally {
-                if (isActive) _uiState.update { it.copy(requested = null, isLoading = false, isRefreshing = false) }
+                if (listOrder.isCurrent(ticket) && sameInboxSession()) {
+                    activeKey = null
+                    _uiState.update { it.copy(requested = null, isLoading = false, isRefreshing = false) }
+                }
             }
+        }
+        if (isRefresh) checkUnread()
+    }
+
+    private fun checkUnread(force: Boolean = false) {
+        if (unreadJob?.isActive == true && !force) return
+        if (force) unreadJob?.cancel()
+        unreadJob = viewModelScope.launch {
+            requests.withLock { refreshUnread(force = force) }
         }
     }
 
-    private suspend fun fetchPage(page: Int, category: InboxCategory = _uiState.value.category) {
+    private suspend fun fetchPage(key: InboxPageKey, ticket: Long? = null) {
         try {
-            val response = postApi.getNotifications(page, PAGE_SIZE, category.wire)
+            val response = postApi.getNotifications(key.page, PAGE_SIZE, key.category.wire)
             currentCoroutineContext().ensureActive()
+            if (!sameInboxSession() || (ticket != null && !listOrder.isCurrent(ticket))) return
             val notices = response.body()
             if (!response.isSuccessful || notices == null) {
-                _uiState.update { it.copy(errorMessage = "加载通知失败，请重试", retryPage = page, retryCategory = category) }
+                _uiState.update { it.copy(errorMessage = "加载通知失败，请重试", retryPage = key.page, retryCategory = key.category) }
                 return
             }
-            if (page == 1 && category == InboxCategory.ALL) signals.observedHead(notices.firstOrNull()?.id)
-            detailJob?.cancel()
-            _uiState.update {
-                it.copy(
-                    category = category,
-                    expanded = null,
-                    notifications = notices.distinctBy { notice -> notice.id },
-                    page = page,
-                    hasMore = response.headers()["X-Has-More"]?.let { value -> value == "1" }
-                        ?: (notices.size == PAGE_SIZE),
-                    hasNew = (category != InboxCategory.ALL || page != 1) && it.hasNew,
-                    errorMessage = null
-                )
-            }
+            val value = InboxCachedPage(
+                notices.distinctBy { notice -> notice.id },
+                response.headers()["X-Has-More"]?.let { it == "1" } ?: (notices.size == PAGE_SIZE),
+                SystemClock.elapsedRealtime()
+            )
+            pages.put(key, value)
+            displayPage(key, value)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            _uiState.update { it.copy(errorMessage = "无法连接，请重试", retryPage = page, retryCategory = category) }
+            if (!sameInboxSession() || (ticket != null && !listOrder.isCurrent(ticket))) return
+            _uiState.update { it.copy(errorMessage = "无法连接，请重试", retryPage = key.page, retryCategory = key.category) }
+        }
+    }
+
+    private fun displayPage(key: InboxPageKey, value: InboxCachedPage<NotificationDto>) {
+        val previous = _uiState.value
+        val retained = previous.expanded?.takeIf {
+            previous.category == key.category && previous.page == key.page &&
+                it.error != "通知已变化，请刷新" && value.rows.any { row -> row.id == it.anchor && row.isStack }
+        }
+        if (retained == null) detailJob?.cancel()
+        val allHead = key.category == InboxCategory.ALL && key.page == 1
+        if (allHead) signals.observedHead(value.rows.firstOrNull()?.id)
+        lastPage[key.category] = key.page
+        _uiState.update {
+            it.copy(category = key.category, requested = null, displayedReady = true, expanded = retained,
+                notifications = value.rows, page = key.page, hasMore = value.hasMore,
+                hasAnyNotifications = if (allHead) value.rows.isNotEmpty() else it.hasAnyNotifications || value.rows.isNotEmpty(),
+                isLoading = false, isRefreshing = false, hasNew = !allHead && it.hasNew, errorMessage = null)
         }
     }
 
@@ -206,8 +277,9 @@ class NotificationViewModel @Inject constructor(
         try {
             val response = postApi.getNotificationUnreadCount(if (force) 1 else null)
             val count = response.body()?.effectiveCount?.coerceAtLeast(0) ?: return
-            if (!response.isSuccessful || !session.isLoggedIn.value) return
+            if (!response.isSuccessful || !sameInboxSession()) return
             val arrived = announce && signals.increased(count)
+            if (arrived) pages.clear()
             _uiState.update { it.copy(unreadCount = count, hasNew = count > 0 && (it.hasNew || arrived)) }
             val head = if (arrived) {
                 // Preserve the existing lightweight head check and quiet-hours
@@ -215,7 +287,7 @@ class NotificationViewModel @Inject constructor(
                 val latest = postApi.getNotifications(1, 1)
                 latest.body()?.firstOrNull()?.takeIf { latest.isSuccessful && !it.isRead }?.id
             } else null
-            if (session.isLoggedIn.value) {
+            if (sameInboxSession()) {
                 DeepNotificationHelper.syncInbox(context, count, signals.accept(count, head))
             }
         } catch (e: CancellationException) {
@@ -227,7 +299,7 @@ class NotificationViewModel @Inject constructor(
 
     private fun updateInbox(operation: Flow<Resource<Unit>>, refreshPage: Boolean = false,
         clearsAll: Boolean = false, onSuccess: (NotificationUiState) -> NotificationUiState) {
-        if (_uiState.value.isUpdating || _uiState.value.requested != null) return
+        if (!sameInboxSession() || _uiState.value.isUpdating || _uiState.value.requested != null) return
         _uiState.update { it.copy(isUpdating = true, actionError = null) }
         viewModelScope.launch {
             requests.withLock {
@@ -235,6 +307,8 @@ class NotificationViewModel @Inject constructor(
                     operation.collect { result ->
                         when (result) {
                             is Resource.Success -> {
+                                if (!sameInboxSession()) return@collect
+                                pages.clear()
                                 _uiState.update(onSuccess)
                                 if (clearsAll) {
                                     signals.accept(0)
@@ -242,9 +316,10 @@ class NotificationViewModel @Inject constructor(
                                 }
                                 if (refreshPage) {
                                     val current = _uiState.value
-                                    fetchPage(if (current.notifications.isEmpty()) (current.page - 1).coerceAtLeast(1) else current.page)
+                                    fetchPage(InboxPageKey(current.category,
+                                        if (current.notifications.isEmpty()) (current.page - 1).coerceAtLeast(1) else current.page))
                                 }
-                                refreshUnread()
+                                checkUnread(force = true)
                             }
                             is Resource.Error -> _uiState.update { it.copy(actionError = result.message) }
                             is Resource.Loading -> Unit
@@ -296,7 +371,8 @@ class NotificationViewModel @Inject constructor(
     }
 
     fun clearAllNotifications() = updateInbox(postRepository.clearAllNotifications(), clearsAll = true) {
-        NotificationUiState(category = it.category, isUpdating = true)
+        lastPage.clear()
+        NotificationUiState(category = it.category, displayedReady = true, isUpdating = true)
     }
 
     private companion object {

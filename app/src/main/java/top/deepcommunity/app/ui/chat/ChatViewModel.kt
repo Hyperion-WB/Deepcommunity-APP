@@ -49,6 +49,7 @@ data class ChatUiState(
     val currentUserId: String? = null,
     val isGroupChat: Boolean = false,
     val chatTitle: String = "会话详情",
+    val groupAccessNotice: String? = null,
     val inputText: String = "",
     val isLoading: Boolean = false,
     val realtimeSync: ChatRealtimeSync = ChatRealtimeSync.Idle,
@@ -81,6 +82,7 @@ data class ChatUiState(
     val isLoadingGroupMembers: Boolean = false,
     val isRollingDice: Boolean = false,
     val groupCheckinStatus: GroupCheckinStatusDto? = null,
+    val isRunningQuickCheckin: Boolean = false,
     // 历史消息翻页与未读定位 (对齐 Web 端)
     val unreadAtEntry: Int = 0,
     val currentPage: Int = 1,
@@ -123,6 +125,8 @@ class ChatViewModel @Inject constructor(
     private val sessionGeneration = tokens.chatSessionGeneration.value
     private val workKey = accountAtOpen?.id?.takeIf { it.isNotBlank() }?.let { ChatWorkKey(it, convId) }
     private var knownGroup: Boolean? = null
+    private var groupMembership = false
+    private var verifyGroupAfterResume = false
     private var historyEpoch = 0L
     private var historyReady = false
     // Only a bridged HTTP snapshot advances the tail; a new outbound receipt or
@@ -157,6 +161,9 @@ class ChatViewModel @Inject constructor(
             }.collect { sameSession ->
                 if (!sameSession) _uiState.update {
                     it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(),
+                        messages = if (it.isGroupChat) emptyList() else it.messages,
+                        isGroupChat = false,
+                        groupAccessNotice = if (knownGroup == true) "登录状态已变化，请返回会话列表。" else it.groupAccessNotice,
                         isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null)
                 }
             }
@@ -228,8 +235,7 @@ class ChatViewModel @Inject constructor(
                 if (!sameSession()) return@launch
                 if (knownGroup == null) knownGroup = stored.knownGroup
                 _uiState.update { state ->
-                    val current = state.copy(queuedMessages = stored.pending,
-                        isGroupChat = knownGroup ?: state.isGroupChat)
+                    val current = state.copy(queuedMessages = stored.pending)
                     if (draftRevision != 0L) current else current.copy(
                         inputText = stored.draft.text,
                         replyingToMessage = stored.draft.quote?.let {
@@ -647,16 +653,117 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    private var checkinRefreshJob: kotlinx.coroutines.Job? = null
+    private var lastCheckinFetchMs = Long.MIN_VALUE
+    private var unconfirmedCheckin: GroupCheckinAttempt? = null
+
+    private data class GroupCheckinAttempt(
+        val beijingDay: java.time.LocalDate,
+        val preflight: QuickGroupCheckin.Ready,
+        val item: ChatQueuedMessage,
+    )
+
+    fun refreshGroupCheckinOnResume() {
+        val age = android.os.SystemClock.elapsedRealtime() - lastCheckinFetchMs
+        if (lastCheckinFetchMs == Long.MIN_VALUE || age >= 1_000L) loadGroupCheckinStatus()
+    }
+
     fun loadGroupCheckinStatus() {
-        if (!_uiState.value.isGroupChat) return
-        viewModelScope.launch {
-            chatRepository.getGroupCheckinStatus(convId).collect { result ->
-                if (result is Resource.Success) {
-                    _uiState.update { it.copy(groupCheckinStatus = result.data) }
-                }
+        if (!_uiState.value.isGroupChat || !groupMembership || _uiState.value.isRunningQuickCheckin ||
+            checkinRefreshJob?.isActive == true) return
+        val bearer = currentBearer() ?: return
+        val epoch = historyEpoch
+        checkinRefreshJob = viewModelScope.launch {
+            val result = chatRepository.groupCheckinStatus(convId, bearer)
+            if (result is Resource.Success && epoch == historyEpoch && sameSession() && groupMembership) {
+                lastCheckinFetchMs = android.os.SystemClock.elapsedRealtime()
+                _uiState.update { it.copy(groupCheckinStatus = result.data) }
             }
         }
     }
+
+    internal fun runGroupQuickCheckin() {
+        val state = _uiState.value
+        if (!state.isGroupChat || !groupMembership) return messageToast("加入群聊后才能群签到。")
+        if (state.isRunningQuickCheckin) return
+        val key = workKey ?: return messageToast("请先登录。")
+        val bearer = currentBearer() ?: return messageToast("登录已失效，请重新登录。")
+        if (state.isSending || state.isUploadingImage || !chatWork.reserve(key)) {
+            return messageToast("正在发送消息，请稍后签到。")
+        }
+        val initial = quickGroupCheckinStatus(state.groupCheckinStatus)
+        val epoch = historyEpoch
+        checkinRefreshJob?.cancel()
+        _uiState.update { it.copy(isRunningQuickCheckin = true) }
+        viewModelScope.launch {
+            fun stillHere() = epoch == historyEpoch && sameSession() && groupMembership && _uiState.value.isGroupChat
+            try {
+                val fresh = when (val result = chatRepository.groupCheckinStatus(convId, bearer)) {
+                    is Resource.Success -> result.data
+                    is Resource.Error -> {
+                        if (stillHere()) messageToast(result.message)
+                        return@launch
+                    }
+                    is Resource.Loading -> return@launch
+                }
+                if (!stillHere()) return@launch
+                lastCheckinFetchMs = android.os.SystemClock.elapsedRealtime()
+                _uiState.update { it.copy(groupCheckinStatus = fresh) }
+                val ready = when (val decision = quickGroupCheckinStatus(fresh)) {
+                    is QuickGroupCheckin.Blocked -> {
+                        messageToast(decision.reason)
+                        return@launch
+                    }
+                    is QuickGroupCheckin.Ready -> decision
+                }
+                // A tap on 「已签到」 or a stale/unread label checks the status only.
+                if (initial !is QuickGroupCheckin.Ready || initial.word != ready.word) {
+                    messageToast("群签到状态已更新，再点一下即可签到。")
+                    return@launch
+                }
+                val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))
+                val pending = unconfirmedCheckin?.takeIf { it.beijingDay == today && it.preflight == ready }
+                val item = pending?.item ?: queued(ready.word, replyId = null, group = true, attachmentLabel = null)
+                unconfirmedCheckin = GroupCheckinAttempt(today, ready, item)
+                // Same signed send and idempotency contract as regular messages, without writing a
+                // time-limited check-in to the outbox or altering the existing composer/reply.
+                when (val result = chatRepository.sendQueued(convId, bearer, item)) {
+                    is Resource.Success -> {
+                        if (!stillHere()) return@launch
+                        val sent = result.data
+                        if (sent.senderId != key.account || sent.clientMsgId != item.clientId || sent.roomId != convId) {
+                            messageToast("群签到发送结果未确认，重试前将重新检查状态。")
+                            return@launch
+                        }
+                        unconfirmedCheckin = null
+                        _uiState.update { current ->
+                            val timeline = if (current.messages.any { it.id == sent.id || it.clientMsgId == item.clientId })
+                                current.messages else current.messages + sent
+                            val updated = if (sent.msgType == "checkin") fresh.copy(
+                                used = ready.used + 1,
+                                remaining = fresh.remaining?.let { (it - 1).coerceAtLeast(0) },
+                                doneSlots = fresh.doneSlots.orEmpty() + ready.slot,
+                            ) else fresh
+                            current.copy(messages = timeline, groupCheckinStatus = updated)
+                        }
+                        scheduleChatCatchup()
+                        _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
+                        messageToast(if (sent.msgType == "checkin") "群签到成功。" else "消息已发送，但服务器未计入群签到。")
+                        val latest = chatRepository.groupCheckinStatus(convId, bearer)
+                        if (latest is Resource.Success && stillHere()) {
+                            _uiState.update { it.copy(groupCheckinStatus = latest.data) }
+                        }
+                    }
+                    is Resource.Error -> if (stillHere()) messageToast(result.message)
+                    is Resource.Loading -> Unit
+                }
+            } finally {
+                chatWork.release(key)
+                if (sameSession()) _uiState.update { it.copy(isRunningQuickCheckin = false) }
+            }
+        }
+    }
+
     private var confirmedTail: String? = null
 
     internal suspend fun confirmVisibleTail(id: String) {
@@ -708,52 +815,57 @@ class ChatViewModel @Inject constructor(
 
     private fun loadGroupHistory() {
         val epoch = historyEpoch
+        _uiState.update { it.copy(isLoading = true) }
         viewModelScope.launch {
-            checkUnreadForGroup()
-            chatRepository.getGroupMessages(convId, page = 1, size = 50).collect { result ->
-                if (epoch != historyEpoch) return@collect
-                when (result) {
-                    is Resource.Loading -> {}
-                    is Resource.Success -> {
-                        rememberConversationKind(true)
-                        _uiState.update {
-                            it.copy(
-                                messages = result.data.map { rememberRecall(true, it) },
-                                realtimeSync = ChatRealtimeSync.Idle,
-                                isGroupChat = true,
-                                chatTitle = it.chatTitle.takeUnless { title -> title.isBlank() || title == "私信会话" } ?: "社区群聊",
-                                isLoading = false,
-                                currentPage = 1,
-                                hasMoreHistory = result.data.size >= 50
-                            )
-                        }
-                        loadGroupCheckinStatus()
-                        if (_uiState.value.showGroupBadges) ensureGroupMembers()
-                        initialServerPage(result.data)
-                        _eventFlow.emit(ChatEvent.InitialScrollToBottom)
-                    }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isLoading = false, realtimeSync = ChatRealtimeSync.Reload) }
-                    }
-                }
+            val bearer = currentBearer() ?: run {
+                clearUnreadableGroup("登录状态已变化，请返回会话列表。")
+                return@launch
             }
+            val room = verifyGroupAccess(epoch, bearer) ?: return@launch
+            val page = chatRepository.chatHistoryPage(convId, group = true, bearer = bearer, cursor = null, size = 50)
+            if (epoch != historyEpoch || !sameSession()) return@launch
+            if (page == null || !pageMatchesConversation(true, page.ascending)) {
+                _uiState.update { it.copy(isLoading = false, realtimeSync = ChatRealtimeSync.Reload) }
+                return@launch
+            }
+            rememberConversationKind(true)
+            _uiState.update {
+                it.copy(messages = page.ascending.map { item -> rememberRecall(true, item) },
+                    realtimeSync = ChatRealtimeSync.Idle, isGroupChat = true, chatTitle = room.name,
+                    groupAccessNotice = null, isLoading = false, currentPage = 1, hasMoreHistory = page.hasMore)
+            }
+            loadGroupCheckinStatus()
+            if (_uiState.value.showGroupBadges) ensureGroupMembers()
+            initialServerPage(page.ascending)
+            _eventFlow.emit(ChatEvent.InitialScrollToBottom)
         }
     }
 
-    private fun checkUnreadForGroup() {
-        val epoch = historyEpoch
-        viewModelScope.launch {
-            chatRepository.getGroups().collect { res ->
-                if (epoch != historyEpoch) return@collect
-                if (res is Resource.Success) {
-                    val g = res.data.find { it.id == convId }
-                    if (g != null) {
-                        _uiState.update { current -> current.copy(chatTitle = g.name, groupAnnouncement = g.announcement.orEmpty(),
-                            myRole = g.myRole, unreadAtEntry = current.unreadAtEntry.takeIf { it != 0 } ?: g.unreadCount) }
-                    }
-                }
-            }
+    private suspend fun verifyGroupAccess(epoch: Long, bearer: String): top.deepcommunity.app.data.model.GroupRoomDto? {
+        val proof = chatRepository.verifyMemberRoom(convId, bearer)
+        if (epoch != historyEpoch || !sameSession()) return null
+        val room = (proof as? Resource.Success)?.data
+        if (room == null) {
+            val message = if (proof is Resource.Success) "该群不可用，或当前账号尚未加入。"
+                else "未能验证群成员资格。请检查网络后重试。"
+            clearUnreadableGroup(message)
+            return null
         }
+        groupMembership = true
+        _uiState.update { current -> current.copy(chatTitle = room.name, groupAnnouncement = room.announcement.orEmpty(),
+            groupAccessNotice = null, myRole = room.myRole,
+            unreadAtEntry = if (historyReady) current.unreadAtEntry else current.unreadAtEntry.takeIf { it != 0 } ?: room.unreadCount) }
+        return room
+    }
+
+    private fun clearUnreadableGroup(message: String) {
+        knownGroup = true
+        groupMembership = false
+        historyReady = false
+        _uiState.update { it.copy(chatTitle = "群聊", groupAccessNotice = message, isGroupChat = false,
+            messages = emptyList(), isLoading = false, hasMoreHistory = false, unreadAtEntry = 0,
+            groupAnnouncement = "", announcements = emptyList(), groupMembers = emptyList(), groupMembersReady = false,
+            groupCheckinStatus = null, myRole = null, realtimeSync = ChatRealtimeSync.Reload) }
     }
 
     private fun checkUnreadForConversation() {
@@ -794,6 +906,7 @@ class ChatViewModel @Inject constructor(
         if (epoch != historyEpoch || !sameSession()) return false
         val oldest = _uiState.value.messages.firstOrNull() ?: return false
         val group = knownGroup ?: return false
+        if (group && !groupMembership) return false
         val bearer = currentBearer() ?: return false
         val cursor = olderChatCursor(group, oldest.id, oldest.createdAt, oldest.seqId)
         val page = chatRepository.chatHistoryPage(convId, group, bearer, cursor, size = 50) ?: return false
@@ -894,11 +1007,16 @@ class ChatViewModel @Inject constructor(
     private fun scheduleChatCatchup(full: Boolean = false, resume: Boolean = false) {
         needCatchup = true
         needFullCatchup = needFullCatchup || full
+        verifyGroupAfterResume = verifyGroupAfterResume || full || resume
         permitPausedAttempt = permitPausedAttempt || resume
         realtimeWakes.trySend(Unit)
     }
 
     fun resumeChatCatchup() = scheduleChatCatchup(resume = true)
+
+    internal fun recheckGroupAfterForeground() {
+        if (knownGroup == true && historyReady) scheduleChatCatchup(resume = true)
+    }
 
     fun reloadChatHistory() {
         if (!sameSession()) return
@@ -913,12 +1031,18 @@ class ChatViewModel @Inject constructor(
                 isJumpingToUnread = false, hasMoreHistory = true, currentPage = 1,
                 realtimeSync = ChatRealtimeSync.Syncing)
         }
+        if (knownGroup == true) groupMembership = false
         loadHistory()
     }
 
     private suspend fun syncChatWindow() {
         val epoch = historyEpoch
         val group = knownGroup ?: return
+        if (group && (!groupMembership || verifyGroupAfterResume)) {
+            val bearer = currentBearer() ?: return
+            verifyGroupAfterResume = false
+            if (verifyGroupAccess(epoch, bearer) == null) return
+        }
         var work = catchupWindow ?: ChatCatchupWindow(
             boundary = if (needFullCatchup) _uiState.value.messages.firstOrNull()?.id else confirmedServerTail
         )
@@ -1010,6 +1134,7 @@ class ChatViewModel @Inject constructor(
         if (!validOutgoingChatText(content)) return messageToast("单条消息最多发送 5000 字符，草稿未清除")
         val key = workKey ?: return messageToast("请先登录")
         val group = knownGroup ?: return messageToast("会话尚未加载，草稿未清除")
+        if (group && !groupMembership) return messageToast("未能验证群成员资格，草稿未清除")
         if (!sameSession() || !draftReady || _uiState.value.isSending ||
             _uiState.value.isUploadingImage || !chatWork.reserve(key)) return
         val captured = readDraft()
@@ -1082,6 +1207,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun transmit(key: ChatWorkKey, item: ChatQueuedMessage) {
+        if (item.group && !groupMembership) return messageToast("未能验证群成员资格，消息未重发")
         val bearer = currentBearer() ?: return messageToast("当前账号已退出，未重发")
         if (_uiState.value.messages.any { it.senderId == key.account && it.clientMsgId == item.clientId }) {
             clearQueued(key, setOf(item.clientId))

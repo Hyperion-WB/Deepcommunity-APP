@@ -33,6 +33,7 @@ import top.deepcommunity.app.data.model.SaveDraftRequest
 import top.deepcommunity.app.data.model.DraftSaved
 import top.deepcommunity.app.data.model.VoteReceipt
 import top.deepcommunity.app.data.model.SystemAnnouncementDto
+import top.deepcommunity.app.data.model.decodeSystemAnnouncement
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -472,18 +473,21 @@ class PostRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // 全局系统公告
-    fun getCurrentAnnouncement(): Flow<Resource<SystemAnnouncementDto>> = flow {
+    fun getCurrentAnnouncement(): Flow<Resource<SystemAnnouncementDto?>> = flow {
         emit(Resource.Loading)
-        try {
+        val outcome = try {
             val response = postApi.getCurrentAnnouncement()
-            if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
-            } else {
-                emit(Resource.Error("暂无公告"))
+            if (response.isSuccessful) Resource.Success(json.decodeSystemAnnouncement(response.body()))
+            else {
+                response.errorBody()?.close()
+                Resource.Error("暂时无法读取公告")
             }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "加载公告失败"))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Resource.Error("暂时无法读取公告")
         }
+        emit(outcome)
     }.flowOn(Dispatchers.IO)
 
     // 关注作者动态流

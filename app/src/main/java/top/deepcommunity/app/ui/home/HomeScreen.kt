@@ -4,6 +4,9 @@ import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -25,8 +28,6 @@ import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
 import coil.size.Precision
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
-import top.deepcommunity.app.core.designsystem.component.GlassChassis
-import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
@@ -69,23 +70,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Article
-import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Leaderboard
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -137,10 +131,15 @@ fun HomeScreen(
     onPostClick: (String) -> Unit,
     onOpenDrawer: () -> Unit = {},
     onOpenDiscover: () -> Unit = {},
+    onOpenWebsiteQrLogin: () -> Unit = {},
     refreshTrigger: Long = 0L,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.loadAnnouncement() }
+    }
     val searchHistory by viewModel.searchHistory.collectAsState()
     val listState = rememberLazyGridState()
     var compactFeed by rememberSaveable { mutableStateOf(false) }
@@ -218,155 +217,20 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize().communityCanvas(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 760.dp).fillMaxSize().statusBarsPadding()) {
-            val compact = LocalConfiguration.current.screenWidthDp < 390 || LocalConfiguration.current.fontScale > 1.2f
-            // 首页工具栏：底部设置面板、搜索与全站榜单
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(onClick = onOpenDrawer) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "打开设置",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
+            HomeChrome(
+                searching = uiState.isSearchActive,
+                openSettings = onOpenDrawer,
+                reload = {
+                    coroutineScope.launch {
+                        listState.animateScrollToItem(0)
+                        viewModel.refresh()
                     }
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Column(
-                        modifier = Modifier
-                            .clip(DeepCorners.Detail)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                coroutineScope.launch {
-                                    listState.animateScrollToItem(0)
-                                    viewModel.loadPosts(isRefresh = true)
-                                }
-                            }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "深度社区",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        if (!compact) Text(
-                            text = "DEEP COMMUNITY",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                            color = DeepTheme.extended.textTertiary
-                        )
-                    }
-                }
-
-                // A single stationary glass control strip, separate from feed rows.
-                Box {
-                    GlassChassis(Modifier.matchParentSize(), GlassPlane.Segments)
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        // 首页一键打卡胶囊（未打卡高亮，打卡后变绿色已打卡，防重复点击）
-                        val isChecked = uiState.isCheckedIn
-                        GlassPillAction(
-                            enabled = !uiState.isCheckingIn,
-                            tinted = !isChecked,
-                            compact = compact,
-                            onClick = {
-                                if (isChecked) {
-                                    Toast.makeText(context, "今日已完成打卡，明天再来哦~", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    viewModel.checkIn { _, msg ->
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        ) {
-                            if (uiState.isCheckingIn) {
-                                GlassWaitingMark(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(13.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else if (isChecked) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "已打卡",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Bolt,
-                                    contentDescription = "打卡",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            if (!compact) Text(
-                                text = if (isChecked) "已打卡" else "打卡",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-
-                        // 发现与百宝箱按钮
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenDiscover()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Explore,
-                                contentDescription = "发现与百宝箱",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        // 搜索按钮
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(if (uiState.isSearchActive) DeepTheme.extended.surfaceElevated else Color.Transparent)
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.toggleSearch()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.isSearchActive) Icons.Default.Close else Icons.Outlined.Search,
-                                contentDescription = "搜索",
-                                tint = if (uiState.isSearchActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier.size(40.dp).clip(CircleShape).clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showLeaderboards = true
-                            },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Outlined.Leaderboard, "全站榜单", Modifier.size(19.dp))
-                        }
-                    }
-                }
-            }
+                },
+                scan = onOpenWebsiteQrLogin,
+                discover = onOpenDiscover,
+                search = viewModel::toggleSearch,
+                leaderboards = { showLeaderboards = true }
+            )
 
             // 次级功能栏：“推荐 / 关注” 专属动态流双 Tab 与刷新状态
             Row(
@@ -521,71 +385,7 @@ fun HomeScreen(
                 }
             }
 
-            // 全站系统广播公告胶囊横幅
-            val ann = uiState.announcement
-            var isAnnouncementDismissed by rememberSaveable(ann?.content) { mutableStateOf(false) }
-            var showAnnouncement by rememberSaveable(ann?.content) { mutableStateOf(false) }
-            if (ann != null && ann.content.isNotBlank() && !isAnnouncementDismissed) {
-                if (showAnnouncement) {
-                    GlassBottomSheet(
-                        onDismissRequest = { showAnnouncement = false },
-                        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                    ) {
-                        LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
-                            item {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("系统公告", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                                    androidx.compose.material3.TextButton(onClick = { showAnnouncement = false }) { Text("关闭") }
-                                }
-                            }
-                            item { top.deepcommunity.app.core.designsystem.component.MarkdownContent(ann.content) }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .clip(DeepCorners.Control)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                        .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), DeepCorners.Control)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(modifier = Modifier.weight(1f).clickable(onClickLabel = "展开系统公告") {
-                        showAnnouncement = true
-                    }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.Campaign,
-                            contentDescription = "系统公告",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = ann.content.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart('#', ' ').orEmpty(),
-                            modifier = Modifier.weight(1f),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text("展开", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                    }
-                    GlassIconButton(
-                        onClick = { isAnnouncementDismissed = true },
-                        modifier = Modifier.size(20.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "关闭公告",
-                            tint = DeepTheme.extended.textTertiary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-            }
+            SiteAnnouncementBanner(uiState.announcement, viewModel.announcementAccount)
 
             // 排序筛选与分类下拉胶囊栏
             if (uiState.feedType == "recommend") FilterChipsRow(

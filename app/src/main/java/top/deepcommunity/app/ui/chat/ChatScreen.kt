@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import top.deepcommunity.app.core.common.findMentionQuery
 import top.deepcommunity.app.core.common.MENTION_ALL_NAME
 import top.deepcommunity.app.core.common.MentionAllStatus
@@ -116,6 +117,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.HistoryEdu
@@ -146,9 +148,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.conflate
 import androidx.compose.runtime.collectAsState
@@ -177,6 +181,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.common.ChatContentParser
 import top.deepcommunity.app.ui.stickers.StickerPicker
+import top.deepcommunity.app.ui.common.AnnouncementRail
+import top.deepcommunity.app.ui.common.announcementDismissalKey
+import top.deepcommunity.app.ui.common.rememberAnnouncementDismissal
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalConfiguration
 import top.deepcommunity.app.core.common.Constants
@@ -212,6 +219,29 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    DisposableEffect(lifecycle, viewModel) {
+        var resumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (resumed) viewModel.recheckGroupAfterForeground()
+                resumed = true
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val groupAccessNotice = uiState.groupAccessNotice
+    if (groupAccessNotice != null) {
+        top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold(title = "群聊", onBackClick = onBackClick) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(groupAccessNotice, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = viewModel::reloadChatHistory, enabled = !uiState.isLoading) {
+                    Text(if (uiState.isLoading) "验证中…" else "重新验证")
+                }
+            }
+        }
+        return
+    }
     val pickerState = rememberSaveableStateHolder()
     val pickerHeight = LocalConfiguration.current.screenHeightDp.dp
     var draftField by remember(viewModel) { mutableStateOf(TextFieldValue(uiState.inputText, TextRange(uiState.inputText.length))) }
@@ -286,6 +316,15 @@ fun ChatScreen(
     val announcements = rememberGroupAnnouncements(viewModel.convId, viewModel.chatRepo, uiState.isGroupChat, lifecycle)
     val announcementState by announcements.state.collectAsState()
     val openAnnouncements: () -> Unit = { showAnnouncement = true }
+    // Earlier unread entries are still in the history, not promoted back to
+    // the banner after the most recent announcement is read.
+    val latestAnnouncement = announcementState.items.firstOrNull()?.takeIf { uiState.isGroupChat && !it.isRead }
+    val groupAnnouncementKey = remember(uiState.currentUserId, viewModel.convId, latestAnnouncement) {
+        latestAnnouncement?.let { announcementDismissalKey(
+            uiState.currentUserId, "group:${viewModel.convId}", it.id, it.createdAt, null, it.content
+        ) }
+    }
+    val (groupAnnouncementHidden, hideGroupAnnouncement) = rememberAnnouncementDismissal(groupAnnouncementKey)
     val historyActions = rememberNativeChatHistoryActions(
         viewModel.convId, viewModel.chatRepo, uiState.isGroupChat, uiState.currentUserId,
         draft = { viewModel.uiState.value.inputText },
@@ -354,6 +393,11 @@ fun ChatScreen(
             } finally {
                 viewModel.setGroupAlertFocus(false)
             }
+        }
+    }
+    LaunchedEffect(viewModel, lifecycle, uiState.isGroupChat) {
+        if (uiState.isGroupChat) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.refreshGroupCheckinOnResume()
         }
     }
     LaunchedEffect(viewModel, listState, lifecycle, "acknowledge-visible") {
@@ -516,23 +560,13 @@ fun ChatScreen(
                         }
                     }
                 }
-                if (uiState.isGroupChat) announcementState.pinned?.let { pinned ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
-                            .clip(DeepCorners.Card)
-                            .background(glassNeutralBody(GlassPlane.Panel, DeepTheme.extended.dark))
-                            .glassFaceLighting(GlassPlane.Panel, DeepTheme.extended.dark)
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("群公告", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                        Text(pinned.content.lineSequence().firstOrNull { it.isNotBlank() }
+                if (groupAnnouncementKey != null && !groupAnnouncementHidden && latestAnnouncement != null) {
+                    AnnouncementRail(
+                        "群公告",
+                        latestAnnouncement.content.lineSequence().firstOrNull { it.isNotBlank() }
                             ?.trimStart('#', ' ').orEmpty(),
-                            Modifier.weight(1f).clickable(onClickLabel = "展开群公告", onClick = openAnnouncements)
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-                        TextButton(onClick = { announcements.markRead(pinned.id) }) { Text("已读") }
-                    }
+                        onOpen = openAnnouncements, onHide = hideGroupAnnouncement
+                    )
                 }
             }
         },
@@ -630,6 +664,15 @@ fun ChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val checkinAction = quickGroupCheckinStatus(uiState.groupCheckinStatus)
+                        GroupActionChip(
+                            icon = Icons.Outlined.CalendarMonth,
+                            label = if (uiState.isRunningQuickCheckin) "签到中" else checkinAction.label,
+                            loading = uiState.isRunningQuickCheckin,
+                            detail = if (uiState.isRunningQuickCheckin) "正在核实群签到状态"
+                                else (checkinAction as? QuickGroupCheckin.Blocked)?.reason,
+                            onClick = viewModel::runGroupQuickCheckin,
+                        )
                         GroupActionChip(
                             icon = Icons.Outlined.Casino,
                             label = "掷骰子",
@@ -718,7 +761,7 @@ fun ChatScreen(
                                 windowHeight = pickerHeight,
                                 reserve = (if (uiState.isGroupChat) 274.dp else 218.dp) +
                                     (if (uiState.replyingToMessage != null) 48.dp else 0.dp) +
-                                    (if (announcementState.pinned != null) 48.dp else 0.dp),
+                                    (if (groupAnnouncementKey != null && !groupAnnouncementHidden) 52.dp else 0.dp),
                                 pickerState = pickerState, emoji = DEFAULT_EMOJIS, shelf = viewModel.stickerShelf,
                                 selectedTab = uiState.stickerTab,
                                 onTabChange = viewModel::setStickerTab,
@@ -735,7 +778,7 @@ fun ChatScreen(
                                     }
                                 },
                                 official = uiState.officialStickers,
-                                officialLoading = uiState.loadingOfficial,
+                                officialLoading = uiState.loadingOfficial || (!uiState.officialLoaded && uiState.officialError == null),
                                 officialError = uiState.officialError,
                                 retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
                                 onStickerClick = {
@@ -1242,6 +1285,7 @@ private fun GroupActionChip(
     icon: ImageVector,
     label: String,
     loading: Boolean = false,
+    detail: String? = null,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1259,6 +1303,7 @@ private fun GroupActionChip(
             .clip(RoundedCornerShape(12.dp))
             .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.85f))
             .border(1.dp, DeepTheme.extended.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+            .then(if (detail == null) Modifier else Modifier.semantics { stateDescription = detail })
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1984,8 +2029,10 @@ private fun GroupInfoSheetContent(
             onOpenCheckinSettings?.let { TextButton(onClick = it) { Text("签到设置") } }
         }
 
-        // 群专属签到与等级进度卡片
+        // 签到规则与今日进度（只展示服务器实际返回的数据）
         if (groupCheckinStatus != null) {
+            val action = quickGroupCheckinStatus(groupCheckinStatus)
+            val completed = action.label == "已签到"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1996,15 +2043,20 @@ private fun GroupInfoSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "⚡ 群等级 Lv.${groupCheckinStatus.groupLevel}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                        Text(text = "群签到", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "EXP: ${groupCheckinStatus.groupExp}", fontSize = 11.sp, color = DeepTheme.extended.textSecondary)
+                        val used = groupCheckinStatus.used
+                        val limit = groupCheckinStatus.timesPerDay
+                        if (used != null && limit != null) {
+                            Text(text = "今日 $used/$limit 次", fontSize = 11.sp, color = DeepTheme.extended.textSecondary)
+                        }
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "发送「${groupCheckinStatus.checkinWord}」自动打卡获取群经验",
+                        text = (action as? QuickGroupCheckin.Blocked)?.reason
+                            ?: "发送「${groupCheckinStatus.text.orEmpty()}」完成群签到",
                         fontSize = 11.sp,
                         color = DeepTheme.extended.textTertiary
                     )
@@ -2012,14 +2064,14 @@ private fun GroupInfoSheetContent(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (groupCheckinStatus.isCheckedIn) Color(0xFF10B981).copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                        .background(if (completed) Color(0xFF10B981).copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (groupCheckinStatus.isCheckedIn) "今日已签" else "未签到",
+                        text = if (action is QuickGroupCheckin.Ready) "可签到" else action.label,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (groupCheckinStatus.isCheckedIn) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+                        color = if (completed) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
                     )
                 }
             }

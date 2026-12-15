@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.data.api.ChatApi
 import top.deepcommunity.app.data.model.ChatHistoryHit
+import top.deepcommunity.app.core.network.TokenManager
+import top.deepcommunity.app.data.repository.AuthRepository
+import top.deepcommunity.app.data.repository.ChatRepository
 import top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold
 import javax.inject.Inject
 import java.time.OffsetDateTime
@@ -54,6 +57,9 @@ data class HistorySearchState(
 @HiltViewModel
 class HistorySearchViewModel @Inject constructor(
     private val api: ChatApi,
+    private val rooms: ChatRepository,
+    private val tokens: TokenManager,
+    private val auth: AuthRepository,
     saved: SavedStateHandle
 ) : ViewModel() {
     private val conversation = checkNotNull(saved.get<String>("conversation"))
@@ -62,6 +68,17 @@ class HistorySearchViewModel @Inject constructor(
     val state = mutable.asStateFlow()
     private var searching: Job? = null
     private var loadingContext: Job? = null
+    internal val generation = tokens.chatSessionGeneration
+    private val originalGeneration = generation.value
+    private val originalOwner = auth.getSavedUser()?.id
+
+    internal fun groupSearchSessionCurrent() = tokens.isLoggedIn.value &&
+        generation.value == originalGeneration && originalOwner != null && auth.getSavedUser()?.id == originalOwner
+
+    private fun groupBearer(): String {
+        check(groupSearchSessionCurrent())
+        return "Bearer " + (tokens.getAccessToken()?.takeIf(String::isNotBlank) ?: error("Session unavailable"))
+    }
 
     fun search(query: HistoryQuery, more: Boolean = false) {
         val clean = query.normalized(group) ?: return
@@ -73,16 +90,20 @@ class HistorySearchViewModel @Inject constructor(
             busy = true, error = null, failedOnMore = false, hasMore = more && s.hasMore) }
         searching = viewModelScope.launch {
             try {
-                val result = if (group) api.searchRoomHistory(
-                    conversation, clean.text, clean.sender, clean.kind, before, null, 25,
-                    dayFrom = clean.dayFrom, dayUntil = clean.dayUntil
-                ) else api.searchDirectHistory(conversation, clean.text, null, 50)
-                val matches = result.body()?.takeIf { result.isSuccessful } ?: error("Unable to search")
+                val matches = if (group) rooms.searchMemberRoom(
+                    groupBearer(), conversation, clean.text, clean.sender, clean.kind, before, null, 25,
+                    dayFrom = clean.dayFrom, dayUntil = clean.dayUntil, current = ::groupSearchSessionCurrent,
+                ) else api.searchDirectHistory(conversation, clean.text, null, 50).let { result ->
+                    result.body()?.takeIf { result.isSuccessful } ?: error("Unable to search")
+                }
                 mutable.update { s -> s.copy(rows = ((if (more) s.rows else emptyList()) + matches).distinctBy { it.id },
                     busy = false, hasMore = group && matches.size == 25 && matches.lastOrNull()?.id != before) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                mutable.update { it.copy(busy = false, error = "消息搜索失败，请重试。", failedOnMore = more) }
+                mutable.update { it.copy(busy = false,
+                    rows = if (group) emptyList() else it.rows,
+                    error = if (group) "未能验证或读取当前群聊，请重试。" else "消息搜索失败，请重试。",
+                    failedOnMore = more) }
             }
         }
     }
@@ -92,9 +113,11 @@ class HistorySearchViewModel @Inject constructor(
         mutable.update { it.copy(contextId = id, contextRows = emptyList(), contextBusy = true, contextError = null) }
         loadingContext = viewModelScope.launch {
             try {
-                val r = if (group) api.searchRoomHistory(conversation, "", "", "all", null, id, 16)
-                    else api.searchDirectHistory(conversation, "", id, 16)
-                val items = r.body()?.takeIf { r.isSuccessful } ?: error("Context unavailable")
+                val items = if (group) rooms.searchMemberRoom(groupBearer(), conversation, "",
+                    around = id, limit = 16, current = ::groupSearchSessionCurrent)
+                    else api.searchDirectHistory(conversation, "", id, 16).let { r ->
+                        r.body()?.takeIf { r.isSuccessful } ?: error("Context unavailable")
+                    }
                 mutable.update { it.copy(contextRows = items.sortedBy { item -> item.sequence }, contextBusy = false) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { mutable.update { it.copy(contextBusy = false, contextError = "未能加载上下文，请重试。") } }
@@ -111,6 +134,13 @@ class HistorySearchViewModel @Inject constructor(
 @Composable
 fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hiltViewModel()) {
     val state by vm.state.collectAsState()
+    val generation by vm.generation.collectAsState()
+    if (vm.group && !remember(generation) { vm.groupSearchSessionCurrent() }) {
+        ToolboxPageScaffold(title = "查找群聊记录", onBackClick = onBackClick) {
+            Text("当前账号已变化，请返回后重新打开群聊。", Modifier.padding(16.dp))
+        }
+        return
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var sender by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("all") }

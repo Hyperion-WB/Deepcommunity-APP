@@ -17,6 +17,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
@@ -25,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +65,10 @@ internal fun stickerHeight(window: Float, reserve: Float, expanded: Boolean): Fl
     return minOf(room, preferred).coerceAtLeast(0f)
 }
 
+private val stickerPageNames = listOf("常用", "我的表情", "官方表情")
+
+internal fun stickerPage(index: Int): Int = index.coerceIn(stickerPageNames.indices)
+
 @Composable
 internal fun StickerPicker(
     selectedTab: Int,
@@ -81,6 +88,16 @@ internal fun StickerPicker(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val pager = rememberPagerState(initialPage = stickerPage(selectedTab)) { stickerPageNames.size }
+    val selectPage by rememberUpdatedState(onTabChange)
+    val externalPage by rememberUpdatedState(selectedTab)
+    // Only committed page changes ask the screen for data. A canceled
+    // swipe doesn't fetch, send a sticker or reset the selected pack.
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { settled ->
+            if (settled != externalPage) selectPage(settled)
+        }
+    }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val compact = stickerHeight(windowHeight.value, reserve.value, false).dp
     val large = stickerHeight(windowHeight.value, reserve.value, true).dp
@@ -95,7 +112,7 @@ internal fun StickerPicker(
         .glassFaceLighting(GlassPlane.Sheet, dark)
         .padding(horizontal = 9.dp, vertical = 6.dp).semantics { paneTitle = "表情面板" }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassTabs(listOf("常用", "我的表情", "官方表情"), selectedTab, onTabChange, Modifier.weight(1f))
+            GlassPagerTabs(stickerPageNames, pager, Modifier.weight(1f))
             if (resizable) GlassIconButton(
                 modifier = Modifier.draggable(dragState, Orientation.Vertical,
                     onDragStarted = { drag.floatValue = 0f },
@@ -113,13 +130,20 @@ internal fun StickerPicker(
             }
         }
         Spacer(Modifier.height(4.dp))
-        pickerState.SaveableStateProvider(selectedTab) {
-            when (selectedTab) {
-                1 -> PersonalGrid(shelf, forComment, onStickerClick)
-                2 -> OfficialGrid(official, officialLoading, officialError, retryOfficial, forComment, onStickerClick)
-                else -> LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxSize()) {
-                    items(emoji) { glyph ->
-                        StickerTile(glyph, onClick = { onEmojiClick(glyph) }) { Text(glyph, fontSize = 24.sp) }
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
+            val active = pager.settledPage == page && !pager.isScrollInProgress
+            Box(Modifier.fillMaxSize().then(if (active) Modifier else Modifier.semantics { hideFromAccessibility() })) {
+                pickerState.SaveableStateProvider(page) {
+                    when (page) {
+                        1 -> PersonalGrid(shelf, forComment, active, onStickerClick)
+                        2 -> OfficialGrid(official, officialLoading, officialError, retryOfficial, forComment, active, onStickerClick)
+                        else -> LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxSize()) {
+                            items(emoji) { glyph ->
+                                StickerTile(glyph, onClick = { onEmojiClick(glyph) }, enabled = active) {
+                                    Text(glyph, fontSize = 24.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -130,18 +154,18 @@ internal fun StickerPicker(
 @Composable
 private fun OfficialGrid(
     series: List<OfficialStickerSeries>, loading: Boolean, error: String?, retry: () -> Unit,
-    forComment: Boolean, choose: (StickerItemDto) -> Unit
+    forComment: Boolean, active: Boolean, choose: (StickerItemDto) -> Unit
 ) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = series.firstOrNull { it.id == selectedId } ?: series.firstOrNull()
     if (selected == null) {
-        ShelfStatus(loading, error ?: "暂无官方表情", retry.takeIf { error != null })
+        ShelfStatus(loading, error ?: "暂无官方表情", retry.takeIf { active && error != null })
         return
     }
     // Names (e.g. D 小妹 第一期 / 第二期) come directly from the catalog.
     if (series.size > 1) {
         val names = remember(series) { series.map { it.name } }
-        val pick: (Int) -> Unit = { selectedId = series[it].id }
+        val pick: (Int) -> Unit = { if (active) selectedId = series[it].id }
         BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
             val width = maxWidth.value / series.size
             if (series.size <= 4 && width >= (names.maxOf { it.length } * 13 * LocalDensity.current.fontScale + 22)) {
@@ -150,11 +174,11 @@ private fun OfficialGrid(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     series.forEachIndexed { index, pack ->
-                        val active = selected.id == pack.id
-                        GlassPillAction({ pick(index) }, enabled = true, tinted = active, compact = false) {
-                            Text(pack.name, Modifier.semantics { this.selected = active },
+                        val chosen = selected.id == pack.id
+                        GlassPillAction({ pick(index) }, enabled = active, tinted = chosen, compact = false) {
+                            Text(pack.name, Modifier.semantics { this.selected = chosen },
                                 style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                                color = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -162,28 +186,30 @@ private fun OfficialGrid(
         }
     }
     var preview by remember(selected.id) { mutableStateOf<StickerItemDto?>(null) }
-    key(selected.id) {
+    val packState = rememberSaveableStateHolder()
+    packState.SaveableStateProvider(selected.id) {
         LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(selected.items, key = { _, item -> item.id }) { i, item ->
-                StickerTile("${selected.name} · 表情 ${i + 1}", onClick = { choose(item) },
+                StickerTile("${selected.name} · 表情 ${i + 1}", onClick = { choose(item) }, enabled = active,
                     preview = { preview = item }) { Thumbnail(item) }
             }
         }
     }
-    preview?.let { item ->
+    preview?.takeIf { active }?.let { item ->
         StickerDialog(item.finalUrl, selected.name, if (forComment) "添加到评论" else "发送",
             onConfirm = { preview = null; choose(item) }, close = { preview = null })
     }
 }
 
 @Composable
-private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, choose: (StickerItemDto) -> Unit) {
+private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, active: Boolean, choose: (StickerItemDto) -> Unit) {
     val state by shelf.state.collectAsState()
-    LaunchedEffect(shelf) { shelf.load() }
+    LaunchedEffect(shelf, active) { if (active) shelf.load() }
     val catalog = state.catalog
     if (catalog == null) {
-        ShelfStatus(state.pending != null || state.error == null, state.error.orEmpty()) { shelf.load(true) }
+        ShelfStatus(state.pending != null || state.error == null, state.error.orEmpty(),
+            retry = if (active) ({ shelf.load(true) }) else null)
         return
     }
     val items = catalog.items
@@ -193,18 +219,19 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, choose: (Stic
     var preview by remember { mutableStateOf<StickerItemDto?>(null) }
     var pendingFile by remember { mutableStateOf<Uri?>(null) }
     val haptic = LocalHapticFeedback.current
-    BackHandler(enabled = editing) { editing = false }
+    BackHandler(enabled = active && editing) { editing = false }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             if (uri.scheme == "content") pendingFile = uri else shelf.showError("无法读取照片，请重新选择")
         }
     }
     fun add() {
-        if (!state.canManage || state.full) return
+        if (!active || !state.canManage || state.full) return
         runCatching { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
             .onFailure { shelf.showError("暂时无法打开系统相册") }
     }
-    LaunchedEffect(items.isEmpty(), state.addedId) {
+    LaunchedEffect(items.isEmpty(), state.addedId, active) {
+        if (!active) return@LaunchedEffect
         if (items.isEmpty()) editing = false
         state.addedId?.let {
             grid.scrollToItem(0)
@@ -227,15 +254,15 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, choose: (Stic
             color = if (state.error != null) colors.error else colors.onSurfaceVariant,
             overflow = TextOverflow.Ellipsis, maxLines = 2)
         if (state.pending != null) QuietActivityDots(true)
-        else if (editing) GlassPillAction({ editing = false }, true, true, true) {
+        else if (editing) GlassPillAction({ editing = false }, active, true, true) {
             Text("完成", color = colors.onPrimary)
         } else if (items.size > 10 && !state.stale) {
-            GlassPillAction({ scope.launch { grid.animateScrollToItem(items.size) } }, true, false, true) {
+            GlassPillAction({ scope.launch { grid.animateScrollToItem(items.size) } }, active, false, true) {
                 Text("管理", style = MaterialTheme.typography.labelLarge)
                 Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
             }
         }
-        GlassIconButton({ shelf.load(true) }, enabled = state.pending == null) {
+        GlassIconButton({ shelf.load(true) }, enabled = active && state.pending == null) {
             Icon(Icons.Outlined.Refresh, "刷新个人表情", Modifier.size(19.dp))
         }
     }
@@ -244,7 +271,7 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, choose: (Stic
         itemsIndexed(items, key = { _, item -> item.id }) { i, item ->
             StickerTile((if (editing) "移除" else "") + "我的表情 ${i + 1}",
                 onClick = { if (editing) preview = item else choose(item) },
-                preview = { preview = item }, enabled = state.pending == null && !state.stale) {
+                preview = { preview = item }, enabled = active && state.pending == null && !state.stale) {
                 Thumbnail(item)
                 if (editing) Icon(Icons.Outlined.RemoveCircle, null,
                     Modifier.align(Alignment.TopEnd).size(20.dp).background(colors.surface, DeepCorners.Pill),
@@ -252,7 +279,7 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, choose: (Stic
             }
         }
         item(key = "picker:add") {
-            StickerTile("从相册添加表情", ::add, enabled = state.canManage && !state.full && !editing, glass = true) {
+            StickerTile("从相册添加表情", ::add, enabled = active && state.canManage && !state.full && !editing, glass = true) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(34.dp), tint = colors.primary)
             }
         }
@@ -260,19 +287,19 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, choose: (Stic
             StickerTile(if (editing) "结束移除" else "选择要移除的表情", {
                 editing = !editing
                 if (editing) scope.launch { grid.animateScrollToItem(0) }
-            }, enabled = state.canManage && items.isNotEmpty(), glass = true) {
+            }, enabled = active && state.canManage && items.isNotEmpty(), glass = true) {
                 Icon(if (editing) Icons.Outlined.Check else Icons.Outlined.Remove, null,
                     Modifier.size(34.dp), tint = if (editing) colors.primary else colors.error)
             }
         }
     }
-    pendingFile?.let { uri ->
+    pendingFile?.takeIf { active }?.let { uri ->
         StickerDialog(uri, "添加到我的表情", "添加", onConfirm = {
             pendingFile = null
             shelf.upload(uri)
         }, close = { pendingFile = null })
     }
-    preview?.takeIf { target -> items.any { it.id == target.id } }?.let { target ->
+    preview?.takeIf { target -> active && items.any { it.id == target.id } }?.let { target ->
         StickerDialog(target.finalUrl, if (editing) "从我的表情中移除？" else "我的表情",
             if (editing) "确认移除" else if (forComment) "添加到评论" else "发送",
             onConfirm = {

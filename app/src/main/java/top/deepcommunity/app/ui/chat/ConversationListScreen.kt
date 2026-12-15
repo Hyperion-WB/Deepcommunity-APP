@@ -89,6 +89,9 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.model.ChatMention
+import top.deepcommunity.app.ui.admin.AdminGroupDirectorySheet
+import top.deepcommunity.app.ui.admin.MobileAdminScope
+import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdminScope
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,6 +115,8 @@ fun ConversationListScreen(
     val prefs = savedPreferences.takeIf { signedIn && it.session == generation } ?: ConversationListPreferences()
     var menu by remember(generation, signedIn) { mutableStateOf<ConversationKey?>(null) }
     var showDiscovery by remember(generation, signedIn) { mutableStateOf(false) }
+    val adminScope = rememberVerifiedMobileAdminScope(enabled = signedIn, surface = "group-list")
+    var showAllGroups by remember(generation, adminScope) { mutableStateOf(false) }
     var showMentions by remember(generation, signedIn) { mutableStateOf(false) }
     var focusedMention by remember(generation, signedIn) { mutableStateOf<ChatMention?>(null) }
     val mentionRepository = rememberChatMentionsRepository()
@@ -177,6 +182,12 @@ fun ConversationListScreen(
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
+        if (pagerState.settledPage == 1 && adminScope == MobileAdminScope.Super) {
+            androidx.compose.material3.TextButton(
+                onClick = { showAllGroups = true },
+                modifier = Modifier.padding(start = 16.dp),
+            ) { Text("全部群聊 · 目录") }
+        }
         Spacer(modifier = Modifier.height(10.dp))
 
         uiState.errorMessage?.let { message ->
@@ -234,6 +245,10 @@ fun ConversationListScreen(
                 }
             }
         }
+    }
+    if (showAllGroups && adminScope == MobileAdminScope.Super) {
+        AdminGroupDirectorySheet(onDismiss = { showAllGroups = false },
+            onOpen = { groupId -> showAllGroups = false; onConversationClick(groupId) })
     }
     if (showDiscovery) {
         GroupDiscoverySheet(

@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,13 @@ import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+
+/** Let the native shell submit an entrance frame before starting a heavy body
+ * or its requests. Called from a composition effect so dismiss cancels it. */
+internal suspend fun awaitGlassShell() {
+    withFrameNanos { }
+    withFrameNanos { }
+}
 
 /** Keep the platform sheet's gesture arbitration, back, scrim, state and IME
  * behavior. Only the bounded surface is custom; never capture pixels behind a window. */

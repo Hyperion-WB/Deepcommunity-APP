@@ -73,7 +73,7 @@ internal fun GroupDiscoverySheet(
     }
     fun refresh() = perform {
         quota = vm.request(generation, vm.api::quota)
-        rooms = vm.request(generation, vm.api::rooms)
+        rooms = vm.request(generation, vm.api::rooms).filter(GroupLifecyclePolicy::canDiscover)
         loaded = true
     }
 
@@ -220,7 +220,7 @@ internal fun GroupManagementSheet(
         room = null
         role = vm.request(generation, vm.api::quota).role
         actor = vm.actorId()
-        room = vm.request(generation, vm.api::rooms).firstOrNull { it.id == groupId }
+        room = vm.request(generation, vm.api::rooms).firstOrNull { it.id == groupId && it.member }
             ?: throw GroupLifecycleError("未找到群聊或已无访问权限。")
     }
 

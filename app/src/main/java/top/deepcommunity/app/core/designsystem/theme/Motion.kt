@@ -15,8 +15,8 @@ object DeepMotion {
 
     // A tight press and a softer release. Use graphicsLayer so touch bounds stay fixed.
     fun press(pressed: Boolean): SpringSpec<Float> = spring(
-        dampingRatio = if (pressed) 1f else 0.73f,
-        stiffness = if (pressed) 1250f else 540f,
+        dampingRatio = if (pressed) 0.96f else 0.78f,
+        stiffness = if (pressed) 1440f else 640f,
         visibilityThreshold = 0.001f
     )
 

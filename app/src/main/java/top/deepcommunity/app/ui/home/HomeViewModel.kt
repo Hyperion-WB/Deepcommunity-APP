@@ -1,11 +1,10 @@
 package top.deepcommunity.app.ui.home
 
 import top.deepcommunity.app.core.common.mergeUnique
-import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,11 +17,9 @@ import top.deepcommunity.app.data.local.SearchHistoryManager
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.model.SystemAnnouncementDto
+import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.PostRepository
 import top.deepcommunity.app.data.repository.UserRepository
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import javax.inject.Inject
 
 data class HomeUiState(
@@ -37,8 +34,6 @@ data class HomeUiState(
     val selectedFilter: String = "latest", // latest, hot, comments
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
-    val isCheckedIn: Boolean = false,
-    val isCheckingIn: Boolean = false,
     val announcement: SystemAnnouncementDto? = null,
     val errorMessage: String? = null
 )
@@ -48,11 +43,12 @@ class HomeViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val userRepository: UserRepository,
     private val searchHistoryManager: SearchHistoryManager,
-    @ApplicationContext private val context: Context
+    private val authRepository: AuthRepository
 ) : ViewModel() {
 
     val postRepo: PostRepository get() = postRepository
     val userRepo: UserRepository get() = userRepository
+    internal val announcementAccount: String? get() = authRepository.getSavedUser()?.id
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -64,46 +60,24 @@ class HomeViewModel @Inject constructor(
     private var failedRefresh = false
     private val pageSize = 20
     private var searchJob: Job? = null
+    private var announcementJob: Job? = null
+    private var announcementRefreshedAt = -1L
 
     init {
-        // 读取本地打卡日期记忆，跨进程、重启应用保持打卡状态
-        checkTodayCheckinStatus()
         loadCategories()
         loadAnnouncement()
         loadPosts(isRefresh = true)
     }
 
-    fun loadAnnouncement() {
-        viewModelScope.launch {
+    fun loadAnnouncement(force: Boolean = false) {
+        if (announcementJob?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && announcementRefreshedAt >= 0 && now - announcementRefreshedAt < 15_000L) return
+        announcementJob = viewModelScope.launch {
             postRepository.getCurrentAnnouncement().collect { result ->
                 if (result is Resource.Success) {
+                    announcementRefreshedAt = SystemClock.elapsedRealtime()
                     _uiState.update { it.copy(announcement = result.data) }
-                }
-            }
-        }
-    }
-
-    private fun checkTodayCheckinStatus() {
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        try {
-            val prefs = context.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
-            val lastCheckinDate = prefs.getString("last_checkin_date", null)
-            if (lastCheckinDate == today) {
-                _uiState.update { it.copy(isCheckedIn = true) }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        // 异步向服务端核验今日打卡状态，同步多端与网页端签到结果
-        viewModelScope.launch {
-            userRepository.getCheckinStatus().collect { res ->
-                if (res is Resource.Success && res.data.checkedToday) {
-                    try {
-                        context.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
-                            .edit().putString("last_checkin_date", today).apply()
-                    } catch (e: Exception) { e.printStackTrace() }
-                    _uiState.update { it.copy(isCheckedIn = true) }
                 }
             }
         }
@@ -181,8 +155,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refresh() {
-        loadAnnouncement()
-        checkTodayCheckinStatus()
+        loadAnnouncement(force = true)
         loadPosts(isRefresh = true)
         loadCategories()
     }
@@ -276,52 +249,6 @@ class HomeViewModel @Inject constructor(
                         }
                     }
                     else -> {}
-                }
-            }
-        }
-    }
-
-    /**
-     * 极客一键签到打卡（智能识别状态并持久化记录，防止重复提醒）
-     */
-    fun checkIn(onResult: (Boolean, String) -> Unit) {
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        if (_uiState.value.isCheckedIn) {
-            onResult(true, "今日已打卡，明日再来获取经验吧~")
-            return
-        }
-        if (_uiState.value.isCheckingIn) return
-
-        _uiState.update { it.copy(isCheckingIn = true) }
-        viewModelScope.launch {
-            userRepository.checkIn().collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        // 标记并保存今日日期
-                        try {
-                            context.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
-                                .edit().putString("last_checkin_date", today).apply()
-                        } catch (e: Exception) { e.printStackTrace() }
-
-                        _uiState.update { it.copy(isCheckingIn = false, isCheckedIn = true) }
-                        onResult(true, result.data)
-                    }
-                    is Resource.Error -> {
-                        val msg = result.message
-                        // 如果后端告知今日已经打过卡，则自动校正为“已打卡”状态，避免用户再次误点
-                        if (msg.contains("已经") || msg.contains("已签到") || msg.contains("完成")) {
-                            try {
-                                context.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
-                                    .edit().putString("last_checkin_date", today).apply()
-                            } catch (e: Exception) { e.printStackTrace() }
-                            _uiState.update { it.copy(isCheckingIn = false, isCheckedIn = true) }
-                            onResult(true, "✓ 今日已经完成打卡")
-                        } else {
-                            _uiState.update { it.copy(isCheckingIn = false) }
-                            onResult(false, msg)
-                        }
-                    }
-                    is Resource.Loading -> {}
                 }
             }
         }

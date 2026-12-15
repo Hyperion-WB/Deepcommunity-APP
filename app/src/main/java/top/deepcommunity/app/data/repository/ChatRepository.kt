@@ -38,6 +38,8 @@ import top.deepcommunity.app.data.model.GroupPollDto
 import top.deepcommunity.app.data.model.GroupPollListDto
 import top.deepcommunity.app.data.model.GroupPollVoteRequest
 import top.deepcommunity.app.data.model.GroupRoomDto
+import top.deepcommunity.app.data.model.memberConversationRooms
+import top.deepcommunity.app.data.model.joinedRoom
 import top.deepcommunity.app.data.model.IdiomAnswerRequest
 import top.deepcommunity.app.data.model.IdiomAnswerResponse
 import top.deepcommunity.app.data.model.IdiomChainStateDto
@@ -102,6 +104,26 @@ class ChatRepository @Inject constructor(
 
     internal suspend fun uploadChatImage(bearer: String, part: MultipartBody.Part): Resource<UploadImageResponse> =
         signedRequest("图片上传失败") { signedChat.uploadImage(bearer, part) }
+
+    /** The server supplies actual membership, even when the caller's site role lists more rooms. */
+    internal suspend fun verifyMemberRoom(id: String, bearer: String): Resource<GroupRoomDto?> =
+        when (val list = signedRequest("未能验证群成员资格") { signedChat.groups(bearer) }) {
+            is Resource.Success -> Resource.Success(joinedRoom(list.data, id))
+            is Resource.Error -> list
+            Resource.Loading -> Resource.Loading
+        }
+
+    internal suspend fun searchMemberRoom(bearer: String, id: String, text: String, sender: String = "",
+        kind: String = "all", before: String? = null, around: String? = null, limit: Int, dayFrom: String? = null,
+        dayUntil: String? = null, current: () -> Boolean): List<top.deepcommunity.app.data.model.ChatHistoryHit> {
+        val proof = verifyMemberRoom(id, bearer)
+        if (!current()) throw CancellationException()
+        check(proof is Resource.Success && proof.data != null) { "Group membership unavailable" }
+        val read = signedChat.searchGroup(bearer, id, text, sender, kind, before, around, limit, dayFrom, dayUntil)
+        if (!current()) { read.errorBody()?.close(); throw CancellationException() }
+        return read.body()?.takeIf { read.isSuccessful }
+            ?: run { read.errorBody()?.close(); error("Group history search unavailable") }
+    }
 
     internal val openedChatConnections get() = webSocketManager.openedConnections
 
@@ -243,10 +265,12 @@ class ChatRepository @Inject constructor(
         try {
             val response = chatApi.getGroups()
             if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
+                emit(Resource.Success(memberConversationRooms(response.body()!!)))
             } else {
                 emit(Resource.Error("获取群聊失败"))
             }
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -405,20 +429,9 @@ class ChatRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    // 群签到状态
-    fun getGroupCheckinStatus(roomId: String): Flow<Resource<GroupCheckinStatusDto>> = flow {
-        emit(Resource.Loading)
-        try {
-            val response = chatApi.getGroupCheckinStatus(roomId)
-            if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
-            } else {
-                emit(Resource.Error("获取签到状态失败"))
-            }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
-        }
-    }.flowOn(Dispatchers.IO)
+    // Personalized preflight is bound to the same bearer as the check-in send.
+    internal suspend fun groupCheckinStatus(roomId: String, bearer: String): Resource<GroupCheckinStatusDto> =
+        signedRequest("群签到状态未能加载") { signedChat.groupCheckinStatus(bearer, roomId) }
 
     // 禁言与解禁
     fun muteMember(roomId: String, targetUserId: String, durationMinutes: Int = 60): Flow<Resource<String>> = flow {
@@ -919,6 +932,19 @@ class ChatRepository @Inject constructor(
 
 
 internal interface SignedChatApi {
+    @GET("api/chat/groups")
+    suspend fun groups(@Header("Authorization") bearer: String): Response<List<GroupRoomDto>>
+
+    @GET("api/chat/groups/{id}/checkin-status")
+    suspend fun groupCheckinStatus(@Header("Authorization") bearer: String, @Path("id") id: String): Response<GroupCheckinStatusDto>
+
+    @GET("api/chat/groups/{id}/messages/search")
+    suspend fun searchGroup(@Header("Authorization") bearer: String, @Path("id") id: String,
+        @Query("q") text: String, @Query("sender") sender: String, @Query("kind") kind: String,
+        @Query("before_id") before: String?, @Query("around_id") around: String?, @Query("limit") limit: Int,
+        @Query("day_from") dayFrom: String?, @Query("day_until") dayUntil: String?,
+    ): Response<List<top.deepcommunity.app.data.model.ChatHistoryHit>>
+
     @GET("api/chat/{id}/messages?mark_read=false")
     suspend fun directHistory(@Header("Authorization") bearer: String, @Path("id") id: String,
                               @Query("size") size: Int, @Query("before_message_id") before: String?): Response<List<ChatMessageDto>>

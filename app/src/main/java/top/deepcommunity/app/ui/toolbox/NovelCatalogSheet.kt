@@ -6,7 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -40,6 +41,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import top.deepcommunity.app.core.designsystem.component.awaitGlassShell
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.data.model.BookChapterDto
 import top.deepcommunity.app.data.model.BookChapterPage
@@ -70,6 +72,7 @@ internal fun NovelCatalogSheet(
     LaunchedEffect(request) {
         pending = true
         error = false
+        if (page == null && request.requestId == 0) awaitGlassShell()
         val result = load(request)
         if (result != null) {
             page = result
@@ -81,7 +84,7 @@ internal fun NovelCatalogSheet(
         pending = false
     }
     GlassBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.72f).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -111,7 +114,6 @@ internal fun NovelCatalogSheet(
                     draft = ""
                     request = request.search("", request.bookmarksOnly)
                 })
-            if (pending) GlassProgress()
             if (error) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("目录未能加载", Modifier.weight(1f), color = colors.error,
@@ -120,53 +122,57 @@ internal fun NovelCatalogSheet(
                 }
             }
             val data = page
-            if (data != null && data.chapters.isNotEmpty()) {
-                val marks = remember(data.bookmarkIds) { data.bookmarkIds.toSet() }
-                LazyColumn(state = list, modifier = Modifier.fillMaxWidth().heightIn(max = 370.dp)) {
-                    items(data.chapters, key = { it.id }) { chapter ->
-                        val selected = chapter.id == current.id
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 51.dp).clip(DeepCorners.Control)
-                                .background(if (selected) colors.primary.copy(alpha = .10f)
-                                    else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable(onClick = { feedback.givePulse(Pulse.Selection); onChapter(chapter.id) }, enabled = !pending)
-                                .semantics { this.selected = selected }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(chapter.number.toString(), style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) colors.primary else colors.onSurfaceVariant)
-                            Text(chapter.title.ifBlank { "第 ${chapter.number} 章" }, Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (selected || chapter.id in marks) {
-                                Text(if (selected) "正在读" else "书签", style = MaterialTheme.typography.labelSmall,
-                                    color = colors.primary)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                if (data != null && data.chapters.isNotEmpty()) {
+                    val marks = remember(data.bookmarkIds) { data.bookmarkIds.toSet() }
+                    LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                        items(data.chapters, key = { it.id }) { chapter ->
+                            val selected = chapter.id == current.id
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 51.dp).clip(DeepCorners.Control)
+                                    .background(if (selected) colors.primary.copy(alpha = .10f)
+                                        else androidx.compose.ui.graphics.Color.Transparent)
+                                    .clickable(onClick = { feedback.givePulse(Pulse.Selection); onChapter(chapter.id) }, enabled = !pending)
+                                    .semantics { this.selected = selected }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(chapter.number.toString(), style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) colors.primary else colors.onSurfaceVariant)
+                                Text(chapter.title.ifBlank { "第 ${chapter.number} 章" }, Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (selected || chapter.id in marks) {
+                                    Text(if (selected) "正在读" else "书签", style = MaterialTheme.typography.labelSmall,
+                                        color = colors.primary)
+                                }
                             }
                         }
                     }
-                }
-                val total = readerCatalogPageCount(data.total)
-                if (total > 1) {
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = !pending && data.page > 1,
-                            onClick = { request = request.browse(data.page - 1) }) { Text("上一页") }
-                        Text("${data.page} / $total", style = MaterialTheme.typography.labelMedium)
-                        TextButton(enabled = !pending && data.page < total,
-                            onClick = { request = request.browse(data.page + 1) }) { Text("下一页") }
+                } else if (!pending && !error) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(if (request.query.isNotBlank()) "没有匹配的章节"
+                            else if (request.bookmarksOnly) "这本书还没有书签" else "暂无公开章节",
+                            color = colors.onSurfaceVariant)
                     }
                 }
-            } else if (!pending && !error) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 82.dp), contentAlignment = Alignment.Center) {
-                    Text(if (request.query.isNotBlank()) "没有匹配的章节"
-                        else if (request.bookmarksOnly) "这本书还没有书签" else "暂无公开章节",
-                        color = colors.onSurfaceVariant)
+                if (pending) GlassProgress(Modifier.align(if (data == null) Alignment.Center else Alignment.TopCenter))
+            }
+            val total = readerCatalogPageCount(data?.total ?: 0)
+            if (data != null && total > 1) {
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = !pending && data.page > 1,
+                        onClick = { request = request.browse(data.page - 1) }) { Text("上一页") }
+                    Text("${data.page} / $total", style = MaterialTheme.typography.labelMedium)
+                    TextButton(enabled = !pending && data.page < total,
+                        onClick = { request = request.browse(data.page + 1) }) { Text("下一页") }
                 }
-            } else if (data == null) Spacer(Modifier.heightIn(min = 28.dp))
+            }
+
         }
     }
 }

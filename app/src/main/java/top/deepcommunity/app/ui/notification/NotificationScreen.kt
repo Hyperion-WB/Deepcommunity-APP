@@ -6,17 +6,19 @@ import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
-import top.deepcommunity.app.core.designsystem.component.contentWave
-import top.deepcommunity.app.core.designsystem.component.rememberContentWave
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import top.deepcommunity.app.core.designsystem.component.GlassChassis
+import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -30,6 +32,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
@@ -100,15 +103,20 @@ fun NotificationScreen(
     var showMarkAllReadDialog by remember { mutableStateOf(false) }
     var showClearAllDialog by remember { mutableStateOf(false) }
 
-    val listState = rememberLazyListState()
-    var displayedPage by rememberSaveable { mutableStateOf(uiState.page) }
-    var displayedCategory by rememberSaveable { mutableStateOf(uiState.category.name) }
-    LaunchedEffect(uiState.page, uiState.category) {
-        if (displayedPage != uiState.page || displayedCategory != uiState.category.name) listState.scrollToItem(0)
-        displayedPage = uiState.page
-        displayedCategory = uiState.category.name
+    val listStateHolder = rememberSaveableStateHolder()
+    val visibleKey = InboxPageKey(uiState.category, uiState.page)
+    var renderedKey by remember { mutableStateOf(visibleKey) }
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(visibleKey) {
+        if (renderedKey != visibleKey) {
+            renderedKey = visibleKey
+            reveal.snapTo(.91f)
+            reveal.animateTo(1f, tween(170, easing = DeepMotion.glide))
+        }
     }
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
+    val pendingCategory = uiState.requested
+    val categoryChanging = pendingCategory != null && pendingCategory != uiState.category
     val feedback = LocalHapticFeedback.current
     var ownMutation by remember { mutableStateOf(false) }
     fun mutate(action: () -> Unit): Boolean {
@@ -127,11 +135,6 @@ fun NotificationScreen(
     // Loading slots and real compact rows reserve the same width/height. Font
     // scaling is measured in sp, so larger system sizes are not cut off.
     val detailHeight = with(LocalDensity.current) { maxOf(76.dp, 60.sp.toDp() + 24.dp) }
-    val inboxWave = rememberContentWave(
-        active = true,
-        contentReady = uiState.notifications.isNotEmpty(),
-        key = uiState.category to uiState.page
-    )
 
     // 全部已读确认弹窗 (统一极简液态质感)
     if (showMarkAllReadDialog) {
@@ -187,178 +190,212 @@ fun NotificationScreen(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            QuietActivityDots(active = busy && uiState.notifications.isNotEmpty(), modifier = Modifier.padding(end = 6.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (uiState.unreadCount > 0 || uiState.notifications.any { !it.isRead }) {
-                    Text(
-                        text = "全部已读",
-                        fontSize = 12.sp,
-                        color = AccentLink,
-                        modifier = Modifier
-                            .clip(DeepCorners.Detail)
-                            .clickable(enabled = !busy) { showMarkAllReadDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 13.dp)
-                    )
+                    InboxTopAction("全部已读", enabled = !busy, accent = true) { showMarkAllReadDialog = true }
                 }
-
-                if (uiState.notifications.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "清空全部",
-                        fontSize = 12.sp,
-                        color = DeepTheme.extended.textTertiary,
-                        modifier = Modifier
-                            .clip(DeepCorners.Detail)
-                            .clickable(enabled = !busy) { showClearAllDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 13.dp)
-                    )
+                if (uiState.hasAnyNotifications || uiState.unreadCount > 0) {
+                    InboxTopAction("清空全部", enabled = !busy, accent = false) { showClearAllDialog = true }
                 }
             }
         }
 
         GlassTabs(
             tabs = InboxCategory.entries.map { it.title },
-            // Keep the old list and its matching label until the replacement succeeds.
-            selectedIndex = uiState.category.ordinal,
+            selectedIndex = (pendingCategory ?: uiState.category).ordinal,
             onSelect = { viewModel.selectCategory(InboxCategory.entries[it]) },
             modifier = Modifier.padding(horizontal = 12.dp)
         )
-        Spacer(Modifier.height(8.dp))
+        // The status row keeps the feed at the same top edge while the glass
+        // selector responds immediately. Prior rows stay labeled and inert.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 31.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = when {
+                    categoryChanging && uiState.displayedReady ->
+                        "正在加载${pendingCategory?.title.orEmpty()} · 仍显示${uiState.category.title}"
+                    pendingCategory != null -> "正在加载${pendingCategory.title}"
+                    uiState.isUpdating -> "正在更新通知"
+                    else -> "当前：${uiState.category.title}"
+                },
+                modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            QuietActivityDots(active = busy)
+        }
         uiState.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
         uiState.errorMessage?.let {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(uiState.retryCategory.title + " · " + it, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(page = uiState.retryPage, category = uiState.retryCategory) }) { Text("重试") }
+                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = uiState.retryPage, category = uiState.retryCategory) }) { Text("重试") }
             }
         }
         if (uiState.hasNew) {
             TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL) }) { Text("有新通知，查看全部") }
         }
-        if (busy && uiState.notifications.isEmpty()) {
+        if (busy && !uiState.displayedReady) {
             ListSkeleton()
-        } else if (uiState.notifications.isEmpty() && uiState.page == 1 && uiState.errorMessage == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (uiState.category == InboxCategory.ALL) "暂无消息提醒" else "暂无" + uiState.category.title + "提醒",
-                    color = DeepTheme.extended.textTertiary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                uiState.notifications.forEachIndexed { position, head ->
-                    if (!head.isStack) {
-                        item(key = "notice:" + head.id, contentType = "notification") {
-                            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
-                                placementSpec = tween(215, easing = DeepMotion.glide)).contentWave(inboxWave, position)) {
-                                SwipeableNotificationCard(
-                                    notification = head,
-                                    actionsEnabled = !busy,
-                                    onClick = {
-                                        if (!head.isRead && !busy) viewModel.markSingleAsRead(head.id)
-                                        onNotificationClick(head)
-                                    },
-                                    onMarkAsRead = { mutate { viewModel.markSingleAsRead(head.id) } },
-                                    onDelete = { mutate { viewModel.deleteNotification(head.id) } }
-                                )
+        } else if (uiState.displayedReady) {
+            listStateHolder.SaveableStateProvider(uiState.category.name) {
+                val listState = rememberLazyListState()
+                var storedPage by rememberSaveable { mutableStateOf(uiState.page) }
+                LaunchedEffect(uiState.page) {
+                    if (storedPage != uiState.page) listState.requestScrollToItem(0)
+                    storedPage = uiState.page
+                }
+                if (uiState.notifications.isEmpty() && uiState.page == 1) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (uiState.category == InboxCategory.ALL) "暂无消息提醒" else "暂无${uiState.category.title}提醒",
+                            color = DeepTheme.extended.textTertiary, style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                } else LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val amount = reveal.value
+                        alpha = amount
+                        translationY = 30.dp.toPx() * (1f - amount)
+                    }.then(if (categoryChanging) Modifier.semantics { hideFromAccessibility() } else Modifier),
+                    contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    uiState.notifications.forEach { head ->
+                        if (!head.isStack) {
+                            item(key = "notice:" + head.id, contentType = "notification") {
+                                Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
+                                    placementSpec = tween(215, easing = DeepMotion.glide))) {
+                                    SwipeableNotificationCard(
+                                        notification = head,
+                                        actionsEnabled = !busy,
+                                        onClick = {
+                                            if (!head.isRead && !busy) viewModel.markSingleAsRead(head.id)
+                                            if (!categoryChanging) onNotificationClick(head)
+                                        },
+                                        onMarkAsRead = { mutate { viewModel.markSingleAsRead(head.id) } },
+                                        onDelete = { mutate { viewModel.deleteNotification(head.id) } }
+                                    )
+                                }
                             }
-                        }
-                    } else {
-                        val stack = uiState.expanded?.takeIf { it.anchor == head.id }
-                        item(key = "stack:" + head.id, contentType = "stack") {
-                            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
-                                placementSpec = tween(215, easing = DeepMotion.glide)).contentWave(inboxWave, position)) {
-                                NotificationCard(head, stackExpanded = stack != null) { viewModel.toggleStack(head.id) }
+                        } else {
+                            val stack = uiState.expanded?.takeIf { it.anchor == head.id }
+                            item(key = "stack:" + head.id, contentType = "stack") {
+                                Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
+                                    placementSpec = tween(215, easing = DeepMotion.glide))) {
+                                    NotificationCard(head, stackExpanded = stack != null) {
+                                        if (!categoryChanging) viewModel.toggleStack(head.id)
+                                    }
+                                }
                             }
-                        }
-                        if (stack != null) {
-                            val slots = inboxDetailSlots(head.groupTotal, stack.items.size, stack.loading)
-                            items(slots, key = { "stack:" + head.id + ":slot:" + it }, contentType = { "stack-detail" }) { index ->
-                                val notice = stack.items.getOrNull(index)
-                                Box(
-                                    Modifier.animateItem(
-                                        fadeInSpec = tween(175, delayMillis = index.coerceAtMost(3) * 18),
-                                        fadeOutSpec = tween(125),
-                                        placementSpec = tween(215, easing = DeepMotion.glide)
-                                    ).fillMaxWidth().padding(start = 14.dp).height(detailHeight)
-                                ) {
-                                    // Identical geometry; read updates and fetched payloads do not replay entrance.
-                                    Crossfade(
-                                        targetState = notice != null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        animationSpec = tween(145),
-                                        label = "notification-slot-content"
-                                    ) { showNotice ->
-                                        if (!showNotice || notice == null) {
-                                            NotificationDetailPlaceholder(leading = index % 2 == 0)
-                                        } else {
-                                            androidx.compose.runtime.key(notice.id) {
-                                                SwipeableNotificationCard(
-                                                    notification = notice,
-                                                    compact = true,
-                                                    actionsEnabled = !busy,
-                                                    onClick = {
-                                                        if (!notice.isRead && !busy) viewModel.markSingleAsRead(notice.id)
-                                                        onNotificationClick(notice)
-                                                    },
-                                                    onMarkAsRead = { mutate { viewModel.markSingleAsRead(notice.id) } },
-                                                    onDelete = { mutate { viewModel.deleteNotification(notice.id) } }
-                                                )
+                            if (stack != null) {
+                                val slots = inboxDetailSlots(head.groupTotal, stack.items.size, stack.loading)
+                                items(slots, key = { "stack:" + head.id + ":slot:" + it }, contentType = { "stack-detail" }) { index ->
+                                    val notice = stack.items.getOrNull(index)
+                                    Box(
+                                        Modifier.animateItem(
+                                            fadeInSpec = tween(175, delayMillis = index.coerceAtMost(3) * 18),
+                                            fadeOutSpec = tween(125),
+                                            placementSpec = tween(215, easing = DeepMotion.glide)
+                                        ).fillMaxWidth().padding(start = 14.dp).height(detailHeight)
+                                    ) {
+                                        // Identical geometry; read updates and fetched payloads do not replay entrance.
+                                        Crossfade(
+                                            targetState = notice != null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            animationSpec = tween(145),
+                                            label = "notification-slot-content"
+                                        ) { showNotice ->
+                                            if (!showNotice || notice == null) {
+                                                NotificationDetailPlaceholder(leading = index % 2 == 0)
+                                            } else {
+                                                androidx.compose.runtime.key(notice.id) {
+                                                    SwipeableNotificationCard(
+                                                        notification = notice,
+                                                        compact = true,
+                                                        actionsEnabled = !busy,
+                                                        onClick = {
+                                                            if (!notice.isRead && !busy) viewModel.markSingleAsRead(notice.id)
+                                                            if (!categoryChanging) onNotificationClick(notice)
+                                                        },
+                                                        onMarkAsRead = { mutate { viewModel.markSingleAsRead(notice.id) } },
+                                                        onDelete = { mutate { viewModel.deleteNotification(notice.id) } }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            item(key = "stack:" + head.id + ":footer", contentType = "stack-footer") {
-                                Row(
-                                    Modifier.animateItem(fadeInSpec = tween(175), fadeOutSpec = tween(125),
-                                        placementSpec = tween(215, easing = DeepMotion.glide))
-                                        .fillMaxWidth().padding(start = 14.dp).heightIn(min = 48.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    when {
-                                        stack.loading -> Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            QuietActivityDots(active = true)
-                                            Text("正在加载明细", style = MaterialTheme.typography.labelSmall,
+                                item(key = "stack:" + head.id + ":footer", contentType = "stack-footer") {
+                                    Row(
+                                        Modifier.animateItem(fadeInSpec = tween(175), fadeOutSpec = tween(125),
+                                            placementSpec = tween(215, easing = DeepMotion.glide))
+                                            .fillMaxWidth().padding(start = 14.dp).heightIn(min = 48.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        when {
+                                            stack.loading -> Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                QuietActivityDots(active = true)
+                                                Text("正在加载明细", style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
+                                                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {
+                                                    Text("刷新明细")
+                                                }
+                                            stack.hasMore || stack.error != null -> TextButton(
+                                                enabled = !busy, onClick = viewModel::loadDetails
+                                            ) { Text(if (stack.error != null) "加载失败 · 重试" else "展开更多") }
+                                            else -> Text("已显示全部 " + stack.items.size + " 条",
+                                                modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        (stack.items.isEmpty() && stack.error == null) || stack.error == "通知已变化，请刷新" ->
-                                            TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true) }) {
-                                                Text("刷新明细")
-                                            }
-                                        stack.hasMore || stack.error != null -> TextButton(
-                                            enabled = !busy, onClick = viewModel::loadDetails
-                                        ) { Text(if (stack.error != null) "加载失败 · 重试" else "展开更多") }
-                                        else -> Text("已显示全部 " + stack.items.size + " 条",
-                                            modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (!head.isRead) TextButton(enabled = !busy, onClick = {
+                                            mutate { viewModel.markStackRead(head.id) }
+                                        }) { Text("整组已读") }
                                     }
-                                    if (!head.isRead) TextButton(enabled = !busy, onClick = {
-                                        mutate { viewModel.markStackRead(head.id) }
-                                    }) { Text("整组已读") }
                                 }
                             }
                         }
                     }
-                }
-                item(key = "navigation") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = !busy && uiState.page > 1, onClick = { viewModel.loadNotifications(page = uiState.page - 1) }) { Text("上一页") }
-                        Text("第 " + uiState.page + " 页", style = MaterialTheme.typography.bodySmall)
-                        TextButton(enabled = !busy && uiState.hasMore, onClick = { viewModel.loadNotifications(page = uiState.page + 1) }) { Text("下一页") }
+                    item(key = "navigation") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(enabled = !busy && uiState.page > 1, onClick = { viewModel.loadNotifications(page = uiState.page - 1) }) { Text("上一页") }
+                            Text("第 " + uiState.page + " 页", style = MaterialTheme.typography.bodySmall)
+                            TextButton(enabled = !busy && uiState.hasMore, onClick = { viewModel.loadNotifications(page = uiState.page + 1) }) { Text("下一页") }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InboxTopAction(title: String, enabled: Boolean, accent: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
+    Box(
+        Modifier.heightIn(min = 48.dp).clickable(
+            interactionSource = source, indication = null, enabled = enabled, role = Role.Button
+        ) {
+            haptic.givePulse(Pulse.Selection)
+            onClick()
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.surfacePress(source, enabled), contentAlignment = Alignment.Center) {
+            GlassChassis(Modifier.matchParentSize(), GlassPlane.Tool)
+            Text(title, Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                color = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant else if (accent)
+                    MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
         }
     }
 }

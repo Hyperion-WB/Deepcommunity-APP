@@ -1,15 +1,18 @@
 package top.deepcommunity.app.data.repository
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.serialization.json.Json
 import okhttp3.MultipartBody
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.data.api.UserApi
 import top.deepcommunity.app.data.model.AchievementDto
 import top.deepcommunity.app.data.model.BlockedUserDto
 import top.deepcommunity.app.data.model.CheckinStatusDetailDto
+import top.deepcommunity.app.data.model.ErrorResponse
 import top.deepcommunity.app.data.model.FollowUserItemDto
 import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.model.PublicUserProfileDto
@@ -18,6 +21,8 @@ import top.deepcommunity.app.data.model.UpdatePrivacyRequest
 import top.deepcommunity.app.data.model.UserDto
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private val checkinErrorJson = Json { ignoreUnknownKeys = true }
 
 @Singleton
 class UserRepository @Inject constructor(
@@ -53,29 +58,26 @@ class UserRepository @Inject constructor(
 
     fun checkIn(): Flow<Resource<String>> = flow {
         emit(Resource.Loading)
-        try {
+        val result = try {
             val response = userApi.checkIn()
-            if (response.isSuccessful) {
-                emit(Resource.Success(response.body()?.message ?: "签到成功"))
+            val receipt = response.body()
+            if (response.isSuccessful && receipt != null &&
+                (receipt.success == true || (receipt.success == null && !receipt.message.isNullOrBlank()))) {
+                val message = receipt.message?.takeIf { it.isNotBlank() }
+                    ?: receipt.expGained?.takeIf { it > 0 }?.let { "签到成功 · 经验 +$it" } ?: "签到成功"
+                Resource.Success(message)
             } else {
-                val errorMsg = try {
-                    val raw = response.errorBody()?.string() ?: ""
-                    if (raw.contains("detail")) {
-                        val json = org.json.JSONObject(raw)
-                        json.optString("detail", "今日已完成签到")
-                    } else if (raw.isNotBlank()) {
-                        raw
-                    } else {
-                        "今日已完成签到"
-                    }
-                } catch (e: Exception) {
-                    "今日已完成签到"
-                }
-                emit(Resource.Error(errorMsg, response.code()))
+                val raw = response.errorBody()?.use { it.string() }
+                val detail = runCatching { checkinErrorJson.decodeFromString<ErrorResponse>(raw.orEmpty()).detail }.getOrNull()
+                Resource.Error(detail?.takeIf { it.isNotBlank() }?.take(100)
+                    ?: "签到结果未确认，请刷新后核对", response.code())
             }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "签到网络异常"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Resource.Error("签到结果未确认，请刷新后核对")
         }
+        emit(result)
     }.flowOn(Dispatchers.IO)
 
     fun updateProfile(nickname: String, bio: String): Flow<Resource<UserDto>> = flow {

@@ -16,6 +16,7 @@ import top.deepcommunity.app.data.model.AchievementDto
 import top.deepcommunity.app.data.model.BlockActionResponse
 import top.deepcommunity.app.data.model.BlockedUserDto
 import top.deepcommunity.app.data.model.CheckinStatusDetailDto
+import top.deepcommunity.app.data.model.DailyCheckinReceipt
 import top.deepcommunity.app.data.model.FollowUserItemDto
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.PostItemDto
@@ -55,7 +56,7 @@ interface UserApi {
     suspend fun unfollowUser(@Path("username") username: String): Response<MessageResponse>
 
     @POST("api/users/checkin")
-    suspend fun checkIn(): Response<MessageResponse>
+    suspend fun checkIn(): Response<DailyCheckinReceipt>
 
     @GET("api/users/checkin/status")
     suspend fun getCheckinStatus(): Response<CheckinStatusDetailDto>

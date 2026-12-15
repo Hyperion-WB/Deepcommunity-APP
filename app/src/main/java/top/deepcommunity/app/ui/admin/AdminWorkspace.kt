@@ -13,11 +13,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -26,6 +30,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,14 +53,13 @@ import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.network.TokenManager
-import top.deepcommunity.app.data.model.UserDto
 import top.deepcommunity.app.data.repository.AuthRepository
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.ui.graphics.vector.ImageVector
 
 private interface AdminIdentityApi {
-    @GET("api/auth/me") suspend fun me(@Header("Authorization") bearer: String): Response<UserDto>
+    @GET("api/auth/me") suspend fun me(@Header("Authorization") bearer: String): Response<AdminMemberIdentity>
 }
 
 internal enum class AdminGateStatus { Loading, Ready, Denied, Retry }
@@ -73,13 +79,19 @@ class AdminAccessViewModel @Inject constructor(
 ) : ViewModel() {
     internal val generation = tokens.chatSessionGeneration
     private val api = retrofit.newBuilder().client(client.newBuilder()
-        .apply { interceptors().clear() }
+        .apply { interceptors().clear(); networkInterceptors().clear() }
         .cookieJar(CookieJar.NO_COOKIES).authenticator(Authenticator.NONE)
+        .proxyAuthenticator(Authenticator.NONE).retryOnConnectionFailure(false)
         .followRedirects(false).followSslRedirects(false).build())
         .build().create(AdminIdentityApi::class.java)
     private val _access = MutableStateFlow(AdminGate())
     internal val access = _access.asStateFlow()
     private var request: Job? = null
+
+    internal fun hide() {
+        request?.cancel()
+        _access.value = AdminGate(generation.value)
+    }
 
     internal fun verify() {
         request?.cancel()
@@ -97,7 +109,7 @@ class AdminAccessViewModel @Inject constructor(
                 val response = api.me("Bearer $accessToken")
                 if (!sameSession()) { response.errorBody()?.close(); return@launch }
                 val user = response.body()?.takeIf { response.isSuccessful && it.id == id }
-                val scope = mobileAdminScope(user?.role)
+                val scope = mobileAdminScope(user?.takeUnless { it.mustChangePassword }?.role)
                 _access.value = when {
                     scope != null -> AdminGate(gen, AdminGateStatus.Ready, scope)
                     user != null || response.code() in setOf(401, 403) -> AdminGate(gen, AdminGateStatus.Denied)
@@ -113,6 +125,32 @@ class AdminAccessViewModel @Inject constructor(
     }
 }
 
+@Composable
+private fun VerifyAdminOnVisible(enabled: Boolean, generation: Long, viewModel: AdminAccessViewModel) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(enabled, generation, viewModel, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.verify()
+            if (event == Lifecycle.Event.ON_PAUSE) viewModel.hide()
+        }
+        if (enabled) lifecycle.addObserver(observer) else viewModel.hide()
+        onDispose {
+            if (enabled) lifecycle.removeObserver(observer)
+            viewModel.hide()
+        }
+    }
+}
+
+/** Cached role may start verification, but never grants visibility by itself. */
+@Composable
+internal fun rememberVerifiedMobileAdminScope(enabled: Boolean, surface: String): MobileAdminScope? {
+    val model: AdminAccessViewModel = hiltViewModel(key = "mobile-admin-role:$surface")
+    val generation by model.generation.collectAsState()
+    val snapshot by model.access.collectAsState()
+    VerifyAdminOnVisible(enabled, generation, model)
+    return snapshot.scope.takeIf { enabled && snapshot.generation == generation && snapshot.status == AdminGateStatus.Ready }
+}
+
 /** Deny before composing any administrative content, even on direct navigation. */
 @Composable
 internal fun AdminAccessGate(
@@ -123,7 +161,7 @@ internal fun AdminAccessGate(
 ) {
     val generation by viewModel.generation.collectAsState()
     val snapshot by viewModel.access.collectAsState()
-    LaunchedEffect(generation, viewModel) { viewModel.verify() }
+    VerifyAdminOnVisible(true, generation, viewModel)
     val state = snapshot.takeIf { it.generation == generation } ?: AdminGate(generation)
     if (state.status == AdminGateStatus.Ready && mobileAdminAllows(state.scope, superOnly)) {
         state.scope?.let { content(it) }
@@ -157,6 +195,7 @@ internal fun AdminWorkspace(
     onFullWebsite: () -> Unit,
 ) {
     AdminAccessGate(onBack) { scope ->
+        var showGroups by remember { mutableStateOf(false) }
         Column(
             Modifier.fillMaxSize().communityCanvas().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
@@ -172,10 +211,15 @@ internal fun AdminWorkspace(
             if (scope == MobileAdminScope.Super) {
                 Text("站点管理", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 AdminToolCard("成员管理", "查询成员与审核状态", icon = Icons.Outlined.Group, onClick = onMembers)
+                AdminToolCard("全部群聊", "搜索群目录，不打开未加入群的会话", icon = Icons.Outlined.Forum,
+                    onClick = { showGroups = true })
             }
             Text("其他工具", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             AdminToolCard("完整网页后台", "站点设置等低频操作由网页版提供", icon = Icons.Outlined.OpenInNew,
                 onClick = onFullWebsite)
+        }
+        if (showGroups && scope == MobileAdminScope.Super) {
+            AdminGroupDirectorySheet(onDismiss = { showGroups = false })
         }
     }
 }

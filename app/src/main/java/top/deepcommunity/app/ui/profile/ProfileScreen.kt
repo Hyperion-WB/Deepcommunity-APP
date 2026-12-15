@@ -2,6 +2,10 @@ package top.deepcommunity.app.ui.profile
 
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
@@ -49,13 +53,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import top.deepcommunity.app.ui.admin.mobileAdminScope
+import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdminScope
 import androidx.compose.material.icons.outlined.Settings
 import top.deepcommunity.app.ui.profile.FollowListBottomSheet
 import top.deepcommunity.app.ui.profile.PrivacyDndBottomSheet
@@ -117,7 +120,21 @@ fun ProfileScreen(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val pagerState = rememberPagerState { 3 }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.loadCheckinStatus()
+            while (true) {
+                delay(siteMidnightDelay())
+                viewModel.loadCheckinStatus()
+            }
+        }
+    }
     val accountId = uiState.user?.id
+    val adminScope = rememberVerifiedMobileAdminScope(
+        enabled = onAdminWorkspace != null && accountId != null && mobileAdminScope(uiState.user?.role) != null,
+        surface = "profile",
+    )
     val shelfViewModel = if (accountId != null) hiltViewModel<OwnShelfViewModel>(key = "profile-shelf:$accountId") else null
     val shelfState = shelfViewModel?.state?.collectAsState()?.value
     val postsPosition = rememberLazyListState()
@@ -273,73 +290,7 @@ fun ProfileScreen(
                                 }
                             }
 
-                            // 每日签到（已签到显示静止状态标签，未签到显示操作按钮）
-                            val isChecked = uiState.isCheckedIn
-                            if (isChecked) {
-                                // 已经签到：不再显示打卡按钮，仅展示已签到状态胶囊
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF10B981).copy(alpha = 0.10f))
-                                        .border(0.8.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "已签到",
-                                        tint = Color(0xFF10B981),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "今日已签到",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF10B981)
-                                    )
-                                }
-                            } else {
-                                // 未签到：显示每日签到操作按钮
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .clickable(
-                                            enabled = !uiState.isCheckingIn,
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                viewModel.checkIn()
-                                            }
-                                        )
-                                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (uiState.isCheckingIn) {
-                                        GlassWaitingMark(
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(15.dp),
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    } else {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Default.Bolt,
-                                                contentDescription = "每日签到",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "每日签到",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            if (user != null) ProfileCheckinAction(uiState, viewModel::checkIn, viewModel::loadCheckinStatus)
                         }
 
                         // 个人简介 (Bio)
@@ -504,7 +455,7 @@ fun ProfileScreen(
                 }
             }
 
-            val canManage = mobileAdminScope(uiState.user?.role) != null && onAdminWorkspace != null
+            val canManage = adminScope != null && onAdminWorkspace != null
             if (accountId != null && (onWebsiteQrLogin != null || canManage)) {
                 item(key = "profile-mobile-tools") {
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {

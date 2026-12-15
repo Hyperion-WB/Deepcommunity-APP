@@ -14,7 +14,6 @@ import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.repository.PostRepository
-import top.deepcommunity.app.data.repository.UserRepository
 import javax.inject.Inject
 
 data class DiscoverUiState(
@@ -35,8 +34,7 @@ data class DiscoverUiState(
 
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
-    private val postRepository: PostRepository,
-    private val userRepository: UserRepository
+    private val postRepository: PostRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
@@ -114,18 +112,6 @@ class DiscoverViewModel @Inject constructor(
                     is Resource.Error -> _uiState.update {
                         it.copy(isPostsLoading = false, errorMessage = result.message)
                     }
-                }
-            }
-        }
-    }
-
-    fun checkIn(onResult: (Boolean, String) -> Unit) {
-        viewModelScope.launch {
-            userRepository.checkIn().collect { res ->
-                when (res) {
-                    is Resource.Loading -> Unit
-                    is Resource.Success -> onResult(true, res.data)
-                    is Resource.Error -> onResult(false, res.message)
                 }
             }
         }

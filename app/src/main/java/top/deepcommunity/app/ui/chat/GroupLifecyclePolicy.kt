@@ -32,21 +32,23 @@ internal data class GroupQuota(
 internal enum class GroupEntry { Open, Request, Pending, Join, Hidden }
 
 internal object GroupLifecyclePolicy {
-    fun siteAdmin(role: String?) = role == "super_admin" || role == "admin"
+    fun canDiscover(room: DiscoverGroup) = room.member || room.public
+
+    private fun superAdminMember(room: DiscoverGroup, role: String?) = room.member && role == "super_admin"
 
     fun entry(room: DiscoverGroup, role: String?): GroupEntry = when {
         room.member -> GroupEntry.Open
-        !room.public && !siteAdmin(role) -> GroupEntry.Hidden
-        siteAdmin(role) -> GroupEntry.Join
+        !canDiscover(room) -> GroupEntry.Hidden
+        role == "super_admin" -> GroupEntry.Join
         room.pending -> GroupEntry.Pending
         else -> GroupEntry.Request
     }
 
     fun canInvite(room: DiscoverGroup, role: String?) =
-        siteAdmin(role) || room.member && room.myRole in setOf("owner", "admin")
+        superAdminMember(room, role) || room.member && room.myRole in setOf("owner", "admin")
 
     fun canTransfer(room: DiscoverGroup, role: String?) =
-        siteAdmin(role) || room.member && room.myRole == "owner"
+        superAdminMember(room, role) || room.member && room.myRole == "owner"
 
     fun canDissolve(room: DiscoverGroup, role: String?, actor: String?) =
         canTransfer(room, role) || actor != null && room.creatorId == actor

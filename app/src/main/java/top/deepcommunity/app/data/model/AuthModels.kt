@@ -60,7 +60,15 @@ data class MessageResponse(
 )
 
 @Serializable
+data class DailyCheckinReceipt(
+    val success: Boolean? = null,
+    val message: String? = null,
+    @SerialName("exp_gained") val expGained: Int? = null
+)
+
+@Serializable
 data class CheckinStatusDetailDto(
+    val today: String? = null,
     @SerialName("checked_today")
     val checkedToday: Boolean = false,
     val streak: Int = 0,
