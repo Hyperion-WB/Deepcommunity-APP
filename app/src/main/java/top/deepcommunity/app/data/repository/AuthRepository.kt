@@ -74,6 +74,14 @@ class AuthRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    // Only called after the candidate token succeeds against the first-party /me API.
+    internal fun installExternalSession(accessToken: String, verifiedUser: UserDto): Boolean {
+        if (isLoggedIn.value || accessToken.isBlank() || verifiedUser.id.isBlank()) return false
+        tokenManager.saveCurrentUserJson(json.encodeToString(verifiedUser))
+        tokenManager.saveAccessToken(accessToken)
+        return true
+    }
+
     fun fetchCurrentUser(): Flow<Resource<UserDto>> = flow {
         emit(Resource.Loading)
         try {
