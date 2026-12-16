@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.ui.navigation.LocalSharedImageHandoff
+import top.deepcommunity.app.ui.navigation.SharedImageReview
+import top.deepcommunity.app.ui.navigation.SharedImageTarget
+
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.surfacePress
@@ -12,8 +16,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
-import android.content.Intent
-import android.net.Uri
+import top.deepcommunity.app.core.navigation.LocalExternalLinks
 import java.util.regex.Pattern
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.ui.text.SpanStyle
@@ -59,6 +62,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -219,6 +223,12 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val allowChatMotion = rememberThemeMotionAllowed()
+    val visibleQueue = remember(uiState.messages, uiState.queuedMessages, uiState.currentUserId) {
+        val confirmed = uiState.messages.asSequence()
+            .filter { it.senderId == uiState.currentUserId }.mapNotNull { it.clientMsgId }.toHashSet()
+        uiState.queuedMessages.filterNot { it.clientId in confirmed }
+    }
     DisposableEffect(lifecycle, viewModel) {
         var resumed = false
         val observer = LifecycleEventObserver { _, event ->
@@ -230,6 +240,10 @@ fun ChatScreen(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    val handoff = LocalSharedImageHandoff.current
+    val target = handoff?.target as? SharedImageTarget.Chat
+    val isImageDestination = handoff != null && target?.id == viewModel.convId
+    val shareLifecycle by lifecycle.currentStateFlow.collectAsState()
     val groupAccessNotice = uiState.groupAccessNotice
     if (groupAccessNotice != null) {
         top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold(title = "群聊", onBackClick = onBackClick) {
@@ -238,9 +252,26 @@ fun ChatScreen(
                 TextButton(onClick = viewModel::reloadChatHistory, enabled = !uiState.isLoading) {
                     Text(if (uiState.isLoading) "验证中…" else "重新验证")
                 }
+                if (isImageDestination && handoff != null && shareLifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
+                    TextButton(onClick = handoff.consume) { Text("取消分享图片") }
+                }
             }
         }
         return
+    }
+    if (handoff != null && target != null && isImageDestination &&
+        shareLifecycle.isAtLeast(Lifecycle.State.RESUMED) && !uiState.isLoading
+    ) {
+        SharedImageReview(
+            handoff = handoff,
+            title = "预览分享图片",
+            description = if (uiState.photoDraft != null)
+                "这段会话还有一张待发图片。现有预览不会被覆盖；可取消这次分享后先处理原图片。"
+            else "图片只会加入当前会话的发送预览，不会自动发送。",
+            confirmLabel = "加入发送预览",
+            enabled = viewModel.canStageSharedChatPhoto(target.group),
+            accept = { viewModel.stageSharedChatPhoto(handoff.uri, target.group) }
+        )
     }
     val pickerState = rememberSaveableStateHolder()
     val pickerHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -387,7 +418,8 @@ fun ChatScreen(
                     val newest = uiState.messages.lastOrNull()?.id
                     uiState.isGroupChat && !uiState.isLoading && isStrictlyAtBottom &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
-                        (newest == null || listState.layoutInfo.visibleItemsInfo.any { it.key == newest })
+                        (newest == null || listState.layoutInfo.visibleItemsInfo.any { it.key == chatTimelineKey(
+                            uiState.messages.last(), uiState.currentUserId) })
                 }
                     .collect { viewModel.setGroupAlertFocus(it) }
             } finally {
@@ -404,10 +436,12 @@ fun ChatScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
                 val newest = uiState.messages.lastOrNull()?.id
-                newest?.takeIf { id ->
+                newest?.takeIf {
                     isStrictlyAtBottom && !uiState.isLoading &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
-                        listState.layoutInfo.visibleItemsInfo.any { it.key == id }
+                        listState.layoutInfo.visibleItemsInfo.any {
+                            it.key == chatTimelineKey(uiState.messages.last(), uiState.currentUserId)
+                        }
                 }
             }.conflate().collect { id ->
                 if (id != null) {
@@ -445,12 +479,24 @@ fun ChatScreen(
                 }
                 is ChatEvent.ShowQueuedTail -> {
                     val state = viewModel.uiState.value
-                    val expected = state.messages.size + state.queuedMessages.size +
-                        if (state.isLoadingOlder || (state.hasMoreHistory && state.messages.isNotEmpty())) 1 else 0
-                    if (expected > 0) {
-                        withTimeoutOrNull(450) {
-                            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= expected }
-                        }?.let { listState.animateScrollToItem(it - 1) }
+                    val active = state.activeSendId
+                    if (active != null && !listState.canScrollForward && !listState.isScrollInProgress) {
+                        val callerAtTail = listState.firstVisibleItemIndex
+                        withTimeoutOrNull(350) {
+                            snapshotFlow {
+                                val latest = uiState
+                                val confirmed = latest.messages.asSequence().filter { it.senderId == latest.currentUserId }
+                                    .mapNotNull { it.clientMsgId }.toHashSet()
+                                val rendered = latest.messages.size + latest.queuedMessages.count { it.clientId !in confirmed } +
+                                    if (latest.isLoadingOlder || (latest.hasMoreHistory && latest.messages.isNotEmpty())) 1 else 0
+                                rendered.takeIf { it > 0 && listState.layoutInfo.totalItemsCount == it &&
+                                    (active in confirmed || latest.queuedMessages.any { row -> row.clientId == active }) }
+                            }.first { it != null }
+                        }?.let { count ->
+                            if (!listState.isScrollInProgress && listState.firstVisibleItemIndex == callerAtTail) {
+                                listState.scrollToItem(count - 1)
+                            }
+                        }
                     }
                 }
                 is ChatEvent.SelfSentScrollToBottom -> {
@@ -465,7 +511,8 @@ fun ChatScreen(
                     val atBottom = !listState.canScrollForward && !listState.isScrollInProgress
                     if (atBottom) {
                         if (uiState.messages.isNotEmpty()) {
-                            listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
+                            val target = messageRow(uiState.messages.lastIndex)
+                            if (allowChatMotion) listState.animateScrollToItem(target) else listState.scrollToItem(target)
                         }
                     } else {
                         unreadNewCount += 1
@@ -851,7 +898,10 @@ fun ChatScreen(
                     }
                 }
 
-                items(uiState.messages, key = { it.id }, contentType = { it.msgType }) { msg ->
+                items(uiState.messages, key = { chatTimelineKey(it, uiState.currentUserId) }, contentType = { it.msgType }) { msg ->
+                    Box(if (allowChatMotion && msg.id in uiState.arrivingMessageIds)
+                        Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(135), placementSpec = null, fadeOutSpec = null)
+                    else Modifier) {
                     val isMe = msg.senderId == uiState.currentUserId
                     ChatMessageBubble(
                         message = msg,
@@ -911,8 +961,12 @@ fun ChatScreen(
                             selectedChatUserId = uId
                         }
                     )
+                    }
                 }
-                items(uiState.queuedMessages, key = { "pending:" + it.clientId }, contentType = { "outbox" }) { item ->
+                items(visibleQueue, key = { pendingTimelineKey(it.clientId) }, contentType = { "outbox" }) { item ->
+                    Box(if (allowChatMotion && uiState.activeSendId == item.clientId)
+                        Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(135), placementSpec = null, fadeOutSpec = null)
+                    else Modifier) {
                     ChatQueuedRow(
                         item = item,
                         transmitting = uiState.activeSendId == item.clientId,
@@ -920,6 +974,7 @@ fun ChatScreen(
                         retry = { viewModel.retryQueued(item.clientId) },
                         discard = { viewModel.discardQueued(item.clientId) }
                     )
+                    }
                 }
             }
 
@@ -1385,6 +1440,7 @@ private fun ChatMessageBubble(
     var showMenu by remember { mutableStateOf(false) }
     var confirmRecall by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+    val externalLink = LocalExternalLinks.current
     val context = LocalContext.current
 
     // 使用智能解析器分离文本、图片列表、骰子、签到
@@ -1815,18 +1871,7 @@ private fun ChatMessageBubble(
                                     onClick = { offset ->
                                         annotatedString.getStringAnnotations(tag = "URL", start = offset, end = offset)
                                             .firstOrNull()?.let { annotation ->
-                                                try {
-                                                    var targetUrl = annotation.item
-                                                    if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
-                                                        targetUrl = "https://$targetUrl"
-                                                    }
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
-                                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                                    }
-                                                    context.startActivity(intent)
-                                                } catch (e: Exception) {
-                                                    e.printStackTrace()
-                                                }
+                                                externalLink(annotation.item, true)
                                             }
                                     }
                                 )
@@ -1857,9 +1902,9 @@ private fun ChatMessageBubble(
                                 }
                                 val model: Any = if (sticker && Build.VERSION.SDK_INT >= 28 &&
                                     android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                                    val visible by remember(listState, message.id) {
+                                    val visible by remember(listState, message.id, message.clientMsgId, isMe) {
                                         derivedStateOf {
-                                            listState.layoutInfo.visibleItemsInfo.any { it.key == message.id }
+                                            listState.layoutInfo.visibleItemsInfo.any { it.key == chatTimelineKey(message, message.senderId.takeIf { isMe }) }
                                         }
                                     }
                                     if (visible) remember(context, fullUrl) {

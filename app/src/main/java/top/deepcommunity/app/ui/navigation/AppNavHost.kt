@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.navigation
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -7,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 
 import top.deepcommunity.app.core.common.InteractionFrames
 import androidx.compose.runtime.Composable
@@ -25,6 +29,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import top.deepcommunity.app.ui.auth.LoginScreen
@@ -82,6 +89,17 @@ private fun CommunityGraph(
     // Keep the graph builder stable; a new incoming share is data, not a new graph.
     val currentShare = rememberUpdatedState(composerShare)
     val currentShareResolver = rememberUpdatedState(resolveComposerShare)
+    // Register the committed-only interception inside each destination,
+    // before its body. Local handlers (draft/IME/sheet etc.) stay nearer to
+    // the user and must be able to take priority over a route pop.
+    fun NavGraphBuilder.destination(
+        route: String,
+        arguments: List<NamedNavArgument> = emptyList(),
+        content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+    ) = composable(route, arguments) { entry ->
+        CommittedDestinationBack(navController, entry)
+        content(entry)
+    }
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -91,7 +109,7 @@ private fun CommunityGraph(
         popExitTransition = { pageExit(back = true) }
     ) {
         // 登录页面
-        composable(Screen.Login.route) {
+        destination(Screen.Login.route) {
             LoginScreen(
                 onLoginSuccess = {
                     navController.navigate(Screen.Main.route) {
@@ -102,7 +120,7 @@ private fun CommunityGraph(
         }
 
         // 主容器页面（内嵌悬浮浮岛导航栏 + 首页/发现/通知/我的）
-        composable(Screen.Main.route) { entry ->
+        destination(Screen.Main.route) { entry ->
             val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
             val chats by entry.savedStateHandle.getStateFlow(REQUEST_CHAT_TAB, false).collectAsState()
@@ -150,7 +168,7 @@ private fun CommunityGraph(
 
         // A notification tap while editing opens over the existing page.
         // Reuse the main inbox, including its single existing refresh timer.
-        composable(Screen.Inbox.route) { entry ->
+        destination(Screen.Inbox.route) { entry ->
             val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
             val inbox: NotificationViewModel = hiltViewModel(owner)
             LaunchedEffect(entry) {
@@ -172,7 +190,7 @@ private fun CommunityGraph(
         }
 
         for (screen in listOf(Screen.CommunityChats, Screen.GroupChats)) {
-            composable(screen.route) { entry ->
+            destination(screen.route) { entry ->
                 val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
                 val conversations: ConversationListViewModel = hiltViewModel(owner)
                 ConversationListScreen(
@@ -187,7 +205,7 @@ private fun CommunityGraph(
         }
 
         // 帖子详情页面
-        composable(
+        destination(
             route = Screen.PostDetail.route,
             arguments = listOf(
                 navArgument("postId") { type = NavType.StringType },
@@ -207,7 +225,7 @@ private fun CommunityGraph(
         }
 
         // 发帖页面：采用底部上滑模态弹出与向下收起动效
-        composable(Screen.CreatePost.route) { entry ->
+        destination(Screen.CreatePost.route) { entry ->
             val top by navController.currentBackStackEntryAsState()
             val active = top == entry
             CreatePostScreen(
@@ -221,7 +239,7 @@ private fun CommunityGraph(
             )
         }
 
-        composable(
+        destination(
             Screen.CreateWork.route,
             arguments = listOf(navArgument("bookId") { type = NavType.StringType; nullable = true; defaultValue = null })
         ) { entry ->
@@ -237,7 +255,7 @@ private fun CommunityGraph(
             )
         }
 
-        composable(Screen.AccountSecurity.route) { entry ->
+        destination(Screen.AccountSecurity.route) { entry ->
             val context = androidx.compose.ui.platform.LocalContext.current
             AccountSecurityScreen(
                 onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
@@ -253,12 +271,12 @@ private fun CommunityGraph(
             )
         }
 
-        composable(Screen.WebsiteQrLogin.route) { entry ->
+        destination(Screen.WebsiteQrLogin.route) { entry ->
             WebsiteQrLoginScreen(onBack = {
                 if (navController.currentBackStackEntry == entry) navController.popBackStack()
             })
         }
-        composable(Screen.AdminWorkspace.route) { entry ->
+        destination(Screen.AdminWorkspace.route) { entry ->
             fun openAdmin(route: String) {
                 if (navController.currentBackStackEntry == entry) {
                     navController.navigate(route) { launchSingleTop = true }
@@ -272,7 +290,7 @@ private fun CommunityGraph(
                 onFullWebsite = { openAdmin(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=admin", "完整网页后台")) },
             )
         }
-        composable(Screen.AdminReports.route) { entry ->
+        destination(Screen.AdminReports.route) { entry ->
             val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
             AdminAccessGate(back) {
                 AdminReportsScreen(onBackClick = back, onOpenPost = { postId ->
@@ -282,17 +300,17 @@ private fun CommunityGraph(
                 })
             }
         }
-        composable(Screen.AdminModeration.route) { entry ->
+        destination(Screen.AdminModeration.route) { entry ->
             val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
             AdminAccessGate(back) { MobileModerationScreen(onBack = back) }
         }
-        composable(Screen.SuperAdminMembers.route) { entry ->
+        destination(Screen.SuperAdminMembers.route) { entry ->
             val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
             AdminAccessGate(back, superOnly = true) { SuperAdminToolsScreen(onBack = back) }
         }
 
         // 发现与百宝箱页面
-        composable(Screen.Discover.route) {
+        destination(Screen.Discover.route) {
             DiscoverScreen(
                 onBackClick = { navController.popBackStack() },
                 onPostClick = { postId ->
@@ -307,24 +325,24 @@ private fun CommunityGraph(
             )
         }
 
-        composable(Screen.NoticePreferences.route) {
+        destination(Screen.NoticePreferences.route) {
             NoticePreferencesScreen(onBackClick = { navController.popBackStack() })
         }
-        composable(Screen.OwnReports.route) {
+        destination(Screen.OwnReports.route) {
             OwnReportsScreen(onBackClick = { navController.popBackStack() }, openPost = { navController.navigate(Screen.PostDetail.createRoute(it)) })
         }
 
-        composable(Screen.NativeFarm.route) {
+        destination(Screen.NativeFarm.route) {
             NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
                 navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
             })
         }
 
         // 原生社区百宝箱页面
-        composable(Screen.HabitCheckin.route) {
+        destination(Screen.HabitCheckin.route) {
             HabitCheckinScreen(onBackClick = { navController.popBackStack() })
         }
-        composable(Screen.Bookshelf.route) { entry ->
+        destination(Screen.Bookshelf.route) { entry ->
             val top by navController.currentBackStackEntryAsState()
             BookshelfScreen(
                 onBackClick = { navController.popBackStack() },
@@ -339,26 +357,26 @@ private fun CommunityGraph(
                 active = top == entry
             )
         }
-        composable(Screen.Feedback.route) {
+        destination(Screen.Feedback.route) {
             FeedbackScreen(onBackClick = { navController.popBackStack() })
         }
-        composable(Screen.FriendLinks.route) {
+        destination(Screen.FriendLinks.route) {
             FriendLinksScreen(onBackClick = { navController.popBackStack() })
         }
-        composable(Screen.HelpCenter.route) {
+        destination(Screen.HelpCenter.route) {
             HelpCenterScreen(onBackClick = { navController.popBackStack() })
         }
-        composable(Screen.Rules.route) {
+        destination(Screen.Rules.route) {
             RulesScreen(onBackClick = { navController.popBackStack() })
         }
 
-        composable(route = Screen.ChatHistory.route, arguments = listOf(
+        destination(route = Screen.ChatHistory.route, arguments = listOf(
             navArgument("conversation") { type = NavType.StringType },
             navArgument("group") { type = NavType.BoolType }
         )) { HistorySearchScreen(onBackClick = { navController.popBackStack() }) }
 
         // 私信会话页面
-        composable(
+        destination(
             route = Screen.ChatDetail.route,
             arguments = listOf(navArgument("convId") { type = NavType.StringType })
         ) { entry ->
@@ -383,7 +401,7 @@ private fun CommunityGraph(
         }
 
         // 内置认证同步网页容器
-        composable(
+        destination(
             route = Screen.WebView.route,
             arguments = listOf(
                 navArgument("url") { type = NavType.StringType; defaultValue = "" },
@@ -398,6 +416,27 @@ private fun CommunityGraph(
                 title = title,
                 onBackClick = { navController.popBackStack() }
             )
+        }
+    }
+}
+
+
+/** AndroidX's non-progress Back callback is below a screen's own handlers,
+ * but above NavHost's predictive callback. ON leaves NavHost in charge of
+ * progress/commit/cancel; OFF commits a normal animated pop only on release.
+ * Do not register a key at the root, to preserve the system's own Back. */
+@Composable
+private fun CommittedDestinationBack(navController: NavHostController, entry: NavBackStackEntry) {
+    if (!supportsDestinationBackPreview(Build.VERSION.SDK_INT)) return
+    val context = LocalContext.current
+    val preference = remember(context.applicationContext) { BackMotionPreference.observe(context) }
+    val preview by preference.collectAsState()
+    val current by navController.currentBackStackEntryAsState()
+    val enabled = captureCommittedBack(Build.VERSION.SDK_INT, preview, current == entry,
+        navController.previousBackStackEntry != null)
+    BackHandler(enabled = enabled) {
+        if (navController.currentBackStackEntry == entry && navController.previousBackStackEntry != null) {
+            navController.popBackStack()
         }
     }
 }

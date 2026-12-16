@@ -56,6 +56,7 @@ data class ChatUiState(
     val isSending: Boolean = false,
     val queuedMessages: List<ChatQueuedMessage> = emptyList(),
     val activeSendId: String? = null,
+    val arrivingMessageIds: Set<String> = emptySet(),
     val isUploadingImage: Boolean = false,
     val photoDraft: ChatPhotoDraft? = null,
     // 引用回复
@@ -488,6 +489,19 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    internal fun canStageSharedChatPhoto(group: Boolean): Boolean {
+        val state = _uiState.value
+        return sameSession() && draftReady && historyReady && knownGroup == group &&
+            (!group || groupMembership) && state.groupAccessNotice == null &&
+            state.photoDraft == null && !state.isSending && !state.isUploadingImage
+    }
+
+    internal fun stageSharedChatPhoto(source: Uri, group: Boolean): Boolean {
+        if (source.scheme != "content" || !canStageSharedChatPhoto(group)) return false
+        stageChatPhoto(source)
+        return _uiState.value.photoDraft?.source == source
+    }
+
     internal fun stageChatPhoto(source: Uri) {
         if (!sameSession()) return
         if (source.scheme != "content") return messageToast("无法从相册读取这张图片")
@@ -916,11 +930,11 @@ class ChatViewModel @Inject constructor(
         // An older server might ignore the cursor; don't pretend the history ended.
         if (page.ascending.any { it.id == oldest.id } ||
             (page.ascending.isNotEmpty() && page.ascending.none { it.id !in existing })) return false
-        reconcileOutbox(page.ascending)
         _uiState.update { state ->
             val (merged, _) = mergeConversationMessages(state.messages, page.ascending, group)
             state.copy(messages = merged, currentPage = state.currentPage + 1, hasMoreHistory = page.hasMore)
         }
+        reconcileOutbox(page.ascending)
         return true
     }
 
@@ -1067,10 +1081,16 @@ class ChatViewModel @Inject constructor(
                 is ChatCatchupStep.Complete -> {
                     catchupWindow = null
                     confirmedServerTail = step.ascending.lastOrNull()?.id ?: confirmedServerTail
-                    reconcileOutbox(step.ascending)
                     val (messages, added) = mergeConversationMessages(_uiState.value.messages, step.ascending, group)
-                    _uiState.update { it.copy(messages = messages, realtimeSync = ChatRealtimeSync.Idle) }
-                    if (added.isNotEmpty()) viewModelScope.launch { _eventFlow.emit(ChatEvent.IncomingNewMessage) }
+                    _uiState.update { state ->
+                        val incoming = added.filter { it.senderId != state.currentUserId }
+                        state.copy(messages = messages, realtimeSync = ChatRealtimeSync.Idle,
+                            arrivingMessageIds = (state.arrivingMessageIds + incoming.map { it.id }).takeLastChatArrivals())
+                    }
+                    // Never clear the pending row before the matching receipt is visible.
+                    reconcileOutbox(step.ascending)
+                    if (added.any { it.senderId != _uiState.value.currentUserId })
+                        viewModelScope.launch { _eventFlow.emit(ChatEvent.IncomingNewMessage) }
                     if (needFullCatchup || needCatchup) scheduleChatCatchup()
                     return
                 }
@@ -1087,8 +1107,10 @@ class ChatViewModel @Inject constructor(
 
     private fun mergeConversationMessages(current: List<ChatMessageDto>, rows: List<ChatMessageDto>, group: Boolean) =
         mergeLiveChat(current, rows, { ChatOrder(it.createdAt, it.seqId, it.id) }) { before, incoming ->
-            if (before?.isRecalled == true || incoming.isRecalled) incoming.recalled()
-            else rememberRecall(group, incoming)
+            val identified = if (incoming.clientMsgId == null && before?.clientMsgId != null &&
+                incoming.senderId == before.senderId) incoming.copy(clientMsgId = before.clientMsgId) else incoming
+            if (before?.isRecalled == true || identified.isRecalled) identified.recalled()
+            else rememberRecall(group, identified)
         }
 
     private fun rememberRecall(group: Boolean, message: ChatMessageDto) =
@@ -1225,14 +1247,21 @@ class ChatViewModel @Inject constructor(
                     messageToast("发送回执未确认，待发记录已保留")
                     return
                 }
-                clearQueued(key, setOf(item.clientId))
-                if (!sameSession() || epoch != historyEpoch) return
-                _uiState.update { s ->
-                    if (s.messages.any { it.id == sent.id || (it.senderId == key.account && it.clientMsgId == item.clientId) }) s
-                    else s.copy(messages = s.messages + sent)
+                if (epoch == historyEpoch) {
+                    // Publish before the disk await. The timeline suppresses this pending twin
+                    // and retains its key, whether the HTTP receipt or catch-up arrived first.
+                    _uiState.update { state ->
+                        val existing = state.messages.indexOfFirst {
+                            it.id == sent.id || (it.senderId == key.account && it.clientMsgId == item.clientId)
+                        }
+                        if (existing < 0) state.copy(messages = state.messages + sent.copy(clientMsgId = item.clientId))
+                        else if (state.messages[existing].clientMsgId == null) state.copy(messages = state.messages.mapIndexed { i, row ->
+                            if (i == existing) row.copy(clientMsgId = item.clientId) else row
+                        }) else state
+                    }
                 }
-                scheduleChatCatchup()
-                _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
+                clearQueued(key, setOf(item.clientId))
+                if (sameSession() && epoch == historyEpoch) scheduleChatCatchup()
             }
             is Resource.Error -> if (sameSession() && _uiState.value.queuedMessages.any { it.clientId == item.clientId }) {
                 messageToast(result.message)

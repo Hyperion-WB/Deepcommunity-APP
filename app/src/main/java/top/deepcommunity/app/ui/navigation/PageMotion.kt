@@ -29,7 +29,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(
 ): EnterTransition {
     val style = foregroundStyle(back)
     val travel = pageTravel(style, back)
-    if (back && (style == PageMotionStyle.Composer || style == PageMotionStyle.Web)) {
+    if (back && style == PageMotionStyle.Composer) {
         return EnterTransition.None
     }
     val direction = when {

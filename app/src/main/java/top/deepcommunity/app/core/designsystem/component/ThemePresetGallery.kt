@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -43,6 +42,7 @@ import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemePreset
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.effectiveAccent
+import top.deepcommunity.app.core.common.communityMaterial
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.common.presetGalleryColumns
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
@@ -90,11 +90,11 @@ private fun ThemePreviewCard(
     val amount = animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "theme-preview-light")
     val colors = MaterialTheme.colorScheme
     val line = if (active) colors.primary.copy(alpha = .68f) else DeepTheme.extended.border
-    val t = preset.tones(dark)
+    val material = remember(preset, dark) { communityMaterial(preset, dark) }
     val swatch = Color(effectiveAccent(preset, classicAccent).argb(dark))
-    val surface = Color(t.surface)
-    val background = Color(t.background)
-    val wash = remember(t) { Brush.linearGradient(0f to Color(t.glow), .46f to Color(t.ambient), 1f to background) }
+    val surface = Color(material.face)
+    val background = Color(material.base)
+    val wash = rememberCommunityWash(material)
     Column(modifier.clip(DeepCorners.Control).background(colors.surface)
         .border(if (active) 1.dp else .6.dp, line, DeepCorners.Control)
         .selectable(selected = active, interactionSource = source, indication = null,
@@ -106,7 +106,7 @@ private fun ThemePreviewCard(
             .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .39f)) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp).fillMaxWidth(.55f)
                 .height(26.dp).clip(DeepCorners.Control)
-                .background(lerp(surface, Color(t.elevated), .22f))
+                .background(lerp(surface, Color(material.elevated), .22f))
                 .border(.5.dp, swatch.copy(alpha = .22f), DeepCorners.Control)
                 .padding(6.dp), contentAlignment = Alignment.TopStart) {
                 Spacer(Modifier.fillMaxWidth(.66f).height(3.dp).background(swatch.copy(alpha = .67f), DeepCorners.Pill))
@@ -114,7 +114,7 @@ private fun ThemePreviewCard(
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(25.dp)
                 .background(swatch, DeepCorners.Pill), contentAlignment = Alignment.Center) {
                 if (active) Icon(Icons.Outlined.Check, null, Modifier.size(15.dp),
-                    tint = if (dark) Color(t.background) else Color(t.surface))
+                    tint = if (dark) background else surface)
             }
         }
         Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically,

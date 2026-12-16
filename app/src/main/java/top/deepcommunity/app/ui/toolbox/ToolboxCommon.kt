@@ -3,7 +3,6 @@ package top.deepcommunity.app.ui.toolbox
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,6 +37,7 @@ import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.repository.CommunityRepository
 import javax.inject.Inject
@@ -65,7 +66,7 @@ fun ToolboxPageScaffold(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .communityCanvas()
     ) {
         GlassBox(
             shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
@@ -76,8 +77,8 @@ fun ToolboxPageScaffold(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(56.dp)
-                    .padding(horizontal = 8.dp),
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassBackButton(onClick = onBackClick)

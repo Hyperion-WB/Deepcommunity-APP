@@ -3,6 +3,7 @@ package top.deepcommunity.app.ui.common
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import android.annotation.SuppressLint
 import android.content.Context
+import top.deepcommunity.app.core.navigation.LocalExternalLinks
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -84,14 +85,17 @@ private fun safeBrowserOpen(context: Context, raw: String): Boolean {
     }.isSuccess
 }
 
-private fun WebView.backWithinWebsite(): Boolean {
+private fun WebView.hasWebsiteBackHistory(): Boolean {
     val history = copyBackForwardList()
     if (history.currentIndex < 1) return false
     val previous = history.getItemAtIndex(history.currentIndex - 1)?.url ?: return false
-    return if (WebFallbackPolicy.firstParty(previous) != null) {
-        goBack()
-        true
-    } else false
+    return WebFallbackPolicy.firstParty(previous) != null
+}
+
+private fun WebView.backWithinWebsite(): Boolean {
+    if (!hasWebsiteBackHistory()) return false
+    goBack()
+    return true
 }
 
 private fun WebView.openWithAppSession(target: String, token: String) {
@@ -120,9 +124,11 @@ fun WebViewScreen(
     onBackClick: () -> Unit,
     authViewModel: WebViewAuthViewModel = hiltViewModel()
 ) {
+    val externalLink by rememberUpdatedState(LocalExternalLinks.current)
     val context = LocalContext.current
     val first = remember(url) { WebFallbackPolicy.firstParty(url)?.toString() }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var canReturnWithinWebsite by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var generation by remember { mutableIntStateOf(0) }
     var rendererLost by remember { mutableStateOf(false) }
@@ -140,7 +146,9 @@ fun WebViewScreen(
         if (webView?.backWithinWebsite() != true) onBackClick()
     }
 
-    BackHandler { back() }
+    // Keep browser history first. At the website root, let NavHost
+    // animate/scrub the real previous in-app destination instead.
+    BackHandler(enabled = canReturnWithinWebsite && webView != null && !rendererLost) { back() }
     LaunchedEffect(webView, first, retry) {
         val view = webView ?: return@LaunchedEffect
         val target = currentTarget ?: return@LaunchedEffect
@@ -209,7 +217,7 @@ fun WebViewScreen(
                                     if (!request.isForMainFrame) return false
                                     if (WebFallbackPolicy.firstParty(target) != null) return false
                                     if (request.hasGesture()) {
-                                        safeBrowserOpen(ctx, target)
+                                        externalLink(target, false)
                                     }
                                     return true
                                 }
@@ -227,9 +235,11 @@ fun WebViewScreen(
                                 }
                                 override fun doUpdateVisitedHistory(view: WebView, address: String, isReload: Boolean) {
                                     WebFallbackPolicy.firstParty(address)?.let { currentTarget = it.toString() }
+                                    canReturnWithinWebsite = view.hasWebsiteBackHistory()
                                 }
                                 override fun onPageFinished(view: WebView, address: String) {
                                     if (WebFallbackPolicy.firstParty(address) != null) loading = false
+                                    canReturnWithinWebsite = view.hasWebsiteBackHistory()
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, issue: WebResourceError) {
                                     if (request.isForMainFrame) {
@@ -244,6 +254,7 @@ fun WebViewScreen(
                                     }
                                 }
                                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                                    canReturnWithinWebsite = false
                                     loading = false
                                     rendererLost = true
                                     error = "网页进程已关闭，请重新连接。"
@@ -264,6 +275,7 @@ fun WebViewScreen(
                                     return true
                                 }
                             }
+                            canReturnWithinWebsite = false
                             webView = this
                         }
                     },
@@ -272,7 +284,10 @@ fun WebViewScreen(
                         chooser = null
                         view.stopLoading()
                         view.destroy()
-                        if (webView === view) webView = null
+                        if (webView === view) {
+                            canReturnWithinWebsite = false
+                            webView = null
+                        }
                     }
                 )
             }

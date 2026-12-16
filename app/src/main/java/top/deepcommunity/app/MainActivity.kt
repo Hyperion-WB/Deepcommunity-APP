@@ -46,7 +46,16 @@ import top.deepcommunity.app.core.notification.GroupChatAlerts
 import top.deepcommunity.app.ui.navigation.ACTION_SCAN_WEBSITE
 import top.deepcommunity.app.ui.navigation.ACTION_CHAT
 import top.deepcommunity.app.ui.navigation.ACTION_CREATE_POST
+import top.deepcommunity.app.core.navigation.ExternalWebLinks
 import top.deepcommunity.app.ui.navigation.AppNavHost
+import top.deepcommunity.app.data.api.ChatApi
+import top.deepcommunity.app.ui.navigation.LocalSharedImageHandoff
+import top.deepcommunity.app.ui.navigation.SharedImageChooser
+import top.deepcommunity.app.ui.navigation.SharedImageIntakeViewModel
+import top.deepcommunity.app.ui.navigation.SharedImageTarget
+import top.deepcommunity.app.ui.navigation.hasSharedImageGrant
+import top.deepcommunity.app.ui.navigation.isImageShare
+import top.deepcommunity.app.ui.navigation.readSharedImage
 import top.deepcommunity.app.ui.navigation.ExternalLaunch
 import top.deepcommunity.app.ui.navigation.ExternalLaunchViewModel
 import top.deepcommunity.app.ui.navigation.LaunchDestination
@@ -62,6 +71,8 @@ class MainActivity : ComponentActivity() {
 
     private val updates: UpdateViewModel by viewModels()
     private val launches: ExternalLaunchViewModel by viewModels()
+    private val sharedImages: SharedImageIntakeViewModel by viewModels()
+    @Inject lateinit var imageShareChatApi: ChatApi
     private var openInbox by mutableStateOf(false)
     private var openGroupChats by mutableStateOf(false)
 
@@ -89,7 +100,18 @@ class MainActivity : ComponentActivity() {
             } else {
                 Toast.makeText(this, "请先登录 App，再从首页打开扫一扫", Toast.LENGTH_SHORT).show()
             }
-            Intent.ACTION_SEND -> (source.readSharedText() as? SharedText.Ready)?.let {
+            Intent.ACTION_SEND -> if (isImageShare(source.action, source.type)) {
+                val image = source.readSharedImage()
+                when {
+                    !tokenManager.isLoggedIn.value ->
+                        Toast.makeText(this, "请先登录，再从相册重新分享图片", Toast.LENGTH_SHORT).show()
+                    image == null || !hasSharedImageGrant(image) ->
+                        Toast.makeText(this, "无法读取图片，请从相册重新分享一张", Toast.LENGTH_SHORT).show()
+                    else -> sharedImages.begin(applicationContext, image, generation) {
+                        tokenManager.isLoggedIn.value && tokenManager.chatSessionGeneration.value == generation
+                    }
+                }
+            } else (source.readSharedText() as? SharedText.Ready)?.let {
                 launches.offer(ExternalLaunch.Share(it.text), generation)
                 if (!tokenManager.isLoggedIn.value) {
                     Toast.makeText(this, "登录后可导入分享的文本", Toast.LENGTH_SHORT).show()
@@ -155,6 +177,12 @@ class MainActivity : ComponentActivity() {
         val route = entry?.destination?.route
         var routedGeneration by rememberSaveable { mutableLongStateOf(generation) }
         val eligible = request?.takeIf { it.generation == generation && routedGeneration == generation && isLoggedIn }
+        val stagedImage = sharedImages.staged
+        val imageEligible = isLoggedIn && routedGeneration == generation && stagedImage?.generation == generation
+        LaunchedEffect(generation, isLoggedIn) {
+            if (!isLoggedIn || sharedImages.staged?.generation?.let { it != generation } == true) sharedImages.clear()
+        }
+
 
         LaunchedEffect(generation, isLoggedIn, route) {
             if (route == null) return@LaunchedEffect
@@ -241,13 +269,31 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        AppNavHost(
-            navController = navController,
-            startDestination = startDestination,
-            composerShare = eligible?.takeIf { route == Screen.CreatePost.route && it.launch is ExternalLaunch.Share },
-            resolveComposerShare = { id, accept ->
-                complete(id) { launch -> launch is ExternalLaunch.Share && accept(launch.text) }
+        ExternalWebLinks(generation) {
+            CompositionLocalProvider(
+                LocalSharedImageHandoff provides sharedImages.handoff.takeIf { imageEligible }
+            ) {
+                AppNavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    composerShare = eligible?.takeIf { route == Screen.CreatePost.route && it.launch is ExternalLaunch.Share },
+                    resolveComposerShare = { id, accept ->
+                        complete(id) { launch -> launch is ExternalLaunch.Share && accept(launch.text) }
+                    }
+                )
             }
-        )
+            if (imageEligible && stagedImage != null && sharedImages.handoff == null && route != Screen.Login.route && route != null) {
+                SharedImageChooser(stagedImage, imageShareChatApi, cancel = sharedImages::clear) { target ->
+                    if (tokenManager.chatSessionGeneration.value == stagedImage.generation && tokenManager.isLoggedIn.value &&
+                        sharedImages.offer(stagedImage, target)) {
+                        val destination = when (target) {
+                            SharedImageTarget.Post -> Screen.CreatePost.route
+                            is SharedImageTarget.Chat -> Screen.ChatDetail.createRoute(target.id)
+                        }
+                        navController.navigate(destination) { launchSingleTop = true }
+                    }
+                }
+            }
+        }
     }
 }

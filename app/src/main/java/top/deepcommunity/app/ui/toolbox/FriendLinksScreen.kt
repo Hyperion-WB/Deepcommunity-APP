@@ -2,8 +2,7 @@ package top.deepcommunity.app.ui.toolbox
 
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.animation.core.tween
-import android.content.Intent
-import android.net.Uri
+import top.deepcommunity.app.core.navigation.LocalExternalLinks
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,6 +68,7 @@ fun FriendLinksScreen(
     viewModel: ToolboxViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val externalLink = LocalExternalLinks.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val repo = viewModel.communityRepo
@@ -125,15 +125,7 @@ fun FriendLinksScreen(
                             .fillMaxWidth()
                             .clickable {
                                 ThemeManager.hapticIfEnabled(haptic)
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(link.url)).apply {
-                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                        }
-                                    )
-                                }.onFailure {
-                                    Toast.makeText(context, "无法打开链接：${link.url}", Toast.LENGTH_SHORT).show()
-                                }
+                                externalLink(link.url, false)
                             }
                     ) {
                         Row(

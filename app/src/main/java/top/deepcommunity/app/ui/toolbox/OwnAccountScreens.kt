@@ -17,6 +17,18 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import top.deepcommunity.app.core.designsystem.component.DeepButton
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -141,7 +153,18 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
         GlassAlertDialog(
             onDismissRequest = { timeChoice = null },
             title = { Text(if (choice.start) "静音开始时间" else "静音结束时间") },
-            text = { TimeInput(picker, modifier = Modifier.fillMaxWidth()) },
+            text = {
+                val colors = MaterialTheme.colorScheme
+                TimeInput(
+                    picker, modifier = Modifier.fillMaxWidth(),
+                    colors = TimePickerDefaults.colors(
+                        timeSelectorSelectedContainerColor = colors.primaryContainer,
+                        timeSelectorSelectedContentColor = colors.onPrimaryContainer,
+                        timeSelectorUnselectedContainerColor = colors.surfaceContainerHigh,
+                        timeSelectorUnselectedContentColor = colors.onSurface
+                    )
+                )
+            },
             dismissButton = { TextButton(onClick = { timeChoice = null }) { Text("取消") } },
             confirmButton = {
                 TextButton(onClick = {
@@ -153,77 +176,90 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
         )
     }
 
-    ToolboxPageScaffold(title = "通知偏好", subtitle = "网页偏好同步 · 后台补查仅此设备", onBackClick = onBackClick) {
-        if (prefs == null) {
-            if (ui.busy) ToolboxLoadingBox()
-            else Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(ui.error ?: "暂无通知偏好")
-                TextButton(onClick = { vm.load() }) { Text("重试") }
-            }
+    ToolboxPageScaffold(title = "通知偏好", subtitle = "提醒与静音", onBackClick = onBackClick) {
+        if (prefs == null && ui.busy) {
+            ToolboxLoadingBox()
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp)) {
-                Text("关掉提醒不会删除收件箱里的消息。", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(12.dp))
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        NoticeSwitch("评论与回复", prefs.replies, !ui.busy) { v -> vm.edit { it.copy(replies = v) } }
-                        NoticeSwitch("@ 提及", prefs.mentions, !ui.busy) { v -> vm.edit { it.copy(mentions = v) } }
-                        NoticeSwitch("群公告提醒", prefs.announcements, !ui.busy) { v -> vm.edit { it.copy(announcements = v) } }
-                        NoticeSwitch("菜园提醒", prefs.farm, !ui.busy) { v -> vm.edit { it.copy(farm = v) } }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        NoticeSwitch("定时静音（北京时间）", prefs.quiet, !ui.busy) { v -> vm.edit { it.copy(quiet = v) } }
-                        AnimatedVisibility(
-                            visible = prefs.quiet,
-                            enter = expandVertically(tween(190), expandFrom = Alignment.Top) + fadeIn(tween(140)),
-                            exit = shrinkVertically(tween(150), shrinkTowards = Alignment.Top) + fadeOut(tween(90))
-                        ) {
-                            Column(Modifier.padding(bottom = 12.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp),
-                                        enabled = prefs.quiet && !ui.busy,
-                                        onClick = { timeChoice = NoticeTimeChoice(prefs.start, true) }
-                                    ) { Text("开始 " + prefs.start) }
-                                    OutlinedButton(modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp),
-                                        enabled = prefs.quiet && !ui.busy,
-                                        onClick = { timeChoice = NoticeTimeChoice(prefs.end, false) }
-                                    ) { Text("结束 " + prefs.end) }
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(scroll).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (prefs == null) {
+                        NoticePanel(Icons.Outlined.NotificationsNone, "通知偏好未加载") {
+                            Text(ui.error ?: "暂无通知偏好", style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.height(10.dp))
+                            DeepButton("重试", onClick = { vm.load() }, isPrimary = false)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    } else {
+                        NoticePanel(Icons.Outlined.NotificationsNone, "通知类型", "网页与 App 同步") {
+                            NoticeSwitch("评论与回复", prefs.replies, !ui.busy) { v -> vm.edit { it.copy(replies = v) } }
+                            NoticeDivider()
+                            NoticeSwitch("@ 提及", prefs.mentions, !ui.busy) { v -> vm.edit { it.copy(mentions = v) } }
+                            NoticeDivider()
+                            NoticeSwitch("群公告提醒", prefs.announcements, !ui.busy) { v -> vm.edit { it.copy(announcements = v) } }
+                            NoticeDivider()
+                            NoticeSwitch("菜园提醒", prefs.farm, !ui.busy) { v -> vm.edit { it.copy(farm = v) } }
+                            NoticeFootnote("关掉提醒不会删除收件箱里的消息。")
+                        }
+                        NoticePanel(Icons.Outlined.NotificationsOff, "定时静音", "北京时间 · 网页与 App 同步") {
+                            NoticeSwitch("定时静音（北京时间）", prefs.quiet, !ui.busy) { v -> vm.edit { it.copy(quiet = v) } }
+                            AnimatedVisibility(
+                                visible = prefs.quiet,
+                                enter = expandVertically(tween(190), expandFrom = Alignment.Top) + fadeIn(tween(140)),
+                                exit = shrinkVertically(tween(150), shrinkTowards = Alignment.Top) + fadeOut(tween(90))
+                            ) {
+                                Column {
+                                    NoticeTimeActions(prefs.start, prefs.end, enabled = prefs.quiet && !ui.busy,
+                                        onStart = { timeChoice = NoticeTimeChoice(prefs.start, true) },
+                                        onEnd = { timeChoice = NoticeTimeChoice(prefs.end, false) })
+                                    NoticeFootnote("可跨午夜，聊天的未读数会保留。")
                                 }
-                                Text("可跨午夜，聊天的未读数会保留。", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                GlassBox(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NoticeSwitch("后台补查群聊通知", localBackground, systemNotifications || localBackground) { value ->
-                            BackgroundGroupChecks.setEnabled(context, value)
-                            localBackground = BackgroundGroupChecks.enabled(context)
+                        NoticePanel(Icons.Outlined.PhoneAndroid, "系统与后台", "仅此设备") {
+                            NoticeSwitch("后台补查群聊通知", localBackground, systemNotifications || localBackground) { value ->
+                                BackgroundGroupChecks.setEnabled(context, value)
+                                localBackground = BackgroundGroupChecks.enabled(context)
+                            }
+                            NoticeFootnote("系统有空时合并补查，可能延迟，不显示消息内容。")
+                            if (!systemNotifications) {
+                                Text("系统通知已关闭", style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error)
+                                Spacer(Modifier.height(8.dp))
+                                DeepButton(
+                                    text = "打开系统通知设置",
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                                        }
+                                    },
+                                    isPrimary = false
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
                         }
-                        Text("系统有空时合并补查，可能延迟，不显示消息内容。此设置只在当前设备生效。",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (!systemNotifications) TextButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) { Text("打开系统通知设置") }
+
+                        val message = if (!prefs.canSave()) "开始与结束时间不能相同。" else ui.error ?: ui.message
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (message != null) Text(message,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (!prefs.canSave() || ui.error != null) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurface)
+                            DeepButton(
+                                text = "保存偏好", onClick = vm::save,
+                                enabled = prefs.canSave() && prefs != ui.saved,
+                                isLoading = ui.busy
+                            )
+                        }
                     }
-                }
-                Spacer(Modifier.height(16.dp))
-                val message = if (!prefs.canSave()) "开始与结束时间不能相同。" else ui.error ?: ui.message
-                if (message != null) Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = if (!prefs.canSave() || ui.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !ui.busy && prefs.canSave() && prefs != ui.saved, onClick = vm::save) {
-                    Text(if (ui.busy) "保存中…" else "保存偏好")
                 }
             }
         }
@@ -231,13 +267,81 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
 }
 
 @Composable
+private fun NoticePanel(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    GlassBox(modifier = Modifier.fillMaxWidth(), shape = DeepCorners.Card, borderWidth = .8.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassBox(
+                    modifier = Modifier.size(34.dp), shape = DeepCorners.Media,
+                    backgroundColor = colors.primaryContainer.copy(alpha = .88f)
+                ) {
+                    Icon(icon, null, modifier = Modifier.align(Alignment.Center).size(18.dp),
+                        tint = colors.onPrimaryContainer)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { heading() }, color = colors.onSurface)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
+                }
+            }
+            NoticeDivider()
+            content()
+        }
+    }
+}
+
+@Composable
+private fun NoticeTimeActions(
+    start: String, end: String, enabled: Boolean, onStart: () -> Unit, onEnd: () -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val inline = noticeTimesInline(maxWidth.value, LocalDensity.current.fontScale)
+        val from = "开始 · " + start
+        val to = "结束 · " + end
+        if (inline) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DeepButton(from, onStart, Modifier.weight(1f), enabled = enabled, isPrimary = false, height = 48.dp)
+                DeepButton(to, onEnd, Modifier.weight(1f), enabled = enabled, isPrimary = false, height = 48.dp)
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DeepButton(from, onStart, enabled = enabled, isPrimary = false, height = 48.dp)
+                DeepButton(to, onEnd, enabled = enabled, isPrimary = false, height = 48.dp)
+            }
+        }
+    }
+}
+
+@Composable
 private fun NoticeSwitch(title: String, value: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).padding(end = 12.dp, top = 4.dp, bottom = 4.dp).clearAndSetSemantics { },
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         GlassSwitch(checked = value, enabled = enabled, onCheckedChange = onChange,
             modifier = Modifier.semantics { contentDescription = title })
     }
-    HorizontalDivider()
+}
+
+@Composable
+private fun NoticeDivider() {
+    HorizontalDivider(color = DeepTheme.extended.border, thickness = .5.dp)
+}
+
+@Composable
+private fun NoticeFootnote(text: String) {
+    Text(text, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 data class OwnReportsState(

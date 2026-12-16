@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.ui.navigation.LocalSharedImageHandoff
+import top.deepcommunity.app.ui.navigation.SharedImageReview
+import top.deepcommunity.app.ui.navigation.SharedImageTarget
+
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
@@ -148,6 +152,27 @@ internal fun CreatePostScreen(
         )
     }
 
+    val imageHandoff = LocalSharedImageHandoff.current
+    if (active && !writingWork && imageHandoff != null && imageHandoff.target == SharedImageTarget.Post &&
+        !confirmExit && replacement == null && !uiState.showDraftsSheet && share == null
+    ) {
+        SharedImageReview(
+            handoff = imageHandoff,
+            title = "预览分享图片",
+            description = if (uiState.imageUrls.size >= 10) "草稿已有 10 张图片，请先移除一张。"
+                else "确认后将上传图片并追加到当前草稿，保留原正文与图片，不会发布帖子。",
+            confirmLabel = "上传并添加到草稿",
+            enabled = !uiState.busy && uiState.imageUrls.size < 10,
+            accept = {
+                if (uiState.busy || uiState.imageUrls.size >= 10) false
+                else {
+                    viewModel.uploadSelectedImage(imageHandoff.uri)
+                    editorTab = 0
+                    true
+                }
+            }
+        )
+    }
     val shared = share?.launch as? ExternalLaunch.Share
     val sharePlan = if (shared != null && !confirmExit && replacement == null) {
         uiState.sharedTextPlan(shared.text)

@@ -28,6 +28,7 @@ import androidx.core.view.WindowCompat
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemePreset
 import top.deepcommunity.app.core.common.effectiveAccent
+import top.deepcommunity.app.core.common.communityMaterial
 import top.deepcommunity.app.core.common.ThemeManager
 
 @Immutable
@@ -99,23 +100,28 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private fun ColorScheme.withPreset(preset: AppThemePreset, dark: Boolean): ColorScheme {
-    if (preset == AppThemePreset.CLASSIC) return this
-    val t = preset.tones(dark)
-    val bg = Color(t.background)
-    val face = Color(t.surface)
-    val raised = Color(t.elevated)
-    val inverse = preset.tones(!dark)
+    // Material defaults otherwise add lavender surfaces even to the neutral theme.
+    val layer = communityMaterial(preset, dark)
+    val bg = Color(layer.base)
+    val face = Color(layer.face)
+    val raised = Color(layer.elevated)
+    val inverse = communityMaterial(preset, !dark)
+    val muted = onSurfaceVariant
+    val low = lerp(bg, face, .54f)
     return copy(
         background = bg, surface = face, surfaceVariant = raised,
-        surfaceBright = lerp(face, raised, .76f), surfaceDim = lerp(face, bg, .72f),
-        surfaceContainerLowest = bg, surfaceContainerLow = lerp(bg, face, .54f),
+        surfaceBright = if (dark) raised else face, surfaceDim = if (dark) bg else raised,
+        surfaceContainerLowest = bg, surfaceContainerLow = low,
         surfaceContainer = face, surfaceContainerHigh = lerp(face, raised, .60f),
-        surfaceContainerHighest = raised, primaryContainer = raised,
-        outline = lerp(face, onSurface, .52f), outlineVariant = lerp(raised, onSurface, .18f),
+        surfaceContainerHighest = raised, primaryContainer = raised, onPrimaryContainer = onSurface,
+        secondary = muted, onSecondary = face,
+        secondaryContainer = raised, onSecondaryContainer = onSurface,
+        tertiary = muted, onTertiary = face,
+        tertiaryContainer = low, onTertiaryContainer = onSurface,
+        outline = lerp(face, onSurface, .62f), outlineVariant = lerp(raised, onSurface, .18f),
         inverseSurface = Color(inverse.elevated),
         inverseOnSurface = if (dark) LightTextPrimary else DarkTextPrimary,
-        onPrimary = if (dark) bg else face,
-        onSecondary = if (dark) bg else face
+        onPrimary = if (dark) bg else face
     )
 }
 

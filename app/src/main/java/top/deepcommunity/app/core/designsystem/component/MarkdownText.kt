@@ -46,7 +46,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
+import top.deepcommunity.app.core.navigation.LocalExternalLinks
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
@@ -181,12 +181,11 @@ private fun ArticleText(
     alignment: TextAlign = TextAlign.Start,
     reading: ArticleReadingTypography? = null
 ) {
-    val uriHandler = LocalUriHandler.current
-    val context = LocalContext.current
+    val externalLink = LocalExternalLinks.current
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .45f
     fun adjusted(runSize: Int): Int = reading?.let { (runSize * it.fontSizeSp / 16.0).toInt() } ?: runSize
-    val text = remember(runs, colors, uriHandler, context, dark, reading) {
+    val text = remember(runs, colors, externalLink, dark, reading) {
         buildAnnotatedString {
             for ((value, style) in runs) {
                 val foreground = articleColor(style.foreground, dark)
@@ -228,11 +227,7 @@ private fun ArticleText(
                     val destination = style.link
                     if (destination == null) append(value)
                     else withLink(LinkAnnotation.Url(destination, linkInteractionListener = {
-                        try {
-                            uriHandler.openUri(destination)
-                        } catch (_: IllegalArgumentException) {
-                            Toast.makeText(context, "无法打开此链接", Toast.LENGTH_SHORT).show()
-                        }
+                        externalLink(destination, false)
                     })) { append(value) }
                     if (style.underline == "wavy") addStringAnnotation("wave", "", start, length)
                 }

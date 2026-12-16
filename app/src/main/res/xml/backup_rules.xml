@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="dc_background_group_notice.xml" />
+    <exclude domain="sharedpref" path="dc_external_link_policy.xml" />
 </full-backup-content>

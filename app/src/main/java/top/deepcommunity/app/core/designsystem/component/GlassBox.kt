@@ -15,9 +15,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.deepcommunity.app.core.common.CommunityMaterial
+import top.deepcommunity.app.core.common.communityMaterial
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
 /** Static chrome uses a translucent fill and cached edge lighting, never a live
@@ -40,22 +41,24 @@ fun GlassBox(
     // Pre-composite the lighting into a single fill. Even repeated GlassBoxes
     // in secondary pages never capture a backdrop or animate during scrolling.
     val fill = remember(dark, glass) {
-        val keyLight = Color.White.copy(alpha = glassOpticProfile(GlassPlane.Panel, dark).keyLight * .49f)
-        val bounce = if (dark) Color(0x14FFFFFF) else Color(0x0B333333)
+        val key = Color.White.copy(alpha = if (dark) .14f else .37f)
+        val bevelShade = Color.Black.copy(alpha = if (dark) .10f else .033f)
+        val reflected = Color.White.copy(alpha = if (dark) .16f else .29f)
         Brush.verticalGradient(
-            0f to keyLight.compositeOver(glass),
-            0.12f to glass,
-            0.73f to glass,
-            0.94f to bounce.compositeOver(glass),
-            1f to Color.White.copy(alpha = if (dark) .14f else .21f).compositeOver(glass)
+            0f to key.compositeOver(glass),
+            .16f to glass,
+            .74f to glass,
+            .94f to bevelShade.compositeOver(glass),
+            1f to reflected.compositeOver(glass)
         )
     }
     val rim = remember(dark, edge) {
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.32f else 0.68f),
-            0.34f to edge.copy(alpha = if (dark) 0.18f else 0.11f),
-            0.76f to edge.copy(alpha = edge.alpha * 0.54f),
-            1f to Color.White.copy(alpha = if (dark) 0.24f else 0.53f)
+            0f to Color.White.copy(alpha = if (dark) .46f else .85f),
+            .23f to Color.White.copy(alpha = if (dark) .23f else .46f),
+            .55f to edge.copy(alpha = if (dark) .13f else .16f),
+            .80f to edge.copy(alpha = if (dark) .20f else .26f),
+            1f to Color.White.copy(alpha = if (dark) .31f else .62f)
         )
     }
     val floating = if (elevation > 0.dp) Modifier.shadow(
@@ -76,22 +79,23 @@ fun GlassBox(
     )
 }
 
-/** One fixed wash per screen, independent of scroll position. */
+/** One opaque, cached wash per screen; no capture, bitmap or scroll offset. */
 @Composable
 fun Modifier.communityCanvas(): Modifier {
-    val base = MaterialTheme.colorScheme.background
-    val glow = DeepTheme.extended.canvasGlow
-    val ambient = DeepTheme.extended.canvasAmbient
-    val wash = remember(base, glow, ambient) {
-        if (glow == Color.Unspecified || ambient == Color.Unspecified) {
-            val neutral = if (base.luminance() < .5f) Color(0xFF242424) else Color.White
-            Brush.verticalGradient(0f to neutral, .36f to base, 1f to base)
-        } else {
-            // One cached wash, never a scrolled layer or an animated shader.
-            Brush.linearGradient(0f to glow, .23f to ambient, .60f to base, 1f to base)
-        }
-    }
-    return background(wash)
+    val palette = DeepTheme.extended
+    val material = remember(palette.preset, palette.dark) { communityMaterial(palette.preset, palette.dark) }
+    return background(rememberCommunityWash(material))
+}
+
+/** Gallery uses the exact same directional palette as the page it previews. */
+@Composable
+internal fun rememberCommunityWash(material: CommunityMaterial): Brush = remember(material) {
+    Brush.linearGradient(
+        0f to Color(material.keyLight),
+        .27f to Color(material.reflectedLight),
+        .63f to Color(material.base),
+        1f to Color(material.floor)
+    )
 }
 
 private val RowShape = DeepCorners.Card

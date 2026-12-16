@@ -2,6 +2,8 @@ package top.deepcommunity.app.core.designsystem.component
 
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import android.content.Context
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -98,9 +100,12 @@ import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.core.designsystem.theme.rememberAccentBrush
+import top.deepcommunity.app.core.navigation.clearRememberedExternalOrigins
 import top.deepcommunity.app.ui.admin.VerifiedMobileAdmin
 import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdmin
 import top.deepcommunity.app.ui.admin.showWorkbenchInSettingsMenu
+import top.deepcommunity.app.ui.navigation.BackMotionPreference
+import top.deepcommunity.app.ui.navigation.supportsDestinationBackPreview
 import top.deepcommunity.app.ui.navigation.Screen
 import top.deepcommunity.app.ui.update.LocalCheckUpdates
 
@@ -374,6 +379,35 @@ private fun SettingsList(
             Text(if (isHapticEnabled) "已启用，遵循系统的触感设置" else "应用内触感反馈已关闭", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
             Spacer(modifier = Modifier.height(16.dp))
 
+            val supportsBackPreview = supportsDestinationBackPreview(Build.VERSION.SDK_INT)
+            val backPreview by remember(context.applicationContext) {
+                BackMotionPreference.observe(context)
+            }.collectAsState()
+            Row(
+                Modifier.fillMaxWidth().clip(DeepCorners.Control)
+                    .background(DeepTheme.extended.surfaceElevated)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("预测性返回", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        if (supportsBackPreview) "从屏幕边缘返回时，随手势预览上一页"
+                        else "需要 Android 14 或更高版本",
+                        fontSize = 11.sp, color = DeepTheme.extended.textSecondary
+                    )
+                }
+                GlassSwitch(
+                    checked = supportsBackPreview && backPreview,
+                    onCheckedChange = { if (supportsBackPreview) BackMotionPreference.set(context, it) },
+                    enabled = supportsBackPreview,
+                    modifier = Modifier.semantics { contentDescription = "预测性返回" }
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
+
         } }
         item("cache") { Column {
             // 缓存管理
@@ -499,6 +533,15 @@ private fun SettingsList(
                     icon = Icons.Outlined.HelpOutline,
                     title = "帮助中心",
                     onClick = { onNavigateRoute(Screen.HelpCenter.route) }
+                )
+                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
+                DrawerActionItem(
+                    icon = Icons.Outlined.NotificationsNone,
+                    title = "恢复站外链接提醒",
+                    onClick = {
+                        clearRememberedExternalOrigins(context)
+                        Toast.makeText(context, "已恢复站外链接提醒", Toast.LENGTH_SHORT).show()
+                    }
                 )
                 HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
                 DrawerActionItem(

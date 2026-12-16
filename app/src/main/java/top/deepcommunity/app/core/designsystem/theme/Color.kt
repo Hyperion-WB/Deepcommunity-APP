@@ -11,7 +11,7 @@ val LightSurfaceElevated = Color(0xFFE7E7E7)
 val LightBorder = Color(0x16000000)
 val LightTextPrimary = Color(AppAccent.INK.argb(dark = false))
 val LightTextSecondary = Color(0xFF4D4D4D)
-val LightTextTertiary = Color(0xFF656565)
+val LightTextTertiary = Color(0xFF606060)
 val LightGlassBackground = Color(0xDEFFFFFF)
 val LightGlassBorder = Color(0x30000000)
 

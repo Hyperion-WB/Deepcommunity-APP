@@ -23,8 +23,8 @@ internal fun pageTravel(style: PageMotionStyle, returning: Boolean): PageTravel 
     PageMotionStyle.Article -> PageTravel(
         if (returning) 295 else 310, .16f, .042f, .96f, true, .975f
     )
-    PageMotionStyle.Web -> PageTravel(210, .30f, .08f, 1f, true)
+    PageMotionStyle.Web -> PageTravel(if (returning) 235 else 210, .30f, .08f, 1f, true)
     PageMotionStyle.Standard -> PageTravel(
-        if (returning) 235 else 265, .30f, .08f, .94f, true, .983f
+        if (returning) 245 else 265, .30f, .08f, .94f, true, .986f
     )
 }
