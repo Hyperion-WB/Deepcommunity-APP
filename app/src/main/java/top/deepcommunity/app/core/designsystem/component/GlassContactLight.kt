@@ -32,11 +32,12 @@ internal fun Modifier.glassContactLight(
     pressure: () -> Float,
     hitInsetPx: (Float, Float) -> Offset = { _, _ -> Offset.Zero }
 ): Modifier = drawWithCache {
-    val radius = (size.minDimension * .72f).coerceAtLeast(1f)
+    val radius = (size.minDimension * .78f).coerceAtLeast(1f)
     val gloss = Brush.radialGradient(
-        .0f to Color.White.copy(alpha = if (dark) .29f else .36f),
-        .31f to Color.White.copy(alpha = if (dark) .14f else .18f),
-        .72f to Color.White.copy(alpha = if (dark) .027f else .035f),
+        .0f to Color.White.copy(alpha = if (dark) .34f else .39f),
+        .13f to Color.White.copy(alpha = if (dark) .25f else .28f),
+        .40f to Color.White.copy(alpha = if (dark) .10f else .13f),
+        .75f to Color.White.copy(alpha = if (dark) .018f else .023f),
         1f to Color.Transparent,
         center = Offset.Zero, radius = radius
     )

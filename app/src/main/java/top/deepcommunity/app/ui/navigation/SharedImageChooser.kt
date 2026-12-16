@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
+import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 import top.deepcommunity.app.data.api.ChatApi
 
 internal sealed interface SharedImageTarget {
@@ -61,6 +62,7 @@ internal fun SharedImageChooser(image: StagedSharedImage, chat: ChatApi, cancel:
         choices = result.orEmpty()
     }
     GlassAlertDialog(
+        emphasis = ModalGlassEmphasis.Reading,
         onDismissRequest = cancel,
         title = { Text("分享图片到深度社区") },
         text = {

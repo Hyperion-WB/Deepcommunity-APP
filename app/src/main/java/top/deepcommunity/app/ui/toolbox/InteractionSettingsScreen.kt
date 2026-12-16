@@ -1,6 +1,7 @@
 package top.deepcommunity.app.ui.toolbox
 
 import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +26,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -38,7 +42,7 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.ui.navigation.BackMotionPreference
 
 @Composable
-internal fun InteractionSettingsScreen(onBackClick: () -> Unit) {
+internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: () -> Unit) {
     val context = LocalContext.current
     val haptics by ThemeManager.hapticEnabled.collectAsState()
     val backPreview by remember(context.applicationContext) { BackMotionPreference.observe(context) }.collectAsState()
@@ -72,6 +76,23 @@ internal fun InteractionSettingsScreen(onBackClick: () -> Unit) {
                     enabled = back.available,
                     onCheckedChange = { if (back.available) BackMotionPreference.set(context, it) }
                 )
+                GlassBox(
+                    Modifier.fillMaxWidth().clip(DeepCorners.Card).clickable(role = Role.Button, onClick = onDesktopIcons),
+                    shape = DeepCorners.Card,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text("桌面图标", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("手动换样式、每周轮换或随节日切换", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
     }

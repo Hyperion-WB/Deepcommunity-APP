@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
+import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 
 /** No network or posting on composition; accepting invokes the owner route's explicit action. */
 @Composable
@@ -32,6 +33,7 @@ internal fun SharedImageReview(
     var ready by remember(handoff.id) { mutableStateOf(false) }
     var failed by remember(handoff.id) { mutableStateOf(false) }
     GlassAlertDialog(
+        emphasis = ModalGlassEmphasis.Reading,
         onDismissRequest = handoff.consume,
         title = { Text(title) },
         text = {

@@ -31,6 +31,7 @@ sealed class Screen(val route: String) {
     data object Feedback : Screen("feedback")
     data object FriendLinks : Screen("friend_links")
     data object HelpCenter : Screen("help_center")
+    data object DesktopIcons : Screen("desktop_icons")
     data object InteractionSettings : Screen("interaction_settings")
     data object NoticePreferences : Screen("notice_preferences")
     data object OwnReports : Screen("own_reports")

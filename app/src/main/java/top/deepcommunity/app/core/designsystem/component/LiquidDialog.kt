@@ -66,12 +66,21 @@ import top.deepcommunity.app.core.designsystem.theme.themeChangeBlend
 
 private val LiquidDialogCorner = 30.dp
 
+/** Only opted-in content-dense panels get a denser tint. */
+@Composable
+internal fun readableGlassPanelColor(): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    return themedGlassBody(GlassPlane.Panel, dark)
+        .copy(alpha = liquidDialogFaceOpacity(dark, nativeBlur = false, emphasis = ModalGlassEmphasis.Reading))
+}
+
 /** The backdrop is a bounded, native Android window blur when available.
  * Text and controls are always rendered sharp above the glass face. */
 @Composable
 internal fun LiquidDialog(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+    emphasis: ModalGlassEmphasis = ModalGlassEmphasis.Standard,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val motion = rememberThemeMotionAllowed()
@@ -90,7 +99,7 @@ internal fun LiquidDialog(
         }
         val shape = RoundedCornerShape(LiquidDialogCorner)
         val face = themedGlassBody(GlassPlane.Panel, dark)
-            .copy(alpha = liquidDialogFaceOpacity(dark, nativeBlur))
+            .copy(alpha = liquidDialogFaceOpacity(dark, nativeBlur, emphasis))
         val panelWidth = (LocalConfiguration.current.screenWidthDp - 40).coerceIn(1, 420).dp
         Box(Modifier.width(panelWidth)) {
             Column(
@@ -209,12 +218,6 @@ internal fun LiquidDialogButton(
     }
 }
 
-internal fun liquidDialogFaceOpacity(dark: Boolean, nativeBlur: Boolean): Float = when {
-    !nativeBlur -> if (dark) .97f else .96f
-    dark -> .79f
-    else -> .74f
-}
-
 /** Panel styling is separate from confirmation, dismissal and secure window policy. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -225,8 +228,9 @@ internal fun GlassAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+    emphasis: ModalGlassEmphasis = ModalGlassEmphasis.Standard,
 ) {
-    LiquidDialog(onDismissRequest = onDismissRequest, properties = properties) {
+    LiquidDialog(onDismissRequest = onDismissRequest, properties = properties, emphasis = emphasis) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (title != null) {
                 Box(Modifier.semantics { heading() }) {

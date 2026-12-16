@@ -41,24 +41,24 @@ fun GlassBox(
     // Pre-composite the lighting into a single fill. Even repeated GlassBoxes
     // in secondary pages never capture a backdrop or animate during scrolling.
     val fill = remember(dark, glass) {
-        val key = Color.White.copy(alpha = if (dark) .14f else .37f)
-        val bevelShade = Color.Black.copy(alpha = if (dark) .10f else .033f)
-        val reflected = Color.White.copy(alpha = if (dark) .16f else .29f)
+        val key = Color.White.copy(alpha = if (dark) .15f else .29f)
+        val bevelShade = Color.Black.copy(alpha = if (dark) .08f else .027f)
+        val reflected = Color.White.copy(alpha = if (dark) .13f else .23f)
         Brush.verticalGradient(
             0f to key.compositeOver(glass),
-            .16f to glass,
-            .74f to glass,
+            .12f to glass,
+            .77f to glass,
             .94f to bevelShade.compositeOver(glass),
             1f to reflected.compositeOver(glass)
         )
     }
     val rim = remember(dark, edge) {
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) .46f else .85f),
-            .23f to Color.White.copy(alpha = if (dark) .23f else .46f),
-            .55f to edge.copy(alpha = if (dark) .13f else .16f),
-            .80f to edge.copy(alpha = if (dark) .20f else .26f),
-            1f to Color.White.copy(alpha = if (dark) .31f else .62f)
+            0f to Color.White.copy(alpha = if (dark) .54f else .82f),
+            .18f to Color.White.copy(alpha = if (dark) .28f else .39f),
+            .49f to edge.copy(alpha = if (dark) .09f else .10f),
+            .78f to edge.copy(alpha = if (dark) .15f else .17f),
+            1f to Color.White.copy(alpha = if (dark) .36f else .55f)
         )
     }
     val floating = if (elevation > 0.dp) Modifier.shadow(

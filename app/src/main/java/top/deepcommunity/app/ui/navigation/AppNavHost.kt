@@ -61,6 +61,7 @@ import top.deepcommunity.app.ui.toolbox.HelpCenterScreen
 import top.deepcommunity.app.ui.toolbox.RulesScreen
 import top.deepcommunity.app.ui.toolbox.NoticePreferencesScreen
 import top.deepcommunity.app.ui.toolbox.InteractionSettingsScreen
+import top.deepcommunity.app.ui.toolbox.DesktopIconScreen
 import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -329,7 +330,13 @@ private fun CommunityGraph(
         }
 
         destination(Screen.InteractionSettings.route) { entry ->
-            InteractionSettingsScreen(onBackClick = {
+            InteractionSettingsScreen(
+                onBackClick = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                onDesktopIcons = { navController.navigate(Screen.DesktopIcons.route) { launchSingleTop = true } },
+            )
+        }
+        destination(Screen.DesktopIcons.route) { entry ->
+            DesktopIconScreen(onBackClick = {
                 if (navController.currentBackStackEntry == entry) navController.popBackStack()
             })
         }

@@ -51,6 +51,7 @@ import coil.request.ImageRequest
 import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.readableGlassPanelColor
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 
 private enum class PhotoPreviewState { Loading, Ready, Unavailable }
@@ -90,7 +91,8 @@ internal fun ChatPhotoPreview(
         BoxWithConstraints(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             .widthIn(max = 510.dp).fillMaxWidth()) {
             val previewHeight = (maxHeight * .36f).coerceIn(76.dp, 248.dp)
-            GlassBox(shape = DeepCorners.Panel, elevation = 16.dp) {
+            GlassBox(shape = DeepCorners.Panel, elevation = 16.dp,
+                backgroundColor = readableGlassPanelColor()) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 7.dp),

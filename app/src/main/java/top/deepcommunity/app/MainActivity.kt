@@ -64,6 +64,7 @@ import top.deepcommunity.app.ui.navigation.REQUEST_CHAT_TAB
 import top.deepcommunity.app.ui.navigation.Screen
 import top.deepcommunity.app.ui.navigation.SharedText
 import top.deepcommunity.app.ui.navigation.nextLaunchStep
+import top.deepcommunity.app.launcher.DesktopIcons
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -77,6 +78,11 @@ class MainActivity : ComponentActivity() {
     private var openGroupChats by mutableStateOf(false)
 
     @Inject lateinit var groupAlerts: GroupChatAlerts
+
+    override fun onResume() {
+        super.onResume()
+        DesktopIcons.refreshAsync(this)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
