@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -90,6 +92,7 @@ internal fun GroupMentionPicker(
     onRetryAll: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
+    val mentionHeight = if (LocalConfiguration.current.screenHeightDp < 500) 92.dp else 148.dp
     val incoming = MentionPickerContent(query, suggestions.filterNot { it.username == MENTION_ALL_NAME }, loading, error,
         if (matchesMentionAllQuery(query)) mentionAll else MentionAllStatus.Hidden)
     var previous by remember { mutableStateOf(incoming) }
@@ -128,46 +131,53 @@ internal fun GroupMentionPicker(
                             .semantics { heading() }
                     )
                     val hasAllRow = content.mentionAll !is MentionAllStatus.Hidden
-                    if (hasAllRow || content.suggestions.isNotEmpty()) {
-                        val state = rememberLazyListState()
-                        LaunchedEffect(content.query) { state.scrollToItem(0) }
-                        LazyColumn(state = state, modifier = Modifier.fillMaxWidth().heightIn(max = 164.dp)) {
-                            if (hasAllRow) item(key = "mention:all") {
-                                MentionAllPickerRow(content.mentionAll, expanded, onSelectAll, onRetryAll)
-                            }
-                            items(content.suggestions, key = { "mention:user:" + it.userId }) { member ->
-                                MentionPickerRow(member, expanded) { onSelect(member) }
-                            }
+                    val state = rememberLazyListState()
+                    LaunchedEffect(content.query) {
+                        // A fresh query shows its best match only when the old
+                        // position was actually scrolled. No no-op viewport work per key.
+                        if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) {
+                            state.scrollToItem(0)
                         }
                     }
-                    when {
-                        content.loading && content.suggestions.isEmpty() -> Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            GlassWaitingMark(Modifier.size(15.dp).clearAndSetSemantics {}, strokeWidth = 2.dp)
-                            Text("正在读取群成员…", color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall)
+                    // Result count, loading and retry stay in the same measured
+                    // shelf. Do not move the chat timeline on every typed character.
+                    LazyColumn(state = state, modifier = Modifier.fillMaxWidth().height(mentionHeight)) {
+                        if (hasAllRow) item(key = "mention:all") {
+                            MentionAllPickerRow(content.mentionAll, expanded, onSelectAll, onRetryAll)
                         }
-                        content.error != null && content.suggestions.isEmpty() -> Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 9.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("暂时无法读取群成员", modifier = Modifier.weight(1f),
-                                color = colors.error, style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = onRetry, enabled = expanded && !content.loading) { Text("重试") }
+                        items(content.suggestions, key = { "mention:user:" + it.userId }) { member ->
+                            MentionPickerRow(member, expanded) { onSelect(member) }
                         }
-                        content.suggestions.isEmpty() && !hasAllRow -> Text(
-                            if (content.query.isBlank()) "没有可选成员" else "没有匹配的群成员",
-                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                        )
-                        else -> Unit
+                        if (content.suggestions.isEmpty()) item(key = "mention:status") {
+                            when {
+                                content.loading -> Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GlassWaitingMark(Modifier.size(15.dp).clearAndSetSemantics {}, strokeWidth = 2.dp)
+                                    Text("正在读取群成员…", color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                content.error != null -> Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 9.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("暂时无法读取群成员", modifier = Modifier.weight(1f),
+                                        color = colors.error, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = onRetry, enabled = expanded) { Text("重试") }
+                                }
+                                !hasAllRow -> Text(
+                                    if (content.query.isBlank()) "没有可选成员" else "没有匹配的群成员",
+                                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
+                                )
+                            }
+                        }
                     }
                 }
             }

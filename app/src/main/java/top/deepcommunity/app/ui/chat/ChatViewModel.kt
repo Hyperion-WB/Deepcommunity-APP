@@ -97,9 +97,7 @@ sealed interface ChatEvent {
     data object ScrollToBottom : ChatEvent
     data class ScrollToIndex(val index: Int) : ChatEvent
     data object InitialScrollToBottom : ChatEvent
-    data object SelfSentScrollToBottom : ChatEvent
-    data object ShowQueuedTail : ChatEvent
-    data object IncomingNewMessage : ChatEvent
+    data class TimelineGrew(val previousTailKey: String?, val incomingCount: Int = 0) : ChatEvent
 }
 
 @HiltViewModel
@@ -750,6 +748,7 @@ class ChatViewModel @Inject constructor(
                             return@launch
                         }
                         unconfirmedCheckin = null
+                        val previousTail = _uiState.value.timelineEdge().tailKey
                         _uiState.update { current ->
                             val timeline = if (current.messages.any { it.id == sent.id || it.clientMsgId == item.clientId })
                                 current.messages else current.messages + sent
@@ -761,7 +760,8 @@ class ChatViewModel @Inject constructor(
                             current.copy(messages = timeline, groupCheckinStatus = updated)
                         }
                         scheduleChatCatchup()
-                        _eventFlow.emit(ChatEvent.SelfSentScrollToBottom)
+                        if (_uiState.value.timelineEdge().tailKey != previousTail)
+                            _eventFlow.emit(ChatEvent.TimelineGrew(previousTail))
                         messageToast(if (sent.msgType == "checkin") "群签到成功。" else "消息已发送，但服务器未计入群签到。")
                         val latest = chatRepository.groupCheckinStatus(convId, bearer)
                         if (latest is Resource.Success && stillHere()) {
@@ -1081,16 +1081,19 @@ class ChatViewModel @Inject constructor(
                 is ChatCatchupStep.Complete -> {
                     catchupWindow = null
                     confirmedServerTail = step.ascending.lastOrNull()?.id ?: confirmedServerTail
-                    val (messages, added) = mergeConversationMessages(_uiState.value.messages, step.ascending, group)
+                    val previous = _uiState.value
+                    val (messages, added) = mergeConversationMessages(previous.messages, step.ascending, group)
+                    val incoming = added.filter { it.senderId != previous.currentUserId }
                     _uiState.update { state ->
-                        val incoming = added.filter { it.senderId != state.currentUserId }
                         state.copy(messages = messages, realtimeSync = ChatRealtimeSync.Idle,
                             arrivingMessageIds = (state.arrivingMessageIds + incoming.map { it.id }).takeLastChatArrivals())
                     }
                     // Never clear the pending row before the matching receipt is visible.
                     reconcileOutbox(step.ascending)
-                    if (added.any { it.senderId != _uiState.value.currentUserId })
-                        viewModelScope.launch { _eventFlow.emit(ChatEvent.IncomingNewMessage) }
+                    if (incoming.isNotEmpty()) {
+                        val previousTail = previous.timelineEdge().tailKey
+                        viewModelScope.launch { _eventFlow.emit(ChatEvent.TimelineGrew(previousTail, incoming.size)) }
+                    }
                     if (needFullCatchup || needCatchup) scheduleChatCatchup()
                     return
                 }
@@ -1186,6 +1189,7 @@ class ChatViewModel @Inject constructor(
             return
         }
         if (!sameSession()) return
+        val previousTail = _uiState.value.timelineEdge().tailKey
         _uiState.update { state ->
             val withQueue = state.copy(queuedMessages = snapshot.pending)
             if (draftRevision != revision) withQueue else withQueue.copy(
@@ -1194,7 +1198,7 @@ class ChatViewModel @Inject constructor(
             )
         }
         onQueued?.invoke()
-        _eventFlow.emit(ChatEvent.ShowQueuedTail)
+        _eventFlow.emit(ChatEvent.TimelineGrew(previousTail))
         transmit(key, item)
     }
 

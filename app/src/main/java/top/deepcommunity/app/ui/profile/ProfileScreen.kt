@@ -109,6 +109,7 @@ fun ProfileScreen(
     onPostClick: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
     onAccountSecurity: (() -> Unit)? = null,
+    onInteractionSettings: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -441,6 +442,13 @@ fun ProfileScreen(
             if (onAccountSecurity != null) {
                 item(key = "profile-account-security") {
                     ShelfRow("账号安全", "密码、邮箱与账号注销", icon = Icons.Outlined.Security, onClick = onAccountSecurity)
+                }
+            }
+
+            if (onInteractionSettings != null) {
+                item(key = "profile-interaction-settings", contentType = "profile-setting") {
+                    ShelfRow("交互与体验", "触感反馈与预测性返回", icon = Icons.Outlined.Settings,
+                        onClick = onInteractionSettings)
                 }
             }
 

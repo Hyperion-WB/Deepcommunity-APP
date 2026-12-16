@@ -201,6 +201,7 @@ fun MainScreen(
                             onLogoutSuccess = onLogoutSuccess,
                             onPostClick = onNavigateToPostDetail,
                             onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
+                            onInteractionSettings = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.InteractionSettings.route) },
                         )
                     }
                 }

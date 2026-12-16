@@ -60,6 +60,7 @@ import top.deepcommunity.app.ui.toolbox.HabitCheckinScreen
 import top.deepcommunity.app.ui.toolbox.HelpCenterScreen
 import top.deepcommunity.app.ui.toolbox.RulesScreen
 import top.deepcommunity.app.ui.toolbox.NoticePreferencesScreen
+import top.deepcommunity.app.ui.toolbox.InteractionSettingsScreen
 import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -152,7 +153,9 @@ private fun CommunityGraph(
                         navController.navigate(Screen.Discover.route)
                     },
                     onNavigateRoute = { route ->
-                        navController.navigate(route)
+                        navController.navigate(route) {
+                            if (route == Screen.InteractionSettings.route) launchSingleTop = true
+                        }
                     },
                     onOpenWebPage = { url, title ->
                         navController.navigate(Screen.WebView.createRoute(url, title))
@@ -325,6 +328,11 @@ private fun CommunityGraph(
             )
         }
 
+        destination(Screen.InteractionSettings.route) { entry ->
+            InteractionSettingsScreen(onBackClick = {
+                if (navController.currentBackStackEntry == entry) navController.popBackStack()
+            })
+        }
         destination(Screen.NoticePreferences.route) {
             NoticePreferencesScreen(onBackClick = { navController.popBackStack() })
         }

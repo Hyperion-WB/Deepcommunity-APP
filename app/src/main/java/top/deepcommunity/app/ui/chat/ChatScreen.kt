@@ -44,15 +44,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.animation.animateColorAsState
@@ -82,8 +78,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -97,10 +93,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
-import coil.decode.ImageDecoderDecoder
-import coil.request.ImageRequest
-import coil.request.repeatCount
-import top.deepcommunity.app.data.model.commentImagePath
 import top.deepcommunity.app.ui.post.insertCommentEmoji
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
@@ -152,6 +144,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -182,7 +175,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.common.ChatContentParser
 import top.deepcommunity.app.ui.stickers.StickerPicker
 import top.deepcommunity.app.ui.common.AnnouncementRail
@@ -283,6 +275,8 @@ fun ChatScreen(
     val displayedDraft = if (draftField.text == currentDraft) draftField
         else TextFieldValue(currentDraft, TextRange(currentDraft.length))
     val keyboard = LocalSoftwareKeyboardController.current
+    val trayInsets = chatTrayInsets()
+    var trayHandoff by remember(viewModel) { mutableStateOf<ChatTrayHandoff>(ChatTrayHandoff.None) }
     val activeMention = remember(uiState.isGroupChat, uiState.showStickerPanel, displayedDraft, composerFocused) {
         if (uiState.isGroupChat && composerFocused && !uiState.showStickerPanel) {
             findMentionQuery(displayedDraft.text, displayedDraft.selection.start, displayedDraft.selection.end,
@@ -310,7 +304,8 @@ fun ChatScreen(
         }
     }
     val mentionText = activeMention?.query.orEmpty()
-    val mentionMatches = remember(mentionText, uiState.groupMembers, uiState.currentUserId) {
+    val mentionMatches = remember(activeMention != null, mentionText, uiState.groupMembers, uiState.currentUserId) {
+        if (activeMention == null) return@remember emptyList()
         val members = uiState.groupMembers.asSequence()
             .filter { it.userId != uiState.currentUserId && it.username.isNotBlank() }
             .distinctBy { it.userId }
@@ -387,7 +382,7 @@ fun ChatScreen(
         }
     }
 
-    var unreadNewCount by remember { mutableIntStateOf(0) }
+    var unreadNewCount by remember(viewModel) { mutableIntStateOf(0) }
 
     // The history affordance occupies a lazy item but isn't a message.
     fun messageRow(index: Int) = messageIndex(index, uiState.hasMoreHistory || uiState.isLoadingOlder)
@@ -396,6 +391,31 @@ fun ChatScreen(
     val isStrictlyAtBottom by remember {
         derivedStateOf {
             !listState.canScrollForward && !listState.isScrollInProgress
+        }
+    }
+
+    val currentTimelineEdge by remember(viewModel) { derivedStateOf { uiState.timelineEdge() } }
+    LaunchedEffect(viewModel, listState, lifecycle, "composer-viewport-anchor") {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val anchor = ChatViewportAnchor()
+            snapshotFlow {
+                val layout = listState.layoutInfo
+                val edge = currentTimelineEdge
+                val stable = !uiState.isLoading && !uiState.isJumpingToUnread &&
+                    layout.totalItemsCount == edge.renderedCount
+                ChatViewportSample(
+                    measuredHeight = layout.viewportSize.height,
+                    renderedCount = layout.totalItemsCount,
+                    tailKey = edge.tailKey.takeIf { stable },
+                    atEnd = !listState.canScrollForward,
+                    scrolling = listState.isScrollInProgress
+                )
+            }.collect { frame ->
+                if (anchor.update(frame) && !listState.isScrollInProgress &&
+                    viewModel.uiState.value.timelineEdge().tailKey == frame.tailKey) {
+                    listState.requestScrollToItem(frame.renderedCount - 1)
+                }
+            }
         }
     }
 
@@ -455,7 +475,7 @@ fun ChatScreen(
     LaunchedEffect(key1 = true) {
         viewModel.eventFlow.collect { event ->
             when (event) {
-                is ChatEvent.ShowToast -> snackbarHostState.showSnackbar(event.message)
+                is ChatEvent.ShowToast -> launch { snackbarHostState.showSnackbar(event.message) }
                 is ChatEvent.ScrollToBottom -> {
                     if (uiState.messages.isNotEmpty()) {
                         listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
@@ -477,49 +497,46 @@ fun ChatScreen(
                         }
                     }
                 }
-                is ChatEvent.ShowQueuedTail -> {
+                is ChatEvent.TimelineGrew -> {
                     val state = viewModel.uiState.value
-                    val active = state.activeSendId
-                    if (active != null && !listState.canScrollForward && !listState.isScrollInProgress) {
-                        val callerAtTail = listState.firstVisibleItemIndex
-                        withTimeoutOrNull(350) {
-                            snapshotFlow {
-                                val latest = uiState
-                                val confirmed = latest.messages.asSequence().filter { it.senderId == latest.currentUserId }
-                                    .mapNotNull { it.clientMsgId }.toHashSet()
-                                val rendered = latest.messages.size + latest.queuedMessages.count { it.clientId !in confirmed } +
-                                    if (latest.isLoadingOlder || (latest.hasMoreHistory && latest.messages.isNotEmpty())) 1 else 0
-                                rendered.takeIf { it > 0 && listState.layoutInfo.totalItemsCount == it &&
-                                    (active in confirmed || latest.queuedMessages.any { row -> row.clientId == active }) }
-                            }.first { it != null }
-                        }?.let { count ->
-                            if (!listState.isScrollInProgress && listState.firstVisibleItemIndex == callerAtTail) {
-                                listState.scrollToItem(count - 1)
-                            }
+                    val edge = state.timelineEdge()
+                    val layout = listState.layoutInfo
+                    val oldTail = layout.visibleItemsInfo.lastOrNull { it.key == event.previousTailKey }
+                    val follows = !state.isLoading && !state.isJumpingToUnread && shouldFollowChatArrival(
+                        scrolling = listState.isScrollInProgress,
+                        atPhysicalEnd = !listState.canScrollForward,
+                        oldTailKey = event.previousTailKey,
+                        renderedOldTailEnd = oldTail?.let { it.offset + it.size },
+                        viewportContentEnd = layout.viewportEndOffset - layout.afterContentPadding,
+                        layoutEmpty = layout.totalItemsCount == 0,
+                    )
+                    if (follows && edge.renderedCount > 0) {
+                        // Schedule the final position for the next measure, not an animation that
+                        // competes with the incoming row or chases the tail in multiple steps.
+                        if (listState.canScrollForward || layout.totalItemsCount != edge.renderedCount) {
+                            listState.requestScrollToItem(edge.renderedCount - 1)
                         }
-                    }
-                }
-                is ChatEvent.SelfSentScrollToBottom -> {
-                    if (uiState.messages.isNotEmpty()) {
-                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
                         unreadNewCount = 0
-                    }
-                }
-                is ChatEvent.IncomingNewMessage -> {
-                    // 仅当用户停留在最底部且未在拖拽滑动时，才平滑滚动到最新；
-                    // 用户只要往上翻看历史记录（canScrollForward 为 true），新消息绝对不自动滚动打扰，只累加右下角胶囊未读数！
-                    val atBottom = !listState.canScrollForward && !listState.isScrollInProgress
-                    if (atBottom) {
-                        if (uiState.messages.isNotEmpty()) {
-                            val target = messageRow(uiState.messages.lastIndex)
-                            if (allowChatMotion) listState.animateScrollToItem(target) else listState.scrollToItem(target)
-                        }
-                    } else {
-                        unreadNewCount += 1
+                    } else if (event.incomingCount > 0) {
+                        unreadNewCount = (unreadNewCount + event.incomingCount).coerceAtMost(9_999)
                     }
                 }
                 // Stable message keys retain the visible anchor when history is prepended.
             }
+        }
+    }
+
+    fun returnToLatest() {
+        scope.launch {
+            val target = viewModel.uiState.value.timelineEdge().renderedCount - 1
+            if (target < 0) return@launch
+            if (allowChatMotion && target - listState.firstVisibleItemIndex <= 12 &&
+                listState.layoutInfo.totalItemsCount > target) {
+                listState.animateScrollToItem(target)
+            } else {
+                listState.requestScrollToItem(target)
+            }
+            unreadNewCount = 0
         }
     }
 
@@ -626,17 +643,17 @@ fun ChatScreen(
                 // 引用回复预览横条（智能折叠图片路径，绝不裸露原始地址）
                 // Keep the old quote during its exit instead of removing its
                 // content first; the bottom input keeps its own focus and draft.
-                AnimatedContent(
-                    targetState = uiState.replyingToMessage,
-                    transitionSpec = {
-                        (fadeIn(androidx.compose.animation.core.tween(160, easing = DeepMotion.glide)) +
-                            slideInVertically(androidx.compose.animation.core.tween(220, easing = DeepMotion.glide)) { it / 4 }) togetherWith
-                            (fadeOut(androidx.compose.animation.core.tween(125)) +
-                                slideOutVertically(androidx.compose.animation.core.tween(170, easing = DeepMotion.glide)) { it / 5 })
-                    },
-                    contentKey = { it?.id },
-                    label = "reply-preview"
-                ) { replyMsg ->
+                val reply = uiState.replyingToMessage
+                var outgoingReply by remember(viewModel) { mutableStateOf(reply) }
+                if (reply != null) SideEffect { outgoingReply = reply }
+                AnimatedVisibility(
+                    visible = reply != null,
+                    enter = fadeIn(androidx.compose.animation.core.tween(130)) +
+                        expandVertically(androidx.compose.animation.core.tween(180, easing = DeepMotion.glide), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(androidx.compose.animation.core.tween(100)) +
+                        shrinkVertically(androidx.compose.animation.core.tween(145, easing = DeepMotion.glide), shrinkTowards = Alignment.Bottom)
+                ) {
+                    val replyMsg = reply ?: outgoingReply
                     if (replyMsg != null) {
                         val parsed = remember(replyMsg) {
                             ChatContentParser.parse(replyMsg.content, replyMsg.msgType)
@@ -765,7 +782,7 @@ fun ChatScreen(
                 }
 
                 GroupMentionPicker(
-                    expanded = activeMention != null,
+                    expanded = activeMention != null && trayHandoff != ChatTrayHandoff.ToIme,
                     query = mentionText,
                     suggestions = mentionMatches,
                     loading = uiState.isLoadingGroupMembers || (!uiState.groupMembersReady && !uiState.groupMembersError),
@@ -781,7 +798,16 @@ fun ChatScreen(
                     onTextChange = viewModel::onInputTextChange,
                     hint = "发送消息…",
                     panelOpen = uiState.showStickerPanel,
-                    onPanelChange = { viewModel.toggleStickerPanel(it) },
+                    onPanelChange = { open ->
+                        if (open != viewModel.uiState.value.showStickerPanel) {
+                            trayHandoff = if (open) {
+                                val ime = trayInsets.current()
+                                keyboard?.hide()
+                                if (ime > 0) ChatTrayHandoff.FromIme(ime) else ChatTrayHandoff.None
+                            } else if (composerFocused) ChatTrayHandoff.ToIme else ChatTrayHandoff.None
+                            viewModel.toggleStickerPanel(open)
+                        }
+                    },
                     onAttach = chooseChatPhoto,
                     uploading = uiState.isUploadingImage,
                     sending = uiState.isSending,
@@ -794,46 +820,42 @@ fun ChatScreen(
                     onEditingChange = { composerFocused = it }
                 )
 
-                // The keyboard and picker replace one another. Never stack their
-                // heights while the system IME is animating out.
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                    Spacer(Modifier.fillMaxWidth().imePadding())
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = uiState.showStickerPanel,
-                        enter = expandVertically(androidx.compose.animation.core.tween(215, easing = DeepMotion.glide)) + fadeIn(),
-                        exit = shrinkVertically(androidx.compose.animation.core.tween(165, easing = DeepMotion.glide)) + fadeOut()
-                    ) {
-                        Box(Modifier.padding(horizontal = 12.dp)) {
-                            StickerPicker(
-                                windowHeight = pickerHeight,
-                                reserve = (if (uiState.isGroupChat) 274.dp else 218.dp) +
-                                    (if (uiState.replyingToMessage != null) 48.dp else 0.dp) +
-                                    (if (groupAnnouncementKey != null && !groupAnnouncementHidden) 52.dp else 0.dp),
-                                pickerState = pickerState, emoji = DEFAULT_EMOJIS, shelf = viewModel.stickerShelf,
-                                selectedTab = uiState.stickerTab,
-                                onTabChange = viewModel::setStickerTab,
-                                onEmojiClick = { emoji ->
-                                    if (viewModel.uiState.value.showStickerPanel) {
-                                        val text = viewModel.uiState.value.inputText
-                                        val range = if (draftField.text == text) draftField.selection else TextRange(text.length)
-                                        val edit = insertCommentEmoji(text, range.start, range.end, emoji)
-                                        viewModel.onInputTextChange(edit.text)
-                                        if (viewModel.uiState.value.inputText == edit.text) {
-                                            draftField = TextFieldValue(edit.text, TextRange(edit.cursor))
-                                            composerHaptic.givePulse(Pulse.Tick)
-                                        }
+                ChatComposerTray(
+                    open = uiState.showStickerPanel,
+                    handoff = trayHandoff,
+                    insets = trayInsets,
+                    onHandoffFinished = { if (trayHandoff == ChatTrayHandoff.ToIme) trayHandoff = ChatTrayHandoff.None }
+                ) {
+                    Box(Modifier.padding(horizontal = 12.dp)) {
+                        StickerPicker(
+                            windowHeight = pickerHeight,
+                            // Reply/banner changes must not retarget the picker.
+                            // The tray also obeys the available parent constraints.
+                            reserve = if (uiState.isGroupChat) 274.dp else 218.dp,
+                            pickerState = pickerState, emoji = DEFAULT_EMOJIS, shelf = viewModel.stickerShelf,
+                            selectedTab = uiState.stickerTab,
+                            onTabChange = viewModel::setStickerTab,
+                            onEmojiClick = { emoji ->
+                                if (viewModel.uiState.value.showStickerPanel) {
+                                    val text = viewModel.uiState.value.inputText
+                                    val range = if (draftField.text == text) draftField.selection else TextRange(text.length)
+                                    val edit = insertCommentEmoji(text, range.start, range.end, emoji)
+                                    viewModel.onInputTextChange(edit.text)
+                                    if (viewModel.uiState.value.inputText == edit.text) {
+                                        draftField = TextFieldValue(edit.text, TextRange(edit.cursor))
+                                        composerHaptic.givePulse(Pulse.Tick)
                                     }
-                                },
-                                official = uiState.officialStickers,
-                                officialLoading = uiState.loadingOfficial || (!uiState.officialLoaded && uiState.officialError == null),
-                                officialError = uiState.officialError,
-                                retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
-                                onStickerClick = {
-                                    composerHaptic.givePulse(Pulse.Selection)
-                                    viewModel.sendSticker(it)
                                 }
-                            )
-                        }
+                            },
+                            official = uiState.officialStickers,
+                            officialLoading = uiState.loadingOfficial || (!uiState.officialLoaded && uiState.officialError == null),
+                            officialError = uiState.officialError,
+                            retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
+                            onStickerClick = {
+                                composerHaptic.givePulse(Pulse.Selection)
+                                viewModel.sendSticker(it)
+                            }
+                        )
                     }
                 }
             }
@@ -843,7 +865,56 @@ fun ChatScreen(
             status = uiState.realtimeSync,
             onResume = viewModel::resumeChatCatchup,
             onReload = viewModel::reloadChatHistory,
-            modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues)
+            preferUnread = uiState.unreadAtEntry > 0,
+            modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues),
+            unread = {
+                // 顶部未读定位悬浮胶囊 (对齐 Web 端 jumpToUnread)
+                AnimatedVisibility(
+                    visible = uiState.unreadAtEntry > 0,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Color.Black.copy(alpha = 0.25f))
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable { viewModel.jumpToUnread() }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowUpward,
+                            contentDescription = "定位到未读",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (uiState.isJumpingToUnread) "正在加载未读消息…" else "${uiState.unreadAtEntry} 条未读 · 回到上次位置",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.2f))
+                                .clickable { viewModel.dismissUnreadBanner() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "关闭提示",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
         ) {
             LazyColumn(
                 state = listState,
@@ -852,48 +923,21 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // 顶部历史消息加载指示器 / 按钮 (对齐 Web 端)
-                if (uiState.isLoadingOlder) {
+                if (uiState.isLoadingOlder || (uiState.hasMoreHistory && uiState.messages.isNotEmpty())) {
                     item(key = "history", contentType = "history") {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                GlassWaitingMark(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
+                            androidx.compose.material3.TextButton(
+                                onClick = { viewModel.loadOlderHistory() },
+                                enabled = !uiState.isLoadingOlder
+                            ) {
                                 Text(
-                                    text = "正在加载更早的消息…",
-                                    fontSize = 12.sp,
-                                    color = DeepTheme.extended.textTertiary
+                                    text = if (uiState.isLoadingOlder) "正在加载更早的消息…" else "加载更早的消息",
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
-                        }
-                    }
-                } else if (uiState.hasMoreHistory && uiState.messages.isNotEmpty()) {
-                    item(key = "history", contentType = "history") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "加载更早的消息",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                                    .clickable { viewModel.loadOlderHistory() }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
                         }
                     }
                 }
@@ -978,69 +1022,19 @@ fun ChatScreen(
                 }
             }
 
-            // 顶部未读定位悬浮胶囊 (对齐 Web 端 jumpToUnread)
-            AnimatedVisibility(
-                visible = uiState.unreadAtEntry > 0,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Color.Black.copy(alpha = 0.25f))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable { viewModel.jumpToUnread() }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowUpward,
-                        contentDescription = "定位到未读",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (uiState.isJumpingToUnread) "正在加载未读消息…" else "${uiState.unreadAtEntry} 条未读 · 回到上次位置",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.2f))
-                            .clickable { viewModel.dismissUnreadBanner() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "关闭提示",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                }
-            }
-
             // 右下角悬浮：如果有新消息，显示新消息药丸提示；否则若用户往上翻阅较深，显示“回到最新”悬浮条
             val showScrollToBottom by remember {
                 derivedStateOf {
                     val total = listState.layoutInfo.totalItemsCount
-                    val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    total > 8 && lastVisible < total - 3
+                    val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    showChatReturnToLatest(lastVisible, total, listState.canScrollForward)
                 }
             }
 
             AnimatedVisibility(
                 visible = unreadNewCount > 0 || showScrollToBottom,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
+                enter = fadeIn(androidx.compose.animation.core.tween(135)),
+                exit = fadeOut(androidx.compose.animation.core.tween(115)),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 12.dp)
@@ -1051,14 +1045,7 @@ fun ChatScreen(
                             .shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Color.Black.copy(alpha = 0.25f))
                             .clip(RoundedCornerShape(20.dp))
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickable {
-                                scope.launch {
-                                    if (uiState.messages.isNotEmpty()) {
-                                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
-                                    }
-                                    unreadNewCount = 0
-                                }
-                            }
+                            .clickable(onClick = ::returnToLatest)
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Row(
@@ -1086,13 +1073,7 @@ fun ChatScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(DeepTheme.extended.surfaceElevated)
                             .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(18.dp))
-                            .clickable {
-                                scope.launch {
-                                    if (uiState.messages.isNotEmpty()) {
-                                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
-                                    }
-                                }
-                            }
+                            .clickable(onClick = ::returnToLatest)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1441,7 +1422,6 @@ private fun ChatMessageBubble(
     var confirmRecall by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val externalLink = LocalExternalLinks.current
-    val context = LocalContext.current
 
     // 使用智能解析器分离文本、图片列表、骰子、签到
     val parsed = remember(message.content, message.msgType) {
@@ -1508,6 +1488,8 @@ private fun ChatMessageBubble(
                 ) {
                     Text(
                         text = message.displayName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = DeepTheme.extended.textSecondary
@@ -1892,42 +1874,26 @@ private fun ChatMessageBubble(
                             }
                             parsed.imageUrls.forEach { rawUrl ->
                                 val fullUrl = ChatContentParser.toFullImageUrl(rawUrl)
-                                // Normal images, external links and prefetched list rows
-                                // never opt into animated decoding. The server emits WebP
-                                // for approved stickers even when chat labels them as text.
-                                val sticker = remember(parsed, fullUrl) {
-                                    standaloneMedia && parsed.imageUrls.size == 1 &&
-                                        fullUrl.commentImagePath()?.startsWith("/uploads/stickers/") == true &&
-                                        fullUrl.endsWith(".webp", ignoreCase = true)
+                                val frame = remember(fullUrl, message.msgType, standaloneMedia, parsed.imageUrls.size) {
+                                    chatMediaFrame(fullUrl, message.msgType, standaloneMedia, parsed.imageUrls.size)
                                 }
-                                val model: Any = if (sticker && Build.VERSION.SDK_INT >= 28 &&
-                                    android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                                    val visible by remember(listState, message.id, message.clientMsgId, isMe) {
+                                val visible = if (frame == ChatMediaFrame.Sticker) {
+                                    val result by remember(listState, message.id, message.clientMsgId, isMe) {
+                                        val rowKey = chatTimelineKey(message, message.senderId.takeIf { isMe })
                                         derivedStateOf {
-                                            listState.layoutInfo.visibleItemsInfo.any { it.key == chatTimelineKey(message, message.senderId.takeIf { isMe }) }
+                                            !listState.isScrollInProgress && listState.layoutInfo.visibleItemsInfo.any { it.key == rowKey }
                                         }
                                     }
-                                    if (visible) remember(context, fullUrl) {
-                                        ImageRequest.Builder(context).data(fullUrl).size(480)
-                                            .decoderFactory(ImageDecoderDecoder.Factory()).repeatCount(1)
-                                            .memoryCacheKey("visible-sticker:$fullUrl").crossfade(false).build()
-                                    } else fullUrl
-                                } else fullUrl
-                                AsyncImage(
-                                    model = model,
-                                    contentDescription = if (sticker) "表情" else "图片",
-                                    modifier = (if (sticker) Modifier.size(136.dp)
-                                        else Modifier.widthIn(max = if (standaloneMedia) 208.dp else 180.dp))
-                                        .clip(if (sticker || message.msgType == "sticker") RoundedCornerShape(2.dp) else DeepCorners.Media)
-                                        .combinedClickable(
-                                            onClickLabel = "查看图片",
-                                            onClick = { onImageClick(fullUrl) },
-                                            onLongClickLabel = "消息操作",
-                                            onLongClick = { showMenu = true }
-                                        )
-                                        .padding(vertical = 2.dp),
-                                    contentScale = ContentScale.Fit
+                                    result
+                                } else false
+                                ChatTimelineMedia(
+                                    fullUrl = fullUrl,
+                                    frame = frame,
+                                    playVisibleSticker = visible,
+                                    onOpen = { onImageClick(fullUrl) },
+                                    onActions = { showMenu = true }
                                 )
+                                Spacer(Modifier.height(4.dp))
                             }
                         }
                     }

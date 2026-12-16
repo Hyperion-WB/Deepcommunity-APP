@@ -9,11 +9,14 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -35,15 +38,18 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -54,11 +60,14 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.deepcommunity.app.core.common.Constants
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import java.io.OutputStream
 import kotlin.math.roundToInt
+import kotlin.math.abs
 
 /**
  * 行业顶级沉浸式图片浏览器组件
@@ -75,16 +84,33 @@ fun ImageViewerDialog(
     val coroutineScope = rememberCoroutineScope()
     val fullUrl = if (imageUrl.startsWith("http")) imageUrl else Constants.BASE_URL.trimEnd('/') + "/" + imageUrl.trimStart('/')
 
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    val dismissOffsetY = remember { Animatable(0f) }
-    var isSaving by remember { mutableStateOf(false) }
-
-    // 背景黑色透明度随下拉拖拽实时渐变
-    val bgAlpha by animateFloatAsState(
-        targetValue = (1f - (dismissOffsetY.value / 600f).coerceIn(0f, 0.7f)),
-        label = "bg_alpha"
-    )
+    var scale by remember(fullUrl) { mutableFloatStateOf(1f) }
+    var offset by remember(fullUrl) { mutableStateOf(Offset.Zero) }
+    var dragY by remember(fullUrl) { mutableFloatStateOf(0f) }
+    var viewport by remember(fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
+    var source by remember(fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
+    var motionJob by remember(fullUrl) { mutableStateOf<Job?>(null) }
+    var isSaving by remember(fullUrl) { mutableStateOf(false) }
+    var closing by remember(fullUrl) { mutableStateOf(false) }
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    val motion by rememberUpdatedState(rememberThemeMotionAllowed())
+    fun constrain(candidate: ViewerPoint, nextScale: Float): Offset =
+        restrictViewerPan(candidate, viewport, source, nextScale).let { Offset(it.x, it.y) }
+    fun settleDrag(close: Boolean) {
+        motionJob?.cancel()
+        if (close) closing = true
+        if (!motion) {
+            dragY = 0f
+            if (close) dismiss()
+            return
+        }
+        motionJob = coroutineScope.launch {
+            Animatable(dragY).animateTo(if (close) viewport.height else 0f, tween(if (close) 160 else 220)) {
+                dragY = value
+            }
+            if (close) dismiss()
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -97,65 +123,93 @@ fun ImageViewerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = bgAlpha))
-                .pointerInput(Unit) {
-                    // 双击放大/还原与长按保存手势
+                .graphicsLayer { clip = true }
+                .onSizeChanged {
+                    viewport = ViewerSize(it.width.toFloat(), it.height.toFloat())
+                    offset = constrain(ViewerPoint(offset.x, offset.y), scale)
+                    dragY = dragY.coerceAtMost(viewport.height)
+                }
+                .drawBehind {
+                    val progress = dragY / viewport.height.coerceAtLeast(1f)
+                    drawRect(Color.Black.copy(alpha = (1f - progress).coerceIn(0f, 1f)))
+                }
+                .pointerInput(fullUrl) {
                     detectTapGestures(
-                        onDoubleTap = {
-                            scale = if (scale > 1.2f) 1f else 2.5f
-                            offset = Offset.Zero
+                        onDoubleTap = { tap ->
+                            if (!closing && dragY == 0f) {
+                                motionJob?.cancel()
+                                val target = if (scale > 1.05f) 1f else 2.5f
+                                val origin = ViewerPoint(offset.x, offset.y)
+                                val initial = scale
+                                val center = ViewerPoint(tap.x - viewport.width / 2f, tap.y - viewport.height / 2f)
+                                fun applyZoom(value: Float) {
+                                    scale = value
+                                    offset = constrain(viewerFocalPan(origin, center, ViewerPoint(0f, 0f), value / initial), value)
+                                }
+                                if (motion) {
+                                    motionJob = coroutineScope.launch {
+                                        Animatable(initial).animateTo(target, tween(205)) { applyZoom(value) }
+                                    }
+                                } else applyZoom(target)
+                            }
                         },
                         onLongPress = {
-                            coroutineScope.launch {
+                            if (!isSaving && !closing) coroutineScope.launch {
                                 saveImageToGallery(context, fullUrl) { isSaving = it }
                             }
                         },
-                        onTap = {
-                            if (scale == 1f) onDismissRequest()
+                        onTap = { tap ->
+                            val fitted = fitViewerImage(viewport, source)
+                            val outside = abs(tap.x - viewport.width / 2f) > fitted.width / 2f ||
+                                abs(tap.y - viewport.height / 2f) > fitted.height / 2f
+                            if (outside && scale <= 1.01f && dragY == 0f && !closing) dismiss()
                         }
                     )
                 }
-                .pointerInput(scale) {
-                    // 双指缩放与平移手势
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        val newScale = (scale * zoom).coerceIn(1f, 4.5f)
-                        scale = newScale
-                        if (newScale > 1f) {
-                            val maxOffset = 500f * (newScale - 1f)
-                            offset = Offset(
-                                x = (offset.x + pan.x).coerceIn(-maxOffset, maxOffset),
-                                y = (offset.y + pan.y).coerceIn(-maxOffset, maxOffset)
-                            )
-                        } else {
-                            // 未放大时单指下拉触发阻尼退出
-                            coroutineScope.launch {
-                                val newY = (dismissOffsetY.value + pan.y).coerceAtLeast(0f)
-                                dismissOffsetY.snapTo(newY)
-                                if (pan.y < 0 && dismissOffsetY.value > 0) {
-                                    dismissOffsetY.animateTo(0f)
-                                }
-                            }
-                        }
-                    }
-                }
-                .pointerInput(scale) {
-                    // 单指下拉松手时判定是否关闭
-                    awaitPointerEventScope {
-                        while (true) {
+                .pointerInput(fullUrl) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var hadPinch = false
+                        var mode = 0 // undecided, pan/zoom, or downward dismiss
+                        var accumulated = Offset.Zero
+                        do {
                             val event = awaitPointerEvent()
-                            if (event.changes.all { !it.pressed }) {
-                                if (dismissOffsetY.value > 160f && scale == 1f) {
-                                    coroutineScope.launch {
-                                        dismissOffsetY.animateTo(1000f, tween(150))
-                                        onDismissRequest()
-                                    }
-                                } else {
-                                    coroutineScope.launch {
-                                        dismissOffsetY.animateTo(0f, tween(180))
-                                    }
+                            val pointers = event.changes.count { it.pressed }
+                            if (pointers == 0) {
+                                if (mode == 2 && !closing) settleDrag(dragY >= (viewport.height * .18f).coerceAtLeast(112.dp.toPx()))
+                                break
+                            }
+                            if (closing) continue
+                            val movement = event.calculatePan()
+                            if (pointers > 1) {
+                                hadPinch = true
+                                if (mode != 1) {
+                                    motionJob?.cancel()
+                                    dragY = 0f
+                                    mode = 1
+                                }
+                            } else if (mode == 0 && !hadPinch) {
+                                accumulated += movement
+                                if (accumulated.getDistance() > viewConfiguration.touchSlop) {
+                                    motionJob?.cancel()
+                                    mode = if (scale > 1.01f) 1
+                                        else if (accumulated.y > abs(accumulated.x)) 2 else -1
                                 }
                             }
-                        }
+                            if (mode == 1) {
+                                val zoom = if (pointers > 1) event.calculateZoom() else 1f
+                                val next = (scale * zoom).coerceIn(1f, 4.5f)
+                                val at = event.calculateCentroid(useCurrent = false)
+                                val center = if (at == Offset.Unspecified) ViewerPoint(0f, 0f)
+                                    else ViewerPoint(at.x - viewport.width / 2f, at.y - viewport.height / 2f)
+                                offset = constrain(viewerFocalPan(ViewerPoint(offset.x, offset.y), center,
+                                    ViewerPoint(movement.x, movement.y), next / scale), next)
+                                scale = next
+                            } else if (mode == 2) {
+                                dragY = (dragY + movement.y * .78f).coerceAtLeast(0f)
+                            }
+                            if (mode != 0) event.changes.forEach { it.consume() }
+                        } while (true)
                     }
                 }
         ) {
@@ -163,7 +217,7 @@ fun ImageViewerDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset { IntOffset(0, dismissOffsetY.value.roundToInt()) }
+                    .offset { IntOffset(0, dragY.roundToInt()) }
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -176,6 +230,11 @@ fun ImageViewerDialog(
                     model = fullUrl,
                     contentDescription = "查看大图",
                     contentScale = ContentScale.Fit,
+                    onSuccess = {
+                        val drawable = it.result.drawable
+                        source = ViewerSize(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
+                        offset = constrain(ViewerPoint(offset.x, offset.y), scale)
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }

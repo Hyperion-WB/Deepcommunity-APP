@@ -19,4 +19,19 @@ class ChatMotionPolicyTest {
         assertEquals((8..15).map(Int::toString).toSet(), (1..15).map(Int::toString).toSet().takeLastChatArrivals())
         assertEquals(emptySet<String>(), emptySet<String>().takeLastChatArrivals())
     }
+
+    @Test fun unreadAnchorTakesPriorityOnlyOverPassiveSync() {
+        assertEquals(ChatRealtimeSync.Idle, chatOverlayStatus(ChatRealtimeSync.Syncing, true))
+        assertEquals(ChatRealtimeSync.Syncing, chatOverlayStatus(ChatRealtimeSync.Syncing, false))
+        listOf(ChatRealtimeSync.Continue, ChatRealtimeSync.Retry, ChatRealtimeSync.Reload).forEach {
+            assertEquals(it, chatOverlayStatus(it, true))
+        }
+    }
+
+    @Test fun returnToLatestIsUsefulEvenWithFewLargeMessages() {
+        assertEquals(true, showChatReturnToLatest(lastVisible = 1, total = 3, canScrollForward = true))
+        assertEquals(true, showChatReturnToLatest(lastVisible = 0, total = 1, canScrollForward = true))
+        assertEquals(false, showChatReturnToLatest(lastVisible = 2, total = 3, canScrollForward = false))
+        assertEquals(false, showChatReturnToLatest(lastVisible = -1, total = 0, canScrollForward = false))
+    }
 }

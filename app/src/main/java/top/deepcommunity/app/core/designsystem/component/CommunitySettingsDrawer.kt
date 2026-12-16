@@ -2,7 +2,6 @@ package top.deepcommunity.app.core.designsystem.component
 
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import android.content.Context
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
@@ -82,7 +81,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -104,8 +102,6 @@ import top.deepcommunity.app.core.navigation.clearRememberedExternalOrigins
 import top.deepcommunity.app.ui.admin.VerifiedMobileAdmin
 import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdmin
 import top.deepcommunity.app.ui.admin.showWorkbenchInSettingsMenu
-import top.deepcommunity.app.ui.navigation.BackMotionPreference
-import top.deepcommunity.app.ui.navigation.supportsDestinationBackPreview
 import top.deepcommunity.app.ui.navigation.Screen
 import top.deepcommunity.app.ui.update.LocalCheckUpdates
 
@@ -292,7 +288,6 @@ private fun SettingsList(
 ) {
     val context = LocalContext.current
     val currentThemeMode by ThemeManager.themeMode.collectAsState()
-    val isHapticEnabled by ThemeManager.hapticEnabled.collectAsState()
     var cacheSizeText by remember { mutableStateOf<String?>(null) }
     var cacheClearedToast by remember { mutableStateOf(false) }
     var cacheClearing by remember { mutableStateOf(false) }
@@ -335,80 +330,16 @@ private fun SettingsList(
             Spacer(modifier = Modifier.height(24.dp))
 
         } }
-        item("haptics") { Column {
-            // 触感反馈设置
-            Text(
-                text = "触感与交互",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = DeepTheme.extended.textSecondary
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(DeepCorners.Control)
-                    .background(DeepTheme.extended.surfaceElevated)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Vibration,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "触感反馈",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                GlassSwitch(
-                    checked = isHapticEnabled,
-                    onCheckedChange = { ThemeManager.setHapticEnabled(context, it) },
-                    modifier = Modifier.semantics { contentDescription = "触感反馈" }
+        item("interaction") {
+            GlassBox(modifier = Modifier.fillMaxWidth(), shape = DeepCorners.Control) {
+                DrawerActionItem(
+                    icon = Icons.Outlined.Vibration,
+                    title = "交互与体验",
+                    onClick = { onNavigateRoute(Screen.InteractionSettings.route) }
                 )
             }
-
-            Text(if (isHapticEnabled) "已启用，遵循系统的触感设置" else "应用内触感反馈已关闭", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            val supportsBackPreview = supportsDestinationBackPreview(Build.VERSION.SDK_INT)
-            val backPreview by remember(context.applicationContext) {
-                BackMotionPreference.observe(context)
-            }.collectAsState()
-            Row(
-                Modifier.fillMaxWidth().clip(DeepCorners.Control)
-                    .background(DeepTheme.extended.surfaceElevated)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("预测性返回", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        if (supportsBackPreview) "从屏幕边缘返回时，随手势预览上一页"
-                        else "需要 Android 14 或更高版本",
-                        fontSize = 11.sp, color = DeepTheme.extended.textSecondary
-                    )
-                }
-                GlassSwitch(
-                    checked = supportsBackPreview && backPreview,
-                    onCheckedChange = { if (supportsBackPreview) BackMotionPreference.set(context, it) },
-                    enabled = supportsBackPreview,
-                    modifier = Modifier.semantics { contentDescription = "预测性返回" }
-                )
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-
-
-        } }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
         item("cache") { Column {
             // 缓存管理
             Text(
