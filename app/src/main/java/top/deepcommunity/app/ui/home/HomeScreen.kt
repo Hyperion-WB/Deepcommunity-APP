@@ -81,7 +81,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.DropdownMenu
+import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -650,12 +650,10 @@ private fun FilterChipsRow(
                     )
                 }
 
-                DropdownMenu(
+                GlassContextMenu(
+                    title = "选择板块",
                     expanded = isCategoryDropdownExpanded,
-                    onDismissRequest = { isCategoryDropdownExpanded = false },
-                    modifier = Modifier
-                        .background(DeepTheme.extended.surfaceElevated)
-                        .border(1.dp, DeepTheme.extended.border, DeepCorners.Media)
+                    onDismissRequest = { isCategoryDropdownExpanded = false }
                 ) {
                     // 全部板块选项
                     DropdownMenuItem(

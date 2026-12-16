@@ -29,7 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -212,9 +212,9 @@ fun FeedbackScreen(
         var content by remember { mutableStateOf("") }
         var submitting by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { if (!submitting) showCreateDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+
             title = { Text("提交反馈或建议", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

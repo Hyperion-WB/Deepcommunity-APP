@@ -21,6 +21,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,10 +71,11 @@ private val LiquidDialogCorner = 30.dp
 @Composable
 internal fun LiquidDialog(
     onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val motion = rememberThemeMotionAllowed()
-    Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest, properties = properties) {
         val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
         val view = LocalView.current
         val window = (view.parent as? DialogWindowProvider)?.window
@@ -155,7 +164,12 @@ private fun Modifier.liquidDialogRim(dark: Boolean) = drawWithCache {
         .62f to Color.Transparent,
         1f to Color.White.copy(alpha = if (dark) .24f else .52f)
     )
-    onDrawBehind { drawRoundRect(light, cornerRadius = CornerRadius(r), style = Stroke(stroke)) }
+    onDrawBehind {
+        // Keep the far edge readable even where the accent gradient is clear.
+        drawRoundRect(if (dark) Color.White.copy(alpha = .11f) else Color.Black.copy(alpha = .11f),
+            cornerRadius = CornerRadius(r), style = Stroke(stroke))
+        drawRoundRect(light, cornerRadius = CornerRadius(r), style = Stroke(stroke))
+    }
 }
 
 @Composable
@@ -199,4 +213,39 @@ internal fun liquidDialogFaceOpacity(dark: Boolean, nativeBlur: Boolean): Float 
     !nativeBlur -> if (dark) .97f else .96f
     dark -> .79f
     else -> .74f
+}
+
+/** Panel styling is separate from confirmation, dismissal and secure window policy. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GlassAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+) {
+    LiquidDialog(onDismissRequest = onDismissRequest, properties = properties) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (title != null) {
+                Box(Modifier.semantics { heading() }) {
+                    ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
+                }
+            }
+            if (text != null) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
+                }
+            }
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                dismissButton?.invoke()
+                confirmButton()
+            }
+        }
+    }
 }

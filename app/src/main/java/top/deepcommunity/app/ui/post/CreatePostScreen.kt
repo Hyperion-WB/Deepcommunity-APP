@@ -5,7 +5,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.activity.result.PickVisualMediaRequest
@@ -131,7 +131,7 @@ internal fun CreatePostScreen(
     BackHandler(enabled = active && !uiState.showDraftsSheet) { requestExit() }
     if (active && (confirmExit || replacement != null)) {
         val draft = replacement
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { confirmExit = false; replacement = null },
             title = { Text(if (draft == null) "离开编辑器？" else "打开另一份草稿？") },
             text = { Text("未保存的修改会丢失。可先取消，再点顶部保存按钮同步到云端。") },
@@ -162,7 +162,7 @@ internal fun CreatePostScreen(
     }
     if (share != null && (sharePlan == ShareImportPlan.CONFIRM_APPEND || sharePlan == ShareImportPlan.TOO_LONG)) {
         val discard = { resolveShare(share.id) { true } }
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = discard,
             title = { Text("导入分享的文本？") },
             text = {

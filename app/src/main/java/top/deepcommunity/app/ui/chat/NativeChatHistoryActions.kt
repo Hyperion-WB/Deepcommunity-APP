@@ -1,6 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -122,7 +122,7 @@ internal class NativeChatHistoryActions(
 
 @Composable
 private fun NativeChatHistoryDialogs(actions: NativeChatHistoryActions) {
-    if (actions.clearConfirm) AlertDialog(
+    if (actions.clearConfirm) GlassAlertDialog(
         onDismissRequest = actions::cancelClear,
         title = { Text("清空私聊记录？") },
         text = { Text("清空后，你将无法在此会话中查看或搜索之前的消息。对方的记录不受影响。") },
@@ -131,7 +131,7 @@ private fun NativeChatHistoryDialogs(actions: NativeChatHistoryActions) {
         } },
         dismissButton = { TextButton(onClick = actions::cancelClear) { Text("取消") } }
     )
-    if (actions.replaceDraftConfirm != null) AlertDialog(
+    if (actions.replaceDraftConfirm != null) GlassAlertDialog(
         onDismissRequest = actions::cancelRestore,
         title = { Text("用撤回原文替换当前草稿？") },
         text = { Text("原文只会填到输入框，不会自动发送。保留草稿则不会作任何修改。") },

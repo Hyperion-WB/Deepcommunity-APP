@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
@@ -31,7 +32,7 @@ fun GlassBox(
     elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val dark = DeepTheme.extended.dark
     val edge = DeepTheme.extended.glassBorder
     val glass = if (backgroundColor == DeepTheme.extended.glassBackground) {
         themedGlassBody(GlassPlane.Panel, dark)
@@ -80,9 +81,15 @@ fun GlassBox(
 fun Modifier.communityCanvas(): Modifier {
     val base = MaterialTheme.colorScheme.background
     val glow = DeepTheme.extended.canvasGlow
-    val wash = remember(base, glow) {
-        val tint = if (glow != Color.Unspecified) glow else if (base.red < 0.5f) Color(0xFF242424) else Color(0xFFFFFFFF)
-        Brush.verticalGradient(0f to tint, 0.36f to base, 1f to base)
+    val ambient = DeepTheme.extended.canvasAmbient
+    val wash = remember(base, glow, ambient) {
+        if (glow == Color.Unspecified || ambient == Color.Unspecified) {
+            val neutral = if (base.luminance() < .5f) Color(0xFF242424) else Color.White
+            Brush.verticalGradient(0f to neutral, .36f to base, 1f to base)
+        } else {
+            // One cached wash, never a scrolled layer or an animated shader.
+            Brush.linearGradient(0f to glow, .23f to ambient, .60f to base, 1f to base)
+        }
     }
     return background(wash)
 }

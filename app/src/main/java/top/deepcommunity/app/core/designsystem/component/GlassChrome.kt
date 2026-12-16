@@ -105,7 +105,7 @@ internal fun GlassBottomSheet(
     ) {
         Column(
             Modifier.fillMaxWidth().themeChangeBlend(sheet = true)
-                .glassFaceLighting(GlassPlane.Sheet, dark, opticalGain = .48f),
+                .glassFaceLighting(GlassPlane.Sheet, dark, opticalGain = if (dark) .72f else .60f),
             content = content
         )
     }

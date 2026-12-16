@@ -30,7 +30,7 @@ import top.deepcommunity.app.data.api.UserApi
 import top.deepcommunity.app.data.repository.ChatRepository
 
 /** Live delivery while Android retains this process/connection, not OS push.
- * No WorkManager, service, HTTP polling, or unread-content storage. */
+ * The optional JobScheduler catch-up is separate from this live connection. */
 @Singleton
 class GroupChatAlerts @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -120,6 +120,9 @@ class GroupChatAlerts @Inject constructor(
                         }
                     }
                     if (eligible != null && activeSession()) {
+                        if (eligible.action == InboxAction.ANNOUNCE) {
+                            knownUser?.let { BackgroundGroupChecks.recordLive(context, it, eligible.count) }
+                        }
                         DeepNotificationHelper.syncGroupChats(context, eligible.count, eligible.action)
                     }
                     kotlinx.coroutines.delay(9_050)

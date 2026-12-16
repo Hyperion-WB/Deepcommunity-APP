@@ -569,7 +569,8 @@ private fun AccentPicker(onOpen: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(Modifier.size(22.dp).background(DeepTheme.accentBrush, CircleShape))
-        Text("全局主题", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+        Text("主题与强调色", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface)
         Text(if (palette.preset == AppThemePreset.CLASSIC) palette.accent.title else palette.preset.title, color = palette.accentStart, style = MaterialTheme.typography.labelLarge)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
             modifier = Modifier.size(18.dp), tint = palette.textTertiary)
@@ -603,9 +604,9 @@ private fun AccentGrid(
         }
         item(key = "classic-description", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(top = 13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("原色模式 · 自定义强调色", Modifier.semantics { heading() },
+                Text("自定义强调色", Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleSmall)
-                Text("选择色卡会回到原色模式，只改变链接和按钮的强调色。",
+                Text("仅更换按钮、链接与选中态颜色。选择色卡时，页面底色恢复原色。",
                     style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
             }
         }

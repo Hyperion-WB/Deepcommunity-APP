@@ -27,7 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -215,9 +215,9 @@ fun FriendLinksScreen(
         var contact by remember { mutableStateOf("") }
         var submitting by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { if (!submitting) showApplyDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+
             title = { Text("申请友链互换", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

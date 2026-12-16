@@ -36,6 +36,14 @@ internal fun dockSurface(width: Float, height: Float, diameter: Float, compact: 
     return DockSurface(dockMorph(width, d, compact), h, if (h > 0f) h / height else 1f)
 }
 
+/** Gradually add the compact perimeter and optical-density correction only
+ * in the latter half of the same reversible rail/ball spring. */
+internal fun dockOrbExposure(compact: Float): Float {
+    if (!compact.isFinite()) return 0f
+    val t = ((compact - .50f) / .50f).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
 /** During a morph the visible surface only expands, never activates a
  * partially hidden tab, the compose action, or Home's refresh-on-reselect. */
 internal fun dockTabsEnabled(minimized: Boolean, compact: Float) =

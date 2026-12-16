@@ -12,7 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.graphicsLayer
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -408,7 +408,7 @@ fun BookshelfScreen(
     }
 
     if (active) confirmCompleted?.let { markCompleted ->
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { confirmCompleted = null },
             title = { Text(if (markCompleted) "标为已完结？" else "恢复连载？") },
             text = { Text(if (markCompleted) "现有章节仍可阅读。再次续写前，需要先恢复连载。"

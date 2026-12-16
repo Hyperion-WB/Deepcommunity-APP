@@ -1,7 +1,15 @@
 package top.deepcommunity.app.ui.toolbox
 
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
-import android.app.TimePickerDialog
+import android.content.Intent
+import android.provider.Settings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.notification.BackgroundGroupChecks
+import top.deepcommunity.app.core.notification.DeepNotificationHelper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -100,20 +108,52 @@ class NoticePreferencesViewModel @Inject constructor(
     }
 }
 
+private data class NoticeTimeChoice(val value: String, val start: Boolean)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewModel = hiltViewModel()) {
     val ui by vm.state.collectAsState()
     val prefs = ui.current
     val context = LocalContext.current
 
-    fun chooseTime(value: String, onPick: (String) -> Unit) {
-        val parts = value.split(':')
-        TimePickerDialog(context, { _, hour, minute ->
-            onPick(String.format(Locale.ROOT, "%02d:%02d", hour, minute))
-        }, parts.getOrNull(0)?.toIntOrNull() ?: 22, parts.getOrNull(1)?.toIntOrNull() ?: 0, true).show()
+    var timeChoice by remember { mutableStateOf<NoticeTimeChoice?>(null) }
+    val owner = LocalLifecycleOwner.current
+    var localBackground by remember(context) { mutableStateOf(BackgroundGroupChecks.enabled(context)) }
+    var systemNotifications by remember(context) { mutableStateOf(DeepNotificationHelper.canNotify(context)) }
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                systemNotifications = DeepNotificationHelper.canNotify(context)
+                localBackground = BackgroundGroupChecks.enabled(context)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    timeChoice?.let { choice ->
+        val parts = choice.value.split(':')
+        val picker = rememberTimePickerState(
+            initialHour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 22,
+            initialMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0,
+            is24Hour = true
+        )
+        GlassAlertDialog(
+            onDismissRequest = { timeChoice = null },
+            title = { Text(if (choice.start) "静音开始时间" else "静音结束时间") },
+            text = { TimeInput(picker, modifier = Modifier.fillMaxWidth()) },
+            dismissButton = { TextButton(onClick = { timeChoice = null }) { Text("取消") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    val time = String.format(Locale.ROOT, "%02d:%02d", picker.hour, picker.minute)
+                    vm.edit { if (choice.start) it.copy(start = time) else it.copy(end = time) }
+                    timeChoice = null
+                }) { Text("确定") }
+            }
+        )
     }
 
-    ToolboxPageScaffold(title = "通知偏好", subtitle = "应用与网页使用同一设置", onBackClick = onBackClick) {
+    ToolboxPageScaffold(title = "通知偏好", subtitle = "网页偏好同步 · 后台补查仅此设备", onBackClick = onBackClick) {
         if (prefs == null) {
             if (ui.busy) ToolboxLoadingBox()
             else Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -145,16 +185,37 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp),
                                         enabled = prefs.quiet && !ui.busy,
-                                        onClick = { chooseTime(prefs.start) { v -> vm.edit { it.copy(start = v) } } }
+                                        onClick = { timeChoice = NoticeTimeChoice(prefs.start, true) }
                                     ) { Text("开始 " + prefs.start) }
                                     OutlinedButton(modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp),
                                         enabled = prefs.quiet && !ui.busy,
-                                        onClick = { chooseTime(prefs.end) { v -> vm.edit { it.copy(end = v) } } }
+                                        onClick = { timeChoice = NoticeTimeChoice(prefs.end, false) }
                                     ) { Text("结束 " + prefs.end) }
                                 }
                                 Text("可跨午夜，聊天的未读数会保留。", style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassBox(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NoticeSwitch("后台补查群聊通知", localBackground, systemNotifications || localBackground) { value ->
+                            BackgroundGroupChecks.setEnabled(context, value)
+                            localBackground = BackgroundGroupChecks.enabled(context)
+                        }
+                        Text("系统有空时合并补查，可能延迟，不显示消息内容。此设置只在当前设备生效。",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!systemNotifications) TextButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text("打开系统通知设置") }
                     }
                 }
                 Spacer(Modifier.height(16.dp))

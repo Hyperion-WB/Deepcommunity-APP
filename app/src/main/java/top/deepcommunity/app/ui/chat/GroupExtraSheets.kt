@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
@@ -141,7 +142,7 @@ internal fun GroupAnnouncementSheet(
         }
     }
     val target = deleting?.takeIf { id -> canManage && state.items.any { it.id == id } }
-    if (target != null) AlertDialog(
+    if (target != null) GlassAlertDialog(
         onDismissRequest = { deleting = null },
         title = { Text("删除这条群公告？") },
         text = { Text("删除后，所有群成员将无法在公告历史中查看这条公告。") },

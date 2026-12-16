@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
+import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +63,7 @@ internal fun BookWritingFields(state: CreatePostUiState, editor: CreatePostViewM
                             onClick = { showSerials = true }) {
                             Text(selected?.title ?: "选择要续写的作品", maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        DropdownMenu(expanded = showSerials && enabled, onDismissRequest = { showSerials = false }) {
+                        GlassContextMenu(title = "选择连载", expanded = showSerials && enabled, onDismissRequest = { showSerials = false }) {
                             state.authorSerials.forEach { book ->
                                 DropdownMenuItem(
                                     text = { Text(book.title + if (book.completed) "（已完结）" else "",

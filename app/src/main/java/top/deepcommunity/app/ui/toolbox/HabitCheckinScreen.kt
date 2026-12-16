@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -209,9 +209,9 @@ fun HabitCheckinScreen(
         var isPublic by remember { mutableStateOf(true) }
         var creating by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { if (!creating) showCreateDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+
             title = { Text("新建习惯目标", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -288,9 +288,9 @@ fun HabitCheckinScreen(
         var note by remember { mutableStateOf("") }
         var submitting by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { if (!submitting) checkinTargetGoal = null },
-            containerColor = MaterialTheme.colorScheme.surface,
+
             title = { Text("完成打卡 · ${goal.title}", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(

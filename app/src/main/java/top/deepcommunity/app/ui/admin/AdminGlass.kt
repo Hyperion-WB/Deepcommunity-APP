@@ -7,7 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.ui.window.Dialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -115,18 +115,6 @@ internal fun AdminGlassDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
 ) {
-    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        GlassBox(Modifier.fillMaxWidth(), elevation = 16.dp) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    dismissButton?.invoke()
-                    confirmButton()
-                }
-            }
-        }
-    }
+    GlassAlertDialog(onDismissRequest = onDismissRequest, properties = properties,
+        title = title, text = text, confirmButton = confirmButton, dismissButton = dismissButton)
 }

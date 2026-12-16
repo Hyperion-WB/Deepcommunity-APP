@@ -23,12 +23,12 @@ enum class AppAccent(
     INDIGO("indigo", "靛蓝", 0xFF3742B9, 0xFFB2C7FF),
 
     // The first color is also the solid glyph / text color. Keep both ends legible.
-    TIDE("tide", "潮汐", 0xFF0049BB, 0xFF9CC7FF, 0xFF00614A, 0xFF79E5BA),
-    TWILIGHT("twilight", "暮光", 0xFF293FB7, 0xFFA5D2FF, 0xFFA4216B, 0xFFFFAEDA),
-    DAWN("dawn", "朝霞", 0xFFAC1646, 0xFFFFAEDB, 0xFF884209, 0xFFFFCC7E),
-    AURORA("aurora", "极光", 0xFF005C60, 0xFF6EE5CD, 0xFF5B30B9, 0xFFCFB5FF),
-    CITRUS("citrus", "青柚", 0xFF265703, 0xFF84E49D, 0xFF834609, 0xFFFFD16F),
-    BERRY("berry", "莓果", 0xFF6A2290, 0xFFE2BAFF, 0xFFA22C26, 0xFFFFB6B1);
+    TIDE("tide", "潮汐", 0xFF294889, 0xFFA9C8FF, 0xFF0B6257, 0xFF8DE1C0),
+    TWILIGHT("twilight", "暮光", 0xFF3D4895, 0xFFB4C5FF, 0xFF863958, 0xFFF2B1D3),
+    DAWN("dawn", "朝霞", 0xFF943957, 0xFFF3ABD0, 0xFF8A4D20, 0xFFFFC78F),
+    AURORA("aurora", "极光", 0xFF146064, 0xFF84DCC8, 0xFF5A4686, 0xFFCCBBFA),
+    CITRUS("citrus", "青柚", 0xFF3E5E24, 0xFFB5D990, 0xFF7D5129, 0xFFEDC286),
+    BERRY("berry", "莓果", 0xFF713788, 0xFFDDB6F4, 0xFF8C3D43, 0xFFF5AEA9);
 
     val isGradient: Boolean get() = day != dayEnd || night != nightEnd
     fun argb(dark: Boolean): Long = if (dark) night else day

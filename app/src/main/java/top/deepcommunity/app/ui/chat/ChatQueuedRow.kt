@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +33,7 @@ internal fun ChatQueuedRow(
 ) {
     val colors = MaterialTheme.colorScheme
     var confirmDiscard by remember(item.clientId) { mutableStateOf(false) }
-    if (confirmDiscard) AlertDialog(
+    if (confirmDiscard) GlassAlertDialog(
         onDismissRequest = { confirmDiscard = false },
         title = { Text("移出待发消息？") },
         text = { Text("只移除本机记录。如果消息已经送达，不会撤回。") },

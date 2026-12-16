@@ -14,12 +14,14 @@ class DeepCommunityApp : Application(), ImageLoaderFactory {
 
     @Inject
     lateinit var okHttpClient: OkHttpClient
+    @Inject lateinit var notificationSession: top.deepcommunity.app.core.network.TokenManager
 
     override fun onCreate() {
         super.onCreate()
         // 初始化主题配置与原生通知渠道
         top.deepcommunity.app.core.common.ThemeManager.init(this)
         top.deepcommunity.app.core.notification.DeepNotificationHelper.createNotificationChannel(this)
+        top.deepcommunity.app.core.notification.BackgroundGroupChecks.observeSession(this, notificationSession)
     }
 
     override fun newImageLoader(): ImageLoader {

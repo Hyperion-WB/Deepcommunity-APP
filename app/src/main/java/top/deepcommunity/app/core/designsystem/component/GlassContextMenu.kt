@@ -66,13 +66,13 @@ internal fun GlassContextMenu(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
-    val shell = themedGlassBody(GlassPlane.Panel, dark).copy(alpha = if (dark) .94f else .93f)
+    val shell = themedGlassBody(GlassPlane.Panel, dark).copy(alpha = if (dark) .92f else .91f)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = Modifier.widthIn(min = 172.dp, max = 240.dp)
             .semantics { paneTitle = title }
-            .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .72f)
+            .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .80f)
             .contextRim(dark, MenuShape),
         offset = DpOffset(0.dp, 5.dp),
         properties = PopupProperties(focusable = true),
@@ -80,13 +80,13 @@ internal fun GlassContextMenu(
         containerColor = shell,
         tonalElevation = 0.dp,
         shadowElevation = 9.dp,
-        border = BorderStroke(.75.dp, Color.White.copy(alpha = if (dark) .17f else .88f))
+        border = BorderStroke(.75.dp, colors.onSurface.copy(alpha = if (dark) .19f else .13f))
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium,
             color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 4.dp, bottom = 5.dp)
+            modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 5.dp, bottom = 7.dp)
                 .semantics { heading() }
         )
         content()

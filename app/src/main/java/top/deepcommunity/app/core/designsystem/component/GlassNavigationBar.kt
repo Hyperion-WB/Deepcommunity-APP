@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
@@ -127,6 +128,8 @@ internal fun GlassFloatingNavigationBar(
         frames?.watchMotion(snapshotFlow { motion.value != 0f && motion.value != 1f })
     }
     val accent = MaterialTheme.colorScheme.primary
+    val orbBody = MaterialTheme.colorScheme.surface
+    val darkOrb = DeepTheme.extended.dark
     val expandSource = remember { MutableInteractionSource() }
     val pressingBall by expandSource.collectIsPressedAsState()
     val pulse = animateFloatAsState(if (pressingBall) 1f else 0f,
@@ -174,19 +177,50 @@ internal fun GlassFloatingNavigationBar(
                 spotShadowColor = Color(0x43000000)
             }.drawWithCache {
                 val r = size.height * .5f
-                val edge = Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = .30f), Color.Transparent),
-                    center = Offset(r * 1.73f, r * 1.78f), radius = (r * .8f).coerceAtLeast(1f)
+                val glow = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = if (darkOrb) .28f else .34f), Color.Transparent),
+                    center = Offset(r * 1.51f, r * 1.72f), radius = (r * .86f).coerceAtLeast(1f)
+                )
+                val rimInk = if (darkOrb) Color(0xFFE6EDF2) else Color(0xFF5B6978)
+                val litRim = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (darkOrb) .44f else .78f),
+                    .32f to Color.White.copy(alpha = .12f),
+                    .70f to Color.Transparent,
+                    1f to Color.White.copy(alpha = if (darkOrb) .26f else .40f),
+                    endY = size.height
                 )
                 onDrawWithContent {
                     drawContent()
                     val t = compact.value
-                    if (t > 0f) {
-                        val surface = dockSurface(size.width, size.height, DockBallSize.toPx(), t)
-                        translate(surface.clipRight - 2f * r, 0f) {
-                            drawCircle(edge, r, Offset(r, r), alpha = t)
-                            drawCircle(accent, r, Offset(r, r), alpha = .043f * t * t)
+                    val paint = dockOrbExposure(t)
+                    if (paint > 0f && r > 2f) {
+                        // The chassis is still one sampled rail. Its full-width
+                        // rim is clipped, so paint a second, compact contour
+                        // against the actual moving mask, not that rail width.
+                        val shell = dockSurface(size.width, size.height, DockBallSize.toPx(), t)
+                        val w = shell.clipRight
+                        val h = size.height
+                        val corner = minOf(w, h) * .5f
+                        drawRoundRect(orbBody, size = Size(w, h), cornerRadius = CornerRadius(corner),
+                            alpha = (if (darkOrb) .39f else .33f) * paint)
+                        translate(w - 2f * r, 0f) {
+                            drawCircle(glow, r, Offset(r, r), alpha = paint)
+                            drawCircle(accent, r, Offset(r, r), alpha = .027f * paint)
                         }
+                        // Full 360-degree rim never falls to zero on the
+                        // unlit side. Only the inner reflection is directional.
+                        val line = .95.dp.toPx() / shell.scale
+                        val inset = line * .74f
+                        val bounds = Size((w - 2f * inset).coerceAtLeast(0f), (h - 2f * inset).coerceAtLeast(0f))
+                        val radius = CornerRadius((corner - inset).coerceAtLeast(0f))
+                        drawRoundRect(rimInk, topLeft = Offset(inset, inset), size = bounds,
+                            cornerRadius = radius, alpha = (if (darkOrb) .48f else .33f) * paint,
+                            style = Stroke(line))
+                        val inner = inset + line * .83f
+                        drawRoundRect(litRim, topLeft = Offset(inner, inner),
+                            size = Size((w - 2f * inner).coerceAtLeast(0f), (h - 2f * inner).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius((corner - inner).coerceAtLeast(0f)),
+                            alpha = paint, style = Stroke(line * .66f))
                     }
                 }
             }, GlassPlane.Dock, backdrop, DockInset, scrub.held || pressingBall,

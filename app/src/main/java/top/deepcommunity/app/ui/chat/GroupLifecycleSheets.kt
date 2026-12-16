@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -167,7 +167,7 @@ internal fun GroupDiscoverySheet(
         }
     }
     application?.let { room ->
-        AlertDialog(onDismissRequest = { if (!busy) application = null },
+        GlassAlertDialog(onDismissRequest = { if (!busy) application = null },
             title = { Text("申请加入「" + room.name + "」") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -286,7 +286,7 @@ internal fun GroupManagementSheet(
         }
     }
     transfer?.takeIf { canTransfer }?.let { target ->
-        AlertDialog(onDismissRequest = { if (!busy) transfer = null }, title = { Text("转让群主") },
+        GlassAlertDialog(onDismissRequest = { if (!busy) transfer = null }, title = { Text("转让群主") },
             text = {
                 Column {
                     Text("确定将群主转让给 @" + target.username + "？原群主不再具有群主权限。")
@@ -303,7 +303,7 @@ internal fun GroupManagementSheet(
             } }) { Text("确认转让") } })
     }
     if (confirmDissolve && canDissolve) {
-        AlertDialog(onDismissRequest = { if (!busy) confirmDissolve = false }, title = { Text("解散「" + current?.name.orEmpty() + "」？") },
+        GlassAlertDialog(onDismissRequest = { if (!busy) confirmDissolve = false }, title = { Text("解散「" + current?.name.orEmpty() + "」？") },
             text = {
                 Column {
                     Text("群聊及其消息将被删除。此操作无法撤销。")

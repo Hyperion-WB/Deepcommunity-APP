@@ -41,7 +41,8 @@ data class ExtendedColors(
     val dark: Boolean,
     val accent: AppAccent = AppAccent.INK,
     val preset: AppThemePreset = AppThemePreset.CLASSIC,
-    val canvasGlow: Color = Color.Unspecified
+    val canvasGlow: Color = Color.Unspecified,
+    val canvasAmbient: Color = Color.Unspecified
 ) {
     val accentStart: Color get() = Color(accent.argb(dark))
     val accentEnd: Color get() = Color(accent.endArgb(dark))
@@ -159,6 +160,7 @@ fun DeepCommunityTheme(
             val tintedEdge = colorScheme.onSurface.copy(alpha = if (displayedDark) .19f else .14f)
             base.copy(preset = displayedPreset,
                 canvasGlow = Color(tones.glow),
+                canvasAmbient = Color(tones.ambient),
                 surfaceElevated = Color(tones.elevated),
                 border = tintedEdge,
                 glassBackground = Color(tones.surface).copy(alpha = base.glassBackground.alpha),

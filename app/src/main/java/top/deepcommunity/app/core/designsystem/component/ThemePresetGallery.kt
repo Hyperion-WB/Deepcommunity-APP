@@ -55,8 +55,8 @@ internal fun ThemePresetGallery(selected: AppThemePreset, classicAccent: AppAcce
     val text = DeepTheme.extended.textSecondary
     val feedback = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("全局主题", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        Text("一并更换页面、卡片和玻璃底色，保留当前的深浅色设置。", style = MaterialTheme.typography.bodySmall, color = text)
+        Text("主题预设", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        Text("预览当前深浅模式。主题会同时更换页面、卡片和玻璃底色。", style = MaterialTheme.typography.bodySmall, color = text)
         BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
             val columns = presetGalleryColumns(maxWidth.value, LocalDensity.current.fontScale)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,7 +94,7 @@ private fun ThemePreviewCard(
     val swatch = Color(effectiveAccent(preset, classicAccent).argb(dark))
     val surface = Color(t.surface)
     val background = Color(t.background)
-    val wash = remember(t) { Brush.verticalGradient(listOf(Color(t.glow), background)) }
+    val wash = remember(t) { Brush.linearGradient(0f to Color(t.glow), .46f to Color(t.ambient), 1f to background) }
     Column(modifier.clip(DeepCorners.Control).background(colors.surface)
         .border(if (active) 1.dp else .6.dp, line, DeepCorners.Control)
         .selectable(selected = active, interactionSource = source, indication = null,
@@ -117,9 +117,13 @@ private fun ThemePreviewCard(
                     tint = if (dark) Color(t.background) else Color(t.surface))
             }
         }
-        Text(preset.title, modifier = Modifier.padding(horizontal = 2.dp),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
+        Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(preset.title, modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
+            if (active) Text("当前", color = colors.primary, style = MaterialTheme.typography.labelSmall)
+        }
         Text(preset.subtitle, modifier = Modifier.padding(horizontal = 2.dp),
             style = MaterialTheme.typography.labelSmall, color = DeepTheme.extended.textSecondary)
     }
