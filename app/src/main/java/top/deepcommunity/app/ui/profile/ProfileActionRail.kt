@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
@@ -67,6 +69,7 @@ private fun ProfileRailAction(
     enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val glyphPress = rememberMicroIconPress(interaction, enabled)
     Box(
         modifier = modifier
             .clickable(interactionSource = interaction, indication = null, enabled = enabled,
@@ -81,8 +84,8 @@ private fun ProfileRailAction(
             verticalArrangement = Arrangement.Center,
         ) {
             if (count == null) {
-                Icon(Icons.Outlined.Security, null, Modifier.size(15.dp),
-                    tint = MaterialTheme.colorScheme.primary)
+                MicroIcon(Icons.Outlined.Security, null, Modifier.size(15.dp),
+                    MaterialTheme.colorScheme.primary, glyphPress)
             } else {
                 Text(count, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)

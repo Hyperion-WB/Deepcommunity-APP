@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.glyphClickable
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +47,7 @@ import top.deepcommunity.app.ui.navigation.BackMotionPreference
 internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: () -> Unit) {
     val context = LocalContext.current
     val haptics by ThemeManager.hapticEnabled.collectAsState()
+    val glyphMotion by ThemeManager.glyphMotionEnabled.collectAsState()
     val backPreview by remember(context.applicationContext) { BackMotionPreference.observe(context) }.collectAsState()
     val back = interactionBackSwitch(Build.VERSION.SDK_INT, backPreview)
 
@@ -76,8 +79,15 @@ internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: 
                     enabled = back.available,
                     onCheckedChange = { if (back.available) BackMotionPreference.set(context, it) }
                 )
+                InteractionSwitchCard(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "灵动图标",
+                    explanation = "图标会展开轮廓或流动填色，操作按钮也会有描边反馈。遵循系统动画与省电设置。",
+                    checked = glyphMotion,
+                    onCheckedChange = { ThemeManager.setGlyphMotionEnabled(context, it) }
+                )
                 GlassBox(
-                    Modifier.fillMaxWidth().clip(DeepCorners.Card).clickable(role = Role.Button, onClick = onDesktopIcons),
+                    Modifier.fillMaxWidth().clip(DeepCorners.Card).glyphClickable(onClick = onDesktopIcons),
                     shape = DeepCorners.Card,
                 ) {
                     Row(

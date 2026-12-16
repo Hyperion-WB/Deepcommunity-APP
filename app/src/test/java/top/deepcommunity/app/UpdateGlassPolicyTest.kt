@@ -31,7 +31,7 @@ class UpdateGlassPolicyTest {
         listOf(false, true).forEach { dark ->
             val fallback = liquidDialogFaceOpacity(dark, nativeBlur = false)
             val clear = liquidDialogFaceOpacity(dark, nativeBlur = true)
-            assertTrue(clear in 0.70f..0.84f)
+            assertEquals(if (dark) 0.90f else 0.88f, clear, 0.0001f)
             assertTrue(fallback in 0.94f..0.99f)
             assertTrue(clear < fallback)
         }

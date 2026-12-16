@@ -3,6 +3,7 @@ package top.deepcommunity.app.ui.post.component
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -45,7 +47,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,7 +69,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.deepcommunity.app.core.common.Pulse
@@ -79,6 +86,7 @@ import top.deepcommunity.app.data.model.PostItemDto
 @Composable
 fun PostSharePosterDialog(
     post: PostItemDto?,
+    onShareToChat: (() -> Unit)? = null,
     onDismissRequest: () -> Unit
 ) {
     if (post == null) return
@@ -125,6 +133,21 @@ fun PostSharePosterDialog(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 if (publicLink != null) {
+                    if (onShareToChat != null) {
+                        TextButton(
+                            onClick = {
+                                feedback.givePulse(Pulse.Click)
+                                onShareToChat()
+                            },
+                            modifier = Modifier.fillMaxWidth(.92f)
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, tint = Color.White,
+                                modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("分享到群聊或私聊", color = Color.White)
+                        }
+                    }
+
                     TextButton(
                         onClick = {
                             feedback.givePulse(Pulse.Click)
@@ -352,15 +375,20 @@ fun PostSharePosterDialog(
                             .clickable(enabled = !isGenerating) {
                                 isGenerating = true
                                 scope.launch {
-                                    val bitmap = renderPosterBitmap(context, post)
-                                    val success = saveBitmapToGallery(context, bitmap, post.title)
-                                    isGenerating = false
-                                    withContext(Dispatchers.Main) {
+                                    try {
+                                        val bitmap = renderPosterBitmap(context, post)
+                                        val success = saveBitmapToGallery(context, bitmap)
                                         Toast.makeText(
                                             context,
-                                            if (success) "已保存极客高清海报到系统相册！" else "保存失败，请检查存储权限",
+                                            if (success) "海报已保存到系统相册" else "海报保存失败，请重试",
                                             Toast.LENGTH_SHORT
                                         ).show()
+                                    } catch (cancel: CancellationException) {
+                                        throw cancel
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "海报保存失败，请重试", Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        isGenerating = false
                                     }
                                 }
                             }
@@ -398,9 +426,16 @@ fun PostSharePosterDialog(
                             .clickable(enabled = !isGenerating) {
                                 isGenerating = true
                                 scope.launch {
-                                    val bitmap = renderPosterBitmap(context, post)
-                                    sharePosterBitmap(context, bitmap, post.title)
-                                    isGenerating = false
+                                    try {
+                                        val bitmap = renderPosterBitmap(context, post)
+                                        sharePosterBitmap(context, bitmap, post.title)
+                                    } catch (cancel: CancellationException) {
+                                        throw cancel
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "海报分享失败，请重试", Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        isGenerating = false
+                                    }
                                 }
                             }
                             .padding(vertical = 12.dp),
@@ -604,82 +639,73 @@ private suspend fun renderPosterBitmap(context: Context, post: PostItemDto): Bit
     bitmap
 }
 
-/**
- * 保存位图到 MediaStore 相册
- */
-private suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap, title: String): Boolean = withContext(Dispatchers.IO) {
+/** Only explicit "保存至相册" publishes a MediaStore item. */
+private suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Boolean = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    var uri: Uri? = null
+    var saved = false
     try {
-        val filename = "DeepCommunity_Poster_${System.currentTimeMillis()}.png"
+        val pendingSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.DISPLAY_NAME, "DeepCommunity_Poster_${System.currentTimeMillis()}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (pendingSupported) {
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DeepCommunity")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
-
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
-
-        resolver.openOutputStream(uri)?.use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-        }
-
-        true
-    } catch (e: Exception) {
-        e.printStackTrace()
-        false
+        val row = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return@withContext false
+        uri = row
+        val work = coroutineContext
+        saved = finishPosterWrite(
+            open = { resolver.openOutputStream(row) },
+            encode = { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) },
+            publish = {
+                work.ensureActive()
+                !pendingSupported || resolver.update(row, ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }, null, null) == 1
+            }
+        )
+        saved
+    } finally {
+        if (!saved) uri?.let { runCatching { resolver.delete(it, null, null) } }
     }
 }
 
-/**
- * 保存临时图片并调起 Android 系统原生分享
- */
-private suspend fun sharePosterBitmap(context: Context, bitmap: Bitmap, title: String) = withContext(Dispatchers.IO) {
+/** The selected app receives temporary read-only access, never a public album entry. */
+private suspend fun sharePosterBitmap(context: Context, bitmap: Bitmap, title: String) {
+    var file: File? = null
+    var handedOff = false
     try {
-        val filename = "Share_${System.currentTimeMillis()}.png"
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DeepCommunity/Share")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
+        val uri = withContext(Dispatchers.IO) {
+            val directory = File(context.cacheDir, "share-posters")
+            check(directory.isDirectory || directory.mkdirs() || directory.isDirectory)
+            pruneStaleSharePosters(directory, System.currentTimeMillis())
+            val candidate = File.createTempFile("poster-", ".png", directory)
+            file = candidate
+            check(finishPosterWrite(
+                open = { candidate.outputStream() },
+                encode = { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) },
+                publish = { candidate.length() > 0L }
+            ))
+            FileProvider.getUriForFile(context, context.packageName + ".shared-images", candidate)
         }
-
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext
-
-        resolver.openOutputStream(uri)?.use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-        }
-
         withContext(Dispatchers.Main) {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_TEXT, "【极客分享】${title} · 来自深度社区")
+                clipData = ClipData.newRawUri("深度社区海报", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(shareIntent, "分享极客动态海报"))
+            handedOff = true
         }
-    } catch (e: Exception) {
-        e.printStackTrace()
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, "调起系统分享失败", Toast.LENGTH_SHORT).show()
+    } finally {
+        if (!handedOff) withContext(NonCancellable + Dispatchers.IO) {
+            file?.let { runCatching { it.delete() } }
         }
     }
 }

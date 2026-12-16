@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import top.deepcommunity.app.data.model.commentImagePath
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import top.deepcommunity.app.ui.post.component.PostSharePosterDialog
+import top.deepcommunity.app.ui.post.component.PostChatShareDialog
 import top.deepcommunity.app.ui.post.component.QaBountyCard
 import top.deepcommunity.app.ui.post.component.ReportDialog
 import top.deepcommunity.app.ui.profile.UserProfileBottomSheet
@@ -92,13 +93,15 @@ import top.deepcommunity.app.core.designsystem.component.MeasuredResultRail
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
-import androidx.compose.material3.IconButton
+import top.deepcommunity.app.core.designsystem.component.IconAccent
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -222,7 +225,8 @@ private fun PostDetailPage(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
-    var showSharePosterDialog by remember { mutableStateOf(false) }
+    var showSharePosterDialog by remember(post?.id) { mutableStateOf(false) }
+    var showPostChatShare by remember(post?.id) { mutableStateOf(false) }
     var showReportPostDialog by remember { mutableStateOf(false) }
     var reportCommentTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // id to content
     var selectedUserId by remember { mutableStateOf<String?>(null) }
@@ -613,7 +617,7 @@ private fun PostDetailPage(
                     item {
                         val retry = uiState.commentsError != null
                         if (uiState.loadingComments || retry || uiState.hasMoreComments) {
-                            androidx.compose.material3.TextButton(
+                            TextButton(
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !uiState.loadingComments,
                                 onClick = { viewModel.loadComments(append = uiState.commentPage > 0 && uiState.hasMoreComments) }
@@ -635,7 +639,7 @@ private fun PostDetailPage(
                 } else {
                     item {
                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.TextButton(onClick = viewModel::loadPostDetail) {
+                            TextButton(onClick = viewModel::loadPostDetail) {
                                 Text("正文加载失败，点此重试")
                             }
                         }
@@ -654,7 +658,22 @@ private fun PostDetailPage(
         if (showSharePosterDialog) {
             PostSharePosterDialog(
                 post = uiState.post,
+                onShareToChat = {
+                    showSharePosterDialog = false
+                    showPostChatShare = true
+                },
                 onDismissRequest = { showSharePosterDialog = false }
+            )
+        }
+        if (showPostChatShare && post != null) {
+            PostChatShareDialog(
+                post = post,
+                share = viewModel.postChatShare,
+                onDismiss = { showPostChatShare = false },
+                onShared = {
+                    showPostChatShare = false
+                    scope.launch { snackbarHostState.showSnackbar("帖子已分享到会话") }
+                }
             )
         }
 
@@ -747,7 +766,7 @@ private fun CommentItem(
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Box {
-                    IconButton(onClick = { isMenuExpanded = true }) {
+                    GlassIconButton(onClick = { isMenuExpanded = true }) {
                         Icon(Icons.Outlined.MoreVert, "更多评论操作", tint = muted, modifier = Modifier.size(18.dp))
                     }
                     GlassContextMenu(
@@ -905,15 +924,18 @@ private fun CommentAction(label: String, tint: Color, onClick: () -> Unit) {
 private fun CommentLikeAction(comment: CommentDto, onLike: (String) -> Unit) {
     val haptic = LocalHapticFeedback.current
     val tint = if (comment.isLiked) AccentLike else DeepTheme.extended.textSecondary
+    val source = remember { MutableInteractionSource() }
+    val pressure = rememberMicroIconPress(source)
     TextButton(
+        interactionSource = source,
         onClick = {
             haptic.givePulse(if (comment.isLiked) Pulse.ToggleOff else Pulse.ToggleOn)
             onLike(comment.id)
         }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
     ) {
-        Icon(if (comment.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            if (comment.isLiked) "取消赞" else "点赞", tint = tint, modifier = Modifier.size(16.dp))
+        MicroIcon(Icons.Outlined.FavoriteBorder, if (comment.isLiked) "取消赞" else "点赞",
+            Modifier.size(16.dp), tint, pressure, Icons.Filled.Favorite, comment.isLiked, IconAccent.Heart)
         if (comment.likeCount > 0) Text(
             " ${if (comment.likeCount > 999) "999+" else comment.likeCount.toString()}", fontSize = 11.sp, color = tint
         )

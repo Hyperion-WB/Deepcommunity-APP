@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.core.designsystem.component.glyphClickable
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import top.deepcommunity.app.core.designsystem.component.IconAccent
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import top.deepcommunity.app.ui.navigation.postCardSharedMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.ui.graphics.Color
@@ -182,7 +186,7 @@ internal fun HomeFeedCard(
         content = {
             if (thumbnail != null && url != null) {
                 Box(imageMotion.clip(DeepCorners.Media).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(role = Role.Button) { onImage(url) }) {
+                    .glyphClickable { onImage(url) }) {
                     AsyncImage(thumbnail, "封面图", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                     if (albumSize > 1) Text(
                         "+${albumSize - 1}", color = androidx.compose.ui.graphics.Color.White,
@@ -207,7 +211,7 @@ internal fun HomeFeedCard(
             Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 30.dp else 0.dp)
-                        .clickable(role = Role.Button) { onAuthor(post.effectiveAuthorUsername, post.effectiveAuthorId) },
+                        .glyphClickable { onAuthor(post.effectiveAuthorUsername, post.effectiveAuthorId) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -240,16 +244,19 @@ internal fun HomeFeedCard(
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(Modifier.clip(DeepCorners.Detail).clickable(role = Role.Button) {
+                    val iconSource = remember { MutableInteractionSource() }
+                    val iconSignal = rememberMicroIconPress(iconSource)
+                    Row(Modifier.clip(DeepCorners.Detail).clickable(
+                        interactionSource = iconSource, indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button
+                    ) {
                         ThemeManager.hapticIfEnabled(haptic)
                         onLike()
                     }.padding(vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            if (post.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            if (post.isLiked) "取消点赞" else "点赞",
-                            Modifier.size(15.dp), tint = if (post.isLiked) AccentLike else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        MicroIcon(Icons.Outlined.FavoriteBorder, if (post.isLiked) "取消点赞" else "点赞",
+                            Modifier.size(15.dp), if (post.isLiked) AccentLike else MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconSignal, Icons.Filled.Favorite, post.isLiked, IconAccent.Heart)
                         Text(post.likeCount.toString(), maxLines = 1, fontSize = 11.sp, lineHeight = 16.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -99,6 +99,7 @@ import top.deepcommunity.app.core.common.givePulse
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Article
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Block
@@ -134,14 +135,15 @@ import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
-import androidx.compose.material3.IconButton
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -212,6 +214,7 @@ fun ChatScreen(
     onBackClick: () -> Unit,
     onSearch: (String, Boolean) -> Unit = { _, _ -> },
     onGroupsChanged: () -> Unit = {},
+    onPostClick: (String) -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -703,7 +706,7 @@ fun ChatScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(
+                            GlassIconButton(
                                 onClick = { viewModel.setReplyMessage(null) },
                                 modifier = Modifier.size(48.dp)
                             ) {
@@ -929,7 +932,7 @@ fun ChatScreen(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            androidx.compose.material3.TextButton(
+                            TextButton(
                                 onClick = { viewModel.loadOlderHistory() },
                                 enabled = !uiState.isLoadingOlder
                             ) {
@@ -995,6 +998,7 @@ fun ChatScreen(
                             }
                         },
                         onImageClick = { previewChatImageUrl = it },
+                        onPostClick = onPostClick,
                         onCollectSticker = viewModel::collectSticker,
                         onChainClick = { showIdiomChainSheet = true },
                         onFeihuaClick = { showFeihuaSheet = true },
@@ -1326,16 +1330,10 @@ private fun GroupActionChip(
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !loading) 0.92f else 1f,
-        animationSpec = DeepMotion.bouncy(),
-        label = "group_chip_scale"
-    )
+    val glyphPress = rememberMicroIconPress(interactionSource, !loading)
 
     Row(
         modifier = Modifier
-            .scale(scale)
             .clip(RoundedCornerShape(12.dp))
             .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.85f))
             .border(1.dp, DeepTheme.extended.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
@@ -1360,12 +1358,8 @@ private fun GroupActionChip(
                 color = MaterialTheme.colorScheme.primary
             )
         } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(13.dp)
-            )
+            MicroIcon(icon, null, Modifier.size(13.dp),
+                MaterialTheme.colorScheme.primary, glyphPress)
         }
         Text(
             text = label,
@@ -1392,6 +1386,7 @@ private fun ChatMessageBubble(
     onRecallClick: () -> Unit,
     onCopyClick: (String) -> Unit,
     onImageClick: (String) -> Unit = {},
+    onPostClick: (String) -> Unit,
     onCollectSticker: (String) -> Unit = {},
     onChainClick: () -> Unit = {},
     onFeihuaClick: () -> Unit = {},
@@ -1572,6 +1567,27 @@ private fun ChatMessageBubble(
                     // 1. 摇骰子结果卡片（物理 3D 滚动动画与象牙骨质感）
                     if (parsed.envelope != null) {
                         EnvelopeCard(parsed.envelope)
+                    } else if (parsed.articleShare != null) {
+                        val shared = parsed.articleShare
+                        val ink = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        val cardSource = remember { MutableInteractionSource() }
+                        val pressure = rememberMicroIconPress(cardSource)
+                        Row(
+                            Modifier.widthIn(min = 145.dp).heightIn(min = 48.dp).combinedClickable(
+                                interactionSource = cardSource, indication = null,
+                                onClickLabel = "打开帖子", onClick = { onPostClick(shared.id) },
+                                onLongClickLabel = "消息操作", onLongClick = { showMenu = true }
+                            ).padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MicroIcon(Icons.Outlined.Article, null, Modifier.size(22.dp), ink, pressure)
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Text(shared.title ?: "深度社区帖子", color = ink, fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("查看帖子 ›", color = ink.copy(alpha = .87f), fontSize = 11.sp)
+                            }
+                        }
                     } else if (parsed.isDice) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

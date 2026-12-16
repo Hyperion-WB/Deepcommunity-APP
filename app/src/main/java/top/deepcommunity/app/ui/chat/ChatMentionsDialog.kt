@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.glyphClickable
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +24,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -239,7 +240,7 @@ private fun InboxMentionRow(item: ChatMention, enabled: Boolean, onOpen: () -> U
         Modifier.fillMaxWidth().clip(DeepCorners.Control)
             .background(colors.onSurface.copy(alpha = 0.035f))
             .heightIn(min = 64.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "定位到这条群消息") {
+            .glyphClickable(enabled = enabled, onClickLabel = "定位到这条群消息") {
                 haptics.givePulse(Pulse.Selection)
                 onOpen()
             }.padding(horizontal = 10.dp, vertical = 8.dp),

@@ -138,6 +138,7 @@ internal fun GlassContextAction(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
+    val glyphPress = rememberMicroIconPress(interaction)
     val active by animateFloatAsState(
         targetValue = if (pressed || focused) 1f else 0f,
         animationSpec = tween(if (pressed) 90 else 145),
@@ -160,7 +161,7 @@ internal fun GlassContextAction(
                     CircleShape
                 ),
                 contentAlignment = Alignment.Center
-            ) { icon() }
+            ) { MicroIconSlot(glyphPress, icon) }
         },
         onClick = onClick,
         modifier = Modifier.padding(horizontal = 6.dp).clip(DeepCorners.Control)

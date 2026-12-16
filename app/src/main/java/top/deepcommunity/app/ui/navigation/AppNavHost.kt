@@ -400,6 +400,11 @@ private fun CommunityGraph(
             ChatScreen(
                 lifecycle = entry.lifecycle,
                 onGroupsChanged = conversationList::refreshAll,
+                onPostClick = { postId ->
+                    if (navController.currentBackStackEntry == entry) {
+                        navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
+                    }
+                },
                 // The outgoing toolbar is still drawn during pop. A second
                 // tap (or a late "leave group" callback) must not pop Main.
                 onBackClick = {

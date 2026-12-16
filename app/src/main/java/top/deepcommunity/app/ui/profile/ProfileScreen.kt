@@ -75,7 +75,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import top.deepcommunity.app.data.model.BlockedUserDto
 import androidx.compose.runtime.Composable

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.glyphClickable
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -28,7 +29,7 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -192,7 +193,7 @@ private fun MentionPickerRow(member: MentionSuggestion, enabled: Boolean, onSele
     val name = member.displayName.ifBlank { member.username }
     Row(
         Modifier.fillMaxWidth().clip(DeepCorners.Control).heightIn(min = 50.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "提及$name") {
+            .glyphClickable(enabled = enabled, onClickLabel = "提及$name") {
                 haptics.givePulse(Pulse.Selection)
                 onSelect()
             }
@@ -239,7 +240,7 @@ private fun MentionAllPickerRow(
         Modifier.fillMaxWidth().padding(bottom = 2.dp).clip(DeepCorners.Control)
             .background(colors.primary.copy(alpha = if (available) .08f else .035f))
             .heightIn(min = 53.dp)
-            .then(if (available) Modifier.clickable(enabled = enabled, role = Role.Button,
+            .then(if (available) Modifier.glyphClickable(enabled = enabled,
                 onClickLabel = "将 @全体成员 插入草稿") {
                 haptics.givePulse(Pulse.Selection)
                 onSelect?.invoke()

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -57,6 +58,7 @@ fun DeepButton(
     val contact = rememberGlassContact(interactionSource)
     val isPressed by interactionSource.collectIsPressedAsState()
 
+    val glyphMotion = LocalGlyphMotionEnabled.current
     val interactive = enabled && !isLoading
     val down = interactive && isPressed
     val pressure by animateFloatAsState(
@@ -71,6 +73,7 @@ fun DeepButton(
         isPrimary -> palette.onPrimary
         else -> palette.primary
     }
+    val trace = actionTraceModifier(interactionSource, interactive, contentColor)
     val accentFill = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < 0.5f
     val fill = if (!enabled && !isLoading) palette.surfaceVariant else themedGlassBody(GlassPlane.Tool, dark)
@@ -97,7 +100,7 @@ fun DeepButton(
             )
             // Keep semantics and the hit rectangle outside the moving face.
             .graphicsLayer {
-                val lift = pressure.coerceIn(-.085f, 1f)
+                val lift = if (glyphMotion) 0f else pressure.coerceIn(-.085f, 1f)
                 this.shape = shape
                 clip = false
                 scaleX = 1f + 0.018f * lift
@@ -112,6 +115,7 @@ fun DeepButton(
             .glassFaceLighting(litPlane, dark, tension = { pressure },
                 opticalGain = if (enabled) 1f else .45f)
             .glassContactLight(dark, { contact.value }, { pressure })
+            .then(trace)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {

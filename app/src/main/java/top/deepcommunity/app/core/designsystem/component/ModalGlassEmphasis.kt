@@ -7,9 +7,14 @@ internal fun liquidDialogFaceOpacity(
     nativeBlur: Boolean,
     emphasis: ModalGlassEmphasis = ModalGlassEmphasis.Standard
 ): Float = when {
-    emphasis == ModalGlassEmphasis.Reading && !nativeBlur -> if (dark) .98f else .97f
-    emphasis == ModalGlassEmphasis.Reading -> if (dark) .94f else .93f
+    emphasis == ModalGlassEmphasis.Reading && !nativeBlur -> if (dark) .99f else .985f
+    emphasis == ModalGlassEmphasis.Reading -> if (dark) .96f else .955f
     !nativeBlur -> if (dark) .97f else .96f
-    dark -> .79f
-    else -> .74f
+    dark -> .90f
+    else -> .88f
 }
+
+/** Dense sheets are unblurred: opt in without changing the other sheets or underlying chrome. */
+internal fun sheetFaceOpacity(dark: Boolean, base: Float, emphasis: ModalGlassEmphasis): Float =
+    if (emphasis == ModalGlassEmphasis.Reading) maxOf(base, liquidDialogFaceOpacity(dark, false, emphasis))
+    else base

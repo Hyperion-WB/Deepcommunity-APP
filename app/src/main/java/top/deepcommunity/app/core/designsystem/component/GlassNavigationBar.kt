@@ -1,6 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,7 +64,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
@@ -248,20 +248,20 @@ internal fun GlassFloatingNavigationBar(
                     interactive = tabsEnabled
                 ),
             content = {
-                DockAction(tabsEnabled, compact, "首页", Icons.Outlined.Home, Icons.Filled.Home,
+                DockAction(tabsEnabled, compact, "首页", MainTab.HOME,
                     currentTab == MainTab.HOME, accent,
-                    highlighted = highlighted == MainTab.HOME.ordinal, lifting = scrub.held) { onTabSelected(MainTab.HOME) }
-                DockAction(tabsEnabled, compact, "会话", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble,
+                    highlighted = highlighted == MainTab.HOME.ordinal) { onTabSelected(MainTab.HOME) }
+                DockAction(tabsEnabled, compact, "会话", MainTab.CHAT,
                     currentTab == MainTab.CHAT, accent, unreadMessageCount,
-                    highlighted = highlighted == MainTab.CHAT.ordinal, lifting = scrub.held) { onTabSelected(MainTab.CHAT) }
-                DockAction(tabsEnabled, compact, "发布", Icons.Filled.Add, Icons.Filled.Add,
+                    highlighted = highlighted == MainTab.CHAT.ordinal) { onTabSelected(MainTab.CHAT) }
+                DockAction(tabsEnabled, compact, "发布", MainTab.CREATE,
                     false, accent, compose = true, onClick = onCreateClick)
-                DockAction(tabsEnabled, compact, "通知", Icons.Outlined.Notifications, Icons.Filled.Notifications,
+                DockAction(tabsEnabled, compact, "通知", MainTab.NOTIFICATION,
                     currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount,
-                    highlighted = highlighted == MainTab.NOTIFICATION.ordinal, lifting = scrub.held) { onTabSelected(MainTab.NOTIFICATION) }
-                DockAction(tabsEnabled, compact, "我的", Icons.Outlined.Person, Icons.Filled.Person,
+                    highlighted = highlighted == MainTab.NOTIFICATION.ordinal) { onTabSelected(MainTab.NOTIFICATION) }
+                DockAction(tabsEnabled, compact, "我的", MainTab.PROFILE,
                     currentTab == MainTab.PROFILE, accent,
-                    highlighted = highlighted == MainTab.PROFILE.ordinal, lifting = scrub.held) { onTabSelected(MainTab.PROFILE) }
+                    highlighted = highlighted == MainTab.PROFILE.ordinal) { onTabSelected(MainTab.PROFILE) }
             }
         ) { actions, constraints ->
             val width = constraints.maxWidth
@@ -329,39 +329,26 @@ private fun DockAction(
     enabled: Boolean,
     compact: State<Float>,
     label: String,
-    outline: ImageVector,
-    filled: ImageVector,
+    tab: MainTab,
     selected: Boolean,
     accent: Color,
     count: Int = 0,
     compose: Boolean = false,
     highlighted: Boolean = selected,
-    lifting: Boolean = false,
     onClick: () -> Unit
 ) {
     val feedback = LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = when {
-            highlighted && lifting -> 1.18f
-            pressed && compose -> 1.16f
-            highlighted -> 1.08f
-            else -> 1f
-        },
-        animationSpec = spring(dampingRatio = .59f, stiffness = if (pressed || (lifting && highlighted)) 1260f else 780f),
-        label = "dock-icon-scale"
+    val glyphPress = rememberMicroIconPress(source, enabled)
+    val color by androidx.compose.animation.animateColorAsState(
+        if (highlighted) accent else MaterialTheme.colorScheme.onSurface,
+        tween(210, easing = glyphEasing), label = "dock-label-ink"
     )
-    val raised = (highlighted && lifting) || (compose && pressed)
-    val height by animateFloatAsState(if (raised) 1f else 0f,
-        spring(dampingRatio = .66f, stiffness = if (raised) 1100f else 760f), label = "dock-label-lift")
-    // Keep the label's metrics stable. Animate only the isolated icon layer.
-    val color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface
     val composeFace = if (compose) {
         val face = DeepTheme.accentBrush
         val dark = DeepTheme.extended.dark
         Modifier.clip(CircleShape).background(face)
-            .glassFaceLighting(GlassPlane.Action, dark, tension = { (scale - 1f) / .16f })
+            .glassFaceLighting(GlassPlane.Action, dark, tension = { glyphPress.value })
             .padding(2.dp)
     } else Modifier
     val click = {
@@ -374,11 +361,7 @@ private fun DockAction(
         Modifier.selectable(selected, source, indication = null, role = Role.Tab, onClick = click)
     }
     Column(
-        modifier = Modifier.heightIn(min = 54.dp).then(action).graphicsLayer {
-            translationY = -4.25.dp.toPx() * height
-            scaleX = 1f + .045f * height
-            scaleY = scaleX
-        }.padding(vertical = 4.dp),
+        modifier = Modifier.heightIn(min = 54.dp).then(action).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
@@ -390,18 +373,8 @@ private fun DockAction(
             },
             badge = { UnreadCountBadge(count) }
         ) {
-            Icon(
-                imageVector = if (highlighted) filled else outline,
-                contentDescription = null,
-                tint = if (compose) MaterialTheme.colorScheme.onPrimary else color,
-                modifier = Modifier.size(24.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        if (compose) rotationZ = (scale - 1f) * 70f
-                    }
-                    .then(composeFace)
-            )
+            DockGlyph(tab, highlighted, if (compose) MaterialTheme.colorScheme.onPrimary else color,
+                accent, glyphPress, Modifier.size(24.dp).then(composeFace))
         }
         Text(
             modifier = Modifier.graphicsLayer {

@@ -18,7 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
@@ -83,7 +84,7 @@ internal fun NovelCatalogSheet(
         }
         pending = false
     }
-    GlassBottomSheet(onDismissRequest = onDismiss) {
+    GlassBottomSheet(onDismissRequest = onDismiss, emphasis = ModalGlassEmphasis.Reading) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.72f).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.GlassChassis
@@ -173,6 +175,7 @@ private fun HomeActions(
 @Composable
 private fun HomeAction(icon: ImageVector, label: String, run: () -> Unit, active: Boolean = false) {
     val motion = remember { MutableInteractionSource() }
+    val glyphPress = rememberMicroIconPress(motion)
     val down by motion.collectIsPressedAsState()
     val focused by motion.collectIsFocusedAsState()
     val pressure = animateFloatAsState(if (down) 1f else 0f, DeepMotion.press(down), label = label)
@@ -187,17 +190,13 @@ private fun HomeAction(icon: ImageVector, label: String, run: () -> Unit, active
         },
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(35.dp).graphicsLayer {
-            val p = pressure.value
-            scaleX = 1f + p * .109f
-            scaleY = 1f + p * .109f
-            translationY = -2.dp.toPx() * p
-        }.clip(DeepCorners.Pill)
+        Box(Modifier.size(35.dp).clip(DeepCorners.Pill)
             .background(if (active) colors.primary.copy(alpha = .15f) else glassNeutralBody(GlassPlane.Tool, dark))
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
             .then(if (focused) Modifier.border(1.dp, colors.primary, DeepCorners.Pill) else Modifier),
             contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(21.dp), tint = if (active) colors.primary else colors.onSurface)
+            MicroIcon(icon, null, Modifier.size(21.dp),
+                if (active) colors.primary else colors.onSurface, glyphPress)
         }
     }
 }

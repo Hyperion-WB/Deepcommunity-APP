@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 import top.deepcommunity.app.core.designsystem.component.GlassPillAction
 import top.deepcommunity.app.core.designsystem.component.MarkdownContent
 import top.deepcommunity.app.data.model.SystemAnnouncementDto
@@ -37,7 +38,8 @@ internal fun SiteAnnouncementBanner(ann: SystemAnnouncementDto?, accountId: Stri
         ?: row.content.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart('#', ' ').orEmpty()
     AnnouncementRail("系统公告", summary, onOpen = { open = true }, onHide = hide)
     if (open) GlassBottomSheet(onDismissRequest = { open = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        emphasis = ModalGlassEmphasis.Reading) {
         LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {

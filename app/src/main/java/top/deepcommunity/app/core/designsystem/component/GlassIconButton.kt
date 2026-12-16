@@ -49,10 +49,12 @@ internal fun GlassIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     prominent: Boolean = false,
+    traceIcon: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val contact = rememberGlassContact(interaction)
+    val glyphPress = rememberMicroIconPress(interaction, enabled)
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val pressure by animateFloatAsState(
@@ -72,13 +74,6 @@ internal fun GlassIconButton(
     ), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(if (prominent) 52.dp else 38.dp).graphicsLayer {
-                val p = pressure.coerceIn(-.08f, 1.1f)
-                val zoom = 1f + .085f * p
-                // Uniform scaling keeps the silhouette circular during both
-                // compression and rebound. Do not use a tessellated platform shadow.
-                scaleX = zoom
-                scaleY = zoom
-                translationY = -1.8.dp.toPx() * p
                 clip = false
                 alpha = if (enabled) 1f else .51f
             }.drawWithCache {
@@ -111,7 +106,12 @@ internal fun GlassIconButton(
                 },
             contentAlignment = Alignment.Center
         ) {
-            CompositionLocalProvider(LocalContentColor provides if (prominent) palette.onPrimary else palette.onSurface) { content() }
+            CompositionLocalProvider(
+                LocalContentColor provides (if (prominent) palette.onPrimary else palette.onSurface),
+                LocalGlyphSignal provides glyphPress
+            ) {
+                if (traceIcon) MicroIconSlot(glyphPress, content) else content()
+            }
         }
     }
 }
@@ -126,16 +126,30 @@ internal fun GlassBackButton(
     label: String = "返回"
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    GlassIconButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+    GlassIconButton(onClick = onClick, modifier = modifier, enabled = enabled, traceIcon = false) {
         val ink = LocalContentColor.current
+        val signal = LocalGlyphSignal.current
+        val accent = MaterialTheme.colorScheme.primary
         Canvas(Modifier.size(20.dp).semantics { contentDescription = label }) {
             val d = if (rtl) -1f else 1f
-            val tip = Offset(center.x - d * size.width * .18f, center.y)
-            val x = center.x + d * size.width * .15f
-            val dy = size.height * .31f
+            val p = signal.value
+            val tip = Offset(center.x - d * size.width * glyphMix(.16f, .35f, p), center.y)
+            val x = center.x + d * size.width * glyphMix(.15f, .01f, p)
+            val dy = size.height * glyphMix(.31f, .23f, p)
             val line = 2.15.dp.toPx()
             drawLine(ink, Offset(x, center.y - dy), tip, line, StrokeCap.Round)
             drawLine(ink, tip, Offset(x, center.y + dy), line, StrokeCap.Round)
+            val shaft = glyphStage(p, .05f, .83f)
+            if (shaft > 0f) drawLine(ink, tip,
+                Offset(tip.x + d * size.width * .66f * shaft, center.y),
+                line, StrokeCap.Round, alpha = shaft)
+            val sweep = glyphAccent(p)
+            if (sweep > .025f) {
+                val head = tip + Offset(d * size.width * .68f * shaft, 0f)
+                val tail = head - Offset(d * size.width * .24f * shaft, 0f)
+                drawLine(accent, tail, head, line * 1.11f, StrokeCap.Round, alpha = sweep * .95f)
+                drawCircle(accent, line * .62f, head, alpha = sweep * .86f)
+            }
         }
     }
 }

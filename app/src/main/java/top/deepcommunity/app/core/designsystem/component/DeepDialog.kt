@@ -81,7 +81,7 @@ fun DeepConfirmDialog(
             GlassBox(
                 modifier = Modifier.fillMaxWidth(),
                 shape = DeepCorners.Panel,
-                backgroundColor = DeepTheme.extended.surfaceElevated,
+                backgroundColor = readableGlassPanelColor(),
                 elevation = 20.dp
             ) {
                 Column(
@@ -234,7 +234,7 @@ fun DeepActionDialog(
             GlassBox(
                 modifier = Modifier.fillMaxWidth(),
                 shape = DeepCorners.Panel,
-                backgroundColor = DeepTheme.extended.surfaceElevated,
+                backgroundColor = readableGlassPanelColor(),
                 elevation = 20.dp
             ) {
                 Column(

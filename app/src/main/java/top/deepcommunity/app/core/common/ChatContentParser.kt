@@ -13,7 +13,8 @@ data class ParsedChatContent(
     val isFortune: Boolean = false,
     val isPoll: Boolean = false,
     val isFeihua: Boolean = false,
-    val envelope: FireworksEnvelope? = null
+    val envelope: FireworksEnvelope? = null,
+    val articleShare: ChatArticleShare? = null
 ) {
     val drawStandaloneMedia: Boolean get() = envelope == null && pureText.isBlank() && imageUrls.isNotEmpty()
 }
@@ -34,6 +35,17 @@ object ChatContentParser {
      */
     fun parse(content: String, msgType: String = "text"): ParsedChatContent {
         val trimmed = content.trim()
+
+        if (msgType == "post_share" || msgType == "text") {
+            val article = parseChatArticleShare(trimmed, structured = msgType == "post_share")
+            if (article != null || msgType == "post_share") {
+                return ParsedChatContent(
+                    pureText = article?.link ?: "文章分享已不可用", imageUrls = emptyList(),
+                    isPureImage = false, isDice = false, isCheckin = false,
+                    articleShare = article
+                )
+            }
+        }
 
         if (msgType == FireworksEnvelope.TYPE) {
             val envelope = FireworksEnvelope.parse(trimmed)
@@ -125,6 +137,10 @@ object ChatContentParser {
         if (target.isBlank()) return ""
 
         val trimmed = target.trim()
+        parseChatArticleShare(trimmed, structured = false)?.let { return "[文章分享]" }
+        if (isGroup && trimmed.startsWith('{') && trimmed.contains("\"post_id\"")) {
+            parseChatArticleShare(trimmed, structured = true)?.let { return "[文章分享]" }
+        }
         if (isGroup) FireworksEnvelope.groupSnapshot(trimmed)?.let { return it }
         if (trimmed.startsWith("{") && trimmed.contains("\"text\"")) {
             val m = JSON_TEXT_REGEX.matcher(trimmed)

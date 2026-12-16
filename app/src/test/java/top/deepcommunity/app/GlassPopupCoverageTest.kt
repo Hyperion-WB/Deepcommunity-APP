@@ -22,8 +22,12 @@ class GlassPopupCoverageTest {
     @Test
     fun unavailableSystemBlurKeepsSupportingBackgroundBelowText() {
         for (dark in listOf(false, true)) {
-            assertTrue(liquidDialogFaceOpacity(dark, nativeBlur = false) >= .96f)
-            assertTrue(liquidDialogFaceOpacity(dark, nativeBlur = true) < .8f)
+            val opaqueFallback = liquidDialogFaceOpacity(dark, nativeBlur = false)
+            val blurredFace = liquidDialogFaceOpacity(dark, nativeBlur = true)
+            assertTrue(opaqueFallback >= .96f)
+            // Even native blur needs a stable base over high-contrast page content.
+            assertTrue(blurredFace >= .88f)
+            assertTrue(blurredFace < opaqueFallback)
         }
     }
 }

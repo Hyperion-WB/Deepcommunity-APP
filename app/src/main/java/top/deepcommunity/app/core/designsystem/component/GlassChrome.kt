@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -78,11 +79,13 @@ internal fun GlassBottomSheet(
     onDismissRequest: () -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     dragHandle: (@Composable () -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    emphasis: ModalGlassEmphasis = ModalGlassEmphasis.Standard,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
-    val surface = themedGlassBody(GlassPlane.Sheet, dark)
+    val body = themedGlassBody(GlassPlane.Sheet, dark)
+    val surface = body.copy(alpha = sheetFaceOpacity(dark, body.alpha, emphasis))
     // A Material sheet owns a separate Android window; follow the same frame blend
     // inside its moving, clipped surface rather than covering the scrim.
     val veiledHandle: (@Composable () -> Unit)? = if (dragHandle == null) null else {
@@ -191,6 +194,9 @@ internal fun GlassPillAction(
     val contact = rememberGlassContact(source)
     val pressed by source.collectIsPressedAsState()
     val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "pill-lift")
+    val glyphMotion = LocalGlyphMotionEnabled.current
+    val faceInk = if (tinted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+    val trace = actionTraceModifier(source, enabled, faceInk)
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val feedback = LocalHapticFeedback.current
     val brush = DeepTheme.accentBrush
@@ -200,7 +206,7 @@ internal fun GlassPillAction(
     }) {
         Row(
             Modifier.heightIn(min = 44.dp).graphicsLayer {
-                val p = lift.coerceIn(-.08f, 1f)
+                val p = if (glyphMotion) 0f else lift.coerceIn(-.08f, 1f)
                 scaleX = 1f + .030f * p
                 scaleY = 1f + .075f * p
                 translationY = -1.7.dp.toPx() * p
@@ -210,6 +216,7 @@ internal fun GlassPillAction(
                 .glassFaceLighting(if (tinted) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { lift })
                 .glassContactLight(dark, { contact.value }, { lift })
+                .then(trace)
                 .padding(horizontal = if (compact) 11.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)

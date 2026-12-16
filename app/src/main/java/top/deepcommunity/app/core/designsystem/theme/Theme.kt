@@ -30,6 +30,7 @@ import top.deepcommunity.app.core.common.AppThemePreset
 import top.deepcommunity.app.core.common.effectiveAccent
 import top.deepcommunity.app.core.common.communityMaterial
 import top.deepcommunity.app.core.common.ThemeManager
+import top.deepcommunity.app.core.common.glyphMotionAllowed
 
 @Immutable
 data class ExtendedColors(
@@ -150,6 +151,7 @@ fun DeepCommunityTheme(
 ) {
     val preset by ThemeManager.preset.collectAsState()
     val savedAccent by ThemeManager.accent.collectAsState()
+    val glyphMotionPreference by ThemeManager.glyphMotionEnabled.collectAsState()
     val requested = ThemeAppearance(darkTheme, preset, effectiveAccent(preset, savedAccent))
     val motionAllowed = rememberThemeMotionAllowed()
     val motion = rememberThemeTransition(requested, allowed = motionAllowed)
@@ -196,6 +198,7 @@ fun DeepCommunityTheme(
 
     CompositionLocalProvider(
         LocalExtendedColors provides extendedColors,
+        LocalGlyphMotionEnabled provides glyphMotionAllowed(glyphMotionPreference, motionAllowed),
         LocalThemeTransition provides motion.takeIf { motionAllowed }
     ) {
         MaterialTheme(colorScheme = colorScheme, typography = Typography, shapes = DeepCorners.Material) {

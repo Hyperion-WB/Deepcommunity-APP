@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
@@ -55,6 +56,7 @@ internal fun Modifier.contentWave(phase: State<Float>, rank: Int): Modifier = gr
  * content lifts or compresses, never the hit region or adjacent rows. */
 @Composable
 internal fun Modifier.surfacePress(source: MutableInteractionSource, enabled: Boolean = true): Modifier {
+    if (LocalGlyphMotionEnabled.current) return then(actionTraceModifier(source, enabled))
     val pressed by source.collectIsPressedAsState()
     val down = pressed && enabled
     val contact = animateFloatAsState(if (down) 1f else 0f,

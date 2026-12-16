@@ -376,28 +376,23 @@ internal fun GlassTabs(
             tabs.forEachIndexed { index, title ->
                 val active = (scrub.preview ?: selectedIndex) == index
                 val source = remember { MutableInteractionSource() }
-                val pressed by source.collectIsPressedAsState()
-                val lifted = (pressed || scrub.held) && active
-                val scale by animateFloatAsState(if (lifted) 1.075f else 1f,
-                    DeepMotion.press(lifted), label = "segment-press")
+                val pressure = if (icons.getOrNull(index) != null) rememberMicroIconPress(source) else null
+                val trace = if (pressure == null) actionTraceModifier(source) else Modifier
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp)
                         .selectable(index == selectedIndex, source, indication = null, role = Role.Tab) {
                             haptic.givePulse(if (selectedIndex == index) Pulse.Click else Pulse.Selection)
                             onSelect(index)
                         }
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationY = -3.4.dp.toPx() * ((scale - 1f) / .075f).coerceIn(0f, 1f)
-                        }
+                        .then(trace)
                         .padding(horizontal = 5.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
                 ) {
                     val ink = if (active) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
-                    icons.getOrNull(index)?.let { icon ->
-                        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+                    val icon = icons.getOrNull(index)
+                    if (icon != null && pressure != null) {
+                        MicroIcon(icon, null, Modifier.size(16.dp), ink, pressure)
                     }
                     Text(title, modifier = Modifier.weight(1f, fill = false), fontSize = 13.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,

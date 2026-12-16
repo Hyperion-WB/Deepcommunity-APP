@@ -81,10 +81,13 @@ class PostDetailViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val chatRepository: ChatRepository,
     stickerRepository: PersonalStickerRepository,
+    postShareTokens: top.deepcommunity.app.core.network.TokenManager,
     private val userRepository: UserRepository,
     @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
+
+    internal val postChatShare = PostChatShare(chatRepository, postShareTokens)
 
     val postRepo: PostRepository get() = postRepository
     val userRepo: UserRepository get() = userRepository

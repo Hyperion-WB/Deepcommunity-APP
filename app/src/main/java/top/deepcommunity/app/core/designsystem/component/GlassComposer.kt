@@ -344,6 +344,7 @@ private fun ComposerAction(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val contactPoint = rememberGlassContact(interactions)
+    val glyphPress = rememberMicroIconPress(interactions, enabled && allowMotion())
     val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
     val rising = pressed && enabled && allowMotion()
@@ -358,9 +359,6 @@ private fun ComposerAction(
         role = Role.Button, onClick = onClick
     ), contentAlignment = Alignment.Center) {
         Box(Modifier.size(38.dp).graphicsLayer {
-            scaleX = 1f + .115f * lift
-            scaleY = scaleX
-            translationY = -2.6.dp.toPx() * lift
             shadowElevation = 5.dp.toPx() * lift.coerceAtLeast(0f)
             shape = CircleShape
             clip = false
@@ -369,7 +367,7 @@ private fun ComposerAction(
                 .clip(CircleShape).background(body)
                 .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift })
                 .glassContactLight(dark, { contactPoint.value }, { lift }, { _, _ -> Offset(inset, inset) }))
-            content()
+            MicroIconSlot(glyphPress, content)
             if (focused) Box(Modifier.matchParentSize().border(1.5.dp, colors.primary, CircleShape))
         }
     }

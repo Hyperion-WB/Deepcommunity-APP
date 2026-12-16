@@ -2,12 +2,9 @@ package top.deepcommunity.app.ui.post
 
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material.icons.Icons
@@ -23,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -53,6 +52,9 @@ import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.dockGlass
+import top.deepcommunity.app.core.designsystem.component.IconAccent
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import top.deepcommunity.app.core.designsystem.theme.AccentCollect
 import top.deepcommunity.app.core.designsystem.theme.AccentLike
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
@@ -135,7 +137,7 @@ internal fun ArticleCommentDock(
                 writeLabel, writePill.observeArticleGlass(writeTouch),
                 if (writing) null else onWrite, Pulse.Selection
             ) {
-                Icon(Icons.Outlined.Edit, null, Modifier.size(19.dp), tint = ink)
+                MicroIcon(Icons.Outlined.Edit, null, Modifier.size(19.dp), ink, it)
                 if (input.value >= 82f * density.fontScale.coerceAtLeast(1f)) {
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -153,28 +155,28 @@ internal fun ArticleCommentDock(
                 if (fit.inlineSlots >= 3) RailButton(
                     (if (liked) "取消点赞" else "点赞") + "，${post.likeCount} 个赞",
                     Modifier.weight(1f),
-                    if (writing) null else onLike, if (liked) Pulse.ToggleOff else Pulse.ToggleOn
+                    if (writing) null else onLike, if (liked) Pulse.ToggleOff else Pulse.ToggleOn, selectedState = liked
                 ) {
-                    CountGlyph(if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        post.likeCount, if (liked) AccentLike else ink)
+                    CountGlyph(Icons.Outlined.FavoriteBorder, post.likeCount, if (liked) AccentLike else ink,
+                        it, Icons.Filled.Favorite, liked, IconAccent.Heart)
                 }
                 RailButton("跳到评论区，$count 条评论", Modifier.weight(1f),
                     if (writing) null else onComments, Pulse.Selection) {
-                    CountGlyph(Icons.Outlined.ChatBubbleOutline, count, ink)
+                    CountGlyph(Icons.Outlined.ChatBubbleOutline, count, ink, it, accent = IconAccent.Comment)
                 }
                 if (fit.inlineSlots == 4) {
                     RailButton(if (saved) "取消收藏" else "收藏", Modifier.weight(1f),
-                        if (writing) null else onCollect, if (saved) Pulse.ToggleOff else Pulse.ToggleOn) {
-                        CountGlyph(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            null, if (saved) AccentCollect else ink)
+                        if (writing) null else onCollect, if (saved) Pulse.ToggleOff else Pulse.ToggleOn, selectedState = saved) {
+                        CountGlyph(Icons.Outlined.BookmarkBorder, null, if (saved) AccentCollect else ink,
+                            it, Icons.Filled.Bookmark, saved, IconAccent.Bookmark)
                     }
-                    RailButton("分享海报", Modifier.weight(1f), if (writing) null else onShare) {
-                        CountGlyph(Icons.Outlined.Share, null, ink)
+                    RailButton("分享帖子", Modifier.weight(1f), if (writing) null else onShare) {
+                        CountGlyph(Icons.Outlined.Share, null, ink, it, accent = IconAccent.Share)
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         RailButton("更多帖子操作", Modifier.fillMaxWidth(), if (writing) null else { { moreOpen = true } }) {
-                            CountGlyph(Icons.Outlined.MoreHoriz, null, ink)
+                            CountGlyph(Icons.Outlined.MoreHoriz, null, ink, it)
                         }
                         GlassContextMenu(moreOpen, { moreOpen = false }, "更多帖子操作") {
                             if (fit.inlineSlots < 3) {
@@ -185,7 +187,7 @@ internal fun ArticleCommentDock(
                             GlassContextAction(if (saved) "取消收藏" else "收藏",
                                 icon = { Icon(Icons.Outlined.BookmarkBorder, null) },
                                 onClick = { moreOpen = false; onCollect() })
-                            GlassContextAction("分享海报", icon = { Icon(Icons.Outlined.Share, null) },
+                            GlassContextAction("分享帖子", icon = { Icon(Icons.Outlined.Share, null) },
                                 onClick = { moreOpen = false; onShare() })
                         }
                     }
@@ -197,10 +199,13 @@ internal fun ArticleCommentDock(
 
 /** Every action has the same icon slot and the same count slot, including actions without a count. */
 @Composable
-private fun CountGlyph(icon: ImageVector, count: Int?, ink: Color) {
+private fun CountGlyph(
+    icon: ImageVector, count: Int?, ink: Color, pressure: State<Float>,
+    filled: ImageVector? = null, selected: Boolean = false, accent: IconAccent = IconAccent.Plain
+) {
     val label = count?.let { if (it > 999) "999+" else it.coerceAtLeast(0).toString() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(21.dp), tint = ink)
+        MicroIcon(icon, null, Modifier.size(21.dp), ink, pressure, filled, selected, accent)
         Text(
             label ?: "0", fontSize = 10.sp, lineHeight = 13.sp,
             color = if (label == null) Color.Transparent else ink,
@@ -215,13 +220,11 @@ private fun RailButton(
     modifier: Modifier,
     onClick: (() -> Unit)?,
     pulse: Pulse = Pulse.Click,
-    content: @Composable () -> Unit
+    selectedState: Boolean? = null,
+    content: @Composable (State<Float>) -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val pressure by animateFloatAsState(if (pressed) 1f else 0f,
-        if (pressed) tween(78) else spring(dampingRatio = .59f, stiffness = 460f, visibilityThreshold = .003f),
-        label = "article-button-settle")
+    val pressure = rememberMicroIconPress(source, onClick != null)
     val haptics = LocalHapticFeedback.current
     Box(
         modifier.fillMaxHeight().clickable(
@@ -233,14 +236,11 @@ private fun RailButton(
         contentAlignment = Alignment.Center
     ) {
         Row(
-            Modifier.clearAndSetSemantics { contentDescription = label }.graphicsLayer {
-                val depth = pressure.coerceIn(-.22f, 1f)
-                scaleX = 1f - .12f * depth
-                scaleY = 1f - .15f * depth
-                translationY = 1.65.dp.toPx() * depth
-                alpha = if (onClick == null) .5f else 1f
-            },
+            Modifier.clearAndSetSemantics {
+                contentDescription = label
+                if (selectedState != null) selected = selectedState
+            }.graphicsLayer { alpha = if (onClick == null) .5f else 1f },
             verticalAlignment = Alignment.CenterVertically
-        ) { content() }
+        ) { content(pressure) }
     }
 }

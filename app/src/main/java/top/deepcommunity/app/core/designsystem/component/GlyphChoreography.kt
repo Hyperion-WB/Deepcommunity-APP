@@ -1,0 +1,31 @@
+package top.deepcommunity.app.core.designsystem.component
+
+internal fun glyphStage(progress: Float, start: Float, end: Float): Float =
+    ((progress - start) / (end - start)).coerceIn(0f, 1f)
+
+internal fun glyphMix(from: Float, to: Float, progress: Float): Float =
+    from + (to - from) * progress.coerceIn(0f, 1f)
+
+/** Stagger the three drawing layers without moving the icon's outer bounds. */
+internal data class GlyphStages(val contour: Float, val pigment: Float, val detail: Float) {
+    companion object {
+        fun at(progress: Float) = GlyphStages(
+            glyphStage(progress, 0f, .72f),
+            glyphStage(progress, .12f, .84f),
+            glyphStage(progress, .42f, 1f)
+        )
+    }
+}
+
+
+/** Transient accent is zero at rest and at the selected end state. */
+internal fun glyphAccent(progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return 4f * p * (1f - p)
+}
+
+internal fun glyphPulse(progress: Float, start: Float, peak: Float, end: Float): Float =
+    glyphStage(progress, start, peak) * (1f - glyphStage(progress, peak, end))
+
+internal const val GlyphSelectionMs = 425
+internal const val GlyphReturnMs = 260

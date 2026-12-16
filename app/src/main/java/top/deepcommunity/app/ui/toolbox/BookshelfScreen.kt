@@ -13,9 +13,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.graphicsLayer
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
-import androidx.compose.material3.FilledTonalButton
+import top.deepcommunity.app.core.designsystem.component.GlyphFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.Job

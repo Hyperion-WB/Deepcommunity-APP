@@ -1,0 +1,38 @@
+package top.deepcommunity.app.core.designsystem.component
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MicroIconTest {
+    @Test fun contourStartsBeforePigmentAndDetail() {
+        val early = GlyphStages.at(.1f)
+        assertTrue(early.contour > 0f)
+        assertEquals(0f, early.pigment, 0f)
+        assertEquals(0f, early.detail, 0f)
+        val middle = GlyphStages.at(.4f)
+        assertTrue(middle.pigment > 0f)
+        assertEquals(0f, middle.detail, 0f)
+        assertEquals(GlyphStages(1f, 1f, 1f), GlyphStages.at(1f))
+    }
+
+    @Test fun selectionCanReverseAtAnyStageWithoutOvershoot() {
+        assertEquals(GlyphStages(0f, 0f, 0f), GlyphStages.at(-.4f))
+        assertEquals(GlyphStages(1f, 1f, 1f), GlyphStages.at(1.3f))
+        val forward = (0..100).map { GlyphStages.at(it / 100f) }
+        assertTrue(forward.zipWithNext().all { (a, b) ->
+            b.contour >= a.contour && b.pigment >= a.pigment && b.detail >= a.detail
+        })
+        assertEquals(6f, glyphMix(5f, 7f, .5f), .0001f)
+    }
+
+    @Test fun emphasisHasOneVisibleMiddleAndNoPulseAtEitherRestFrame() {
+        assertEquals(0f, glyphAccent(0f), 0f)
+        assertEquals(1f, glyphAccent(.5f), 0f)
+        assertEquals(0f, glyphAccent(1f), 0f)
+        assertEquals(0f, glyphPulse(.1f, .2f, .4f, .7f), 0f)
+        assertEquals(1f, glyphPulse(.4f, .2f, .4f, .7f), 0f)
+        assertEquals(0f, glyphPulse(.92f, .2f, .4f, .7f), 0f)
+        assertTrue(GlyphSelectionMs > GlyphReturnMs)
+    }
+}

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.home
 
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -476,7 +477,7 @@ fun HomeScreen(
 
                             if (uiState.errorMessage != null && uiState.posts.isNotEmpty()) {
                                 item(key = "feed-retry", span = { GridItemSpan(maxLineSpan) }) {
-                                    androidx.compose.material3.TextButton(
+                                    TextButton(
                                         onClick = viewModel::retryPosts,
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("加载失败，点此重试") }

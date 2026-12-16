@@ -1,5 +1,6 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -66,7 +67,7 @@ import top.deepcommunity.app.core.designsystem.theme.themeChangeBlend
 
 private val LiquidDialogCorner = 30.dp
 
-/** Only opted-in content-dense panels get a denser tint. */
+/** For content-dense floating panels without a native blur surface. */
 @Composable
 internal fun readableGlassPanelColor(): Color {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
@@ -192,6 +193,8 @@ internal fun LiquidDialogButton(
     val focus by source.collectIsFocusedAsState()
     val pressure = animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "liquid-dialog-touch")
     val point = rememberGlassContact(source)
+    val glyphMotion = LocalGlyphMotionEnabled.current
+    val trace = actionTraceModifier(source, ink = if (primary) palette.primary else palette.onSurface)
     val feedback = LocalHapticFeedback.current
     val body = themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (primary) .91f else .64f)
     Box(modifier.clickable(source, indication = null, role = Role.Button) {
@@ -199,13 +202,14 @@ internal fun LiquidDialogButton(
         onClick()
     }) {
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
-            val p = pressure.value.coerceIn(-.06f, 1f)
+            val p = if (glyphMotion) 0f else pressure.value.coerceIn(-.06f, 1f)
             scaleX = 1f + .023f * p
             scaleY = 1f + .055f * p
             translationY = -1.6.dp.toPx() * p
         }.clip(RoundedCornerShape(23.dp)).background(body)
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
             .glassContactLight(dark, { point.value }, { pressure.value })
+            .then(trace)
             .drawWithCache {
                 val width = 1.5.dp.toPx()
                 onDrawBehind {

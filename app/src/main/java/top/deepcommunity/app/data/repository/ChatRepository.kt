@@ -102,6 +102,12 @@ class ChatRepository @Inject constructor(
             if (queued.group) signedChat.sendGroup(bearer, convId, body) else signedChat.sendDirect(bearer, convId, body)
         }
 
+    internal suspend fun postShareConversations(bearer: String): Resource<List<ConversationDto>> =
+        signedRequest("私聊列表加载失败") { signedChat.conversations(bearer) }
+
+    internal suspend fun postShareGroups(bearer: String): Resource<List<GroupRoomDto>> =
+        signedRequest("群聊列表加载失败") { signedChat.groups(bearer) }
+
     internal suspend fun uploadChatImage(bearer: String, part: MultipartBody.Part): Resource<UploadImageResponse> =
         signedRequest("图片上传失败") { signedChat.uploadImage(bearer, part) }
 
@@ -932,6 +938,9 @@ class ChatRepository @Inject constructor(
 
 
 internal interface SignedChatApi {
+    @GET("api/chat/conversations")
+    suspend fun conversations(@Header("Authorization") bearer: String): Response<List<ConversationDto>>
+
     @GET("api/chat/groups")
     suspend fun groups(@Header("Authorization") bearer: String): Response<List<GroupRoomDto>>
 

@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Transition
@@ -156,7 +157,7 @@ internal fun ArticleCommentEditor(
                                         Text("回复 @$name", Modifier.weight(1f), maxLines = 1,
                                             overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.primary)
-                                        IconButton(onClick = viewModel::cancelReply, enabled = !sending) {
+                                        GlassIconButton(onClick = viewModel::cancelReply, enabled = !sending) {
                                             Icon(Icons.Default.Close, "取消回复", Modifier.size(18.dp))
                                         }
                                     }
@@ -209,7 +210,7 @@ internal fun ArticleCommentEditor(
                                         } else {
                                             CommentMedia(state.attachedImageUrl, state.attachedImageKind,
                                                 Modifier.size(56.dp).clip(DeepCorners.Media))
-                                            IconButton(onClick = viewModel::removeAttachedImage, enabled = !sending) {
+                                            GlassIconButton(onClick = viewModel::removeAttachedImage, enabled = !sending) {
                                                 Icon(Icons.Default.Close, "移除评论配图", Modifier.size(19.dp))
                                             }
                                         }
