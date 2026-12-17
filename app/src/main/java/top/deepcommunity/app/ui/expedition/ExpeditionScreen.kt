@@ -90,7 +90,15 @@ internal fun ExpeditionScreen(
     val prefs = remember(context) { context.getSharedPreferences("expedition_appearance", 0) }
     var tab by rememberSaveable(owner) { mutableIntStateOf(ExpeditionTab.Campaign.ordinal) }
     var isText by remember(owner) { mutableStateOf(prefs.getBoolean("text:$owner", false)) }
-    var shakeEnabled by remember(owner) { mutableStateOf(owner != null && prefs.getBoolean("shake:$owner", false)) }
+    var shakePrice by remember(owner) { mutableIntStateOf(if (owner != null) prefs.getInt("direct-shake-price:$owner", 0) else 0) }
+    val advertisedPrice = ui.profile?.draw?.cost
+    val shakeEnabled = shakePrice > 0 && shakePrice == advertisedPrice
+    LaunchedEffect(owner, advertisedPrice) {
+        if (advertisedPrice != null && shakePrice > 0 && shakePrice != advertisedPrice) {
+            shakePrice = 0
+            if (owner != null) prefs.edit().remove("direct-shake-price:$owner").apply()
+        }
+    }
     var shakeRequest by remember(owner) { mutableIntStateOf(0) }
     val life = LocalLifecycleOwner.current.lifecycle
     val motion = rememberThemeMotionAllowed()
@@ -102,7 +110,7 @@ internal fun ExpeditionScreen(
     val registerBack: ((() -> Unit)?) -> Unit = remember { { insideBack = it } }
     val isPack = tab == ExpeditionTab.Packs.ordinal
     val shakeAvailable = rememberExpeditionShake(
-        active && isPack && ui.profile != null && !ui.busy && ui.receipt == null && shakeEnabled
+        active && isPack && ui.profile != null && !ui.busy && !ui.loading && ui.receipt == null && shakeEnabled
     ) {
         shakeRequest++
     }
@@ -170,9 +178,11 @@ internal fun ExpeditionScreen(
                         ExpeditionTab.Collection -> ExpeditionCollection(vm, ui, isText)
                         ExpeditionTab.Packs -> ExpeditionPacks(vm, ui, isText, shakeRequest, shakeEnabled,
                             onShakeEnabledChange = { value ->
-                                shakeEnabled = value
-                                if (owner != null) prefs.edit().putBoolean("shake:$owner", value).apply()
-                            }, reduceMotion = !motion || isText, shakeAvailable = shakeAvailable)
+                                val price = if (value) profile.draw.cost.coerceAtLeast(0) else 0
+                                shakePrice = price
+                                if (owner != null) prefs.edit().putInt("direct-shake-price:$owner", price).apply()
+                            }, reduceMotion = !motion || isText, shakeAvailable = shakeAvailable,
+                            active = active, acceptedShakePrice = shakePrice)
                         ExpeditionTab.Weekly -> ExpeditionWeekly(vm, ui, isText, registerBack)
                         ExpeditionTab.Raid -> ExpeditionRaid(profile, isText, active)
                     }

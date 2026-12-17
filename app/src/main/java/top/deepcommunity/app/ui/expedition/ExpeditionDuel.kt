@@ -40,9 +40,10 @@ internal fun ExpeditionDuelBrief(duel: ExpeditionDuelStage) {
 
 @Composable
 internal fun ExpeditionDuelBoard(
-    duel: ExpeditionDuelTurn, playing: Boolean, picks: List<String>, catalog: Map<String, ExpeditionCard>,
-    selectedItem: ExpeditionDuelItem?, onItemChange: ((String?) -> Unit)?,
+    board: ExpeditionTurn, playing: Boolean, picks: List<String>, catalog: Map<String, ExpeditionCard>,
+    selectedItem: ExpeditionDuelItem?, coins: Int, onItemChange: ((String?) -> Unit)?,
 ) {
+    val duel = board.duel ?: return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DuelHealth("我方生命", duel.hp, duel.maxHp, Modifier.weight(1f), enemy = false)
         DuelHealth("对手生命", duel.enemyHp, duel.enemyMaxHp, Modifier.weight(1f), enemy = true)
@@ -59,7 +60,7 @@ internal fun ExpeditionDuelBoard(
             Text("攻击会被护盾挡住，穿透无视护盾；格挡抵消反击，治疗先于反击结算。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val selected = duelEffects(picks, catalog)
+            val selected = duelEffects(board, picks, catalog)
             val attack = selected["growth"] ?: 0
             val pierce = (selected["tide"] ?: 0) + (selectedItem?.pierce ?: 0)
             val healing = ((selected["pantry"] ?: 0) + (selectedItem?.heal ?: 0))
@@ -77,7 +78,7 @@ internal fun ExpeditionDuelBoard(
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        if (duel.items.isNotEmpty() || duel.itemUsed != null) DuelItemSlot(duel, selectedItem, onItemChange)
+        if (duel.items.isNotEmpty() || duel.itemUsed != null) DuelItemSlot(duel, selectedItem, coins, onItemChange)
     }
     duel.last?.let { last ->
         Text("上回合 · 对手打出「${last.move}」", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -103,7 +104,7 @@ private fun duelItemName(duel: ExpeditionDuelTurn, id: String): String =
 
 @Composable
 private fun DuelItemSlot(
-    duel: ExpeditionDuelTurn, selection: ExpeditionDuelItem?, onItemChange: ((String?) -> Unit)?
+    duel: ExpeditionDuelTurn, selection: ExpeditionDuelItem?, coins: Int, onItemChange: ((String?) -> Unit)?
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val used = duel.itemUsed
@@ -112,11 +113,11 @@ private fun DuelItemSlot(
         color = MaterialTheme.colorScheme.surfaceContainerHighest
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("战术道具 · 每局免费 1 次", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("战术道具 · 每局 1 次", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             if (used != null) {
                 Text("已使用 · ${duelItemName(duel, used)}", style = MaterialTheme.typography.bodySmall)
             } else {
-                Text(selection?.let { "已选 · ${it.name}，确认回合才消耗" } ?: "未选择，不占行动力", style = MaterialTheme.typography.bodySmall)
+                Text(selection?.let { "已选 · ${it.name} · ${if (it.cost > 0) "${it.cost} 金币" else "免费"}，结算才使用" } ?: "未选择，不占行动力", style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { expanded = !expanded }, enabled = onItemChange != null) {
                     Text(if (expanded) "收起道具" else if (selection == null) "选择道具" else "更换道具")
                 }
@@ -124,14 +125,15 @@ private fun DuelItemSlot(
                     duel.items.forEach { item ->
                         FilterChip(
                             selected = selection?.id == item.id,
-                            enabled = onItemChange != null,
+                            enabled = onItemChange != null && item.cost <= coins,
                             onClick = {
                                 onItemChange?.invoke(if (selection?.id == item.id) null else item.id)
                                 expanded = false
                             },
                             label = {
                                 Column(Modifier.padding(vertical = 5.dp)) {
-                                    Text(item.name, fontWeight = FontWeight.SemiBold)
+                                    Text("${item.name} · ${if (item.cost > 0) "${item.cost} 金币" else "免费"}", fontWeight = FontWeight.SemiBold)
+                                    if (item.cost > coins) Text("金币不足", style = MaterialTheme.typography.labelSmall)
                                     Text(item.description, style = MaterialTheme.typography.bodySmall)
                                 }
                             },
@@ -148,14 +150,23 @@ private fun DuelItemSlot(
     }
 }
 
-private fun duelEffects(picks: List<String>, catalog: Map<String, ExpeditionCard>): Map<String, Int> {
+internal fun duelEffects(
+    board: ExpeditionTurn, picks: List<String>, catalog: Map<String, ExpeditionCard>
+): Map<String, Int> {
     val totals = mutableMapOf<String, Int>()
+    val carry = board.gradeCarry.toMutableMap()
     var previousFamily: String? = null
     for (id in picks) {
         val card = catalog[id] ?: continue
-        card.effects.forEach { (effect, amount) -> totals[effect] = (totals[effect] ?: 0) + amount }
-        card.combo?.takeIf { it.after == previousFamily }?.effects?.forEach { (effect, amount) ->
-            totals[effect] = (totals[effect] ?: 0) + amount
+        val combo = card.combo?.takeIf { it.after == previousFamily }
+        val pct = board.gradeBonusPct[board.cardGrades[id]] ?: 0
+        val keys = card.effects.keys + combo?.effects.orEmpty().keys
+        for (effect in keys) {
+            val amount = (card.effects[effect] ?: 0) + (combo?.effects?.get(effect) ?: 0)
+            if (effect == "energy") continue
+            val numerator = amount * (100 + pct) + (carry[effect] ?: 0)
+            carry[effect] = numerator % 100
+            totals[effect] = (totals[effect] ?: 0) + numerator / 100
         }
         previousFamily = card.family
     }

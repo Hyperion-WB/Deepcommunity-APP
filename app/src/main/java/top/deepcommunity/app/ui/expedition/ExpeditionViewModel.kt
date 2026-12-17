@@ -35,6 +35,8 @@ data class ExpeditionUiState(
     val pendingDrawCount: Int? = null,
     val pendingRedeemCardId: String? = null,
     val pendingPermit: Boolean = false,
+    val pendingPool: String? = null,
+    val pendingPaidItem: Boolean = false,
     val groups: List<ExpeditionGroup> = emptyList(),
     val groupsError: String? = null,
     val leaderboard: ExpeditionLeaderboard? = null,
@@ -44,6 +46,14 @@ data class ExpeditionUiState(
     val replayLoading: Boolean = false,
     val replayError: String? = null,
 )
+
+internal fun expeditionCanShakeDraw(current: ExpeditionUiState, acceptedPrice: Int): Boolean {
+    val snapshot = current.profile ?: return false
+    return acceptedPrice > 0 && snapshot.draw.cost == acceptedPrice && snapshot.coins >= acceptedPrice &&
+        !current.busy && !current.loading && !current.unavailable && current.error == null && current.receipt == null &&
+        current.pendingDrawCount == null && current.pendingPool == null && !current.pendingPermit &&
+        !current.pendingPaidItem && current.pendingRedeemCardId == null
+}
 
 @HiltViewModel
 class ExpeditionViewModel @Inject constructor(
@@ -119,7 +129,7 @@ class ExpeditionViewModel @Inject constructor(
                 val local = withContext(Dispatchers.IO) {
                     Pair(
                         disk.deck(session.owner),
-                        listOf("draw", "redeem", "permit").associateWith { disk.pending(session.owner, it) }
+                        listOf("draw", "redeem", "permit", "pool", "paidItem").associateWith { disk.pending(session.owner, it) }
                     )
                 }
                 if (!current(session)) return@launch
@@ -140,7 +150,8 @@ class ExpeditionViewModel @Inject constructor(
                     mutable.update { it.copy(profile = result, deck = deck, unavailable = false,
                         pendingDrawCount = local.second["draw"]?.key?.toIntOrNull(),
                         pendingRedeemCardId = local.second["redeem"]?.key,
-                        pendingPermit = local.second["permit"] != null) }
+                        pendingPermit = local.second["permit"] != null,
+                        pendingPool = local.second["pool"]?.key, pendingPaidItem = local.second["paidItem"] != null) }
                     lastSync = SystemClock.elapsedRealtime()
                 }
             } catch (cancel: CancellationException) {
@@ -179,6 +190,28 @@ class ExpeditionViewModel @Inject constructor(
         }
     }
 
+    fun shakeDraw(acceptedPrice: Int) {
+        alignOwner() ?: return
+        if (!expeditionCanShakeDraw(mutable.value, acceptedPrice)) return
+        // The concurrent quote is validated atomically by the server using this exact price.
+        draw(1, acceptedPrice)
+    }
+
+    fun redeemPool(pool: String, expectedCost: Int) {
+        val session = alignOwner() ?: return
+        val data = mutable.value
+        val profile = data.profile ?: return
+        if (pool !in setOf("standard", "collector") || expectedCost <= 0 || expectedCost != profile.redeemPools[pool]) {
+            setError("兑换价格已更新，请刷新补给站"); return
+        }
+        val pending = data.pendingPool
+        if (pending != null && pending != pool) { setError("请先核对上次兑换"); return }
+        if (pending == null && profile.shards < expectedCost) { setError("碎片不足"); return }
+        mutate(session, "pool", pool, "redeem", showReceipt = true) { id ->
+            api.redeem(session.bearer, ExpeditionRedeemRequest(id, pool = pool, expectedCost = expectedCost))
+        }
+    }
+
     fun redeem(cardId: String) {
         val session = alignOwner() ?: return
         val data = mutable.value
@@ -214,8 +247,8 @@ class ExpeditionViewModel @Inject constructor(
         if (deck.size != 8 || deck.toSet().size != 8 || !weekly && !profile.collection.containsAll(deck)) {
             setError("请先配置 8 张不同的已收集卡牌"); return
         }
-        if (!weekly && data.pendingPermit) {
-            setError("请先核对上次扩容结果"); return
+        if (!weekly && (data.pendingPermit || data.pendingPaidItem)) {
+            setError("请先核对上一次金币操作"); return
         }
         val budget = profile.deckBudget
         val points = budget?.total(deck, profile.cards.associateBy { it.id })
@@ -254,7 +287,7 @@ class ExpeditionViewModel @Inject constructor(
         }
     }
 
-    fun move(run: ExpeditionRun, plays: List<String>, item: String? = null) {
+    fun move(run: ExpeditionRun, plays: List<String>, item: String? = null, expectedItemCost: Int? = null) {
         val session = alignOwner() ?: return
         val profile = mutable.value.profile ?: return
         val active = profile.runFor(run.weekly)
@@ -267,6 +300,15 @@ class ExpeditionViewModel @Inject constructor(
         if (item != null && (active.weekly || duel == null || duel.itemUsed != null || duel.items.none { it.id == item })) {
             setError("战术道具不可用，请刷新后重试"); return
         }
+        val offer = duel?.items?.firstOrNull { it.id == item }
+        if (!active.weekly && mutable.value.pendingPaidItem) { setError("请先核对上一次道具使用"); return }
+        if (offer != null && offer.cost > 0) {
+            if (active.weekly || expectedItemCost != offer.cost || profile.coins < offer.cost) {
+                setError("道具报价已变化或金币不足，请重新确认"); return
+            }
+            submitPaidItem(session, ExpeditionPaidItem(run.stageId, run.id, run.revision, plays.toList(), offer.id, offer.cost))
+            return
+        }
         val selection = plays.toList()
         val itemKey = item?.let { ":item:$it" }.orEmpty()
         mutate(session, null, "move:${run.id}:${run.revision}:${selection.joinToString(",")}$itemKey", "move") { id ->
@@ -274,9 +316,29 @@ class ExpeditionViewModel @Inject constructor(
         }
     }
 
+    fun retryPaidItem() {
+        val session = alignOwner() ?: return
+        if (!mutable.value.pendingPaidItem || mutable.value.busy || mutable.value.loading) return
+        viewModelScope.launch {
+            val previous = runCatching { withContext(Dispatchers.IO) { disk.pending(session.owner, "paidItem") } }.getOrNull()
+            if (!current(session)) return@launch
+            val original = previous?.key?.let { runCatching { Json.decodeFromString<ExpeditionPaidItem>(it) }.getOrNull() }
+            if (original == null) { setError("未能恢复道具记录，请刷新远征档案"); return@launch }
+            submitPaidItem(session, original)
+        }
+    }
+
+    private fun submitPaidItem(session: Session, original: ExpeditionPaidItem) {
+        mutate(session, "paidItem", Json.encodeToString(original), "move") { id ->
+            api.move(session.bearer, ExpeditionMoveRequest(
+                id, original.runId, original.revision, original.plays, original.item, original.cost
+            ))
+        }
+    }
+
     private fun mutate(
         session: Session, persistentFamily: String?, key: String, eventType: String, expectedDrawCount: Int? = null,
-        request: suspend (String) -> Response<ExpeditionProfile>
+        showReceipt: Boolean = false, request: suspend (String) -> Response<ExpeditionProfile>
     ) {
         if (mutable.value.busy || mutable.value.loading || mutable.value.unavailable || !current(session)) return
         mutable.update { it.copy(busy = true, error = null) }
@@ -317,7 +379,7 @@ class ExpeditionViewModel @Inject constructor(
                         if (!current(session)) return@launch
                         publishPending(persistentFamily, null)
                     } else attempts.remove(key)
-                    mutable.update { it.copy(profile = result, receipt = receipt.takeIf { accepted -> accepted.type == "draw" },
+                    mutable.update { it.copy(profile = result, receipt = receipt.takeIf { accepted -> accepted.type == "draw" || showReceipt },
                         deck = it.deck.filter { cardId -> cardId in result.collection }) }
                     lastSync = SystemClock.elapsedRealtime()
                 }
@@ -336,6 +398,8 @@ class ExpeditionViewModel @Inject constructor(
             "draw" -> mutable.update { it.copy(pendingDrawCount = key?.toIntOrNull()) }
             "redeem" -> mutable.update { it.copy(pendingRedeemCardId = key) }
             "permit" -> mutable.update { it.copy(pendingPermit = key != null) }
+            "pool" -> mutable.update { it.copy(pendingPool = key) }
+            "paidItem" -> mutable.update { it.copy(pendingPaidItem = key != null) }
         }
     }
 

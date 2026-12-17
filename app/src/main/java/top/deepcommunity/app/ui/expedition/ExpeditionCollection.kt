@@ -36,6 +36,8 @@ import androidx.compose.ui.window.DialogProperties
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.LiquidDialog
 import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import androidx.compose.ui.graphics.Brush
 
 internal val expeditionFamilies = linkedMapOf(
     "crop" to "作物", "fish" to "鱼获", "meal" to "料理", "tool" to "农具",
@@ -45,7 +47,7 @@ private val expeditionEffects = mapOf("growth" to "生长", "tide" to "水势", 
 private val expeditionArtId = Regex("[a-z0-9_]{1,64}")
 
 internal fun expeditionRarityName(rarity: String?) = when (rarity) {
-    "collector" -> "典藏"; "rare" -> "稀有"; else -> "普通"
+    "collector" -> "至尊"; "rare" -> "稀有"; else -> "普通"
 }
 
 @Composable
@@ -65,22 +67,35 @@ internal fun ExpeditionCardFace(
     isText: Boolean,
     modifier: Modifier = Modifier,
     label: String? = null,
-    showEffects: Boolean = true
+    showEffects: Boolean = true, grade: String? = null, bonus: Int? = null, celebrate: Boolean = false
 ) {
     val rarity = expeditionRarityColor(card.rarity)
     val shape = RoundedCornerShape(15.dp)
+    val collector = card.rarity == "collector"
+    val animate = rememberThemeMotionAllowed() && !isText && celebrate
+    val rim = if (!isText && collector) BorderStroke(
+        2.dp, Brush.linearGradient(listOf(Color(0xFFFFDF88), Color(0xFFCD86C7), Color(0xFF74D7DF), Color(0xFFFAAD78)))
+    ) else BorderStroke(1.dp, rarity.copy(alpha = if (collector) .75f else .28f))
     Surface(
         modifier = modifier,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, rarity.copy(alpha = if (card.rarity == "collector") .75f else .28f))
+        border = rim
     ) {
         Column {
             if (!isText && expeditionArtId.matches(card.id)) {
-                ExpeditionPicture(
-                    "expedition/cards/${card.id}.webp", null,
-                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                )
+                Box {
+                    ExpeditionPicture(
+                        "expedition/cards/${card.id}.webp", null,
+                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    )
+                    if (collector) ExpeditionCollectorVeil(
+                        Modifier.matchParentSize().clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    )
+                    grade.expeditionGrade()?.let {
+                        ExpeditionGradeBadge(it, false, collector, animate, Modifier.align(Alignment.TopEnd).padding(5.dp))
+                    }
+                }
             }
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(card.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -88,6 +103,8 @@ internal fun ExpeditionCardFace(
                     "${expeditionRarityName(card.rarity)} · ${expeditionFamilies[card.family] ?: card.family} · ${card.cost} 行动力",
                     style = MaterialTheme.typography.labelSmall, color = rarity
                 )
+                if (isText) grade.expeditionGrade()?.let { ExpeditionGradeBadge(it, true, collector) }
+                if (bonus != null && bonus > 0) Text("攻防与治疗 +$bonus%", style = MaterialTheme.typography.labelSmall)
                 card.deckValue?.let { Text("主线牌组 · $it 点", style = MaterialTheme.typography.labelSmall) }
                 if (showEffects) expeditionEffectsLabel(card.effects).takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall)
@@ -150,7 +167,8 @@ internal fun ExpeditionCollection(vm: ExpeditionViewModel, ui: ExpeditionUiState
             val index = ui.deck.indexOf(card.id)
             ExpeditionCardFace(card, isText, Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
                 .clickable { detailId = card.id; redeemId = null },
-                label = when { index >= 0 -> "上阵 · 第 ${index + 1} 张"; card.id in owned -> "已收集"; else -> "未收集" })
+                label = when { index >= 0 -> "上阵 · 第 ${index + 1} 张"; card.id in owned -> "已收集"; else -> "未收集" },
+                grade = profile.cardGrades[card.id], bonus = profile.cardGrades[card.id]?.let(profile.gradeBonusPct::get))
         }
         item("milestoneHead", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -178,7 +196,7 @@ internal fun ExpeditionCollection(vm: ExpeditionViewModel, ui: ExpeditionUiState
         val inDeck = detail.id in ui.deck
         val hasCard = detail.id in owned
         val retryRedeem = detail.id == ui.pendingRedeemCardId
-        val cost = detail.redeemCost ?: profile.redemptionCosts[detail.rarity]
+        val cost = if (profile.redeemPools.isNotEmpty()) null else detail.redeemCost ?: profile.redemptionCosts[detail.rarity]
         fun dismiss() {
             detailId = null
             redeemId = null
@@ -188,7 +206,9 @@ internal fun ExpeditionCollection(vm: ExpeditionViewModel, ui: ExpeditionUiState
             title = { Text(detail.name) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExpeditionCardFace(detail, isText, Modifier.fillMaxWidth())
+                    ExpeditionCardFace(detail, isText, Modifier.fillMaxWidth(), grade = profile.cardGrades[detail.id],
+                        bonus = profile.cardGrades[detail.id]?.let(profile.gradeBonusPct::get), celebrate = true)
+                    if (!hasCard && profile.redeemPools.isNotEmpty()) Text("可在补给站用碎片兑换随机卡牌。")
                     if (detail.description.isNotBlank()) Text(detail.description)
                     detail.combo?.let {
                         val after = expeditionFamilies[it.after] ?: it.after

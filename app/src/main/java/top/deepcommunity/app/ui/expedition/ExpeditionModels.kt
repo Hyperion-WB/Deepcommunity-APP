@@ -8,8 +8,12 @@ import kotlinx.serialization.Serializable
 @Serializable data class ExpeditionDrawRequest(
     @SerialName("action_id") val actionId: String, val count: Int, @SerialName("expected_cost") val expectedCost: Int
 )
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable data class ExpeditionRedeemRequest(
-    @SerialName("action_id") val actionId: String, @SerialName("card_id") val cardId: String
+    @SerialName("action_id") val actionId: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("card_id") val cardId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val pool: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("expected_cost") val expectedCost: Int? = null
 )
 @Serializable data class ExpeditionClaimRequest(
     @SerialName("action_id") val actionId: String, @SerialName("milestone_id") val milestoneId: String
@@ -24,7 +28,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class ExpeditionMoveRequest(
     @SerialName("action_id") val actionId: String, @SerialName("run_id") val runId: String,
     val revision: Int, val plays: List<String>,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val item: String? = null
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val item: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("expected_item_cost") val expectedItemCost: Int? = null
 )
 
 @Serializable data class ExpeditionCombo(val after: String, val effects: Map<String,Int>, val label: String)
@@ -42,7 +47,7 @@ import kotlinx.serialization.Serializable
 )
 @Serializable data class ExpeditionDuelItem(
     val id: String, val name: String, val description: String,
-    val heal: Int = 0, val guard: Int = 0, val pierce: Int = 0
+    val heal: Int = 0, val guard: Int = 0, val pierce: Int = 0, val cost: Int = 0
 )
 @Serializable data class ExpeditionDuelExchange(
     val damage: Int, val blocked: Int, val taken: Int, val healed: Int,
@@ -63,7 +68,10 @@ import kotlinx.serialization.Serializable
     @SerialName("stage_id") val stageId: String, val deck: List<String>, val turn: Int, @SerialName("max_turns") val maxTurns: Int,
     val energy: Int, val hand: List<String>, val goals: Map<String,Int>, val progress: Map<String,Int>, val forecast: ExpeditionWeather,
     val status: String, val log: List<String>, val score: Int? = null, @SerialName("cleared_turn") val clearedTurn: Int? = null,
-    val duel: ExpeditionDuelTurn? = null
+    val duel: ExpeditionDuelTurn? = null,
+    @SerialName("card_grades") val cardGrades: Map<String, String> = emptyMap(),
+    @SerialName("grade_bonus_pct") val gradeBonusPct: Map<String, Int> = emptyMap(),
+    @SerialName("grade_carry") val gradeCarry: Map<String, Int> = emptyMap()
 )
 @Serializable data class ExpeditionRun(
     val id: String, val revision: Int, val weekly: Boolean, @SerialName("stage_id") val stageId: String, val state: ExpeditionTurn,
@@ -79,18 +87,23 @@ import kotlinx.serialization.Serializable
 )
 @Serializable data class ExpeditionDrawItem(
     @SerialName("card_id") val cardId: String, val rarity: String, val duplicate: Boolean = false,
-    @SerialName("shards_added") val shardsAdded: Int = 0, val guaranteed: Boolean = false
+    @SerialName("shards_added") val shardsAdded: Int = 0, val guaranteed: Boolean = false, val grade: String? = null,
+    @SerialName("best_grade") val bestGrade: String? = null, val upgraded: Boolean = false
 )
 @Serializable data class ExpeditionReceipt(
     val type: String, @SerialName("card_id") val cardId: String? = null, val rarity: String? = null,
     val duplicate: Boolean = false, @SerialName("shards_added") val shardsAdded: Int = 0, val guaranteed: Boolean = false,
     val count: Int = 1, @SerialName("coins_spent") val coinsSpent: Int = 0, val results: List<ExpeditionDrawItem> = emptyList(),
-    @SerialName("new_best") val newBest: Boolean = false
+    @SerialName("new_best") val newBest: Boolean = false,
+    @SerialName("shards_spent") val shardsSpent: Int? = null,
+    @SerialName("item_spent") val itemSpent: Int? = null,
+    val grade: String? = null,
+    @SerialName("best_grade") val bestGrade: String? = null, val upgraded: Boolean = false
 ) {
     fun drawItems(): List<ExpeditionDrawItem> {
-        if (type != "draw") return emptyList()
+        if (type !in setOf("draw", "redeem")) return emptyList()
         if (results.isNotEmpty()) return results
-        return if (cardId != null && rarity != null) listOf(ExpeditionDrawItem(cardId, rarity, duplicate, shardsAdded, guaranteed))
+        return if (cardId != null && rarity != null) listOf(ExpeditionDrawItem(cardId, rarity, duplicate, shardsAdded, guaranteed, grade, bestGrade, upgraded))
         else emptyList()
     }
 }
@@ -106,6 +119,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ExpeditionDeckBudget(
     val base: Int, val expanded: Int, @SerialName("permit_cost") val permitCost: Int, val points: Map<String, Int>
 )
+@Serializable internal data class ExpeditionPaidItem(val stageId: String, val runId: String, val revision: Int, val plays: List<String>, val item: String, val cost: Int)
 @Serializable internal data class ExpeditionPermitStart(val stageId: String, val deck: List<String>, val replace: Boolean)
 
 internal fun ExpeditionCard.deckPoints(budget: ExpeditionDeckBudget): Int =
@@ -114,6 +128,10 @@ internal fun ExpeditionCard.deckPoints(budget: ExpeditionDeckBudget): Int =
 internal fun ExpeditionDeckBudget.total(deck: List<String>, catalog: Map<String, ExpeditionCard>): Int =
     deck.sumOf { catalog[it]?.deckPoints(this) ?: 0 }
 
+@Serializable data class ExpeditionSupplyShop(
+    @SerialName("capacity_permit_cost") val capacityPermitCost: Int, val items: List<ExpeditionDuelItem> = emptyList()
+)
+
 @Serializable data class ExpeditionProfile(
     val cards: List<ExpeditionCard>, val stages: List<ExpeditionStage>, @SerialName("starter_deck") val starterDeck: List<String>,
     val collection: List<String>, val shards: Int, val coins: Int, val pity: Int, val draw: ExpeditionDraw,
@@ -121,7 +139,12 @@ internal fun ExpeditionDeckBudget.total(deck: List<String>, catalog: Map<String,
     val milestones: List<ExpeditionMilestone>, val cleared: List<String>, val weekly: ExpeditionWeekly,
     val run: ExpeditionRun? = null, @SerialName("campaign_run") val campaignRun: ExpeditionRun? = null,
     @SerialName("weekly_run") val weeklyRun: ExpeditionRun? = null, val campaign: ExpeditionCampaign? = null,
-    val event: ExpeditionReceipt? = null, @SerialName("deck_budget") val deckBudget: ExpeditionDeckBudget? = null
+    val event: ExpeditionReceipt? = null, @SerialName("deck_budget") val deckBudget: ExpeditionDeckBudget? = null,
+    @SerialName("card_grades") val cardGrades: Map<String, String> = emptyMap(),
+    @SerialName("grade_bonus_pct") val gradeBonusPct: Map<String, Int> = emptyMap(),
+    @SerialName("grade_odds") val gradeOdds: Map<String, Int> = emptyMap(),
+    @SerialName("redeem_pools") val redeemPools: Map<String, Int> = emptyMap(),
+    @SerialName("supply_shop") val supplyShop: ExpeditionSupplyShop? = null
 ) {
     fun runFor(weekly: Boolean): ExpeditionRun? =
         (if (weekly) weeklyRun else campaignRun) ?: run?.takeIf { it.weekly == weekly }

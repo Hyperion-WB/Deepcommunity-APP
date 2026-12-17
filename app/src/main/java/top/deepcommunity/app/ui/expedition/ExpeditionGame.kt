@@ -33,7 +33,7 @@ import java.util.TimeZone
 private val resourceLabels = linkedMapOf("growth" to "生长", "tide" to "水势", "pantry" to "补给")
 private val familyLabels = mapOf("crop" to "作物", "fish" to "鱼获", "meal" to "料理", "tool" to "农具", "person" to "人物", "special" to "特殊")
 private val effectLabels = resourceLabels + mapOf("guard" to "防护", "energy" to "行动力")
-private val rarityLabels = mapOf("common" to "普通", "rare" to "稀有", "collector" to "典藏")
+private val rarityLabels = mapOf("common" to "普通", "rare" to "稀有", "collector" to "至尊")
 internal val expeditionContentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp)
 
 @Composable
@@ -178,7 +178,7 @@ fun ExpeditionCampaign(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !ui.busy && !ui.pendingPermit && !tooLarge && deck.size == 8 &&
+                    enabled = !ui.busy && !ui.pendingPermit && !ui.pendingPaidItem && !tooLarge && deck.size == 8 &&
                         (permit == null || profile.coins >= permit.permitCost),
                     onClick = {
                         pendingStage = null
@@ -200,7 +200,10 @@ fun ExpeditionCampaign(
             run = run, stage = stage, cards = profile.cards,
             isText = isText, busy = ui.busy, onExit = exit,
             onMove = { vm.move(run, it) },
-            onDuelMove = { plays, item -> vm.move(run, plays, item) },
+            onDuelMove = { plays, item -> vm.move(run, plays, item.id, item.cost.takeIf { it > 0 }) },
+            coins = profile.coins,
+            pendingPaidItem = ui.pendingPaidItem,
+            retryPaidItem = vm::retryPaidItem,
             onNext = if (run.state.status == "won" && next != null) ({
                 pickedId = next.id
                 chapterId = next.chapter
@@ -230,6 +233,10 @@ fun ExpeditionCampaign(
                 if (ui.pendingPermit) {
                     Text("上一笔扩容尚未核对，不会再次扣款。", style = MaterialTheme.typography.bodySmall)
                     DeepButton("核对上次扩容", onClick = vm::retryPermit, enabled = !ui.busy && !ui.loading)
+                }
+                if (ui.pendingPaidItem) {
+                    Text("上一笔战术道具尚未核对，不会重复扣金币。", style = MaterialTheme.typography.bodySmall)
+                    DeepButton("核对上次用道具", onClick = vm::retryPaidItem, enabled = !ui.busy && !ui.loading)
                 }
                 if (visibleRun != null) DeepButton("继续主线", onClick = { replacedRunId = null; battleStageId = visibleRun.stageId }, enabled = !ui.busy)
                 if (visibleRun == null && next != null && selected.id != next.id) DeepButton(
@@ -279,12 +286,13 @@ fun ExpeditionCampaign(
                     else if (needsPermit) Text("超过免费上限：需花费 ${budget.permitCost} 金币，仅扩容本局。")
                 }
                 val canPay = !needsPermit || profile.coins >= (budget?.permitCost ?: 0)
-                val startable = unlocked && (current || deck.size == 8 && !tooLarge && !ui.pendingPermit && canPay) && !ui.busy
+                val startable = unlocked && (current || deck.size == 8 && !tooLarge && !ui.pendingPermit && !ui.pendingPaidItem && canPay) && !ui.busy
                 DeepButton(
                     text = when {
                         !unlocked -> "完成上一章后解锁"
                         current -> "继续本关"
                         ui.pendingPermit -> "请先核对上次扩容"
+                        ui.pendingPaidItem -> "请先核对上次道具"
                         deck.size != 8 -> "先配满 8 张牌"
                         tooLarge -> "牌组超过扩容上限"
                         !canPay -> "金币不足，无法扩容"
@@ -344,7 +352,8 @@ internal fun ExpeditionGameBattle(
     run: ExpeditionRun, stage: ExpeditionStage?, cards: List<ExpeditionCard>,
     isText: Boolean, busy: Boolean, onExit: () -> Unit, onMove: (List<String>) -> Unit,
     onNext: (() -> Unit)? = null, onRetry: (() -> Unit)? = null,
-    onDuelMove: ((List<String>, String) -> Unit)? = null
+    onDuelMove: ((List<String>, ExpeditionDuelItem) -> Unit)? = null, coins: Int = 0,
+    pendingPaidItem: Boolean = false, retryPaidItem: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onExit)
     val board = run.state
@@ -352,6 +361,7 @@ internal fun ExpeditionGameBattle(
     var picked by remember(run.id, run.revision) { mutableStateOf(emptyList<String>()) }
     var pass by rememberSaveable(run.id, run.revision) { mutableStateOf(false) }
     var pickedItemId by rememberSaveable(run.id, run.revision) { mutableStateOf<String?>(null) }
+    var confirmPaidId by rememberSaveable(run.id, run.revision) { mutableStateOf<String?>(null) }
     val selectedItem = board.duel?.takeIf { it.itemUsed == null && onDuelMove != null }
         ?.items?.firstOrNull { it.id == pickedItemId }
     val selected = validateExpeditionTurn(board, picked, catalog)
@@ -379,10 +389,14 @@ internal fun ExpeditionGameBattle(
                             else -> "未达成目标"
                         }
                     )
+                    if (pendingPaidItem && retryPaidItem != null) {
+                        Text("上一笔战术道具尚未核对，不会重复扣金币。", style = MaterialTheme.typography.bodySmall)
+                        DeepButton("核对上次用道具", onClick = retryPaidItem, enabled = !busy)
+                    }
                     run.deckCap?.let { Text("本局牌组上限 · $it 点", style = MaterialTheme.typography.labelMedium) }
                     if (board.duel != null) ExpeditionDuelBoard(
-                        board.duel, isPlaying, picked, catalog, selectedItem,
-                        onItemChange = if (onDuelMove != null && !busy) ({ pickedItemId = it }) else null,
+                        board, isPlaying, picked, catalog, selectedItem, coins,
+                        onItemChange = if (onDuelMove != null && !busy && !pendingPaidItem) ({ pickedItemId = it }) else null,
                     )
                     else {
                         ExpeditionGameGoals(board.goals, board.progress)
@@ -413,7 +427,8 @@ internal fun ExpeditionGameBattle(
                     val valid = validateExpeditionTurn(board, proposed, catalog) != null
                     ExpeditionGameCard(card, isText, if (index >= 0) "第 ${index + 1} 张" else null,
                         selectable = true, enabled = !busy && (index >= 0 || valid),
-                        onClick = { picked = if (valid) proposed else emptyList() }, duel = board.duel != null)
+                        onClick = { picked = if (valid) proposed else emptyList() }, duel = board.duel != null,
+                        grade = board.cardGrades[card.id])
                 }
             }
             if (board.log.isNotEmpty()) {
@@ -432,6 +447,7 @@ internal fun ExpeditionGameBattle(
                     TextButton(onClick = onExit) { Text("返回") }
                     DeepButton(
                         when {
+                            selectedItem != null && selectedItem.cost > 0 -> "结算 · ${selectedItem.cost} 金币"
                             selectedItem != null && picked.isEmpty() -> "使用道具并结算"
                             selectedItem != null -> "出牌并使用道具"
                             picked.isEmpty() -> "跳过本回合"
@@ -439,18 +455,30 @@ internal fun ExpeditionGameBattle(
                         },
                         onClick = {
                             when {
-                                selectedItem != null -> onDuelMove?.invoke(picked, selectedItem.id)
+                                selectedItem != null && selectedItem.cost > 0 -> confirmPaidId = selectedItem.id
+                                selectedItem != null -> onDuelMove?.invoke(picked, selectedItem)
                                 picked.isEmpty() -> pass = true
                                 else -> onMove(picked)
                             }
                         },
-                        modifier = Modifier.weight(1f), enabled = !busy && selected != null,
+                        modifier = Modifier.weight(1f), enabled = !busy && !pendingPaidItem && selected != null && (selectedItem?.cost ?: 0) <= coins,
                         isLoading = busy
                     )
                 }
             }
         }
     }
+    val approved = selectedItem?.takeIf { it.id == confirmPaidId && it.cost > 0 }
+    if (approved != null && isPlaying && !pendingPaidItem) GlassAlertDialog(
+        onDismissRequest = { confirmPaidId = null },
+        title = { Text("使用「${approved.name}」？") },
+        text = { Text("本回合将花费 ${approved.cost} 菜园金币。道具每局只能用一次，确认后结算。") },
+        confirmButton = { TextButton(enabled = !busy && coins >= approved.cost && selected != null, onClick = {
+            confirmPaidId = null
+            onDuelMove?.invoke(picked, approved)
+        }) { Text("确认花费 ${approved.cost} 金币") } },
+        dismissButton = { TextButton(onClick = { confirmPaidId = null }) { Text("取消") } }
+    )
     if (pass && isPlaying) GlassAlertDialog(
         onDismissRequest = { pass = false },
         title = { Text("跳过本回合？") },
@@ -464,7 +492,7 @@ internal fun ExpeditionGameBattle(
 @Composable
 internal fun ExpeditionGameCard(
     card: ExpeditionCard, isText: Boolean, mark: String? = null, selectable: Boolean = false,
-    enabled: Boolean = true, duel: Boolean = false, onClick: () -> Unit = {}
+    enabled: Boolean = true, duel: Boolean = false, grade: String? = null, onClick: () -> Unit = {}
 ) {
     val labels = if (duel) expeditionDuelEffectLabels else effectLabels
     val palette = MaterialTheme.colorScheme
@@ -487,6 +515,7 @@ internal fun ExpeditionGameCard(
                 Text(card.name, fontWeight = FontWeight.SemiBold)
                 Text("${familyLabels[card.family] ?: card.family} · ${rarityLabels[card.rarity] ?: card.rarity} · ${card.cost} 行动力",
                     style = MaterialTheme.typography.labelSmall, color = accent)
+                grade.expeditionGrade()?.let { Text("品级 $it", style = MaterialTheme.typography.labelSmall) }
                 val effects = card.effects.filterKeys(labels::containsKey).entries.joinToString(" · ") { (k, v) ->
                     "${labels[k]} ${if (v > 0) "+" else ""}$v"
                 }

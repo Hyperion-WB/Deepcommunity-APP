@@ -3,6 +3,7 @@ package top.deepcommunity.app.ui.expedition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,6 +26,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -34,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,9 +59,9 @@ import java.util.Locale
 private data class SupplyQuote(val count: Int, val total: Int)
 
 private fun coinsText(value: Number): String = NumberFormat.getIntegerInstance(Locale.SIMPLIFIED_CHINESE).format(value)
-private const val PACK_FIRST_DELAY = 110L
+private const val PACK_FIRST_DELAY = 250L
 private const val PACK_CARD_DELAY = 145L
-private const val PACK_FLIP_DURATION = 475
+private const val PACK_FLIP_DURATION = 380
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,7 +73,9 @@ internal fun ExpeditionPacks(
     shakeEnabled: Boolean,
     onShakeEnabledChange: (Boolean) -> Unit,
     reduceMotion: Boolean = false,
-    shakeAvailable: Boolean = true
+    shakeAvailable: Boolean = true,
+    active: Boolean = true,
+    acceptedShakePrice: Int = 0
 ) {
     val profile = ui.profile ?: return
     val draw = profile.draw
@@ -77,13 +83,15 @@ internal fun ExpeditionPacks(
     var selectedCount by rememberSaveable { mutableIntStateOf(0) }
     var selectedTotal by rememberSaveable { mutableIntStateOf(0) }
     var seenShake by remember { mutableIntStateOf(shakeRequest) }
+    var shakeConsentPrice by rememberSaveable { mutableIntStateOf(0) }
+    var selectedPool by rememberSaveable { mutableStateOf<String?>(null) }
+    var quotedShards by rememberSaveable { mutableIntStateOf(0) }
     val receipt = ui.receipt?.takeIf { it.type == "draw" && it.drawItems().isNotEmpty() }
     val quote = if (selectedCount > 0) SupplyQuote(selectedCount, selectedTotal) else null
     fun clearQuote() { selectedCount = 0; selectedTotal = 0 }
-    val feedback = LocalHapticFeedback.current
     fun openQuote(count: Int): Boolean {
         val total = expeditionQuote(draw.cost, count) ?: return false
-        if (ui.busy || receipt != null || quote != null ||
+        if (ui.busy || ui.receipt != null || quote != null || selectedPool != null || shakeConsentPrice > 0 ||
             ui.pendingDrawCount?.let { it != count } == true ||
             (profile.coins < total && ui.pendingDrawCount != count)) return false
         vm.clearError()
@@ -95,7 +103,12 @@ internal fun ExpeditionPacks(
     LaunchedEffect(shakeRequest) {
         if (shakeRequest != seenShake) {
             seenShake = shakeRequest
-            if (shakeAvailable && shakeEnabled && openQuote(1)) feedback.givePulse(Pulse.Selection)
+            if (active && shakeAvailable && shakeEnabled && acceptedShakePrice == draw.cost &&
+                quote == null && selectedPool == null && shakeConsentPrice == 0 &&
+                ui.receipt == null && !ui.loading && !ui.busy && ui.error == null &&
+                ui.pendingDrawCount == null && profile.coins >= acceptedShakePrice) {
+                vm.shakeDraw(acceptedShakePrice)
+            }
         }
     }
     val until = (draw.guarantee - profile.pity).coerceAtLeast(1)
@@ -114,7 +127,7 @@ internal fun ExpeditionPacks(
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("补给站", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
                     Text("四季补给包", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("用菜园金币收集卡牌。抽到重复卡会转成碎片，可兑换指定卡牌。")
+                    Text("用菜园金币收集卡牌。抽到重复卡会转成碎片，可兑换随机卡牌。")
                     Text("余额 ${coinsText(profile.coins)} 金币 · ${coinsText(profile.shards)} 碎片",
                         style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -137,6 +150,10 @@ internal fun ExpeditionPacks(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (profile.gradeOdds.isNotEmpty()) Text(
+                        "品级（独立于稀有度）：" + profile.gradeOdds.entries.joinToString(" · ") { "${it.key} ${it.value}%" },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Text("卡牌和碎片仅限当前账号，不支持交易或提现。抽卡只收菜园金币，不接入充值。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -145,13 +162,13 @@ internal fun ExpeditionPacks(
         item("pity") {
             Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("典藏保底 · ${profile.pity} / ${draw.guarantee}", style = MaterialTheme.typography.titleMedium)
+                    Text("至尊保底 · ${profile.pity} / ${draw.guarantee}", style = MaterialTheme.typography.titleMedium)
                     LinearProgressIndicator(
                         progress = { if (draw.guarantee > 0) (profile.pity.toFloat() / draw.guarantee).coerceIn(0f, 1f) else 0f },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("最多再抽 $until 次可得典藏，按现价需要 ${coinsText(worst)} 金币。不保证是尚未拥有的卡。")
-                    Text("单抽、十连共用保底；抽到典藏后重新累计，没有额外十连保底。",
+                    Text("最多再抽 $until 次可得至尊，按现价需要 ${coinsText(worst)} 金币。不保证是尚未拥有的卡。")
+                    Text("单抽、十连共用保底；抽到至尊后重新累计，没有额外十连保底。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val odds = listOf("common", "rare", "collector").mapNotNull { key -> draw.odds[key]?.let { "${expeditionRarityName(key)} $it%" } }
                     if (odds.isNotEmpty()) Text("基础概率：${odds.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall)
@@ -162,21 +179,54 @@ internal fun ExpeditionPacks(
                 }
             }
         }
+        if (profile.redeemPools.isNotEmpty() || profile.supplyShop != null) item("supplies") {
+            ExpeditionSupplyDirectory(profile, ui.pendingPool, ui.busy) { pool, price ->
+                selectedPool = pool
+                quotedShards = price
+            }
+        }
         item("shake") {
             Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("摇一摇打开单抽确认", style = MaterialTheme.typography.titleSmall)
-                        Text(if (shakeAvailable) "只在补给包页生效，摇动不会直接扣金币。" else "这台设备未提供摇动传感器，仍可点按钮抽卡。",
+                        Text("摇一摇直接单抽", style = MaterialTheme.typography.titleSmall)
+                        Text(if (shakeAvailable) "只在前台补给站生效。开启后，每次有效晃动直接花费 ${coinsText(draw.cost)} 菜园金币抽 1 张，不再弹确认。" else "这台设备未提供摇动传感器，仍可点按钮抽卡。",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = shakeAvailable && shakeEnabled, enabled = shakeAvailable,
-                        onCheckedChange = onShakeEnabledChange)
+                        onCheckedChange = { enabled ->
+                            if (enabled && draw.cost > 0) shakeConsentPrice = draw.cost
+                            else onShakeEnabledChange(false)
+                        })
                 }
             }
         }
     }
-    if (quote != null && receipt == null) {
+    if (shakeConsentPrice > 0 && ui.receipt == null) {
+        val same = shakeConsentPrice == draw.cost
+        GlassAlertDialog(
+            onDismissRequest = { shakeConsentPrice = 0 },
+            title = { Text("开启摇一摇直接单抽？") },
+            text = { Text(if (same) "每次有效晃动直接扣 ${coinsText(shakeConsentPrice)} 菜园金币，不再询问。只在前台补给站生效，可随时关闭。"
+                else "价格已变动，请关闭后重新开启。") },
+            confirmButton = { Button(enabled = same && !ui.busy, onClick = {
+                onShakeEnabledChange(true); shakeConsentPrice = 0
+            }) { Text("开启直接单抽") } },
+            dismissButton = { TextButton(onClick = { shakeConsentPrice = 0 }) { Text("取消") } },
+            emphasis = ModalGlassEmphasis.Reading
+        )
+    }
+    val pool = selectedPool
+    val redeemed = ui.receipt?.takeIf { it.type == "redeem" && it.cardId != null }
+    if (pool != null && redeemed == null && quote == null && receipt == null) ExpeditionPoolQuote(
+        pool, quotedShards, profile, ui.pendingPool, ui.busy, ui.error,
+        close = { selectedPool = null; vm.clearError() }, confirm = { vm.redeemPool(pool, quotedShards) }
+    )
+    if (redeemed != null) key(redeemed) {
+        LaunchedEffect(redeemed) { selectedPool = null }
+        ExpeditionDrawResult(redeemed, catalog, isText, reduceMotion, vm::clearReceipt)
+    }
+    if (quote != null && receipt == null && redeemed == null) {
         val current = expeditionQuote(draw.cost, quote.count)
         val retry = ui.pendingDrawCount == quote.count
         val changed = current != quote.total
@@ -226,28 +276,52 @@ private fun ExpeditionDrawResult(
     var settled by remember { mutableStateOf(!canAnimate) }
     val playing = canAnimate && !settled
     val flips = remember(results) { List(results.size) { Animatable(0f) } }
+    val flares = remember(results) { List(results.size) { Animatable(0f) } }
+    val crest = remember(results) { Animatable(0f) }
+    val hasCollector = results.any { it.rarity == "collector" }
     val feedback = LocalHapticFeedback.current
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         coroutineScope {
+            launch { crest.animateTo(1f, tween(720, easing = LinearEasing)) }
             flips.forEachIndexed { index, angle ->
                 launch {
+                    val premium = results[index].rarity == "collector"
                     delay(PACK_FIRST_DELAY + PACK_CARD_DELAY * index)
-                    angle.animateTo(180f, tween(PACK_FLIP_DURATION, easing = FastOutSlowInEasing))
+                    angle.animateTo(-12f, tween(105, easing = FastOutSlowInEasing))
+                    coroutineScope {
+                        launch {
+                            delay(210)
+                            flares[index].animateTo(1f, tween(if (premium) 560 else 350, easing = LinearEasing))
+                        }
+                        angle.animateTo(188f, tween(PACK_FLIP_DURATION, easing = FastOutSlowInEasing))
+                        angle.animateTo(180f, tween(150, easing = FastOutSlowInEasing))
+                    }
                 }
             }
         }
         settled = true
         feedback.givePulse(Pulse.Confirm)
     }
-    val heading = if (results.size > 1) "十连抽结果" else if (results.any { it.guaranteed }) "典藏保底达成" else "补给已开启"
-    val details = "花费 ${coinsText(receipt.coinsSpent)} 金币 · ${results.count { !it.duplicate }} 张新卡 · +${results.sumOf { it.shardsAdded }} 碎片"
+    val heading = if (receipt.type == "redeem") "碎片兑换结果" else if (results.size > 1) "十连抽结果"
+        else if (results.any { it.guaranteed }) "至尊保底达成" else "补给已开启"
+    val priceLabel = if (receipt.type == "redeem") receipt.shardsSpent?.let { "花费 ${coinsText(it)} 碎片" }
+        ?: "碎片兑换" else "花费 ${coinsText(receipt.coinsSpent)} 金币"
+    val details = "$priceLabel · ${results.count { !it.duplicate }} 张新卡 · +${results.sumOf { it.shardsAdded }} 碎片"
     val content: @Composable ColumnScope.() -> Unit = {
-        Text(heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(if (playing) "正在依次翻牌" else details, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (canAnimate) ExpeditionRevealCrest({ if (playing) crest.value else 1f }, hasCollector, Modifier.size(43.dp))
+            Column(Modifier.weight(1f)) {
+                Text(heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(if (playing) "依次揭晓" else "补给明细", style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        }
+        Text(details, style = MaterialTheme.typography.bodySmall, modifier = if (playing) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            if (playing) OutlinedButton(onClick = { settled = true }) { Text("跳过翻牌") }
+            if (canAnimate) OutlinedButton(onClick = { settled = true }, enabled = playing,
+                modifier = if (playing) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}) { Text("跳过动画") }
             Button(onClick = finish) { Text("完成") }
         }
         if (isText) {
@@ -276,7 +350,8 @@ private fun ExpeditionDrawResult(
                     gridItemsIndexed(results, key = { index, _ -> index }) { index, item ->
                         ExpeditionFlipCard(
                             item, catalog[item.cardId], index, playing,
-                            if (playing) flips[index].value else 180f
+                            angle = { if (playing) flips[index].value else 180f },
+                            flare = { if (playing) flares[index].value else 1f }
                         )
                     }
                 }
@@ -306,25 +381,39 @@ private fun ExpeditionDrawResult(
 
 private fun resultLabel(item: ExpeditionDrawItem): String = buildList {
     if (item.guaranteed) add("保底")
-    add(if (item.duplicate) "重复 · +${item.shardsAdded} 碎片" else "新卡")
+    item.grade.expeditionGrade()?.let { add("品级 $it") }
+    add(if (item.duplicate) { if (item.shardsAdded > 0) "重复 · +${item.shardsAdded} 碎片" else "重复" } else "新卡")
+    if (item.upgraded) item.bestGrade.expeditionGrade()?.let { add("提升至 $it") }
 }.joinToString(" · ")
 
 @Composable
-private fun ExpeditionFlipCard(item: ExpeditionDrawItem, card: ExpeditionCard?, index: Int, playing: Boolean, angle: Float) {
+private fun ExpeditionFlipCard(
+    item: ExpeditionDrawItem, card: ExpeditionCard?, index: Int, playing: Boolean,
+    angle: () -> Float, flare: () -> Float
+) {
     val density = LocalDensity.current
-    // A stable measured face/back footprint keeps the next card from jumping during flips.
+    val isFront by remember(playing, angle) { derivedStateOf { !playing || angle() >= 90f } }
+    val premium = item.rarity == "collector"
+    // Drawing-layer transforms never remeasure the grid or the surrounding glass dialog.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val height = (maxWidth + 82.dp * density.fontScale.coerceIn(1f, 2f)).coerceAtLeast(132.dp)
+        val height = (maxWidth + 110.dp * density.fontScale.coerceIn(1f, 2f)).coerceAtLeast(132.dp)
         Box(Modifier.fillMaxWidth().height(height).graphicsLayer {
-            rotationY = if (!playing) 0f else if (angle < 90f) angle else angle - 180f
-            cameraDistance = with(density) { 32.dp.toPx() }
+            val a = angle()
+            val glow = flare()
+            val lift = if (glow > .01f && glow < .99f) (1f - glow) * (glow * 7f).coerceAtMost(1f) else 0f
+            rotationY = if (a < 90f) a else a - 180f
+            translationY = with(density) { (-3.dp).toPx() } * lift
+            scaleX = 1f + lift * if (premium) .045f else .022f
+            scaleY = scaleX
+            cameraDistance = with(density) { 52.dp.toPx() }
         }) {
-            if (playing && angle < 90f) ExpeditionPackBack(index + 1)
+            if (!isFront) ExpeditionPackBack(index + 1)
             else if (card != null) ExpeditionCardFace(card, isText = false, modifier = Modifier.fillMaxSize(),
-                label = resultLabel(item), showEffects = false)
+                label = resultLabel(item), showEffects = false, grade = item.grade, celebrate = playing)
             else Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(14.dp)) {
                 Text("卡牌 ${item.cardId} · ${resultLabel(item)}", Modifier.padding(12.dp))
             }
+            if (playing && isFront) ExpeditionRevealFlare(flare, premium, Modifier.matchParentSize().clipToBounds())
         }
     }
 }
