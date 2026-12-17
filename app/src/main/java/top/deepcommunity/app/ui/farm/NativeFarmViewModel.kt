@@ -218,7 +218,9 @@ class NativeFarmViewModel @Inject constructor(
     fun setSaleLots(ids: Set<String>) {
         val state = mutable.value
         if (state.busy || state.barnSale == null || state.barnSale.loading) return
-        val selection = state.farm?.storage.orEmpty().saleLines(ids)
+        val farm = state.farm ?: return
+        val selection = farm.storage.saleLines(ids, farm.nowSeconds())
+        if (selection == state.barnSale.selection) return
         mutable.update { it.copy(barnSale = BarnSaleState(selection), error = null, message = null) }
     }
 
@@ -231,6 +233,7 @@ class NativeFarmViewModel @Inject constructor(
         val state = mutable.value
         val sale = state.barnSale ?: return
         if (state.busy || sale.loading || sale.selection.isEmpty()) return
+        if (!ensureCurrentSale(state, sale)) return
         saleJob?.cancel()
         val pending = sale.copy(quote = null, loading = true)
         mutable.update { it.copy(barnSale = pending, error = null, message = null) }
@@ -249,8 +252,26 @@ class NativeFarmViewModel @Inject constructor(
         val state = mutable.value
         val sale = state.barnSale ?: return
         val amount = sale.quote?.gross?.takeIf { it > 0 } ?: return
-        if (sale.loading || sale.selection.isEmpty() || !state.farm?.storage.orEmpty().keepsSaleSelection(sale.selection)) return
+        if (state.busy || sale.loading || sale.selection.isEmpty() || !ensureCurrentSale(state, sale)) return
         request(saleCompleted = true) { api.sell(FarmSaleRequest(sale.selection, amount)) }
+    }
+
+    internal fun revalidateSaleSelection() {
+        val state = mutable.value
+        val sale = state.barnSale ?: return
+        if (!state.busy && !sale.loading && sale.selection.isNotEmpty()) ensureCurrentSale(state, sale)
+    }
+
+    private fun ensureCurrentSale(state: FarmUiState, sale: BarnSaleState): Boolean {
+        val farm = state.farm ?: return false
+        if (farm.storage.keepsSaleSelection(sale.selection, farm.nowSeconds())) return true
+        mutable.update { old ->
+            old.copy(
+                barnSale = BarnSaleState(farm.storage.unchangedSaleLines(sale.selection, farm.nowSeconds())),
+                error = "部分批次已到期或数量变动，已保留其他勾选，请重新估价。"
+            )
+        }
+        return false
     }
 
     fun cancelSaleQuote() {
@@ -276,10 +297,11 @@ class NativeFarmViewModel @Inject constructor(
                         catalog = fresh.catalog.ifEmpty { old.catalog }, recipes = fresh.recipes.ifEmpty { old.recipes }
                     )
                     val existing = current.barnSale
-                    val selectionChanged = existing != null && !merged.storage.keepsSaleSelection(existing.selection)
+                    val kept = existing?.let { merged.storage.unchangedSaleLines(it.selection, merged.nowSeconds()) }
+                    val selectionChanged = existing != null && kept != existing.selection
                     current.copy(farm = merged, busy = false, message = fresh.message,
-                        error = "库存已变化，请重新勾选。".takeIf { selectionChanged && !saleCompleted },
-                        barnSale = if (saleCompleted || selectionChanged) BarnSaleState() else existing,
+                        error = "部分批次已到期或数量变动，已保留其他勾选。".takeIf { selectionChanged && !saleCompleted },
+                        barnSale = if (saleCompleted) BarnSaleState() else if (selectionChanged) BarnSaleState(kept.orEmpty()) else existing,
                         sowing = if (closeSowing) null else current.sowing)
                 }
                 then?.invoke()

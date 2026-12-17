@@ -1,6 +1,10 @@
 package top.deepcommunity.app.ui.toolbox
 
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.IconAccent
+import top.deepcommunity.app.core.designsystem.component.LocalGlyphSignal
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import androidx.compose.material3.LocalContentColor
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import android.widget.Toast
@@ -517,7 +521,11 @@ fun BookshelfScreen(
                                                 }
                                             }
                                         }
-                                    }) { Icon(if (marked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (marked) "移除书签" else "加入书签") }
+                                    }) {
+                                        MicroIcon(Icons.Outlined.BookmarkBorder, if (marked) "移除书签" else "加入书签",
+                                            tint = LocalContentColor.current, pressure = LocalGlyphSignal.current,
+                                            filled = Icons.Filled.Bookmark, selected = marked, accent = IconAccent.Bookmark)
+                                    }
                                 }
                             }
                         }

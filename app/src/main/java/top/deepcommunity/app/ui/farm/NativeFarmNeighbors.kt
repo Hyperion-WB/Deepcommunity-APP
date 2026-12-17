@@ -142,7 +142,8 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             ui.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             if (detail == null) {
-                GlassTabs(listOf("可偷菜", "所有菜地"), if (ui.ready) 0 else 1, { vm.page(0, ready = it == 0) })
+                GlassTabs(listOf("可偷菜", "所有菜地"), if (ui.ready) 0 else 1, { vm.page(0, ready = it == 0) },
+                    farmGlyphs = listOf(FarmGlyph.Harvest, FarmGlyph.Neighbors))
                 GlyphTextButton(onClick = { vm.page(0, friends = !ui.friends) }, enabled = !ui.busy) {
                     Text(if (ui.friends) "只看关注：开" else "只看关注：关")
                 }
@@ -166,13 +167,13 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlyphTextButton({ vm.page((ui.offset - 24).coerceAtLeast(0)) }, enabled = !ui.loading && !ui.busy && ui.offset > 0) { Text("上一页") }
                     GlyphTextButton({ vm.page(ui.offset + 24) }, enabled = !ui.loading && !ui.busy && ui.page?.hasMore == true) { Text("下一页") }
-                    GlyphTextButton({ vm.page() }, enabled = !ui.loading && !ui.busy) { Text("刷新") }
+                    GlyphTextButton({ vm.page() }, enabled = !ui.loading && !ui.busy) { FarmActionLabel(FarmGlyph.Refresh, "刷新") }
                 }
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlyphTextButton({ vm.gardenAction("like", 0) }, enabled = !ui.busy) { Text("点赞") }
                     GlyphTextButton({ vm.enter(detail.id, false) }, enabled = !ui.busy) { Text("刷新这块菜园") }
-                    GlyphTextButton({ onCare(detail.id) }, enabled = !ui.busy) { Text("受托照料") }
+                    GlyphTextButton({ onCare(detail.id) }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Care, "受托照料") }
                 }
                 val plots = remember(detail.plots) { detail.plots.sortedWith(compareByDescending<NativeNeighborPlot> { it.canSteal || it.canPick }
                     .thenByDescending { it.canWater || it.bugs == true || it.weeds == true }.thenBy { it.id }) }
@@ -183,10 +184,10 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
                             Text("${x.title} · ${x.crop?.let(cropName) ?: "空地"}")
                             if (x.healthy) Text(if (x.progress >= 100) "已成熟" else "生长 ${x.progress.coerceIn(0, 100)}%")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (x.canSteal) GlyphFilledTonalButton({ confirm = x to false }, enabled = !ui.busy) { Text("偷菜") }
+                                if (x.canSteal) GlyphFilledTonalButton({ confirm = x to false }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Harvest, "偷菜") }
                                 if (basketAvailable && detail.mode == "classic" && x.basketUnits > 0) GlyphTextButton({ confirm = x to true }, enabled = !ui.busy) { Text("用顺手篮") }
-                                if (x.canPick) GlyphFilledTonalButton({ vm.gardenAction("pick", x.id) }, enabled = !ui.busy) { Text("采摘") }
-                                if (x.canWater) GlyphTextButton({ vm.gardenAction("help_water", x.id) }, enabled = !ui.busy) { Text("浇水") }
+                                if (x.canPick) GlyphFilledTonalButton({ vm.gardenAction("pick", x.id) }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Harvest, "采摘") }
+                                if (x.canWater) GlyphTextButton({ vm.gardenAction("help_water", x.id) }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Water, "浇水") }
                                 if (x.healthy && x.bugs == true) GlyphTextButton({ vm.gardenAction("help_debug", x.id) }, enabled = !ui.busy) { Text("除虫") }
                                 if (x.healthy && x.weeds == true) GlyphTextButton({ vm.gardenAction("help_weed", x.id) }, enabled = !ui.busy) { Text("除草") }
                             }
@@ -195,7 +196,7 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
                     itemsIndexed(detail.orchard, key = { index, _ -> "tree:$index" }) { i, tree ->
                         if (tree != null) FarmGlassCard {
                             Text("果树 ${i + 1} · ${cropName(tree.species)} · ${tree.ready} 份")
-                            if (tree.canPick) GlyphTextButton({ vm.gardenAction("fruit", i) }, enabled = !ui.busy) { Text("采摘") }
+                            if (tree.canPick) GlyphTextButton({ vm.gardenAction("fruit", i) }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Harvest, "采摘") }
                         }
                     }
                 }

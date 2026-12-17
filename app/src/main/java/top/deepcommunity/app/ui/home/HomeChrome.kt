@@ -47,6 +47,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassChassis
 import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.SearchMorphGlyph
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.glassFaceLighting
 import top.deepcommunity.app.core.designsystem.component.glassNeutralBody
@@ -151,7 +152,7 @@ private fun HomeActions(
         Row(verticalAlignment = Alignment.CenterVertically) {
             for (action in placement.visible) {
                 HomeAction(icon(action), label(action), run = { run(action) },
-                    active = action == HomeShortcut.Search && searching)
+                    active = action == HomeShortcut.Search && searching, morphSearch = action == HomeShortcut.Search)
             }
             if (placement.overflow.isNotEmpty()) {
                 Box {
@@ -173,7 +174,7 @@ private fun HomeActions(
 }
 
 @Composable
-private fun HomeAction(icon: ImageVector, label: String, run: () -> Unit, active: Boolean = false) {
+private fun HomeAction(icon: ImageVector, label: String, run: () -> Unit, active: Boolean = false, morphSearch: Boolean = false) {
     val motion = remember { MutableInteractionSource() }
     val glyphPress = rememberMicroIconPress(motion)
     val down by motion.collectIsPressedAsState()
@@ -195,8 +196,9 @@ private fun HomeAction(icon: ImageVector, label: String, run: () -> Unit, active
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
             .then(if (focused) Modifier.border(1.dp, colors.primary, DeepCorners.Pill) else Modifier),
             contentAlignment = Alignment.Center) {
-            MicroIcon(icon, null, Modifier.size(21.dp),
-                if (active) colors.primary else colors.onSurface, glyphPress)
+            val ink = if (active) colors.primary else colors.onSurface
+            if (morphSearch) SearchMorphGlyph(active, ink, glyphPress, Modifier.size(21.dp))
+            else MicroIcon(icon, null, Modifier.size(21.dp), ink, glyphPress)
         }
     }
 }

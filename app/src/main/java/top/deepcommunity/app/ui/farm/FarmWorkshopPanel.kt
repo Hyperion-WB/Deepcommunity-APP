@@ -74,8 +74,9 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
     val wave = rememberContentWave(true, true, key = tab)
     fun name(id: String) = farm.catalog[id]?.name ?: farm.recipes[id]?.name ?: id
     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassTabs(workshopTabs, tab, { tab = it })
-        if (tab == 3) GlyphTextButton(onClick = onBounty, enabled = !busy) { Text("查看订单悬赏 ›") }
+        GlassTabs(workshopTabs, tab, { tab = it },
+            farmGlyphs = listOf(FarmGlyph.Workshop, FarmGlyph.Workshop, FarmGlyph.Workshop, FarmGlyph.Orders))
+        if (tab == 3) GlyphTextButton(onClick = onBounty, enabled = !busy) { FarmActionLabel(FarmGlyph.Prize, "查看订单悬赏") }
         key(tab) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f, false),
                 verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
@@ -83,21 +84,21 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
                     item("station") { FarmGlassCard {
                         Text("${workshopTabs[tab]}设备", style = MaterialTheme.typography.titleMedium)
                         Text(if (slots.isEmpty()) "尚未购置，可到集市查看。" else "空槽 ${slots.count { it == null }}/${slots.size} · 厨艺 ${farm.state.cookingExp}")
-                        if (ready > 0) GlyphButton({ submit { workshopClaimAll() } }, enabled = !busy) { Text("领取全部 · $ready 批") }
+                        if (ready > 0) GlyphButton({ submit { workshopClaimAll() } }, enabled = !busy) { FarmActionLabel(FarmGlyph.Basket, "领取全部 · $ready 批") }
                     } }
                     itemsIndexed(slots, key = { i, _ -> "slot:$i" }) { i, job ->
                         FarmGlassCard(Modifier.contentWave(wave, i)) {
                             Text(if (job == null) "${i + 1} 号槽 · 空闲" else "${i + 1} 号槽 · ${job.name} ×${job.count}")
                             if (job != null && job.finishAt > now) Text("约 ${(job.finishAt - now + 59) / 60} 分钟后完成")
                             if (job != null && job.finishAt <= now) {
-                                GlyphTextButton({ submit { workshopClaim(FarmClaim(i, station)) } }, enabled = !busy) { Text("领取成品") }
+                                GlyphTextButton({ submit { workshopClaim(FarmClaim(i, station)) } }, enabled = !busy) { FarmActionLabel(FarmGlyph.Basket, "领取成品") }
                             }
                         }
                     }
                     item("heading") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("配方 · 优先用临期普通材料", Modifier.weight(1f))
-                            if (quoteError) GlyphTextButton({ retry++ }) { Text("重试估价") }
+                            if (quoteError) GlyphTextButton({ retry++ }) { FarmActionLabel(FarmGlyph.Refresh, "重试估价") }
                             else QuietActivityDots(values == null)
                         }
                     }
@@ -116,7 +117,7 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
                             else GlyphFilledTonalButton({
                                 val cost = recipe.ingredients.entries.joinToString("、") { (item, n) -> "${name(item)} ×$n" }
                                 confirm = FarmWorkConfirm("加工${recipe.name}？", "消耗 $cost，不使用高品质或巨型作物。") { workshopCraft(FarmCraft(id)) }
-                            }, enabled = !busy) { Text("开始加工") }
+                            }, enabled = !busy) { FarmActionLabel(FarmGlyph.Workshop, "开始加工") }
                         }
                     }
                 } else {

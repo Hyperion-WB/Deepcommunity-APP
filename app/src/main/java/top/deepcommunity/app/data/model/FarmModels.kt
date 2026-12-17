@@ -43,9 +43,11 @@ data class FarmState(
     val equipment: List<String> = emptyList(),
     @SerialName("owned_decorations") val ownedDecorations: List<String> = emptyList(),
     val decorations: Map<String, String> = emptyMap(),
+    val spoiled: Map<String, Int> = emptyMap(),
     @SerialName("grandpa_day") val grandpaDay: Int? = null,
     @SerialName("friendship_pts") val friendshipPoints: Int = 0,
     val tools: Map<String, Int> = emptyMap(),
+    val buffs: Map<String, Long> = emptyMap(),
     @SerialName("estate_reserve") val estateReserve: Long = 0,
     @SerialName("workshop_slots") val workshopSlots: List<FarmJob?> = emptyList(),
     val stations: Map<String, List<FarmJob?>> = emptyMap(),
@@ -105,6 +107,9 @@ data class FarmPlot(
     @SerialName("has_bugs") val bugs: Boolean = false,
     @SerialName("has_weeds") val weeds: Boolean = false,
     @SerialName("planted_at") val plantedAt: Long? = null,
+    @SerialName("ready_at") val readyAt: Long? = null,
+    @SerialName("expected_yield") val expectedYield: Int? = null,
+    @SerialName("off_season") val offSeason: Boolean = false,
     @SerialName("blight_until") val blightUntil: Long = 0,
     @SerialName("compost_used") val compostUsed: Boolean = false,
     val fertilizer: String? = null,
@@ -193,8 +198,8 @@ data class FarmStorageLot(val id: String, val kind: String, val item: String, va
     @SerialName("expires_at") val expiresAt: Long? = null, val freshness: Double? = null,
     val reserved: String? = null, val bound: Boolean = false,
     val preserved: Boolean = false, val giant: Boolean = false, val cold: Boolean = false) {
-    val saleable get() = (kind == "harvested" || kind == "processed") &&
-        !bound && reserved.isNullOrEmpty() && count > 0 && (freshness == null || freshness > 0.0)
+    val perishable get() = kind == "harvested" || kind == "processed"
+    val saleable get() = perishable && !bound && reserved.isNullOrEmpty() && count > 0 && (freshness == null || freshness > 0.0)
 }
 
 @Serializable
@@ -215,12 +220,15 @@ internal fun FarmSnapshot.sowingPlots(zone: FarmZone): List<FarmPlot> =
         .filter { it.zone == zone && state.unlocked(it) && FarmAction.Plant in it.actions(false, false) }
         .sortedBy(FarmPlot::id)
 
-internal fun List<FarmStorageLot>.saleableLots(): List<FarmStorageLot> = asSequence()
-    .filter(FarmStorageLot::saleable).distinctBy(FarmStorageLot::id)
+internal fun FarmStorageLot.saleableAt(now: Long): Boolean =
+    saleable && (expiresAt == null || expiresAt > now)
+
+internal fun List<FarmStorageLot>.saleableLots(now: Long = 0): List<FarmStorageLot> = asSequence()
+    .filter { it.saleableAt(now) }.distinctBy(FarmStorageLot::id)
     .sortedWith(compareBy<FarmStorageLot> { it.expiresAt ?: Long.MAX_VALUE }.thenBy(FarmStorageLot::id)).toList()
 
-internal fun List<FarmStorageLot>.saleLines(ids: Set<String>): List<FarmSaleLine> = saleableLots().asSequence()
+internal fun List<FarmStorageLot>.saleLines(ids: Set<String>, now: Long = 0): List<FarmSaleLine> = saleableLots(now).asSequence()
     .filter { it.id in ids }.take(1000).map { FarmSaleLine(it.id, it.count) }.sortedBy(FarmSaleLine::lotId).toList()
 
-internal fun List<FarmStorageLot>.keepsSaleSelection(selection: List<FarmSaleLine>): Boolean =
-    saleLines(selection.mapTo(hashSetOf(), FarmSaleLine::lotId)) == selection
+internal fun List<FarmStorageLot>.keepsSaleSelection(selection: List<FarmSaleLine>, now: Long = 0): Boolean =
+    saleLines(selection.mapTo(hashSetOf(), FarmSaleLine::lotId), now) == selection

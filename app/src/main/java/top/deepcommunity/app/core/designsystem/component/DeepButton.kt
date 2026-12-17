@@ -14,19 +14,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,7 +56,8 @@ fun DeepButton(
     enabled: Boolean = true,
     isLoading: Boolean = false,
     height: Dp = 50.dp,
-    isPrimary: Boolean = true
+    isPrimary: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -60,6 +66,7 @@ fun DeepButton(
 
     val glyphMotion = LocalGlyphMotionEnabled.current
     val interactive = enabled && !isLoading
+    val glyphPress = if (leadingIcon != null) rememberMicroIconPress(interactionSource, interactive) else IdleGlyphSignal
     val down = interactive && isPressed
     val pressure by animateFloatAsState(
         targetValue = if (down) 1f else 0f,
@@ -132,15 +139,22 @@ fun DeepButton(
                     color = contentColor,
                     modifier = Modifier.size(21.dp)
                 )
+            } else if (leadingIcon != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides contentColor, LocalGlyphSignal provides glyphPress
+                    ) { leadingIcon() }
+                    DeepButtonLabel(text, contentColor)
+                }
             } else {
-                Text(
-                    text = text,
-                    color = contentColor,
-                    fontSize = 15.sp,
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.SemiBold
-                )
+                DeepButtonLabel(text, contentColor)
             }
         }
     }
+}
+
+@Composable
+private fun DeepButtonLabel(text: String, contentColor: Color) {
+    Text(text = text, color = contentColor, fontSize = 15.sp,
+        textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
 }

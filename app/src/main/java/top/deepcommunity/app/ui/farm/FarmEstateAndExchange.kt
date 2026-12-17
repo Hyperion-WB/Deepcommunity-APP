@@ -50,7 +50,8 @@ private data class FarmTradePending(val title: String, val detail: String, val u
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("庄园储备 ${farm.state.estateReserve} · 累计税费 ${estate.taxPaid}")
-        GlassTabs(listOf("藏品", "兑换", "账本"), tab, { tab = it })
+        GlassTabs(listOf("藏品", "兑换", "账本"), tab, { tab = it },
+            farmGlyphs = listOf(FarmGlyph.Prize, FarmGlyph.Basket, FarmGlyph.Orders))
         key(tab) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 when (tab) {

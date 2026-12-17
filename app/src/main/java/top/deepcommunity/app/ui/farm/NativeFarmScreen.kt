@@ -14,9 +14,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import top.deepcommunity.app.core.common.Pulse
@@ -43,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.deepcommunity.app.data.model.*
 import top.deepcommunity.app.ui.toolbox.ToolboxEmptyBox
@@ -58,6 +58,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
     val ui by vm.ui.collectAsState()
     val farm = ui.farm
     var zone by rememberSaveable { mutableStateOf(FarmZone.Outdoor) }
+    var fieldFilter by rememberSaveable { mutableStateOf(FarmFieldFilter.All) }
     var module by rememberSaveable { mutableStateOf<FarmModule?>(null) }
     var careOwner by rememberSaveable { mutableStateOf<String?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -79,11 +80,27 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                 Text(ui.error.orEmpty(), color = MaterialTheme.colorScheme.error)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TextButton(onClick = vm::refresh) { Text("重试") }
-                    TextButton(onClick = onWeb) { Text("打开网页版") }
+                    TextButton(onClick = onWeb) { FarmActionLabel(FarmGlyph.Web, "打开网页版") }
                 }
             }
         } else {
-            val ripe = farm.state.plots.count { farm.state.unlocked(it) && it.ready && (!it.tea || "tea_shears" in farm.state.equipment) }
+            val hasShears = "tea_shears" in farm.state.equipment
+            val fields = remember(farm.state) { FarmZone.entries.flatMap(farm::visibleFields) }
+            val ripe = fields.count { FarmFieldFilter.Ready.accepts(it, hasShears) }
+            val now by produceState(farm.nowSeconds(), farm, lifecycle) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (isActive) {
+                        value = farm.nowSeconds()
+                        delay(15_000)
+                    }
+                }
+            }
+            val maturity = remember(fields, now) { FarmMaturity.from(fields, now) }
+            val zoneFields = remember(fields, zone) { fields.filter { it.zone == zone } }
+            val counts = remember(zoneFields, hasShears) {
+                FarmFieldFilter.entries.associateWith { filter -> zoneFields.count { filter.accepts(it, hasShears) } }
+            }
+            val visible = remember(zoneFields, fieldFilter, hasShears) { zoneFields.filter { fieldFilter.accepts(it, hasShears) } }
             val locked = farm.jail?.case != null
             val zoneWave = rememberContentWave(active = true, contentReady = true, key = zone)
             LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp),
@@ -96,7 +113,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                                 Text("今日农务", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                                 QuietActivityDots(ui.busy)
                                 TextButton(onClick = onWeb, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
-                                    Text("网页版 ↗")
+                                    FarmActionLabel(FarmGlyph.Web, "网页版 ↗")
                                 }
                             }
                             val summary = listOf("${farm.state.coins} 金币", "体力 ${farm.stamina}/24", "$ripe 块待收")
@@ -109,17 +126,31 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                                 }
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Button(onClick = vm::harvestAll, enabled = !ui.busy && ripe > 0) { Text("一键收获") }
-                                FilledTonalButton(onClick = vm::openBarn, enabled = !ui.busy) { Text("仓库与出售") }
+                                Button(onClick = vm::harvestAll, enabled = !ui.busy && ripe > 0) { FarmActionLabel(FarmGlyph.Harvest, "一键收获") }
+                                FilledTonalButton(onClick = vm::openBarn, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Barn, "仓库与出售") }
+                                if (remember(farm, now / 15) { farm.mealChoices(now).isNotEmpty() }) {
+                                    TextButton(onClick = { module = FarmModule.Meals }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Workshop, "料理与体力") }
+                                }
                                 if ((farm.state.tools["watering_can_level"] ?: 0) >= 3 && farm.state.plots.any {
                                     farm.state.unlocked(it) && FarmAction.Water in it.actions(false, false)
-                                }) TextButton(onClick = { vm.batchCare("water") }, enabled = !ui.busy) { Text("一键浇水") }
+                                }) TextButton(onClick = { vm.batchCare("water") }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Water, "一键浇水") }
                                 if ((farm.state.tools["sprayer_level"] ?: 0) >= 3 && farm.state.plots.any {
                                     farm.state.unlocked(it) && FarmAction.Debug in it.actions(false, false)
-                                }) TextButton(onClick = { vm.batchCare("debug") }, enabled = !ui.busy) { Text("一键除虫") }
+                                }) TextButton(onClick = { vm.batchCare("debug") }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Shield, "一键除虫") }
                                 if (farm.state.grandpaDay != farm.world.day) {
-                                    TextButton(onClick = vm::grandpa, enabled = !ui.busy) { Text("找爷爷") }
+                                    TextButton(onClick = vm::grandpa, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Care, "找爷爷") }
                                 }
+                            }
+                            maturity?.let { batch ->
+                                if (batch.time <= now) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("有 ${batch.count} 块已到预计成熟时间", Modifier.align(Alignment.CenterVertically),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        TextButton(onClick = vm::refresh, enabled = !ui.busy,
+                                            contentPadding = PaddingValues(horizontal = 6.dp)) { FarmActionLabel(FarmGlyph.Refresh, "刷新确认") }
+                                    }
+                                } else Text("下一批 · ${farmClock(batch.time)} · ${batch.count} 块（北京时间）",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (locked) Text("当前在小黑屋，部分农务暂不可用。", style = MaterialTheme.typography.bodySmall)
                         }
@@ -133,19 +164,25 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                 }
                 item(key = "zones") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        GlassTabs(FarmZone.entries.map(FarmZone::label), zone.ordinal, { zone = FarmZone.entries[it] })
+                        GlassTabs(FarmZone.entries.map(FarmZone::label), zone.ordinal, { zone = FarmZone.entries[it] },
+                            farmGlyphs = listOf(FarmGlyph.Seed, FarmGlyph.Shield, FarmGlyph.Orchard))
                         val count = farm.sowingPlots(zone).size
                         Row(Modifier.fillMaxWidth().padding(start = 3.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("${zone.label} · $count 块可播", Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelLarge)
                             TextButton(onClick = { vm.beginBatchSowing(zone) }, enabled = !ui.busy && count > 0) {
-                                Text("批量播种")
+                                FarmActionLabel(FarmGlyph.Seed, "批量播种")
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            FarmFieldFilter.entries.forEach { filter ->
+                                FilterChip(selected = fieldFilter == filter, onClick = { fieldFilter = filter },
+                                    label = { Text("${filter.label} ${counts.getValue(filter)}") })
                             }
                         }
                     }
                 }
-                val visible = farm.state.plots.filter { it.zone == zone && farm.state.unlocked(it) }.sortedBy { it.id }
                 itemsIndexed(visible, key = { _, plot -> plot.id }, contentType = { _, _ -> "farm-plot" }) { index, plot ->
                     val contact = remember(plot.id) { MutableInteractionSource() }
                     GlassBox(
@@ -163,23 +200,18 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(plot.crop?.let { farm.catalog[it]?.name ?: "作物" } ?: "空地", style = MaterialTheme.typography.titleMedium)
-                                val status = when {
-                                    plot.evil -> "邪恶植物"
-                                    plot.rotten || plot.withered -> "需要清理"
-                                    plot.ready && plot.tea && "tea_shears" !in farm.state.equipment -> "已成熟 · 需要茶剪"
-                                    plot.ready -> "可收获"
-                                    plot.crop == null && plot.soil == "tilled" -> "可播种"
-                                    plot.crop == null -> "待翻土"
-                                    else -> listOfNotNull("生长 ${plot.progress}%", "缺水".takeIf { plot.soil == "dry" },
-                                        "有虫".takeIf { plot.bugs }, "有杂草".takeIf { plot.weeds }).joinToString(" · ")
-                                }
+                                val status = (listOf(plot.fieldStatus(hasShears)) + plot.fieldWarnings()).joinToString(" · ")
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                plot.growingEstimate()?.let { ready ->
+                                    Text(if (ready > now) "预计 ${farmClock(ready)} 成熟" else "预计已到 · 刷新确认",
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             Text("查看 ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
-                if (visible.isEmpty()) item(key = "empty-zone") { ToolboxEmptyBox("这一区还未解锁") }
+                if (visible.isEmpty()) item(key = "empty-zone") { ToolboxEmptyBox(if (zoneFields.isEmpty()) FarmFieldFilter.All.empty else fieldFilter.empty) }
                 item(key = "web-more") {
                     GlassBox(Modifier.fillMaxWidth().glyphClickable(onClick = onWeb), shape = DeepCorners.Card) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -219,33 +251,35 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
     }
 }
 
-private enum class FarmModule(val label: String, val hint: String, val icon: ImageVector) {
-    Orchard("果园", "种树、修枝、摘果", Icons.Outlined.Park),
-    River("河湾", "钓鱼、补饵、鱼谱", Icons.Outlined.Water),
-    Neighbors("邻居菜地", "串门、帮忙、采摘", Icons.Outlined.PeopleOutline),
-    Workshop("工坊与订单", "料理、烘干、交单", Icons.Outlined.OutdoorGrill),
-    Bounty("订单悬赏", "发布、交付或撤回", Icons.Outlined.AssignmentTurnedIn),
-    Market("集市", "种子、道具、设施", Icons.Outlined.Storefront),
-    Calendar("农夫日历", "天气、推荐、种子礼包", Icons.Outlined.CalendarToday),
-    Storage("冷藏与保鲜", "查看临期批次", Icons.Outlined.Inventory2),
-    Cooperative("合作社活动", "节庆捐赠与历届收藏", Icons.Outlined.Celebration),
-    Commission("全服委托", "交货进度与结算", Icons.Outlined.Assignment),
-    Ranks("榜单与勋章", "菜园排名与收藏", Icons.Outlined.EmojiEvents),
-    Estate("庄园账本", "储备、流水与藏品", Icons.Outlined.AccountBalance),
-    Care("委托照料", "设权限、代收与代浇", Icons.Outlined.VolunteerActivism),
-    Exchange("邻里交换箱", "交换种子与加工品", Icons.Outlined.SwapHoriz),
-    Preferences("菜园设置", "访客、提醒与防护", Icons.Outlined.Tune)
+private enum class FarmModule(val label: String, val hint: String, val icon: FarmGlyph) {
+    Orchard("果园", "种树、修枝、摘果", FarmGlyph.Orchard),
+    River("河湾", "钓鱼、补饵、鱼谱", FarmGlyph.Fish),
+    Neighbors("邻居菜地", "串门、帮忙、采摘", FarmGlyph.Neighbors),
+    Workshop("工坊与订单", "料理、烘干、交单", FarmGlyph.Workshop),
+    Bounty("订单悬赏", "发布、交付或撤回", FarmGlyph.Orders),
+    Market("集市", "种子、道具、设施", FarmGlyph.Market),
+    Calendar("农夫日历", "天气、推荐、种子礼包", FarmGlyph.Clock),
+    Storage("冷藏与保鲜", "查看临期批次", FarmGlyph.Barn),
+    Meals("料理与体力", "享用料理、查看加成", FarmGlyph.Workshop),
+    Cooperative("合作社活动", "节庆捐赠与历届收藏", FarmGlyph.Prize),
+    Commission("全服委托", "交货进度与结算", FarmGlyph.Orders),
+    Ranks("榜单与勋章", "菜园排名与收藏", FarmGlyph.Prize),
+    Estate("庄园账本", "储备、流水与藏品", FarmGlyph.Barn),
+    Care("委托照料", "设权限、代收与代浇", FarmGlyph.Care),
+    Exchange("邻里交换箱", "交换种子与加工品", FarmGlyph.Neighbors),
+    Preferences("菜园设置", "访客、提醒与防护", FarmGlyph.Settings)
 }
 
 @Composable
 private fun FarmWorkspaceGrid(busy: Boolean, onSelect: (FarmModule) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val wave = rememberContentWave(true, true, key = expanded)
-    val entriesToShow = if (expanded) FarmModule.entries else FarmModule.entries.take(4)
+    val shortcuts = remember { listOf(FarmModule.Orchard, FarmModule.River, FarmModule.Neighbors, FarmModule.Market) }
+    val entriesToShow = if (expanded) shortcuts + FarmModule.entries.filterNot(shortcuts::contains) else shortcuts
     Column(Modifier.animateContentSize(tween(225)), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("农场功能", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton({ expanded = !expanded }) { Text(if (expanded) "收起" else "更多农务") }
+            TextButton({ expanded = !expanded }) { FarmActionLabel(FarmGlyph.Expand, if (expanded) "收起" else "更多农务", selected = expanded) }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fontScale = LocalDensity.current.fontScale
@@ -269,7 +303,7 @@ private fun FarmWorkspaceGrid(busy: Boolean, onSelect: (FarmModule) -> Unit) {
                                 }, shape = DeepCorners.Card) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MicroIcon(item.icon, null, Modifier.size(22.dp), MaterialTheme.colorScheme.primary, glyph)
+                                    FarmActionIcon(item.icon, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary, gesture = glyph)
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(item.label, style = MaterialTheme.typography.titleSmall)
                                         Text(item.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -294,7 +328,7 @@ private fun FarmWorkspaceSheet(module: FarmModule, farm: FarmSnapshot, ui: FarmU
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(module.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 QuietActivityDots(ui.busy)
-                TextButton(onClick = onWeb, enabled = !ui.busy) { Text("网页版 ↗") }
+                TextButton(onClick = onWeb, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Web, "网页版 ↗") }
             }
             if (module != FarmModule.Orchard) FarmFeedback(ui.error, ui.message)
             when (module) {
@@ -304,13 +338,14 @@ private fun FarmWorkspaceSheet(module: FarmModule, farm: FarmSnapshot, ui: FarmU
                 FarmModule.River -> Box(Modifier.weight(1f, false)) { FarmRiver(farm, vm.farmApi, vm.farmChatApi, ui.busy, vm::runModuleAction) }
                 FarmModule.Workshop -> Box(Modifier.weight(1f, false)) { FarmWorkshopPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction, onBounty) }
                 FarmModule.Bounty -> Box(Modifier.weight(1f, false)) { FarmBountyPanel(farm, vm, ui.busy) }
-                FarmModule.Market -> Box(Modifier.weight(1f, false)) { FarmMarketPanel(farm, ui.busy, vm::runModuleAction) }
+                FarmModule.Market -> Box(Modifier.weight(1f, false)) { FarmMarketPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction) }
                 FarmModule.Calendar -> Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
                     FarmCalendarPanel(vm.farmApi, vm::refresh)
                     if (farm.forecast.size > 1) FarmGlassCard {
                         Text("明日天气：${farm.forecast[1].weather}", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                FarmModule.Meals -> Box(Modifier.weight(1f, false)) { FarmMealsPanel(farm, ui.busy, vm::runModuleAction) }
                 FarmModule.Storage -> Box(Modifier.weight(1f, false)) { FarmStorageCarePanel(farm, ui.busy, vm::runModuleAction) }
                 FarmModule.Cooperative -> Box(Modifier.weight(1f, false)) { FarmCooperativePanel(farm, vm.farmApi, ui.busy, vm::runModuleAction) }
                 FarmModule.Commission -> Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
@@ -343,10 +378,23 @@ private fun FarmPlotDetails(farm: FarmSnapshot, plot: FarmPlot, locked: Boolean,
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("${plot.zone.label} ${plot.number} · " + (farm.catalog[plot.crop]?.name ?: "空地"),
             style = MaterialTheme.typography.titleLarge)
+        Text((listOf(plot.fieldStatus("tea_shears" in farm.state.equipment)) + plot.fieldWarnings()).joinToString(" · "),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        plot.growingEstimate()?.let { Text("预计成熟：${farmClock(it)}（北京时间）", style = MaterialTheme.typography.bodySmall) }
+        plot.expectedYield?.takeIf { plot.ready && it > 0 }?.let { Text("预计收获：$it 份", style = MaterialTheme.typography.bodySmall) }
         FarmFeedback(ui.error, ui.message)
         if (actions.isEmpty() && supplies.isEmpty() && !shovel) Text("这块地暂时没有要做的农务。")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            actions.forEach { act -> FilledTonalButton(enabled = !ui.busy, onClick = { vm.action(plot, act) }) { Text(act.label) } }
+            actions.forEach { act ->
+                val glyph = when (act) {
+                    FarmAction.Till, FarmAction.Weed, FarmAction.UpRoot -> FarmGlyph.Tools
+                    FarmAction.Plant -> FarmGlyph.Seed
+                    FarmAction.Water -> FarmGlyph.Water
+                    FarmAction.Debug -> FarmGlyph.Shield
+                    FarmAction.Harvest -> FarmGlyph.Harvest
+                }
+                FilledTonalButton(enabled = !ui.busy, onClick = { vm.action(plot, act) }) { FarmActionLabel(glyph, act.label) }
+            }
         }
         if (supplies.isNotEmpty()) FarmGlassCard {
             Text("施肥与防护", style = MaterialTheme.typography.titleMedium)
@@ -436,88 +484,8 @@ private fun SowingDetails(farm: FarmSnapshot, sow: SowingState, ui: FarmUiState,
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiState, vm: NativeFarmViewModel) {
-    var selling by rememberSaveable { mutableStateOf(false) }
-    val lots = remember(farm.storage) { farm.storage.saleableLots() }
-    val selectedIds = remember(sale.selection) { sale.selection.mapTo(hashSetOf(), FarmSaleLine::lotId) }
-    val busy = ui.busy || sale.loading
-    Column(Modifier.fillMaxWidth().heightIn(max = 530.dp).navigationBarsPadding()
-        .padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(if (selling) "仓库 · 批量出售" else "我的仓库", style = MaterialTheme.typography.titleLarge)
-        FarmFeedback(ui.error, ui.message)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = !busy, onClick = {
-                selling = !selling
-                if (!selling) vm.setSaleLots(emptySet())
-            }) { Text(if (selling) "查看库存" else "批量出售") }
-            if (selling) {
-                val allIds = remember(lots) { lots.mapTo(hashSetOf(), FarmStorageLot::id) }
-                val allSelected = selectedIds.isNotEmpty() && selectedIds.size == minOf(allIds.size, 1000)
-                TextButton(enabled = !busy && allIds.isNotEmpty(),
-                    onClick = { vm.setSaleLots(if (allSelected) emptySet() else allIds) }) {
-                    Text(if (allSelected) "清空选择" else if (allIds.size > 1000) "选前 1,000 批" else "全选可售")
-                }
-                TextButton(enabled = !busy, onClick = vm::refresh) { Text("刷新仓库") }
-            }
-        }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (selling) {
-                if (lots.isEmpty()) item("no-sale-lots") { Text("没有可出售的批次，预留、绑定和变质的物品不会列出。") }
-                items(lots, key = FarmStorageLot::id) { lot ->
-                    val checked = lot.id in selectedIds
-                    FarmSelectableTile(checked, !busy && (checked || selectedIds.size < 1000), { vm.toggleSaleLot(lot.id) },
-                        Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = checked, onCheckedChange = null, enabled = !busy, modifier = Modifier.padding(10.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                                Text(farmItemName(farm, lot.item))
-                                lot.expiresAt?.let { Text("${farmClock(it)} 到期（北京时间）" + if (lot.preserved) " · 保鲜" else "",
-                                    style = MaterialTheme.typography.bodySmall) }
-                            }
-                            Text("×${lot.count}", Modifier.padding(start = 8.dp))
-                        }
-                    }
-                }
-            } else {
-                val barn = farm.state.barn
-                listOf("种子" to barn.seeds, "收成" to barn.harvested, "加工品" to barn.processed, "道具" to barn.consumables)
-                    .forEach { (label, values) ->
-                        val entries = values.filterValues { it > 0 }.entries.toList()
-                        item(key = label) { Text(label, style = MaterialTheme.typography.titleSmall) }
-                        if (entries.isEmpty()) item(key = "$label-empty") { Text("暂无", style = MaterialTheme.typography.bodySmall) }
-                        items(entries, key = { label + it.key }) { (key, amount) ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(farmItemName(farm, key), Modifier.weight(1f))
-                                Text("×$amount")
-                            }
-                        }
-                    }
-            }
-        }
-        if (selling && sale.selection.isNotEmpty()) {
-            Text("已选 ${sale.selection.size} 批 · ${sale.selection.sumOf { it.amount.toLong() }} 份")
-            val quote = sale.quote
-            if (quote == null) {
-                Button(onClick = vm::previewSale, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (sale.loading) "正在估价…" else "查看批量报价")
-                }
-            } else {
-                Text("总价 ${quote.gross} 金币 · 预计到账 ${quote.wallet} 金币")
-                if (quote.tax > 0 || quote.reserve > 0 || quote.discount > 0)
-                    Text("税费 ${quote.tax} · 储备 ${quote.reserve} · 保鲜扣减 ${quote.discount}", style = MaterialTheme.typography.bodySmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = vm::sell, enabled = !busy && quote.gross > 0) { Text("确认出售") }
-                    TextButton(onClick = vm::cancelSaleQuote, enabled = !busy) { Text("取消报价") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FarmSelectableTile(active: Boolean, enabled: Boolean, onClick: () -> Unit,
+internal fun FarmSelectableTile(active: Boolean, enabled: Boolean, onClick: () -> Unit,
     modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val theme = MaterialTheme.colorScheme
     val base = DeepTheme.extended.glassBackground

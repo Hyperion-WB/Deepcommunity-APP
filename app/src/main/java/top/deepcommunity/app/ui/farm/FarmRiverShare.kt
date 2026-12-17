@@ -47,7 +47,7 @@ internal fun RiverShareControl(castId: String, title: String, api: FarmApi, chat
     }
     GlyphTextButton({
         work { query = ""; rooms = fishShareRooms(farmBody(chatApi.getGroups())) }
-    }, enabled = enabled && !sending) { Text(if (sending) "处理中…" else "分享最近一竿到群聊") }
+    }, enabled = enabled && !sending) { FarmActionLabel(FarmGlyph.Share, if (sending) "处理中…" else "分享最近一竿到群聊") }
     feedback?.let { (ok, message) ->
         Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)

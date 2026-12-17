@@ -130,11 +130,13 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
     return FarmShopPurchase(id, quantity, coins.takeIf { it > 0 })
 }
 
-@Composable internal fun FarmMarketPanel(farm: FarmSnapshot, busy: Boolean,
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun FarmMarketPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
     submit: (suspend FarmApi.() -> Response<FarmSnapshot>) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var count by rememberSaveable { mutableIntStateOf(1) }
     var selected by remember { mutableStateOf<String?>(null) }
+    var trend by remember { mutableStateOf<String?>(null) }
     val categories = listOf("种子", "道具", "设施", "装饰防护")
     val itemsByTab = remember(farm.shop, tab) {
         farm.shop.entries.filter { (_, item) -> when (tab) {
@@ -157,15 +159,14 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
                     val quantity = if (tab < 2 && id != "heart_spray") count else 1
                     val order = item.purchase(id, quantity, farm.state.coins, farm.state.friendshipPoints)
                     FarmGlassCard(Modifier.contentWave(wave, 0)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(farm.catalog[id]?.name ?: farmSupplyName(id))
-                                Text(when {
-                                    item.owned -> "已拥有或已达上限"
-                                    item.coins == null -> "暂未报价"
-                                    else -> "${item.coins} 金币" + if (item.friendship > 0) " + ${item.friendship} 友谊点" else ""
-                                }, style = MaterialTheme.typography.bodySmall)
-                            }
+                        Text(farm.catalog[id]?.name ?: farmSupplyName(id), style = MaterialTheme.typography.titleSmall)
+                        Text(when {
+                            item.owned -> "已拥有或已达上限"
+                            item.coins == null -> "暂未报价"
+                            else -> "${item.coins} 金币" + if (item.friendship > 0) " + ${item.friendship} 友谊点" else ""
+                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (item.kind == "seed") GlyphTextButton({ trend = id }) { Text("看走势") }
                             GlyphTextButton({ selected = id }, enabled = !busy && order != null) { Text("购买 ×$quantity") }
                         }
                     }
@@ -173,6 +174,7 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
             }
         }
     }
+    trend?.let { id -> FarmMarketTrendDialog(api, id, farm.catalog[id]?.name ?: farmSupplyName(id)) { trend = null } }
     val id = selected
     val item = selected?.let(farm.shop::get)
     if (id != null && item != null) {
@@ -252,39 +254,6 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
         FarmConfirmation("保存菜园设置？", description, { pending = null }, {
             pending = null
             if (!busy) submit { changePreferences(patch) }
-        })
-    }
-}
-
-@Composable internal fun FarmStorageCarePanel(farm: FarmSnapshot, busy: Boolean,
-    submit: (suspend FarmApi.() -> Response<FarmSnapshot>) -> Unit) {
-    val cold = "cold_storage" in farm.state.equipment
-    val preservative = farm.state.barn.consumables["preservative"] ?: 0
-    val lots = remember(farm.storage) { farm.storage.saleableLots() }
-    var confirm by remember { mutableStateOf<Pair<FarmStorageLot, Boolean>?>(null) }
-    Column(Modifier.fillMaxWidth().heightIn(max = 525.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text("保鲜剂 ×$preservative · ${if (cold) "已购冷藏柜" else "可在集市购置冷藏柜"}")
-        if (lots.isEmpty()) Text("当前没有可整理的批次。")
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            items(lots, key = FarmStorageLot::id) { lot -> FarmGlassCard {
-                Text("${farmItemName(farm, lot.item)} ×${lot.count} · ${if (lot.cold) "冷藏" else "常温"}")
-                lot.expiresAt?.let { Text("${farmClock(it)} 到期", style = MaterialTheme.typography.bodySmall) }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!lot.preserved) GlyphTextButton({ confirm = lot to true }, enabled = !busy && preservative > 0) { Text("保鲜") }
-                    if (cold) GlyphTextButton({ confirm = lot to false }, enabled = !busy) { Text(if (lot.cold) "取回常温" else "移入冷藏") }
-                }
-            } }
-        }
-    }
-    confirm?.let { (lot, preserve) ->
-        val moved = minOf(20, lot.count)
-        FarmConfirmation(if (preserve) "为这批食材保鲜？" else "移动库存？",
-            if (preserve) "用 1 份保鲜剂，最多处理 20 份。这些食材出售时按市场价九二折结算。"
-            else "将 $moved 份移到${if (lot.cold) "常温仓" else "冷藏柜"}。", { confirm = null }, {
-            confirm = null
-            if (!busy && farm.storage.any { it.id == lot.id && it.count == lot.count && it.cold == lot.cold && it.preserved == lot.preserved }) {
-                submit { if (preserve) preserveLot(FarmLotRequest(lot.id)) else moveCold(FarmMoveCold(lot.id, moved, !lot.cold)) }
-            }
         })
     }
 }

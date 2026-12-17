@@ -111,7 +111,8 @@ internal fun FarmRiver(farm: FarmSnapshot, api: FarmApi, chatApi: ChatApi, busy:
         if (canAct) confirmation = RiverConfirm(title, detail, action)
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 556.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassTabs(listOf("钓台", "补给", "鱼篓", "图鉴"), tab, { tab = it })
+        GlassTabs(listOf("钓台", "补给", "鱼篓", "图鉴"), tab, { tab = it },
+            farmGlyphs = listOf(FarmGlyph.Fish, FarmGlyph.Tools, FarmGlyph.Basket, FarmGlyph.Orders))
         quoteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         // Keep the share sender outside the lazy items and tabs so scrolling doesn't cancel it.
         val last = river.lastResult
@@ -131,20 +132,20 @@ internal fun FarmRiver(farm: FarmSnapshot, api: FarmApi, chatApi: ChatApi, busy:
                                 Text(if (now < active.ready) "等待上钩 · ${active.ready - now} 秒"
                                     else "可以收取 · 还剩 ${active.expires - now} 秒")
                                 GlyphButton({ submit { riverReel(FarmRiverReel(active.id)) } },
-                                    enabled = canAct && now >= active.ready) { Text(if (active.net) "收网" else "收竿") }
+                                    enabled = canAct && now >= active.ready) { FarmActionLabel(FarmGlyph.Fish, if (active.net) "收网" else "收竿") }
                             } else {
                                 rodBlocked?.let { Text(it) }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     GlyphButton({ submit { riverCast(FarmRiverCast(baitId, false, spot?.active == true)) } },
-                                        enabled = canAct && rodBlocked == null) { Text("抛竿") }
+                                        enabled = canAct && rodBlocked == null) { FarmActionLabel(FarmGlyph.Fish, "抛竿") }
                                     if (net != null && net.remaining > 0) GlyphTextButton({
                                         confirm("下雷光电网？", "消耗 1 次耐久，最多捕获 ${minOf(net.maxCatch, river.capacity - river.creel.size)} 条。游戏内触电概率 ${net.risk}%。") {
                                             riverCast(FarmRiverCast(BASIC_BAIT, true, spot?.active == true))
                                         }
-                                    }, enabled = canAct && blocked == null && river.catchable(farm.world.season, BASIC_BAIT).isNotEmpty()) { Text("下网") }
-                                    GlyphTextButton({ filtered = true; tab = 3 }) { Text("本季可钓 ${fitting.size} 种") }
-                                    if (baitStock <= 0) GlyphTextButton({ tab = 1 }) { Text("补饵") }
-                                    if (river.capacity > 0 && river.creel.size >= river.capacity) GlyphTextButton({ tab = 2 }) { Text("整理鱼篓") }
+                                    }, enabled = canAct && blocked == null && river.catchable(farm.world.season, BASIC_BAIT).isNotEmpty()) { FarmActionLabel(FarmGlyph.Basket, "下网") }
+                                    GlyphTextButton({ filtered = true; tab = 3 }) { FarmActionLabel(FarmGlyph.Orders, "本季可钓 ${fitting.size} 种") }
+                                    if (baitStock <= 0) GlyphTextButton({ tab = 1 }) { FarmActionLabel(FarmGlyph.Tools, "补饵") }
+                                    if (river.capacity > 0 && river.creel.size >= river.capacity) GlyphTextButton({ tab = 2 }) { FarmActionLabel(FarmGlyph.Basket, "整理鱼篓") }
                                 }
                             }
                         } }

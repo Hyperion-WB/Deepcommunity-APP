@@ -78,7 +78,7 @@ private data class BountyConfirm(val title: String, val detail: String, val acti
         if (tab != 0) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("交付普通材料，奖励按实际结算。", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             QuietActivityDots(loading)
-            GlyphTextButton({ refresh++ }, enabled = !busy && !loading && owner != null) { Text("刷新") }
+            GlyphTextButton({ refresh++ }, enabled = !busy && !loading && owner != null) { FarmActionLabel(FarmGlyph.Refresh, "刷新") }
         }
         if (tab != 0) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         key(tab) {

@@ -25,13 +25,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
-import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
+import top.deepcommunity.app.core.designsystem.component.FarmActionIcon
+import top.deepcommunity.app.core.designsystem.component.FarmGlyph
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -188,12 +186,12 @@ fun WebViewScreen(
                     Text("社区网页 · deepcommunity.top", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 GlassIconButton(onClick = { retry++ }, enabled = first != null && (!loading || error != null)) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "重新连接网页会话")
+                    FarmActionIcon(FarmGlyph.Refresh, description = "重新连接网页会话")
                 }
                 GlassIconButton(onClick = {
                     if (currentTarget?.let { safeBrowserOpen(context, it) } != true) error = "未找到可以打开此网页的浏览器。"
                 }, enabled = currentTarget != null) {
-                    Icon(Icons.Outlined.OpenInBrowser, contentDescription = "在系统浏览器打开（可能需要登录）")
+                    FarmActionIcon(FarmGlyph.Web, description = "在系统浏览器打开（可能需要登录）")
                 }
             }
         }

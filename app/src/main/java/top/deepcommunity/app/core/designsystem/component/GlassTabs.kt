@@ -361,7 +361,8 @@ internal fun GlassTabs(
     modifier: Modifier = Modifier,
     badges: List<Int> = emptyList(),
     icons: List<ImageVector> = emptyList(),
-    pagerState: PagerState? = null
+    pagerState: PagerState? = null,
+    farmGlyphs: List<FarmGlyph> = emptyList(),
 ) {
     require(tabs.size >= 2)
     val scrub = remember { GlassScrub() }
@@ -376,7 +377,8 @@ internal fun GlassTabs(
             tabs.forEachIndexed { index, title ->
                 val active = (scrub.preview ?: selectedIndex) == index
                 val source = remember { MutableInteractionSource() }
-                val pressure = if (icons.getOrNull(index) != null) rememberMicroIconPress(source) else null
+                val farmGlyph = farmGlyphs.getOrNull(index)
+                val pressure = if (farmGlyph != null || icons.getOrNull(index) != null) rememberMicroIconPress(source) else null
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp)
                         .selectable(index == selectedIndex, source, indication = null, role = Role.Tab) {
@@ -389,7 +391,9 @@ internal fun GlassTabs(
                 ) {
                     val ink = if (active) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
                     val icon = icons.getOrNull(index)
-                    if (icon != null && pressure != null) {
+                    if (farmGlyph != null && pressure != null) {
+                        FarmActionIcon(farmGlyph, Modifier.size(16.dp), index == selectedIndex, ink, pressure)
+                    } else if (icon != null && pressure != null) {
                         MicroIcon(icon, null, Modifier.size(16.dp), ink, pressure)
                     }
                     Text(title, modifier = Modifier.weight(1f, fill = false), fontSize = 13.sp,

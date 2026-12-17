@@ -79,7 +79,7 @@ internal fun NativeCareBoard.workRequest(id: String, action: String, now: Long):
             Text(if (pane == 0) "仅限已关注的菜园好友，最多同时授权 5 位。" else "只办好友授权的操作，收成进入园主仓库。",
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             QuietActivityDots(pending)
-            GlyphTextButton({ refresh++ }, enabled = !pending && !busy) { Text("刷新") }
+            GlyphTextButton({ refresh++ }, enabled = !pending && !busy) { FarmActionLabel(FarmGlyph.Refresh, "刷新") }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (board != null) key(pane) {
@@ -104,7 +104,7 @@ internal fun NativeCareBoard.workRequest(id: String, action: String, now: Long):
                     items(contacts, key = { "contact:${it.id}" }) { c -> FarmGlassCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(c.name, Modifier.weight(1f))
-                            GlyphFilledTonalButton({ select(c) }, enabled = enabled && outgoing.size < 5) { Text("委托照料") }
+                            GlyphFilledTonalButton({ select(c) }, enabled = enabled && outgoing.size < 5) { FarmActionLabel(FarmGlyph.Care, "委托照料") }
                         }
                     } }
                 } else {

@@ -89,7 +89,8 @@ private data class CoopConfirm(val title: String, val text: String,
     }
     val wave = rememberContentWave(true, data != null, key = tab)
     Column(Modifier.fillMaxWidth().heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        GlassTabs(listOf("本届活动", "我的收藏", "装饰"), tab, { tab = it })
+        GlassTabs(listOf("本届活动", "我的收藏", "装饰"), tab, { tab = it },
+            farmGlyphs = listOf(FarmGlyph.Orders, FarmGlyph.Prize, FarmGlyph.Orchard))
         error?.let { Text(it, color = MaterialTheme.colorScheme.error); GlyphTextButton({ load++ }) { Text("重试") } }
         if (data == null && error == null) QuietActivityDots(true)
         val current = data

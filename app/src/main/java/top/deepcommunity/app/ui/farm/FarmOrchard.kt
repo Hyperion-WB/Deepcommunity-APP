@@ -36,7 +36,8 @@ internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, onAction: (FarmOrcha
         if (!error.isNullOrBlank()) Text(error, color = colors.error)
         if (index == null) {
             Text("${plots.count { it != null }} / ${plots.size} 株 · $fruit 份待摘")
-            DeepButton("全园采摘", onHarvestAll, enabled = fruit > 0 && !busy)
+            DeepButton("全园采摘", onHarvestAll, enabled = fruit > 0 && !busy,
+                leadingIcon = { FarmActionIcon(FarmGlyph.Harvest) })
             plots.forEachIndexed { i, entry ->
                 key(i) {
                     GlassBox(Modifier.fillMaxWidth().contentWave(wave, i)
@@ -72,7 +73,7 @@ internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, onAction: (FarmOrcha
                             GlassPillAction({ confirm(FarmOrchardRequest(index, "plant", species = species),
                                 "种下${spec.name}，花费 ${spec.price} 金币。") },
                                 !busy && !restricted && spec.price <= farm.state.coins, false, true) {
-                                Text("${spec.price} 金币")
+                                FarmActionLabel(FarmGlyph.Seed, "${spec.price} 金币")
                             }
                         }
                     }
@@ -81,16 +82,17 @@ internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, onAction: (FarmOrcha
                 Text(tree.orchardSummary())
                 tree.harvestDaysLeft?.let { Text("采摘季还剩 $it 天") }
                 if (tree.prunedNextYear) Text("已为来年修枝")
-                if (tree.ready > 0) DeepButton("采摘 ${tree.ready} 份", { onAction(FarmOrchardRequest(index, "harvest")) }, enabled = !busy)
+                if (tree.ready > 0) DeepButton("采摘 ${tree.ready} 份", { onAction(FarmOrchardRequest(index, "harvest")) }, enabled = !busy,
+                    leadingIcon = { FarmActionIcon(FarmGlyph.Harvest) })
                 if (tree.canPrune) DeepButton("修枝 · 来年每批多 1 份", { onAction(FarmOrchardRequest(index, "prune")) },
-                    enabled = !busy, isPrimary = false)
+                    enabled = !busy, isPrimary = false, leadingIcon = { FarmActionIcon(FarmGlyph.Tools) })
                 tree.feeding?.active?.let { Text("本年已用 ${farmSupplyName(it)}") }
                 tree.feeding?.choices.orEmpty().distinct().forEach { id ->
                     val stock = farm.state.barn.consumables
                     val order = tree.feedingOrder(index, id, stock, restricted)
                     DeepButton("${farmSupplyName(id)} · 库存 ${stock[id] ?: 0}", { order?.let {
                         confirm(it, "对这棵树使用 1 份${farmSupplyName(id)}。") } },
-                        enabled = !busy && order != null, isPrimary = false)
+                        enabled = !busy && order != null, isPrimary = false, leadingIcon = { FarmActionIcon(FarmGlyph.Care) })
                 }
                 GlassPillAction({ confirm(FarmOrchardRequest(index, "remove"),
                     "移除后不会退还树苗费用，树上的果实也会消失。") }, !busy, false, true) {

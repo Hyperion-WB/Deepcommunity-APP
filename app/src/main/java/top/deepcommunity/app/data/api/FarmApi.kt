@@ -38,6 +38,9 @@ interface FarmApi {
     @POST("api/farm/shop/buy")
     suspend fun buy(@Body body: FarmBuyRequest): Response<FarmSnapshot>
 
+    @GET("api/farm/market/quote")
+    suspend fun marketQuote(@Query("item_id") itemId: String): Response<FarmMarketQuote>
+
     @GET("api/farm/calendar")
     suspend fun calendar(): Response<FarmCalendar>
 
@@ -56,8 +59,18 @@ interface FarmApi {
     @POST("api/farm/barn/cold")
     suspend fun moveCold(@Body body: FarmMoveCold): Response<FarmSnapshot>
 
+    @POST("api/farm/barn/eat")
+    suspend fun enjoyMeal(@Body body: FarmMealRequest): Response<FarmSnapshot>
+
     @POST("api/farm/barn/preserve")
     suspend fun preserveLot(@Body body: FarmLotRequest): Response<FarmSnapshot>
+
+    @POST("api/farm/barn/recycle")
+    suspend fun previewRecycle(@Body body: FarmRecyclePreview): Response<FarmRecycleQuote>
+
+    @POST("api/farm/barn/recycle")
+    suspend fun recycleSpoiled(@Body body: FarmRecycleRequest): Response<FarmSnapshot>
+
 
     @POST("api/farm/orchard/action")
     suspend fun orchardAction(@Body body: FarmOrchardRequest): Response<FarmSnapshot>
