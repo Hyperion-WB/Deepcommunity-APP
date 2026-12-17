@@ -232,7 +232,12 @@ class ExpeditionViewModel @Inject constructor(
         mutate(session, null, "claim:$milestoneId", "claim") { id -> api.claim(session.bearer, ExpeditionClaimRequest(id, milestoneId)) }
     }
 
-    fun start(stageId: String, weekly: Boolean = false, replace: Boolean = false, capacityPermit: Boolean = false) {
+    fun start(stageId: String, weekly: Boolean = false, replace: Boolean = false, capacityPermit: Boolean = false) =
+        startInternal(stageId, weekly, replace, capacityPermit, null)
+
+    fun startQuick(stageId: String, deck: List<String>) = startInternal(stageId, false, false, false, deck.toList())
+
+    private fun startInternal(stageId: String, weekly: Boolean, replace: Boolean, capacityPermit: Boolean, quickDeck: List<String>?) {
         val session = alignOwner() ?: return
         val data = mutable.value
         val profile = data.profile ?: return
@@ -243,7 +248,10 @@ class ExpeditionViewModel @Inject constructor(
             it.state.status == "playing" && (!weekly || it.weekKey == profile.weekly.key)
         }
         if (active != null && !replace) { setError("请先继续现有进度，或确认重开"); return }
-        val deck = if (weekly) profile.weekly.deck else data.deck
+        if (quickDeck != null && !expeditionFreeDeck(profile, quickDeck)) {
+            setError("免费速开需要 8 张已收集且未超出上限的牌"); return
+        }
+        val deck = if (weekly) profile.weekly.deck else quickDeck ?: data.deck
         if (deck.size != 8 || deck.toSet().size != 8 || !weekly && !profile.collection.containsAll(deck)) {
             setError("请先配置 8 张不同的已收集卡牌"); return
         }

@@ -1,7 +1,10 @@
 package top.deepcommunity.app.ui.expedition
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +22,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
@@ -127,6 +132,9 @@ fun ExpeditionCampaign(
     val catalog = remember(profile.cards) { profile.cards.associateBy { it.id } }
     val budget = profile.deckBudget
     val points = budget?.total(deck, catalog)
+    val suggestedDeck = remember(profile.cards, profile.collection, profile.cardGrades, profile.gradeBonusPct, budget, profile.starterDeck) {
+        expeditionSuggestedDeck(profile)
+    }
     val tooLarge = budget != null && points != null && points > budget.expanded
     val needsPermit = budget != null && points != null && points > budget.base && !tooLarge
     if (stages.isEmpty()) {
@@ -148,6 +156,7 @@ fun ExpeditionCampaign(
     var battleStageId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingStage by rememberSaveable { mutableStateOf<String?>(null) }
     var replacedRunId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingQuickStageId by rememberSaveable { mutableStateOf<String?>(null) }
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val chapter = chapterId?.takeIf(chapterList::contains) ?: stages.find { it.id == visibleRun?.stageId }?.chapter ?: next?.chapter ?: chapterList.first()
@@ -162,6 +171,24 @@ fun ExpeditionCampaign(
         if (!currentlyDisplayed) replacedRunId = active?.id
         battleStageId = stageId
         vm.start(stageId, replace = replace, capacityPermit = permit)
+    }
+    fun startQuickStage(stageId: String, quickDeck: List<String>) {
+        if (ui.busy || ui.loading || ui.pendingPermit || ui.pendingPaidItem || visibleRun != null || pendingQuickStageId != null) return
+        if (battleStageId != null) {
+            pendingQuickStageId = stageId
+        } else {
+            replacedRunId = active?.id
+            battleStageId = stageId
+        }
+        vm.startQuick(stageId, quickDeck)
+    }
+    LaunchedEffect(active?.id, ui.busy, pendingQuickStageId) {
+        val target = pendingQuickStageId ?: return@LaunchedEffect
+        if (active != null && active.stageId == target && active.state.status == "playing") {
+            battleStageId = target
+            replacedRunId = null
+            pendingQuickStageId = null
+        } else if (!ui.busy) pendingQuickStageId = null
     }
     val pending = stages.find { it.id == pendingStage }
     if (pending != null) {
@@ -191,11 +218,13 @@ fun ExpeditionCampaign(
     }
 
     // The user is not moved into an old run while a new start is still in flight.
-    val run = active?.takeIf { it.stageId == battleStageId && it.id != replacedRunId }
+    val run = active?.takeIf { (it.stageId == battleStageId || it.stageId == pendingQuickStageId) && it.id != replacedRunId }
     if (run != null) {
-        val exit = { battleStageId = null }
+        val exit = { pendingQuickStageId = null; battleStageId = null }
         ExpeditionGameRegisterBack("campaign:${run.id}", onBackOverrideChanged, exit)
         val stage = stages.firstOrNull { it.id == run.stageId }
+        val continuation = expeditionNextQuickStage(profile, run.stageId)
+        val continuationDeck = run.state.deck.takeIf { expeditionFreeDeck(profile, it) } ?: suggestedDeck
         ExpeditionGameBattle(
             run = run, stage = stage, cards = profile.cards,
             isText = isText, busy = ui.busy, onExit = exit,
@@ -204,11 +233,18 @@ fun ExpeditionCampaign(
             coins = profile.coins,
             pendingPaidItem = ui.pendingPaidItem,
             retryPaidItem = vm::retryPaidItem,
-            onNext = if (run.state.status == "won" && next != null) ({
+            onNext = if (run.state.duel != null && run.state.status == "won" && continuation != null &&
+                continuationDeck != null && !ui.pendingPermit && !ui.pendingPaidItem) ({
+                pickedId = continuation.id
+                chapterId = continuation.chapter
+                startQuickStage(continuation.id, continuationDeck)
+            }) else if (run.state.duel == null && run.state.status == "won" && next != null) ({
                 pickedId = next.id
                 chapterId = next.chapter
                 battleStageId = null
             }) else null,
+            quickAssist = run.state.duel != null,
+            nextCaption = if (run.state.duel != null && continuation != null && continuationDeck != null) "下一关 · ${continuation.name}" else null,
             onRetry = if (run.state.status == "lost" && stage != null && deck.size == 8 && !tooLarge && !ui.pendingPermit) ({
                 if (needsPermit) pendingStage = stage.id else vm.start(stage.id)
             }) else null
@@ -239,6 +275,12 @@ fun ExpeditionCampaign(
                     DeepButton("核对上次用道具", onClick = vm::retryPaidItem, enabled = !ui.busy && !ui.loading)
                 }
                 if (visibleRun != null) DeepButton("继续主线", onClick = { replacedRunId = null; battleStageId = visibleRun.stageId }, enabled = !ui.busy)
+                if (visibleRun == null && next?.duel != null && suggestedDeck != null) {
+                    DeepButton("一键组牌并开打", onClick = { startQuickStage(next.id, suggestedDeck) },
+                        enabled = !ui.busy && !ui.loading && !ui.pendingPermit && !ui.pendingPaidItem)
+                    Text("稳过牌组 · ${budget?.total(suggestedDeck, catalog)} / ${budget?.base} 点 · 不改原牌组",
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 if (visibleRun == null && next != null && selected.id != next.id) DeepButton(
                     "定位下一站", onClick = { chapterId = next.chapter; pickedId = next.id }, isPrimary = false
                 )
@@ -353,7 +395,8 @@ internal fun ExpeditionGameBattle(
     isText: Boolean, busy: Boolean, onExit: () -> Unit, onMove: (List<String>) -> Unit,
     onNext: (() -> Unit)? = null, onRetry: (() -> Unit)? = null,
     onDuelMove: ((List<String>, ExpeditionDuelItem) -> Unit)? = null, coins: Int = 0,
-    pendingPaidItem: Boolean = false, retryPaidItem: (() -> Unit)? = null
+    pendingPaidItem: Boolean = false, retryPaidItem: (() -> Unit)? = null,
+    quickAssist: Boolean = false, nextCaption: String? = null
 ) {
     BackHandler(onBack = onExit)
     val board = run.state
@@ -367,6 +410,8 @@ internal fun ExpeditionGameBattle(
     val selected = validateExpeditionTurn(board, picked, catalog)
     val isPlaying = board.status == "playing"
     val isWin = board.status == "won"
+    val recommendation = remember(run, catalog, quickAssist) { if (quickAssist) expeditionRecommend(run, catalog) else null }
+    val useRecommendation = recommendation != null && picked.isEmpty() && selectedItem == null
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f), contentPadding = expeditionContentPadding,
@@ -402,9 +447,10 @@ internal fun ExpeditionGameBattle(
                         ExpeditionGameGoals(board.goals, board.progress)
                         if (isPlaying) Text("本回合天气 · ${weatherLabel(board.forecast)}", style = MaterialTheme.typography.bodyMedium)
                     }
+                    if (quickAssist) ExpeditionQuickFeedback(run, isText)
                     if (stage?.boss == true) BossScene(stage, isText, clear = isWin)
                     if (!isPlaying) {
-                        onNext?.let { DeepButton("前往下一关", onClick = it, enabled = !busy) }
+                        onNext?.let { DeepButton(nextCaption ?: "前往下一关", onClick = it, enabled = !busy) }
                         onRetry?.let { DeepButton("重试本关", onClick = it, enabled = !busy) }
                     }
                     if (!isPlaying || !isText) TextButton(onClick = onExit) {
@@ -442,14 +488,26 @@ internal fun ExpeditionGameBattle(
         }
         if (isPlaying) {
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 4.dp) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    if (quickAssist) {
+                        val summary = if (useRecommendation && recommendation != null) buildList {
+                            add(recommendation.plays.joinToString(" → ") { catalog[it]?.name ?: it })
+                            add("伤害 ${recommendation.damage}")
+                            if (recommendation.blocked > 0) add("格挡 ${recommendation.blocked}")
+                            if (recommendation.healed > 0) add("回复 ${recommendation.healed}")
+                        }.joinToString(" · ") else "手选卡牌或战术道具后，按原方式确认"
+                        Text(summary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = onExit) { Text("返回") }
                     DeepButton(
                         when {
                             selectedItem != null && selectedItem.cost > 0 -> "结算 · ${selectedItem.cost} 金币"
                             selectedItem != null && picked.isEmpty() -> "使用道具并结算"
                             selectedItem != null -> "出牌并使用道具"
+                            useRecommendation && recommendation?.lethal == true -> "推荐出牌 · 可击倒"
+                            useRecommendation -> "推荐出牌"
                             picked.isEmpty() -> "跳过本回合"
                             else -> "确认出牌 · ${picked.size} 张"
                         },
@@ -457,6 +515,7 @@ internal fun ExpeditionGameBattle(
                             when {
                                 selectedItem != null && selectedItem.cost > 0 -> confirmPaidId = selectedItem.id
                                 selectedItem != null -> onDuelMove?.invoke(picked, selectedItem)
+                                useRecommendation && recommendation != null -> onMove(recommendation.plays)
                                 picked.isEmpty() -> pass = true
                                 else -> onMove(picked)
                             }
@@ -464,6 +523,7 @@ internal fun ExpeditionGameBattle(
                         modifier = Modifier.weight(1f), enabled = !busy && !pendingPaidItem && selected != null && (selectedItem?.cost ?: 0) <= coins,
                         isLoading = busy
                     )
+                    }
                 }
             }
         }
@@ -487,6 +547,37 @@ internal fun ExpeditionGameBattle(
         confirmButton = { TextButton(onClick = { pass = false; onMove(emptyList()) }, enabled = !busy) { Text("确认跳过") } },
         dismissButton = { TextButton(onClick = { pass = false }) { Text("取消") } }
     )
+}
+
+@Composable
+private fun ExpeditionQuickFeedback(run: ExpeditionRun, isText: Boolean) {
+    val board = run.state
+    val exchange = board.duel?.last
+    val label = when {
+        exchange?.enemyCancelled == true && board.status == "won" -> "终结一击 · 打出 ${exchange.damage} 点伤害"
+        exchange != null && exchange.taken > 0 && board.duel?.hp == 1 && board.status == "playing" -> "还剩 1 滴血 · 扛住了！"
+        exchange != null && exchange.enemyBlocked > 0 && exchange.damage > 0 -> "破防命中 · ${exchange.damage} 点伤害"
+        board.log.any { it.startsWith("连锁") } -> "连锁命中 · ${exchange?.damage ?: 0} 点伤害"
+        else -> null
+    }
+    val motion = rememberThemeMotionAllowed() && !isText
+    var previousRevision by remember(run.id) { mutableIntStateOf(run.revision) }
+    val pulse = remember(run.id) { Animatable(0f) }
+    LaunchedEffect(run.revision, motion) {
+        val changed = previousRevision != run.revision
+        previousRevision = run.revision
+        pulse.snapTo(0f)
+        if (changed && motion && label != null) {
+            pulse.snapTo(0.22f)
+            pulse.animateTo(0f, tween(durationMillis = 390))
+        }
+    }
+    Box(Modifier.fillMaxWidth().heightIn(min = 24.dp)
+        .background(MaterialTheme.colorScheme.tertiary.copy(alpha = pulse.value), RoundedCornerShape(8.dp))
+        .padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
+        label?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
+    }
 }
 
 @Composable
