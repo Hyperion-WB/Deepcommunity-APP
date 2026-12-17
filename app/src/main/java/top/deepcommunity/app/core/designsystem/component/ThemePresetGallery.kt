@@ -113,8 +113,7 @@ private fun ThemePreviewCard(
             }
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(25.dp)
                 .background(swatch, DeepCorners.Pill), contentAlignment = Alignment.Center) {
-                if (active) Icon(Icons.Outlined.Check, null, Modifier.size(15.dp),
-                    tint = if (dark) background else surface)
+                ThemeCheckGlyph(active, if (dark) background else surface, Modifier.size(15.dp))
             }
         }
         Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically,

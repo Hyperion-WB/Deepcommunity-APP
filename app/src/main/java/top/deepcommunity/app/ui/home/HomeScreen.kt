@@ -73,6 +73,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowDropUp
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -131,6 +134,7 @@ import top.deepcommunity.app.data.model.PostItemDto
 fun HomeScreen(
     onPostClick: (String) -> Unit,
     onOpenDrawer: () -> Unit = {},
+    settingsOpen: Boolean = false,
     onOpenDiscover: () -> Unit = {},
     onOpenWebsiteQrLogin: () -> Unit = {},
     refreshTrigger: Long = 0L,
@@ -221,6 +225,7 @@ fun HomeScreen(
             HomeChrome(
                 searching = uiState.isSearchActive,
                 openSettings = onOpenDrawer,
+                settingsOpen = settingsOpen,
                 reload = {
                     coroutineScope.launch {
                         listState.animateScrollToItem(0)
@@ -623,6 +628,8 @@ private fun FilterChipsRow(
 
         // 帖子分类下拉菜单胶囊（紧挨在“讨论最多”旁边）
         item {
+            val categoryTouch = remember { MutableInteractionSource() }
+            val categoryInk = rememberMicroIconPress(categoryTouch)
             val isCategoryActive = selectedCategoryId != null
             val catBgColor = if (isCategoryActive) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated
             val catTextColor = if (isCategoryActive) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary
@@ -632,7 +639,7 @@ private fun FilterChipsRow(
                     modifier = Modifier
                         .clip(DeepCorners.Pill)
                         .background(catBgColor)
-                        .clickable { isCategoryDropdownExpanded = true }
+                        .clickable(interactionSource = categoryTouch, indication = null) { isCategoryDropdownExpanded = true }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -643,12 +650,8 @@ private fun FilterChipsRow(
                         color = catTextColor
                     )
                     Spacer(modifier = Modifier.width(2.dp))
-                    Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = "选择分类",
-                        tint = catTextColor,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    MicroIcon(Icons.Default.ArrowDropDown, "选择分类", Modifier.size(16.dp), catTextColor,
+                        categoryInk, filled = Icons.Default.ArrowDropUp, selected = isCategoryDropdownExpanded)
                 }
 
                 GlassContextMenu(

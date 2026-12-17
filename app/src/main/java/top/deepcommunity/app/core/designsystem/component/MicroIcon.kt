@@ -117,7 +117,7 @@ internal fun MicroIcon(
         Box(modifier, contentAlignment = Alignment.Center) {
             MicroIconSlot(pressure) {
                 GlyphIcon(if (selected && filled != null) filled else outline,
-                    description, Modifier.matchParentSize(), tint = color)
+                    description, Modifier.matchParentSize(), tint = color, selection = if (motion) fill else null)
             }
         }
         return

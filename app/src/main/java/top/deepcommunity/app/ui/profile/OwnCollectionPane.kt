@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.profile
 
+import androidx.compose.foundation.layout.size
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import androidx.compose.foundation.clickable
@@ -280,12 +284,14 @@ internal fun ShelfRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val touch = remember { MutableInteractionSource() }
+    val ink = rememberMicroIconPress(touch, enabled)
     Row(
-        Modifier.fillMaxWidth().communityRow().clickable(enabled = enabled, onClick = onClick)
+        Modifier.fillMaxWidth().communityRow().clickable(interactionSource = touch, indication = null, enabled = enabled, onClick = onClick)
             .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        icon?.let { Icon(it, null, tint = MaterialTheme.colorScheme.primary) }
+        icon?.let { MicroIcon(it, null, Modifier.size(24.dp), MaterialTheme.colorScheme.primary, ink) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             subtitle?.let {
@@ -293,7 +299,7 @@ internal fun ShelfRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (enabled) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (enabled) MicroIcon(Icons.Outlined.ChevronRight, null, Modifier.size(24.dp), MaterialTheme.colorScheme.onSurfaceVariant, ink)
     }
 }
 

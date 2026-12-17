@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.toolbox
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
@@ -432,6 +435,8 @@ private fun FeedbackCard(
                     }
                 }
 
+                val upvoteTouch = remember { MutableInteractionSource() }
+                val upvoteInk = rememberMicroIconPress(upvoteTouch)
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -440,16 +445,13 @@ private fun FeedbackCard(
                             else DeepTheme.extended.surfaceElevated
                         )
                         .border(0.6.dp, DeepTheme.extended.border, RoundedCornerShape(10.dp))
-                        .clickable(onClick = onUpvoteClick)
+                        .clickable(interactionSource = upvoteTouch, indication = null, onClick = onUpvoteClick)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (item.hasUpvoted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                        contentDescription = "支持",
-                        tint = if (item.hasUpvoted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(13.dp)
-                    )
+                    MicroIcon(Icons.Outlined.ThumbUp, "支持", Modifier.size(13.dp),
+                        if (item.hasUpvoted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        upvoteInk, filled = Icons.Filled.ThumbUp, selected = item.hasUpvoted)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "${item.upvotesCount}",

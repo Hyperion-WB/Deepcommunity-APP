@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.expedition
 
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress

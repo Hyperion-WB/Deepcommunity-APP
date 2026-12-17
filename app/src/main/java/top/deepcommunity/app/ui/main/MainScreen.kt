@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.mutableLongStateOf
 import top.deepcommunity.app.core.common.entryRefreshDue
 import top.deepcommunity.app.core.common.duringMotion
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.core.common.LocalFrameVotes
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
@@ -85,7 +86,8 @@ fun MainScreen(
     // or the dock. The monotone curve has no overshoot or zoom.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var entryDirection by remember { mutableStateOf(0f) }
-    val tabEntry = remember(currentTab) { Animatable(entryDirection) }
+    val allowTabMotion = rememberThemeMotionAllowed()
+    val tabEntry = remember(currentTab) { Animatable(if (allowTabMotion) entryDirection else 0f) }
     val frames = LocalFrameVotes.current
     val lastChat = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val lastInbox = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -111,8 +113,9 @@ fun MainScreen(
             inboxHandled()
         }
     }
-    LaunchedEffect(tabEntry) {
-        if (tabEntry.value != 0f) {
+    LaunchedEffect(tabEntry, allowTabMotion) {
+        if (!allowTabMotion) tabEntry.snapTo(0f)
+        else if (tabEntry.value != 0f) {
             frames.duringMotion {
                 tabEntry.animateTo(0f, tween(DeepMotion.tabTravelMillis, easing = DeepMotion.glide))
             }
@@ -166,13 +169,13 @@ fun MainScreen(
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer {
                 val shift = minOf(18.dp.toPx(), size.width * 0.046f)
-                val phase = tabEntry.value
+                val phase = if (allowTabMotion) tabEntry.value else 0f
                 val distance = kotlin.math.abs(phase).coerceAtMost(1f)
                 translationX = (if (rtl) -shift else shift) * phase
-                translationY = 5.dp.toPx() * distance
+                translationY = 2.dp.toPx() * distance
                 // A small lift on the retained layer keeps scroll position and the
                 // background recording stable; the dock itself never shrinks.
-                scaleX = 1f - 0.01f * distance
+                scaleX = 1f - 0.004f * distance
                 scaleY = scaleX
             }) {
                 tabState.SaveableStateProvider(currentTab.name) {
@@ -180,6 +183,7 @@ fun MainScreen(
                         MainTab.HOME -> HomeScreen(
                             onPostClick = onNavigateToPostDetail,
                             onOpenDrawer = { settingsOpen = true },
+                            settingsOpen = settingsOpen,
                             onOpenDiscover = onNavigateToDiscover,
                             onOpenWebsiteQrLogin = {
                                 onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route)

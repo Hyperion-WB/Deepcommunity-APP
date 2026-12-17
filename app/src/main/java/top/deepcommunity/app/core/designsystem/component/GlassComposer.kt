@@ -101,7 +101,8 @@ internal fun GlassComposer(
     backdrop: DockBackdrop? = null,
     textFieldValue: TextFieldValue? = null,
     onTextFieldValueChange: ((TextFieldValue) -> Unit)? = null,
-    onEditingChange: ((Boolean) -> Unit)? = null
+    onEditingChange: ((Boolean) -> Unit)? = null,
+    focusRequest: Int = 0
 ) {
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -122,6 +123,16 @@ internal fun GlassComposer(
         if (ready) {
             tap()
             onSend()
+        }
+    }
+
+    var handledFocus by remember { mutableStateOf(focusRequest) }
+    LaunchedEffect(focusRequest, panelOpen) {
+        if (focusRequest != handledFocus && !panelOpen) {
+            handledFocus = focusRequest
+            withFrameNanos { }
+            requester.requestFocus()
+            keyboard?.show()
         }
     }
 

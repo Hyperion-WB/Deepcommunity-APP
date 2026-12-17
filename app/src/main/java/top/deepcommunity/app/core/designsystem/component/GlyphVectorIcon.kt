@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Icon as MaterialIcon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -25,10 +26,11 @@ internal fun GlyphIcon(
     imageVector: ImageVector,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current
+    tint: Color = LocalContentColor.current,
+    selection: State<Float>? = null
 ) {
     val touch = LocalGlyphSignal.current
-    if (touch === IdleGlyphSignal || !LocalGlyphMotionEnabled.current) {
+    if ((touch === IdleGlyphSignal && selection == null) || !LocalGlyphMotionEnabled.current) {
         MaterialIcon(imageVector, contentDescription, modifier, tint)
         return
     }
@@ -36,12 +38,13 @@ internal fun GlyphIcon(
     Box(modifier, propagateMinConstraints = true) {
         MaterialIcon(imageVector, contentDescription,
             Modifier.graphicsLayer {
-                alpha = .23f + .77f * actionStrokeFraction(touch.value, 0f, true)
+                alpha = .23f + .77f * actionStrokeFraction(touch.value, selection?.value ?: 0f, true)
             }, tint)
         MaterialIcon(imageVector, null, Modifier.matchParentSize().drawWithContent {
-            val fraction = actionStrokeFraction(touch.value, 0f, true)
+            val selected = selection?.value ?: 0f
+            val fraction = actionStrokeFraction(touch.value, selected, true)
             if (fraction >= 1f) return@drawWithContent
-            val phase = glyphStage(touch.value, 0f, .88f)
+            val phase = glyphStage(maxOf(touch.value, selected), 0f, .88f)
             val radius = size.maxDimension * glyphMix(.06f, 1.38f, phase)
             aperture.reset()
             aperture.addOval(Rect(Offset(size.width * .18f, size.height * .72f), radius))

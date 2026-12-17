@@ -16,19 +16,19 @@ internal data class PageTravel(
  * return, so its last visible frame is never followed by a hard cut. */
 internal fun pageTravel(style: PageMotionStyle, returning: Boolean): PageTravel = when (style) {
     PageMotionStyle.Conversation -> PageTravel(
-        if (returning) 228 else 250, .13f, .027f, .93f, true
+        if (returning) 222 else 244, .105f, .018f, .97f, true
     )
     PageMotionStyle.Composer -> PageTravel(
         if (returning) 245 else 285, 1f, 0f, 1f, false
     )
     PageMotionStyle.Article -> PageTravel(
-        if (returning) 265 else 285, .11f, .025f, .97f, true, underlyingScale = .985f
+        if (returning) 246 else 270, .10f, .022f, .98f, true, underlyingScale = .99f
     )
     // A WebView has its own native surface. Don't move the underlying page,
     // including when returning, and avoid capturing a blurred/sized copy.
     PageMotionStyle.Web -> PageTravel(if (returning) 222 else 238, .14f, 0f, .95f, true)
     PageMotionStyle.Session -> PageTravel(205, 0f, 0f, 0f, true, fadeOnly = true)
     PageMotionStyle.Standard -> PageTravel(
-        if (returning) 236 else 262, .18f, .045f, .96f, true
+        if (returning) 226 else 248, .14f, .033f, .97f, true
     )
 }

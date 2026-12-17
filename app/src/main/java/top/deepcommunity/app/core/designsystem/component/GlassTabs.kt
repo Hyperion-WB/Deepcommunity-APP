@@ -363,6 +363,7 @@ internal fun GlassTabs(
     icons: List<ImageVector> = emptyList(),
     pagerState: PagerState? = null,
     farmGlyphs: List<FarmGlyph> = emptyList(),
+    themeGlyphs: List<ThemeControlGlyph> = emptyList(),
 ) {
     require(tabs.size >= 2)
     val scrub = remember { GlassScrub() }
@@ -378,7 +379,8 @@ internal fun GlassTabs(
                 val active = (scrub.preview ?: selectedIndex) == index
                 val source = remember { MutableInteractionSource() }
                 val farmGlyph = farmGlyphs.getOrNull(index)
-                val pressure = if (farmGlyph != null || icons.getOrNull(index) != null) rememberMicroIconPress(source) else null
+                val themeGlyph = themeGlyphs.getOrNull(index)
+                val pressure = if (farmGlyph != null || themeGlyph != null || icons.getOrNull(index) != null) rememberMicroIconPress(source) else null
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp)
                         .selectable(index == selectedIndex, source, indication = null, role = Role.Tab) {
@@ -391,10 +393,12 @@ internal fun GlassTabs(
                 ) {
                     val ink = if (active) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
                     val icon = icons.getOrNull(index)
-                    if (farmGlyph != null && pressure != null) {
+                    if (themeGlyph != null && pressure != null) {
+                        ThemeModeGlyph(themeGlyph, index == selectedIndex, ink, pressure, Modifier.size(18.dp))
+                    } else if (farmGlyph != null && pressure != null) {
                         FarmActionIcon(farmGlyph, Modifier.size(16.dp), index == selectedIndex, ink, pressure)
                     } else if (icon != null && pressure != null) {
-                        MicroIcon(icon, null, Modifier.size(16.dp), ink, pressure)
+                        MicroIcon(icon, null, Modifier.size(16.dp), ink, pressure, selected = index == selectedIndex)
                     }
                     Text(title, modifier = Modifier.weight(1f, fill = false), fontSize = 13.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,

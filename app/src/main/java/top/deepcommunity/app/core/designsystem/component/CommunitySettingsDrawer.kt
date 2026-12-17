@@ -4,8 +4,18 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -77,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -113,6 +124,7 @@ fun CommunitySettingsDrawer(
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val motion = rememberThemeMotionAllowed()
     val context = LocalContext.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -123,6 +135,8 @@ fun CommunitySettingsDrawer(
     var choosingColor by rememberSaveable { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var bodyReady by remember { mutableStateOf(false) }
+    val bodyOpacity = animateFloatAsState(if (bodyReady) 1f else 0f,
+        if (motion) tween(165, easing = DeepMotion.glide) else snap(), label = "settings-open-ink")
 
     // Do not navigate through a moving dialog or enqueue a second route on a double tap.
     fun closeThen(action: () -> Unit = {}) {
@@ -160,10 +174,19 @@ fun CommunitySettingsDrawer(
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     QuietActivityDots(true)
                 }
-            } else Crossfade(
+            } else AnimatedContent(
                 targetState = choosingColor,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                animationSpec = tween(145),
+                modifier = Modifier.fillMaxWidth().weight(1f).graphicsLayer {
+                    alpha = if (motion) bodyOpacity.value else 1f
+                    translationY = if (motion) 6.dp.toPx() * (1f - bodyOpacity.value) else 0f
+                },
+                transitionSpec = {
+                    if (!motion) EnterTransition.None togetherWith ExitTransition.None
+                    else (fadeIn(tween(205, easing = DeepMotion.glide), initialAlpha = .62f) +
+                        slideInHorizontally(tween(205, easing = DeepMotion.glide)) {
+                            (if (targetState) it else -it) / 24
+                        }) togetherWith fadeOut(tween(125))
+                },
                 label = "settings-content"
             ) { showColors ->
                 if (showColors) {
@@ -313,7 +336,7 @@ private fun SettingsList(
             val modes = AppThemeMode.entries
             GlassTabs(
                 tabs = listOf("系统", "浅色", "深色"),
-                icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
+                themeGlyphs = ThemeControlGlyph.entries,
                 selectedIndex = modes.indexOf(currentThemeMode),
                 onSelect = { if (modes[it] != currentThemeMode) ThemeManager.setThemeMode(context, modes[it]) }
             )
@@ -531,10 +554,12 @@ private fun SettingsList(
 private fun AccentPicker(onOpen: () -> Unit) {
     val palette = DeepTheme.extended
     val haptic = LocalHapticFeedback.current
+    val source = remember { MutableInteractionSource() }
+    val pressure = rememberMicroIconPress(source)
     Row(
         modifier = Modifier.fillMaxWidth().clip(DeepCorners.Control)
             .background(palette.surfaceElevated)
-            .clickable(role = Role.Button, onClickLabel = "选择全局主题") {
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClickLabel = "选择全局主题") {
                 haptic.givePulse(Pulse.Click)
                 onOpen()
             }
@@ -546,8 +571,7 @@ private fun AccentPicker(onOpen: () -> Unit) {
         Text("主题与强调色", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface)
         Text(if (palette.preset == AppThemePreset.CLASSIC) palette.accent.title else palette.preset.title, color = palette.accentStart, style = MaterialTheme.typography.labelLarge)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-            modifier = Modifier.size(18.dp), tint = palette.textTertiary)
+        MicroIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), palette.textTertiary, pressure)
     }
 }
 
@@ -618,8 +642,7 @@ private fun AccentSwatch(accent: AppAccent, selected: Boolean, onSelect: () -> U
                 .background(rememberAccentBrush(accent, palette.dark), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) Icon(Icons.Outlined.Check, contentDescription = null,
-                modifier = Modifier.size(18.dp), tint = colors.onPrimary)
+            ThemeCheckGlyph(selected, colors.onPrimary, Modifier.size(18.dp))
         }
         Text(accent.title, color = if (selected) colors.primary else colors.onSurface,
             style = MaterialTheme.typography.labelMedium,
@@ -651,12 +674,7 @@ private fun DrawerActionItem(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(19.dp)
-            )
+            MicroIcon(icon, null, Modifier.size(19.dp), MaterialTheme.colorScheme.primary, rememberMicroIconPress(source))
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = title,
@@ -664,12 +682,7 @@ private fun DrawerActionItem(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = DeepTheme.extended.textTertiary,
-            modifier = Modifier.size(18.dp)
-        )
+        MicroIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), DeepTheme.extended.textTertiary, rememberMicroIconPress(source))
     }
 }
 

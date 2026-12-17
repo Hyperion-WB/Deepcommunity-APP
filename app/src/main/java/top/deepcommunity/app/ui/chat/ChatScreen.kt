@@ -1,5 +1,10 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.blur
 import top.deepcommunity.app.ui.navigation.LocalSharedImageHandoff
 import top.deepcommunity.app.ui.navigation.SharedImageReview
 import top.deepcommunity.app.ui.navigation.SharedImageTarget
@@ -219,6 +224,24 @@ fun ChatScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val allowChatMotion = rememberThemeMotionAllowed()
+    val expressiveReply = allowChatMotion && LocalGlyphMotionEnabled.current
+    var replyFocusId by remember(viewModel) { mutableStateOf<String?>(null) }
+    var replyFocusRequest by remember(viewModel) { mutableStateOf(0) }
+    var replyOrigin by remember(viewModel) { mutableStateOf<Rect?>(null) }
+    var replyDestination by remember(viewModel) { mutableStateOf<Rect?>(null) }
+    val replyMotionMemory = remember(viewModel) { ReplyArrivalMemory(uiState.arrivingMessageIds) }
+    val focusMessage = uiState.replyingToMessage?.takeIf { expressiveReply && !it.isRecalled && it.id == replyFocusId }
+    LaunchedEffect(uiState.arrivingMessageIds, expressiveReply, uiState.isLoading) {
+        replyMotionMemory.observe(uiState.arrivingMessageIds, expressiveReply && !uiState.isLoading)
+    }
+    LaunchedEffect(uiState.replyingToMessage?.id, expressiveReply) {
+        if (uiState.replyingToMessage == null || !expressiveReply) {
+            replyFocusId = null
+            replyOrigin = null
+            replyDestination = null
+        }
+    }
+
     val visibleQueue = remember(uiState.messages, uiState.queuedMessages, uiState.currentUserId) {
         val confirmed = uiState.messages.asSequence()
             .filter { it.senderId == uiState.currentUserId }.mapNotNull { it.clientMsgId }.toHashSet()
@@ -554,6 +577,7 @@ fun ChatScreen(
             viewModel.loadOlderHistory()
         }
     }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
@@ -670,6 +694,9 @@ fun ChatScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
+                                .then(if (focusMessage != null) Modifier.onGloballyPositioned {
+                                    replyDestination = it.boundsInRoot()
+                                } else Modifier)
                                 .background(DeepTheme.extended.surfaceElevated, RoundedCornerShape(20.dp))
                                 .padding(start = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -799,7 +826,8 @@ fun ChatScreen(
                 GlassComposer(
                     text = uiState.inputText,
                     onTextChange = viewModel::onInputTextChange,
-                    hint = "发送消息…",
+                    hint = if (focusMessage != null) "回复…" else "发送消息…",
+                    focusRequest = replyFocusRequest,
                     panelOpen = uiState.showStickerPanel,
                     onPanelChange = { open ->
                         if (open != viewModel.uiState.value.showStickerPanel) {
@@ -864,13 +892,19 @@ fun ChatScreen(
             }
         }
     ) { paddingValues ->
+        Box(Modifier.fillMaxSize()) {
         ChatRealtimeSurface(
             status = uiState.realtimeSync,
             onResume = viewModel::resumeChatCatchup,
             onReload = viewModel::reloadChatHistory,
             preferUnread = uiState.unreadAtEntry > 0,
-            modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues),
+            modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues)
+                .then(if (focusMessage != null) Modifier.blur(10.dp) else Modifier),
             unread = {
+                val unreadTouch = remember { MutableInteractionSource() }
+                val dismissUnreadTouch = remember { MutableInteractionSource() }
+                val unreadInk = rememberMicroIconPress(unreadTouch)
+                val dismissUnreadInk = rememberMicroIconPress(dismissUnreadTouch)
                 // 顶部未读定位悬浮胶囊 (对齐 Web 端 jumpToUnread)
                 AnimatedVisibility(
                     visible = uiState.unreadAtEntry > 0,
@@ -882,16 +916,11 @@ fun ChatScreen(
                             .shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Color.Black.copy(alpha = 0.25f))
                             .clip(RoundedCornerShape(20.dp))
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickable { viewModel.jumpToUnread() }
+                            .clickable(interactionSource = unreadTouch, indication = null) { viewModel.jumpToUnread() }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ArrowUpward,
-                            contentDescription = "定位到未读",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        MicroIcon(Icons.Outlined.ArrowUpward, "定位到未读", Modifier.size(14.dp), MaterialTheme.colorScheme.onPrimary, unreadInk)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (uiState.isJumpingToUnread) "正在加载未读消息…" else "${uiState.unreadAtEntry} 条未读 · 回到上次位置",
@@ -905,15 +934,10 @@ fun ChatScreen(
                                 .size(18.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.2f))
-                                .clickable { viewModel.dismissUnreadBanner() },
+                                .clickable(interactionSource = dismissUnreadTouch, indication = null) { viewModel.dismissUnreadBanner() },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "关闭提示",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(12.dp)
-                            )
+                            MicroIcon(Icons.Default.Close, "关闭提示", Modifier.size(12.dp), MaterialTheme.colorScheme.onPrimary, dismissUnreadInk)
                         }
                     }
                 }
@@ -946,12 +970,17 @@ fun ChatScreen(
                 }
 
                 items(uiState.messages, key = { chatTimelineKey(it, uiState.currentUserId) }, contentType = { it.msgType }) { msg ->
-                    Box(if (allowChatMotion && msg.id in uiState.arrivingMessageIds)
-                        Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(135), placementSpec = null, fadeOutSpec = null)
-                    else Modifier) {
                     val isMe = msg.senderId == uiState.currentUserId
+                    val replyReveal = expressiveReply && !isMe && !msg.isRecalled &&
+                        msg.effectiveReplyId != null && replyMotionMemory.shouldPlay(msg.id)
+                    val rowMotion = rememberReplyArrivalModifier(msg.id, replyReveal, isMe, replyMotionMemory)
+                    var sourceBounds by remember { mutableStateOf<Rect?>(null) }
+                    Box((if (!replyReveal && allowChatMotion && msg.id in uiState.arrivingMessageIds)
+                        Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(135), placementSpec = null, fadeOutSpec = null)
+                    else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
                         message = msg,
+                        onReplyBounds = if (expressiveReply) ({ sourceBounds = it }) else null,
                         listState = listState,
                         isMe = isMe,
                         isGroup = uiState.isGroupChat,
@@ -981,7 +1010,16 @@ fun ChatScreen(
                                 }
                             }
                         },
-                        onReplyClick = { viewModel.setReplyMessage(msg) },
+                        onReplyClick = {
+                            if (expressiveReply) {
+                                replyOrigin = sourceBounds
+                                replyDestination = null
+                                replyFocusId = msg.id
+                                if (uiState.showStickerPanel) viewModel.toggleStickerPanel(false)
+                                replyFocusRequest++
+                            }
+                            viewModel.setReplyMessage(msg)
+                        },
                         onRecallClick = { viewModel.recallMessage(msg) },
                         onCopyClick = { copyText ->
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1043,25 +1081,22 @@ fun ChatScreen(
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 12.dp)
             ) {
+                val latestTouch = remember { MutableInteractionSource() }
+                val latestInk = rememberMicroIconPress(latestTouch)
                 if (unreadNewCount > 0) {
                     Box(
                         modifier = Modifier
                             .shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Color.Black.copy(alpha = 0.25f))
                             .clip(RoundedCornerShape(20.dp))
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickable(onClick = ::returnToLatest)
+                            .clickable(interactionSource = latestTouch, indication = null, onClick = ::returnToLatest)
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "滚动至最新",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            MicroIcon(Icons.Default.KeyboardArrowDown, "滚动至最新", Modifier.size(16.dp), MaterialTheme.colorScheme.onPrimary, latestInk)
                             Text(
                                 text = if (unreadNewCount == 1) "新消息" else "$unreadNewCount 条新消息",
                                 fontSize = 12.sp,
@@ -1077,16 +1112,11 @@ fun ChatScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(DeepTheme.extended.surfaceElevated)
                             .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(18.dp))
-                            .clickable(onClick = ::returnToLatest)
+                            .clickable(interactionSource = latestTouch, indication = null, onClick = ::returnToLatest)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ArrowDownward,
-                            contentDescription = "回到最新",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        MicroIcon(Icons.Outlined.ArrowDownward, "回到最新", Modifier.size(14.dp), MaterialTheme.colorScheme.primary, latestInk)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "回到最新",
@@ -1097,6 +1127,18 @@ fun ChatScreen(
                     }
                 }
             }
+        }
+
+        if (focusMessage != null) {
+            val snippet = remember(focusMessage) {
+                val parsed = ChatContentParser.parse(focusMessage.content, focusMessage.msgType)
+                parsed.envelope?.preview ?: ChatContentParser.formatReplySnippet(null, focusMessage.content)
+            }
+            ReplyFocusPanel(focusMessage.displayName, focusMessage.finalAvatarUrl, snippet,
+                mine = focusMessage.senderId == uiState.currentUserId,
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                close = { viewModel.setReplyMessage(null) })
+        }
         }
 
         if (showAnnouncement && uiState.isGroupChat) {
@@ -1318,6 +1360,11 @@ fun ChatScreen(
             )
         }
     }
+
+    if (focusMessage != null) {
+        ReplyTransferLayer(replyFocusRequest, replyOrigin, replyDestination, Modifier.matchParentSize())
+    }
+    }
 }
 
 @Composable
@@ -1374,6 +1421,7 @@ private fun GroupActionChip(
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessageDto,
+    onReplyBounds: ((Rect) -> Unit)? = null,
     listState: LazyListState,
     isMe: Boolean,
     isGroup: Boolean,
@@ -1519,6 +1567,9 @@ private fun ChatMessageBubble(
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
                             else Modifier.background(if (isMe) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
                         )
+                        .then(if (onReplyBounds != null) Modifier.onGloballyPositioned {
+                            onReplyBounds(it.boundsInRoot())
+                        } else Modifier)
                         .combinedClickable(
                             interactionSource = bubbleInteractionSource,
                             indication = null,

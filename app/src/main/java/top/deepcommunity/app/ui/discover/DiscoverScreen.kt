@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.discover
 
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -439,19 +442,16 @@ private fun CategoryGridCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val touch = remember { MutableInteractionSource() }
+    val ink = rememberMicroIconPress(touch)
     Box(
         modifier = modifier
             .communityRow()
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = touch, indication = null, onClick = onClick)
             .padding(16.dp)
     ) {
         Column {
-            Icon(
-                imageVector = Icons.Outlined.Topic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
+            MicroIcon(Icons.Outlined.Topic, null, Modifier.size(22.dp), MaterialTheme.colorScheme.primary, ink)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = category.name,

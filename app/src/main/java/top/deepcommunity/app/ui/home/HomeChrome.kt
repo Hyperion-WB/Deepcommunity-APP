@@ -10,13 +10,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Menu
+import top.deepcommunity.app.core.designsystem.component.SettingsMenuGlyph
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Search
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ internal fun homeShortcutLayout(widthDp: Float, titleDp: Float): HomeShortcutLay
 internal fun HomeChrome(
     searching: Boolean,
     openSettings: () -> Unit,
+    settingsOpen: Boolean,
     reload: () -> Unit,
     scan: () -> Unit,
     discover: () -> Unit,
@@ -104,7 +106,7 @@ internal fun HomeChrome(
             horizontalArrangement = Arrangement.spacedBy(GAP_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassIconButton(openSettings) { Icon(Icons.Default.Menu, "打开设置", Modifier.size(21.dp)) }
+            GlassIconButton(openSettings) { SettingsMenuGlyph(settingsOpen, LocalContentColor.current, "打开设置", Modifier.size(21.dp)) }
             Box(Modifier.weight(1f).heightIn(min = SLOT_DP.dp)
                 .clip(DeepCorners.Control)
                 .clickable(touch, indication = null, role = Role.Button, onClickLabel = "回到首页顶部并刷新") {
