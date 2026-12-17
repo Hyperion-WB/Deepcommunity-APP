@@ -12,12 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
@@ -49,6 +43,8 @@ import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.ui.stickers.StickerPicker
 import top.deepcommunity.app.core.common.composerCanSend
 import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.designsystem.component.ComposerGlyph
+import top.deepcommunity.app.core.designsystem.component.ComposerToolGlyph
 import top.deepcommunity.app.core.designsystem.component.GlassChassis
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
@@ -158,7 +154,7 @@ internal fun ArticleCommentEditor(
                                             overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.primary)
                                         GlassIconButton(onClick = viewModel::cancelReply, enabled = !sending) {
-                                            Icon(Icons.Default.Close, "取消回复", Modifier.size(18.dp))
+                                            ComposerToolGlyph(ComposerGlyph.Close, "取消回复", Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -211,7 +207,7 @@ internal fun ArticleCommentEditor(
                                             CommentMedia(state.attachedImageUrl, state.attachedImageKind,
                                                 Modifier.size(56.dp).clip(DeepCorners.Media))
                                             GlassIconButton(onClick = viewModel::removeAttachedImage, enabled = !sending) {
-                                                Icon(Icons.Default.Close, "移除评论配图", Modifier.size(19.dp))
+                                                ComposerToolGlyph(ComposerGlyph.Close, "移除评论配图", Modifier.size(19.dp))
                                             }
                                         }
                                     }
@@ -219,14 +215,14 @@ internal fun ArticleCommentEditor(
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 GlassIconButton(onClick = onPhoto, enabled = !sending && !state.isUploadingCommentImage) {
-                                    Icon(Icons.Outlined.Image, "选择图片", Modifier.size(22.dp))
+                                    ComposerToolGlyph(ComposerGlyph.Photo, "选择图片", Modifier.size(22.dp))
                                 }
                                 GlassIconButton(onClick = { switchPanel() }, enabled = !sending) {
-                                    Icon(if (panel) Icons.Outlined.Keyboard else Icons.Outlined.Mood,
-                                        if (panel) "切换到键盘" else "选择表情", Modifier.size(23.dp))
+                                    ComposerToolGlyph(ComposerGlyph.InputMode,
+                                        if (panel) "切换到键盘" else "选择表情", Modifier.size(24.dp), keyboard = panel)
                                 }
                                 GlassIconButton(onClick = onDismiss) {
-                                    Icon(Icons.Default.KeyboardArrowDown, "收起评论框", Modifier.size(23.dp))
+                                    ComposerToolGlyph(ComposerGlyph.Collapse, "收起评论框", Modifier.size(23.dp))
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Button(
@@ -236,7 +232,11 @@ internal fun ArticleCommentEditor(
                                 ) {
                                     if (sending) GlassWaitingMark(Modifier.size(18.dp)
                                         .semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp)
-                                    else Text("发送", maxLines = 1)
+                                    else {
+                                        ComposerToolGlyph(ComposerGlyph.Send, null, Modifier.size(17.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("发送", maxLines = 1)
+                                    }
                                 }
                             }
                         }

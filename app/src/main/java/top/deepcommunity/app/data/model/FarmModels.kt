@@ -2,17 +2,33 @@ package top.deepcommunity.app.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import top.deepcommunity.app.ui.farm.FarmRiverState
+import top.deepcommunity.app.ui.farm.FarmEstate
+import top.deepcommunity.app.ui.farm.FarmJob
+import top.deepcommunity.app.ui.farm.FarmDailyOrder
 
 @Serializable
 data class FarmSnapshot(
     val state: FarmState,
     val world: FarmWeather,
     val stamina: Int = 0,
+    val storage: List<FarmStorageLot> = emptyList(),
     val catalog: Map<String, FarmCrop> = emptyMap(),
     val recipes: Map<String, FarmName> = emptyMap(),
+    @SerialName("orders_with_bounty") val ordersWithBounty: List<Int> = emptyList(),
     val shop: Map<String, FarmShopItem> = emptyMap(),
     val message: String? = null,
-    val jail: FarmJail? = null
+    val jail: FarmJail? = null,
+    val orchard: FarmOrchardState? = null,
+    val river: FarmRiverState? = null,
+    @SerialName("server_time") val serverTime: Long = 0,
+    val preferences: FarmPrefs? = null,
+    val defense: FarmDefense? = null,
+    val estate: FarmEstate? = null,
+    val forecast: List<FarmForecast> = emptyList(),
+    val badges: List<FarmBadge> = emptyList(),
+    @Transient val receivedAtNanos: Long = System.nanoTime()
 )
 
 @Serializable
@@ -25,7 +41,17 @@ data class FarmState(
     val plots: List<FarmPlot> = emptyList(),
     val barn: FarmBarn = FarmBarn(),
     val equipment: List<String> = emptyList(),
-    @SerialName("grandpa_day") val grandpaDay: Int? = null
+    @SerialName("owned_decorations") val ownedDecorations: List<String> = emptyList(),
+    val decorations: Map<String, String> = emptyMap(),
+    @SerialName("grandpa_day") val grandpaDay: Int? = null,
+    @SerialName("friendship_pts") val friendshipPoints: Int = 0,
+    val tools: Map<String, Int> = emptyMap(),
+    @SerialName("estate_reserve") val estateReserve: Long = 0,
+    @SerialName("workshop_slots") val workshopSlots: List<FarmJob?> = emptyList(),
+    val stations: Map<String, List<FarmJob?>> = emptyMap(),
+    val orders: List<FarmDailyOrder> = emptyList(),
+    @SerialName("order_round") val orderRound: Int = 0,
+    @SerialName("cooking_exp") val cookingExp: Int = 0
 ) {
     fun unlocked(plot: FarmPlot): Boolean = when (plot.zone) {
         FarmZone.Outdoor -> plot.id in 0 until unlocked
@@ -44,11 +70,13 @@ data class FarmJailCase(val id: String? = null)
 data class FarmWeather(val day: Int, val season: String = "", val weather: String = "")
 
 @Serializable
-data class FarmCrop(val name: String, val tea: Boolean = false, val orchard: Boolean = false)
+data class FarmCrop(val name: String, val tea: Boolean = false, val orchard: Boolean = false,
+    @SerialName("bounty_unit_price") val bountyUnitPrice: Int = 0)
 @Serializable
-data class FarmName(val name: String)
+data class FarmName(val name: String, val station: String = "cooking", val experience: Int = 0,
+    val minutes: Int = 0, val ingredients: Map<String, Int> = emptyMap(), val count: Int = 1)
 @Serializable
-data class FarmShopItem(val kind: String)
+data class FarmShopItem(val kind: String, val coins: Int? = null, val friendship: Int = 0, val owned: Boolean = false)
 
 @Serializable
 data class FarmBarn(
@@ -75,7 +103,16 @@ data class FarmPlot(
     val variant: String? = null,
     val mutation: String? = null,
     @SerialName("has_bugs") val bugs: Boolean = false,
-    @SerialName("has_weeds") val weeds: Boolean = false
+    @SerialName("has_weeds") val weeds: Boolean = false,
+    @SerialName("planted_at") val plantedAt: Long? = null,
+    @SerialName("blight_until") val blightUntil: Long = 0,
+    @SerialName("compost_used") val compostUsed: Boolean = false,
+    val fertilizer: String? = null,
+    val quality: String? = null,
+    @SerialName("mutation_boost") val mutationBoost: Boolean = false,
+    @SerialName("chili_trap") val chiliTrap: Boolean = false,
+    val traps: List<String> = emptyList(),
+    @SerialName("treatment_windows") val treatmentWindows: Map<String, List<List<Long>>> = emptyMap()
 ) {
     val zone get() = when { tea -> FarmZone.Tea; greenhouse -> FarmZone.Greenhouse; else -> FarmZone.Outdoor }
     val number get() = id - zone.start + 1
@@ -104,7 +141,9 @@ enum class FarmAction(val wire: String, val label: String) {
 data class FarmPlotRequest(
     val action: String,
     @SerialName("plot_id") val plotId: Int,
-    @SerialName("crop_id") val cropId: String? = null
+    @SerialName("crop_id") val cropId: String? = null,
+    @SerialName("item_id") val itemId: String? = null,
+    @SerialName("planted_at") val plantedAt: Long? = null
 )
 
 @Serializable
@@ -113,6 +152,8 @@ data class FarmBatchRequest(val action: String)
 @Serializable
 data class FarmSowingQuote(
     val earliest: Long? = null,
+    val latest: Long? = null,
+    val needed: Int? = null,
     val season: String = "",
     val weather: String = "",
     @SerialName("off_season") val offSeason: Int = 0,
@@ -123,10 +164,15 @@ data class FarmSowingQuote(
     val blocked: String = "",
     @SerialName("needs_shears") val needsShears: Boolean = false
 ) {
-    fun buyRequest(plot: Int, crop: String): FarmBuyRequest? =
-        unitPrice?.takeIf { it > 0 && missing == 1 && cost == it && blocked.isBlank() }?.let {
-            FarmBuyRequest(crop, listOf(plot), missing, it)
-        }
+    fun buyRequest(plot: Int, crop: String): FarmBuyRequest? = buyRequest(listOf(plot), crop)
+
+    fun buyRequest(plots: List<Int>, crop: String): FarmBuyRequest? {
+        val ids = plots.distinct().sorted()
+        val price = unitPrice ?: return null
+        if (ids.isEmpty() || ids.any { it < 0 } || needed?.let { it != ids.size } == true || blocked.isNotBlank() ||
+            missing !in 1..ids.size || price <= 0 || cost?.toLong() != price.toLong() * missing) return null
+        return FarmBuyRequest(crop, ids, missing, price)
+    }
 }
 
 @Serializable
@@ -136,3 +182,45 @@ data class FarmBuyRequest(
     @SerialName("expected_missing") val expectedMissing: Int,
     @SerialName("max_unit_price") val maxUnitPrice: Int
 )
+
+
+@Serializable
+data class FarmPlotSelection(@SerialName("plot_ids") val plotIds: List<Int>,
+    @SerialName("crop_id") val cropId: String, val action: String = "plant")
+
+@Serializable
+data class FarmStorageLot(val id: String, val kind: String, val item: String, val count: Int,
+    @SerialName("expires_at") val expiresAt: Long? = null, val freshness: Double? = null,
+    val reserved: String? = null, val bound: Boolean = false,
+    val preserved: Boolean = false, val giant: Boolean = false, val cold: Boolean = false) {
+    val saleable get() = (kind == "harvested" || kind == "processed") &&
+        !bound && reserved.isNullOrEmpty() && count > 0 && (freshness == null || freshness > 0.0)
+}
+
+@Serializable
+data class FarmSaleLine(@SerialName("lot_id") val lotId: String, val amount: Int)
+
+@Serializable
+data class FarmSalePreview(val lots: List<FarmSaleLine>)
+
+@Serializable
+data class FarmSaleRequest(val lots: List<FarmSaleLine>, @SerialName("min_total") val minTotal: Int)
+
+@Serializable
+data class FarmSaleQuote(val gross: Int, val tax: Int = 0, val reserve: Int = 0, val wallet: Int,
+    val discount: Int = 0)
+
+internal fun FarmSnapshot.sowingPlots(zone: FarmZone): List<FarmPlot> =
+    if (jail?.case != null) emptyList() else state.plots
+        .filter { it.zone == zone && state.unlocked(it) && FarmAction.Plant in it.actions(false, false) }
+        .sortedBy(FarmPlot::id)
+
+internal fun List<FarmStorageLot>.saleableLots(): List<FarmStorageLot> = asSequence()
+    .filter(FarmStorageLot::saleable).distinctBy(FarmStorageLot::id)
+    .sortedWith(compareBy<FarmStorageLot> { it.expiresAt ?: Long.MAX_VALUE }.thenBy(FarmStorageLot::id)).toList()
+
+internal fun List<FarmStorageLot>.saleLines(ids: Set<String>): List<FarmSaleLine> = saleableLots().asSequence()
+    .filter { it.id in ids }.take(1000).map { FarmSaleLine(it.id, it.count) }.sortedBy(FarmSaleLine::lotId).toList()
+
+internal fun List<FarmStorageLot>.keepsSaleSelection(selection: List<FarmSaleLine>): Boolean =
+    saleLines(selection.mapTo(hashSetOf(), FarmSaleLine::lotId)) == selection

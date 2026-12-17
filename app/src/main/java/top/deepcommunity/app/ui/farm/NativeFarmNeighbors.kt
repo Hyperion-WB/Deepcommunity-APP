@@ -1,0 +1,211 @@
+package top.deepcommunity.app.ui.farm
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.http.*
+import top.deepcommunity.app.core.designsystem.component.*
+
+private interface NativeNeighborApi {
+    @GET("api/farm/neighbors") suspend fun page(@Query("friends_only") friends: Boolean,
+        @Query("stealable_only") ready: Boolean, @Query("offset") offset: Int): Response<NativeNeighborPage>
+    @POST("api/farm/visit/{id}/open") suspend fun open(@Path("id") id: String): Response<NativeNeighborGarden>
+    @GET("api/farm/visit/{id}") suspend fun detail(@Path("id") id: String): Response<NativeNeighborGarden>
+    @POST("api/farm/visit/{id}/interact") suspend fun action(@Path("id") id: String,
+        @Body action: NativeNeighborAction): Response<NativeNeighborResult>
+    @POST("api/farm/visit/{id}/orchard/pick") suspend fun fruit(@Path("id") id: String,
+        @Body pick: NativeNeighborFruit): Response<NativeNeighborResult>
+}
+
+@Serializable internal data class NativeNeighborPage(val neighbors: List<NativeNeighborGarden> = emptyList(),
+    val offset: Int? = null, @SerialName("has_more") val hasMore: Boolean = false, val restriction: String? = null)
+@Serializable internal data class NativeNeighborGarden(val id: String, val name: String,
+    @SerialName("visitor_mode") val mode: String = "", val plots: List<NativeNeighborPlot> = emptyList(),
+    val orchard: List<NativeNeighborTree?> = emptyList())
+@Serializable internal data class NativeNeighborPlot(@SerialName("plot_id") val id: Int,
+    @SerialName("crop_id") val crop: String? = null, val progress: Int = 0, @SerialName("soil_state") val soil: String? = null,
+    val rotten: Boolean = false, val withered: Boolean? = null, val mutation: String? = null,
+    @SerialName("is_greenhouse") val greenhouse: Boolean? = null, @SerialName("is_tea_field") val tea: Boolean? = null,
+    @SerialName("has_bugs") val bugs: Boolean? = null, @SerialName("has_weeds") val weeds: Boolean? = null,
+    @SerialName("can_steal") val canSteal: Boolean = false, @SerialName("can_pick") val canPick: Boolean = false,
+    @SerialName("basket_units") val basketUnits: Int = 0) {
+    val healthy get() = crop != null && !rotten && withered != true && mutation != "evil"
+    val canWater get() = healthy && greenhouse != true && progress < 100 && soil == "dry"
+    val title get() = when { tea == true -> "茶田 ${id - 21}"; greenhouse == true -> "温室 ${id - 15}"; else -> "露天 ${id + 1}" }
+}
+@Serializable internal data class NativeNeighborTree(val species: String, val ready: Int = 0,
+    @SerialName("can_pick") val canPick: Boolean = false)
+@Serializable private data class NativeNeighborAction(val action: String, @SerialName("plot_id") val plotId: Int, val basket: Boolean)
+@Serializable private data class NativeNeighborFruit(@SerialName("plot_id") val plotId: Int)
+@Serializable private data class NativeNeighborResult(val message: String? = null,
+    @SerialName("neighbor_plots") val plots: List<NativeNeighborPlot>? = null,
+    @SerialName("neighbor_orchard") val orchard: List<NativeNeighborTree?>? = null)
+
+internal data class NativeNeighborState(val ready: Boolean = true, val friends: Boolean = false, val offset: Int = 0,
+    val page: NativeNeighborPage? = null, val detail: NativeNeighborGarden? = null, val loading: Boolean = true,
+    val busy: Boolean = false, val error: String? = null, val message: String? = null, val changes: Int = 0)
+
+@HiltViewModel
+internal class NativeFarmNeighborsViewModel @Inject constructor(retrofit: Retrofit) : ViewModel() {
+    private val api = retrofit.create(NativeNeighborApi::class.java)
+    private val state = MutableStateFlow(NativeNeighborState())
+    val ui = state.asStateFlow()
+    private var pageJob: Job? = null
+    init { page() }
+    fun page(offset: Int = ui.value.offset, ready: Boolean = ui.value.ready, friends: Boolean = ui.value.friends) {
+        val prev = ui.value
+        if (prev.busy) return
+        pageJob?.cancel()
+        state.value = prev.copy(ready = ready, friends = friends, offset = offset, loading = true,
+            page = prev.page.takeIf { ready == prev.ready && friends == prev.friends && offset == prev.offset }, error = null)
+        pageJob = viewModelScope.launch {
+            try {
+                val result = farmBody(api.page(friends, ready, offset))
+                state.update { it.copy(page = result, offset = result.offset ?: offset, loading = false) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { state.update { it.copy(loading = false, error = farmFeedback(e)) } }
+        }
+    }
+    fun enter(id: String, announce: Boolean) = act {
+        val garden = farmBody(if (announce) api.open(id) else api.detail(id))
+        state.update { it.copy(detail = garden) }
+    }
+    fun leave() { if (!ui.value.busy) state.update { it.copy(detail = null, error = null, message = null) } }
+    fun gardenAction(action: String, plot: Int, basket: Boolean = false) {
+        val garden = ui.value.detail ?: return
+        act(refreshQueue = true) {
+            val result = if (action == "fruit") farmBody(api.fruit(garden.id, NativeNeighborFruit(plot)))
+                else farmBody(api.action(garden.id, NativeNeighborAction(action, plot, basket)))
+            state.update { before ->
+                val latest = garden.copy(plots = result.plots ?: garden.plots, orchard = result.orchard ?: garden.orchard)
+                before.copy(detail = latest, changes = before.changes + 1, message = result.message,
+                    page = before.page?.let { page -> page.copy(neighbors = page.neighbors.mapNotNull {
+                        if (it.id != latest.id) it else latest.takeUnless { before.ready && latest.plots.none(NativeNeighborPlot::canSteal) }
+                    }) })
+            }
+        }
+    }
+    private fun act(refreshQueue: Boolean = false, body: suspend () -> Unit) {
+        if (state.value.busy) return
+        pageJob?.cancel()
+        state.update { it.copy(busy = true, loading = false, error = null, message = null) }
+        viewModelScope.launch {
+            try {
+                body()
+                state.update { it.copy(busy = false) }
+                if (refreshQueue && ui.value.ready) page()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { state.update { it.copy(busy = false, error = farmFeedback(e)) } }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, onFarmChanged: () -> Unit,
+    basketAvailable: Boolean, onCare: (String) -> Unit, vm: NativeFarmNeighborsViewModel = hiltViewModel()) {
+    val ui by vm.ui.collectAsState()
+    val detail = ui.detail
+    val changed by rememberUpdatedState(onFarmChanged)
+    var confirm by remember { mutableStateOf<Pair<NativeNeighborPlot, Boolean>?>(null) }
+    LaunchedEffect(ui.changes) { if (ui.changes > 0) changed() }
+    GlassBottomSheet(onDismissRequest = { if (!ui.busy) { vm.leave(); onClose() } }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 590.dp).padding(16.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(detail?.name ?: "邻居菜地", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                QuietActivityDots(ui.loading || ui.busy)
+                GlyphTextButton(onClick = { if (detail == null) onClose() else vm.leave() }, enabled = !ui.busy) {
+                    Text(if (detail == null) "关闭" else "返回邻居")
+                }
+            }
+            ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            ui.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (detail == null) {
+                GlassTabs(listOf("可偷菜", "所有菜地"), if (ui.ready) 0 else 1, { vm.page(0, ready = it == 0) })
+                GlyphTextButton(onClick = { vm.page(0, friends = !ui.friends) }, enabled = !ui.busy) {
+                    Text(if (ui.friends) "只看关注：开" else "只看关注：关")
+                }
+                val entries = ui.page?.neighbors.orEmpty()
+                if (entries.isEmpty() && !ui.loading && ui.error == null) Text(ui.page?.restriction ?: "本范围暂时没有可显示的菜地。")
+                val wave = rememberContentWave(true, entries.isNotEmpty(), key = Triple(ui.ready, ui.friends, ui.offset))
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    itemsIndexed(entries, key = { _, x -> x.id }) { i, x ->
+                        FarmGlassCard(Modifier.contentWave(wave, i)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(x.name, style = MaterialTheme.typography.titleMedium)
+                                    val count = x.plots.count { it.canSteal || it.canPick } + x.orchard.count { it?.canPick == true }
+                                    Text("${if (x.mode == "classic") "可偷" else "可采"} $count", style = MaterialTheme.typography.bodySmall)
+                                }
+                                GlyphTextButton({ vm.enter(x.id, true) }, enabled = !ui.busy) { Text("串门") }
+                            }
+                        }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlyphTextButton({ vm.page((ui.offset - 24).coerceAtLeast(0)) }, enabled = !ui.loading && !ui.busy && ui.offset > 0) { Text("上一页") }
+                    GlyphTextButton({ vm.page(ui.offset + 24) }, enabled = !ui.loading && !ui.busy && ui.page?.hasMore == true) { Text("下一页") }
+                    GlyphTextButton({ vm.page() }, enabled = !ui.loading && !ui.busy) { Text("刷新") }
+                }
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlyphTextButton({ vm.gardenAction("like", 0) }, enabled = !ui.busy) { Text("点赞") }
+                    GlyphTextButton({ vm.enter(detail.id, false) }, enabled = !ui.busy) { Text("刷新这块菜园") }
+                    GlyphTextButton({ onCare(detail.id) }, enabled = !ui.busy) { Text("受托照料") }
+                }
+                val plots = remember(detail.plots) { detail.plots.sortedWith(compareByDescending<NativeNeighborPlot> { it.canSteal || it.canPick }
+                    .thenByDescending { it.canWater || it.bugs == true || it.weeds == true }.thenBy { it.id }) }
+                val wave = rememberContentWave(true, plots.isNotEmpty(), key = detail.id)
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    itemsIndexed(plots, key = { _, x -> x.id }) { i, x ->
+                        FarmGlassCard(Modifier.contentWave(wave, i)) {
+                            Text("${x.title} · ${x.crop?.let(cropName) ?: "空地"}")
+                            if (x.healthy) Text(if (x.progress >= 100) "已成熟" else "生长 ${x.progress.coerceIn(0, 100)}%")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (x.canSteal) GlyphFilledTonalButton({ confirm = x to false }, enabled = !ui.busy) { Text("偷菜") }
+                                if (basketAvailable && detail.mode == "classic" && x.basketUnits > 0) GlyphTextButton({ confirm = x to true }, enabled = !ui.busy) { Text("用顺手篮") }
+                                if (x.canPick) GlyphFilledTonalButton({ vm.gardenAction("pick", x.id) }, enabled = !ui.busy) { Text("采摘") }
+                                if (x.canWater) GlyphTextButton({ vm.gardenAction("help_water", x.id) }, enabled = !ui.busy) { Text("浇水") }
+                                if (x.healthy && x.bugs == true) GlyphTextButton({ vm.gardenAction("help_debug", x.id) }, enabled = !ui.busy) { Text("除虫") }
+                                if (x.healthy && x.weeds == true) GlyphTextButton({ vm.gardenAction("help_weed", x.id) }, enabled = !ui.busy) { Text("除草") }
+                            }
+                        }
+                    }
+                    itemsIndexed(detail.orchard, key = { index, _ -> "tree:$index" }) { i, tree ->
+                        if (tree != null) FarmGlassCard {
+                            Text("果树 ${i + 1} · ${cropName(tree.species)} · ${tree.ready} 份")
+                            if (tree.canPick) GlyphTextButton({ vm.gardenAction("fruit", i) }, enabled = !ui.busy) { Text("采摘") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    confirm?.let { (x, basket) ->
+        FarmConfirmation(if (basket) "用顺手篮？" else "尝试偷菜？",
+            "${x.title} · ${x.crop?.let(cropName) ?: "作物"}。触发防御可能被罚款或降低信誉。" +
+                if (basket) "可能消耗一个顺手篮。" else "",
+            { confirm = null }, { confirm = null; vm.gardenAction("steal", x.id, basket) })
+    }
+}

@@ -1588,6 +1588,18 @@ private fun ChatMessageBubble(
                                 Text("查看帖子 ›", color = ink.copy(alpha = .87f), fontSize = 11.sp)
                             }
                         }
+                    } else if (parsed.fishShare != null) {
+                        val fish = parsed.fishShare
+                        val ink = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        Column(Modifier.widthIn(min = 145.dp).padding(vertical = 3.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(listOfNotNull("鱼获分享", fish.spot, fish.badge).joinToString(" · "),
+                                color = ink.copy(alpha = .82f), fontSize = 11.sp, maxLines = 2)
+                            Text(listOfNotNull(fish.rarity, fish.name).joinToString(" · "), color = ink,
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            fish.detail?.let { Text(it, color = ink.copy(alpha = .90f), fontSize = 12.sp, maxLines = 2) }
+                            fish.caption?.let { Text(it, color = ink.copy(alpha = .80f), fontSize = 11.sp, maxLines = 3) }
+                        }
                     } else if (parsed.isDice) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

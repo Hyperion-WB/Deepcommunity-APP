@@ -36,7 +36,7 @@ internal fun GlyphIcon(
     Box(modifier, propagateMinConstraints = true) {
         MaterialIcon(imageVector, contentDescription,
             Modifier.graphicsLayer {
-                alpha = .60f + .40f * actionStrokeFraction(touch.value, 0f, true)
+                alpha = .23f + .77f * actionStrokeFraction(touch.value, 0f, true)
             }, tint)
         MaterialIcon(imageVector, null, Modifier.matchParentSize().drawWithContent {
             val fraction = actionStrokeFraction(touch.value, 0f, true)

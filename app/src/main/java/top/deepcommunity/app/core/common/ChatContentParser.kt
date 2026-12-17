@@ -14,7 +14,8 @@ data class ParsedChatContent(
     val isPoll: Boolean = false,
     val isFeihua: Boolean = false,
     val envelope: FireworksEnvelope? = null,
-    val articleShare: ChatArticleShare? = null
+    val articleShare: ChatArticleShare? = null,
+    val fishShare: ChatFishShare? = null
 ) {
     val drawStandaloneMedia: Boolean get() = envelope == null && pureText.isBlank() && imageUrls.isNotEmpty()
 }
@@ -45,6 +46,15 @@ object ChatContentParser {
                     articleShare = article
                 )
             }
+        }
+
+        if (msgType == "farm_river") {
+            val fish = parseChatFishShare(trimmed)
+            return ParsedChatContent(
+                pureText = fish?.let { "[鱼获分享] " + it.name } ?: "[鱼获分享]",
+                imageUrls = emptyList(), isPureImage = false, isDice = false, isCheckin = false,
+                fishShare = fish
+            )
         }
 
         if (msgType == FireworksEnvelope.TYPE) {

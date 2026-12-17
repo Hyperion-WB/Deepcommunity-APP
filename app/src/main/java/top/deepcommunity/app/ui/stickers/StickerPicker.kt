@@ -21,6 +21,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import top.deepcommunity.app.core.designsystem.component.MicroIconSlot
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -372,6 +375,8 @@ private fun StickerTile(
 ) {
     val source = remember { MutableInteractionSource() }
     val contact = rememberGlassContact(source)
+    val glyphPress = if (glass) rememberMicroIconPress(source, enabled) else null
+    val drawGlyph = glass && LocalGlyphMotionEnabled.current
     val pressed by source.collectIsPressedAsState()
     val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "sticker-lift")
     val haptic = LocalHapticFeedback.current
@@ -385,8 +390,8 @@ private fun StickerTile(
                 onClick()
             })
         .graphicsLayer {
-            scaleX = 1f + .065f * lift
-            scaleY = 1f + .065f * lift
+            scaleX = if (drawGlyph) 1f else 1f + .065f * lift
+            scaleY = if (drawGlyph) 1f else 1f + .065f * lift
             // Pager movement locks selection, not artwork. Fading all
             // tiles when the swipe begins/settles caused a two-step flash.
             alpha = if (muted) .48f else 1f
@@ -395,7 +400,9 @@ private fun StickerTile(
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift })
             else Modifier)
         .glassContactLight(dark, { contact.value }, { lift }),
-        contentAlignment = Alignment.Center, content = content)
+        contentAlignment = Alignment.Center) {
+        if (glyphPress != null) MicroIconSlot(glyphPress) { content() } else content()
+    }
 }
 
 /** Previewing or confirming a personal upload never sends a chat message. */

@@ -131,6 +131,7 @@ internal fun GlassFloatingNavigationBar(
     val orbBody = MaterialTheme.colorScheme.surface
     val darkOrb = DeepTheme.extended.dark
     val expandSource = remember { MutableInteractionSource() }
+    val ballGlyphPress = rememberMicroIconPress(expandSource)
     val pressingBall by expandSource.collectIsPressedAsState()
     val pulse = animateFloatAsState(if (pressingBall) 1f else 0f,
         spring(dampingRatio = .62f, stiffness = 860f), label = "dock-ball-touch")
@@ -250,18 +251,22 @@ internal fun GlassFloatingNavigationBar(
             content = {
                 DockAction(tabsEnabled, compact, "首页", MainTab.HOME,
                     currentTab == MainTab.HOME, accent,
-                    highlighted = highlighted == MainTab.HOME.ordinal) { onTabSelected(MainTab.HOME) }
+                    highlighted = highlighted == MainTab.HOME.ordinal,
+                    compactPress = ballGlyphPress.takeIf { currentTab == MainTab.HOME }) { onTabSelected(MainTab.HOME) }
                 DockAction(tabsEnabled, compact, "会话", MainTab.CHAT,
                     currentTab == MainTab.CHAT, accent, unreadMessageCount,
-                    highlighted = highlighted == MainTab.CHAT.ordinal) { onTabSelected(MainTab.CHAT) }
+                    highlighted = highlighted == MainTab.CHAT.ordinal,
+                    compactPress = ballGlyphPress.takeIf { currentTab == MainTab.CHAT }) { onTabSelected(MainTab.CHAT) }
                 DockAction(tabsEnabled, compact, "发布", MainTab.CREATE,
                     false, accent, compose = true, onClick = onCreateClick)
                 DockAction(tabsEnabled, compact, "通知", MainTab.NOTIFICATION,
                     currentTab == MainTab.NOTIFICATION, accent, unreadNotificationCount,
-                    highlighted = highlighted == MainTab.NOTIFICATION.ordinal) { onTabSelected(MainTab.NOTIFICATION) }
+                    highlighted = highlighted == MainTab.NOTIFICATION.ordinal,
+                    compactPress = ballGlyphPress.takeIf { currentTab == MainTab.NOTIFICATION }) { onTabSelected(MainTab.NOTIFICATION) }
                 DockAction(tabsEnabled, compact, "我的", MainTab.PROFILE,
                     currentTab == MainTab.PROFILE, accent,
-                    highlighted = highlighted == MainTab.PROFILE.ordinal) { onTabSelected(MainTab.PROFILE) }
+                    highlighted = highlighted == MainTab.PROFILE.ordinal,
+                    compactPress = ballGlyphPress.takeIf { currentTab == MainTab.PROFILE }) { onTabSelected(MainTab.PROFILE) }
             }
         ) { actions, constraints ->
             val width = constraints.maxWidth
@@ -335,11 +340,15 @@ private fun DockAction(
     count: Int = 0,
     compose: Boolean = false,
     highlighted: Boolean = selected,
+    compactPress: State<Float>? = null,
     onClick: () -> Unit
 ) {
     val feedback = LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
-    val glyphPress = rememberMicroIconPress(source, enabled)
+    val actionPress = rememberMicroIconPress(source, enabled)
+    val glyphPress = remember(actionPress, compactPress) {
+        derivedStateOf { maxOf(actionPress.value, compactPress?.value ?: 0f) }
+    }
     val color by androidx.compose.animation.animateColorAsState(
         if (highlighted) accent else MaterialTheme.colorScheme.onSurface,
         tween(210, easing = glyphEasing), label = "dock-label-ink"

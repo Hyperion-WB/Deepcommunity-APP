@@ -28,14 +28,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Mood
-import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +68,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -106,6 +106,9 @@ internal fun GlassComposer(
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val requester = remember { FocusRequester() }
+    var requestedKeyboard by remember { mutableStateOf(false) }
     val value = textFieldValue.takeIf { onTextFieldValueChange != null }
     val visibleText = value?.text ?: text
     val ready = composerCanSend(visibleText, attached, uploading, sending)
@@ -122,7 +125,19 @@ internal fun GlassComposer(
         }
     }
 
-    BackHandler(enabled = panelOpen) { onPanelChange(false) }
+    // Only the keyboard button restores the IME; Back still just dismisses the sticker tray.
+    LaunchedEffect(panelOpen, requestedKeyboard) {
+        if (requestedKeyboard && !panelOpen) {
+            withFrameNanos { }
+            requester.requestFocus()
+            keyboard?.show()
+            requestedKeyboard = false
+        }
+    }
+    BackHandler(enabled = panelOpen) {
+        requestedKeyboard = false
+        onPanelChange(false)
+    }
     Box(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = bottomAir), contentAlignment = Alignment.Center) {
         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().observeContact(contact, allowMotion)) {
             ComposerSurface(Modifier.matchParentSize(), contact, backdrop, navInset + bottomAir, editing || panelOpen)
@@ -135,7 +150,15 @@ internal fun GlassComposer(
                     onClick = {
                         tap()
                         // An explicit switch to stickers replaces the IME, never the draft.
-                        if (!panelOpen && editing) focus.clearFocus()
+                        if (panelOpen) {
+                            requestedKeyboard = true
+                            // If the field acquires focus now, the parent's tray handoff
+                            // reserves its existing space until the IME is actually visible.
+                            requester.requestFocus()
+                        } else {
+                            requestedKeyboard = false
+                            if (editing) focus.clearFocus()
+                        }
                         onPanelChange(!panelOpen)
                     },
                     modifier = Modifier.semantics {
@@ -145,7 +168,8 @@ internal fun GlassComposer(
                     Box(Modifier.size(36.dp).background(
                         if (panelOpen) colors.primary.copy(alpha = .13f) else Color.Transparent, CircleShape
                     ), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Mood, "表情面板", tint = colors.primary, modifier = Modifier.size(23.dp))
+                        ComposerToolGlyph(ComposerGlyph.InputMode, if (panelOpen) "切换到键盘" else "打开表情面板",
+                            Modifier.size(24.dp), keyboard = panelOpen, tint = colors.primary)
                     }
                 }
                 ComposerAction(
@@ -157,13 +181,14 @@ internal fun GlassComposer(
                         GlassWaitingMark(Modifier.size(20.dp).semantics { contentDescription = "正在上传图片" },
                             strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Outlined.Image, "选择图片", tint = if (sending) colors.onSurfaceVariant else colors.primary, modifier = Modifier.size(22.dp))
+                        ComposerToolGlyph(ComposerGlyph.Photo, "选择图片", Modifier.size(22.dp),
+                            tint = if (sending) colors.onSurfaceVariant else colors.primary)
                     }
                 }
                 // Rich editing stays opt-in. String-backed article/other callers
                 // keep their existing internal selection and IME ownership.
                 val fieldStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 16.sp)
-                val fieldModifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                val fieldModifier = Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(requester)
                     .semantics { contentDescription = hint }
                     .onFocusChanged {
                         val focused = it.isFocused
@@ -213,7 +238,7 @@ internal fun GlassComposer(
                         contentAlignment = Alignment.Center) {
                         if (sending) GlassWaitingMark(
                             Modifier.size(18.dp).semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp
-                        ) else Icon(Icons.AutoMirrored.Filled.Send, "发送", Modifier.size(19.dp),
+                        ) else ComposerToolGlyph(ComposerGlyph.Send, "发送", Modifier.size(19.dp),
                             tint = if (ready) colors.onPrimary else DeepTheme.extended.textTertiary)
                     }
                 }

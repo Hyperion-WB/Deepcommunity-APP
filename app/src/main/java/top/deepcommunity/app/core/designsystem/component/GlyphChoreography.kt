@@ -41,3 +41,11 @@ internal fun actionStrokeFraction(touch: Float, selection: Float, enabled: Boole
     val selectedInk = glyphPulse(selection, .02f, .30f, .89f)
     return 1f - .52f * maxOf(touchInk, selectedInk)
 }
+
+
+/** A complete Tab silhouette accent is visible at both a short tap and
+ * a keyboard-driven selection, and never moves the whole Tab button. */
+internal fun dockGlyphEnergy(selection: Float, touch: Float, enabled: Boolean): Float {
+    if (!enabled) return 0f
+    return maxOf(glyphAccent(selection), glyphTouchBloom(touch)).coerceIn(0f, 1f)
+}

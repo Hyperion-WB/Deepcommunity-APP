@@ -51,4 +51,12 @@ class MicroIconTest {
         assertEquals(0f, glyphTouchBloom(1.6f), 0f)
         assertTrue((100..160).all { actionStrokeFraction(it / 100f, 0f, true) == 1f })
     }
+
+    @Test fun dockAccentWorksWithSelectionOrTouchAndSettlesBackToZero() {
+        assertEquals(0f, dockGlyphEnergy(.5f, .6f, false), 0f)
+        assertEquals(0f, dockGlyphEnergy(1f, 0f, true), 0f)
+        assertEquals(1f, dockGlyphEnergy(.5f, 0f, true), 0f)
+        assertTrue(dockGlyphEnergy(0f, .6f, true) > .78f)
+        assertEquals(0f, dockGlyphEnergy(1f, 1.6f, true), 0f)
+    }
 }

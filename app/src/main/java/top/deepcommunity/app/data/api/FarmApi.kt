@@ -4,8 +4,11 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PATCH
+import retrofit2.http.Path
 import retrofit2.http.Query
 import top.deepcommunity.app.data.model.*
+import top.deepcommunity.app.ui.farm.*
 
 interface FarmApi {
     @GET("api/farm/me")
@@ -21,8 +24,137 @@ interface FarmApi {
     suspend fun grandpa(): Response<FarmSnapshot>
 
     @GET("api/farm/plot/preview")
-    suspend fun preview(@Query("crop_id") cropId: String, @Query("plot_ids") plotId: Int): Response<FarmSowingQuote>
+    suspend fun preview(@Query("crop_id") cropId: String, @Query("plot_ids") plotIds: List<Int>): Response<FarmSowingQuote>
+
+    @POST("api/farm/plot/selection")
+    suspend fun plantSelection(@Body body: FarmPlotSelection): Response<FarmSnapshot>
+
+    @POST("api/farm/barn/sell-batch-preview")
+    suspend fun previewSale(@Body body: FarmSalePreview): Response<FarmSaleQuote>
+
+    @POST("api/farm/barn/sell-batch")
+    suspend fun sell(@Body body: FarmSaleRequest): Response<FarmSnapshot>
 
     @POST("api/farm/shop/buy")
     suspend fun buy(@Body body: FarmBuyRequest): Response<FarmSnapshot>
+
+    @GET("api/farm/calendar")
+    suspend fun calendar(): Response<FarmCalendar>
+
+    @POST("api/farm/calendar/claim")
+    suspend fun claimCalendar(): Response<FarmCalendar>
+
+    @GET("api/farm/leaderboards")
+    suspend fun leaderboards(): Response<FarmBoards>
+
+    @PATCH("api/farm/preferences")
+    suspend fun changePreferences(@Body body: FarmPrefsPatch): Response<FarmSnapshot>
+
+    @POST("api/farm/shop/buy")
+    suspend fun buyShop(@Body body: FarmShopPurchase): Response<FarmSnapshot>
+
+    @POST("api/farm/barn/cold")
+    suspend fun moveCold(@Body body: FarmMoveCold): Response<FarmSnapshot>
+
+    @POST("api/farm/barn/preserve")
+    suspend fun preserveLot(@Body body: FarmLotRequest): Response<FarmSnapshot>
+
+    @POST("api/farm/orchard/action")
+    suspend fun orchardAction(@Body body: FarmOrchardRequest): Response<FarmSnapshot>
+
+    @POST("api/farm/orchard/harvest-all")
+    suspend fun harvestOrchard(): Response<FarmSnapshot>
+
+    @POST("api/farm/river/supplies")
+    suspend fun riverSupplies(@Body body: FarmRiverSupplies): Response<FarmSnapshot>
+
+    @POST("api/farm/river/spot")
+    suspend fun riverSpot(@Body body: FarmRiverSpot): Response<FarmSnapshot>
+
+    @POST("api/farm/river/cast")
+    suspend fun riverCast(@Body body: FarmRiverCast): Response<FarmSnapshot>
+
+    @POST("api/farm/river/reel")
+    suspend fun riverReel(@Body body: FarmRiverReel): Response<FarmSnapshot>
+
+    @POST("api/farm/river/sale-preview")
+    suspend fun riverSalePreview(@Body body: FarmRiverSale): Response<FarmSaleQuote>
+
+    @POST("api/farm/river/sell")
+    suspend fun riverSell(@Body body: FarmRiverSale): Response<FarmSnapshot>
+
+    @GET("api/farm/workshop/values")
+    suspend fun workshopValues(@Query("station") station: String): Response<Map<String, FarmRecipeValue>>
+
+    @POST("api/farm/workshop/craft")
+    suspend fun workshopCraft(@Body body: FarmCraft): Response<FarmSnapshot>
+
+    @POST("api/farm/workshop/claim")
+    suspend fun workshopClaim(@Body body: FarmClaim): Response<FarmSnapshot>
+
+    @POST("api/farm/workshop/claim-all")
+    suspend fun workshopClaimAll(): Response<FarmSnapshot>
+
+    @POST("api/farm/orders/reserve")
+    suspend fun dailyReserve(@Body body: FarmOrderRequest): Response<FarmSnapshot>
+
+    @POST("api/farm/orders/unreserve")
+    suspend fun dailyUnreserve(@Body body: FarmOrderRequest): Response<FarmSnapshot>
+
+    @POST("api/farm/orders/submit")
+    suspend fun dailySubmit(@Body body: FarmOrderRequest): Response<FarmSnapshot>
+
+    @GET("api/farm/cooperative")
+    suspend fun cooperative(): Response<FarmCoop>
+
+    @GET("api/farm/cooperative/seals")
+    suspend fun coopSeals(@Query("event_ids") ids: List<Int>): Response<Map<String, String>>
+
+    @POST("api/farm/cooperative/contribute")
+    suspend fun coopContribute(@Body body: FarmCoopDelivery): Response<FarmSnapshot>
+
+    @POST("api/farm/cooperative/claim")
+    suspend fun coopClaim(@Body body: FarmCoopClaim): Response<FarmSnapshot>
+
+    @POST("api/farm/estate/purchase")
+    suspend fun estatePurchase(@Body body: FarmEstateBuy): Response<FarmSnapshot>
+    @GET("api/farm/exchange")
+    suspend fun exchangeBoard(): Response<FarmExchange>
+    @POST("api/farm/exchange/post")
+    suspend fun postExchange(@Body body: FarmExchangePost): Response<FarmSnapshot>
+    @POST("api/farm/exchange/cancel")
+    suspend fun cancelExchange(): Response<FarmSnapshot>
+    @POST("api/farm/exchange/accept")
+    suspend fun acceptExchange(@Body body: FarmExchangeAccept): Response<FarmSnapshot>
+
+    @POST("api/farm/defense/feed")
+    suspend fun feedFarmDog(): Response<FarmSnapshot>
+
+    @POST("api/farm/cooperative/decorations/buy")
+    suspend fun buyFarmDecor(@Body body: FarmDecorRequest): Response<FarmSnapshot>
+    @POST("api/farm/decorations/equip")
+    suspend fun equipFarmDecor(@Body body: FarmDecorRequest): Response<FarmSnapshot>
+    @GET("api/farm/trade/commission")
+    suspend fun commission(): Response<FarmCommission>
+    @POST("api/farm/trade/commission")
+    suspend fun submitCommission(@Body body: FarmCommissionSend): Response<FarmSnapshot>
+
+    @GET("api/farm/care")
+    suspend fun careBoard(): Response<NativeCareBoard>
+    @POST("api/farm/care/grant")
+    suspend fun careGrant(@Body request: NativeCareGrantBody): Response<FarmSnapshot>
+    @POST("api/farm/visit/{owner}/care")
+    suspend fun careWork(@Path("owner") owner: String, @Body request: NativeCareWorkBody): Response<FarmSnapshot>
+
+    @POST("api/farm/river/{cast_id}/share")
+    suspend fun riverShare(@Path("cast_id") castId: String, @Body body: FarmRiverShare): Response<FarmRiverShareResult>
+
+    @GET("api/farm/trade/bounties")
+    suspend fun bountyBoard(): Response<List<FarmBounty>>
+    @POST("api/farm/trade/publish")
+    suspend fun bountyPublish(@Body request: FarmOrderRequest): Response<FarmSnapshot>
+    @POST("api/farm/trade/cancel")
+    suspend fun bountyCancel(@Body request: FarmBountyAction): Response<FarmSnapshot>
+    @POST("api/farm/trade/fill")
+    suspend fun bountyFill(@Body request: FarmBountyAction): Response<FarmSnapshot>
 }

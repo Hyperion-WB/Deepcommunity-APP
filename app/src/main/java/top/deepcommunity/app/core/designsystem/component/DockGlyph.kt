@@ -28,7 +28,7 @@ internal fun DockGlyph(
     val enabled = LocalGlyphMotionEnabled.current
     val target = if (active) 1f else 0f
     val selected = animateFloatAsState(target,
-        if (enabled) tween(if (active) GlyphSelectionMs else GlyphReturnMs, easing = glyphEasing)
+        if (enabled) tween(if (active) 510 else 315, easing = glyphEasing)
         else snap(), label = "dock-glyph-morph")
     val contour = remember { Path() }
     val sketch = remember { Path() }
@@ -37,7 +37,7 @@ internal fun DockGlyph(
         val phase = if (enabled) selected.value else target
         val p = GlyphStages.at(phase)
         val touch = if (enabled) press.value else 0f
-        val accentSweep = if (enabled) maxOf(glyphAccent(phase), glyphTouchBloom(touch) * .68f) else 0f
+        val energy = dockGlyphEnergy(phase, touch, enabled)
         val trace = actionStrokeFraction(touch, phase, enabled)
         val unit = size.minDimension / 24f
         val ox = center.x - 12 * unit
@@ -48,7 +48,7 @@ internal fun DockGlyph(
         val width = unit * 1.7f
         fun stroke(path: Path) {
             val line = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(path, ink, alpha = if (trace < 1f) .52f else 1f, style = line)
+            drawPath(path, ink, alpha = if (trace < 1f) .41f else 1f, style = line)
             if (trace < 1f) {
                 ruler.setPath(path, false)
                 sketch.reset()
@@ -58,15 +58,15 @@ internal fun DockGlyph(
             }
         }
         fun fill(path: Path) {
-            if (p.pigment > 0f) drawPath(path, accent, alpha = .29f * p.pigment)
+            if (p.pigment > 0f) drawPath(path, accent, alpha = .40f * p.pigment)
         }
         fun segment(a: Offset, b: Offset, color: Color = ink, opacity: Float = 1f, weight: Float = width) {
             drawLine(color, a, b, strokeWidth = weight, cap = StrokeCap.Round, alpha = opacity)
         }
         when (tab) {
             MainTab.HOME -> {
-                val eave = glyphMix(8.8f, 7.1f, p.contour) - 1.45f * accentSweep
-                val ridge = glyphMix(4.2f, 3.0f, p.contour) - .90f * accentSweep
+                val eave = glyphMix(9.5f, 7.55f, p.contour) - 2.5f * energy
+                val ridge = glyphMix(5f, 3.8f, p.contour) - 2.1f * energy
                 val path = contour.apply {
                     reset()
                     moveTo(x(4.4f), y(18.1f))
@@ -84,9 +84,9 @@ internal fun DockGlyph(
                 }
                 fill(path); stroke(path)
                 val opening = p.detail
-                val dw = glyphMix(1.65f, 2.30f, opening)
-                val dh = glyphMix(1.65f, 3.06f, opening)
-                val lift = .85f * accentSweep
+                val dw = glyphMix(1.65f, 2.75f, opening) + .3f * energy
+                val dh = glyphMix(1.65f, 3.55f, opening) + .4f * energy
+                val lift = 1.85f * energy
                 val hatch = at(12f - dw, 14.65f - dh - lift)
                 val corner = CornerRadius(unit * glyphMix(1.65f, 1.5f, opening))
                 if (opening > 0f) {
@@ -98,8 +98,8 @@ internal fun DockGlyph(
 
             }
             MainTab.CHAT -> {
-                val tail = glyphMix(17.8f, 21f, p.contour) + .9f * accentSweep
-                val tip = glyphMix(6.4f, 4.8f, p.contour) - .8f * accentSweep
+                val tail = glyphMix(17.4f, 21.0f, p.contour) + 1.65f * energy
+                val tip = glyphMix(8.2f, 5.5f, p.contour) - 1.7f * energy
                 val path = contour.apply {
                     reset()
                     moveTo(x(7.4f), y(4.6f))
@@ -108,8 +108,8 @@ internal fun DockGlyph(
                     lineTo(x(21f), y(12.8f))
                     quadraticTo(x(21f), y(17.3f), x(16.6f), y(17.3f))
                     lineTo(x(9f), y(17.3f))
-                    lineTo(x(tip), y(tail))
-                    lineTo(x(5.3f), y(16.7f))
+                    quadraticTo(x(6.6f), y(tail - .4f), x(tip), y(tail))
+                    quadraticTo(x(5.3f), y(tail - 1.0f), x(5.3f), y(16.7f))
                     quadraticTo(x(3f), y(15.5f), x(3f), y(12.5f))
                     lineTo(x(3f), y(9f))
                     quadraticTo(x(3f), y(4.6f), x(7.4f), y(4.6f))
@@ -122,34 +122,44 @@ internal fun DockGlyph(
                     val rise = if (enabled) glyphPulse(trajectory, start, start + .24f, start + .60f) else 0f
                     val step = glyphStage(p.detail, i * .16f, .65f + i * .16f)
                     val xx = 8f + i * 4f
-                    val yy = 11.15f - 3.15f * rise
-                    drawCircle(ink, unit * glyphMix(.82f, 1.18f, maxOf(step, rise)), at(xx, yy),
+                    val yy = 11.3f - 4.25f * rise
+                    drawCircle(ink, unit * glyphMix(.80f, 1.60f, maxOf(step * .55f, rise)), at(xx, yy),
                         alpha = .50f + .50f * maxOf(step, rise))
                 }
             }
             MainTab.NOTIFICATION -> {
-                val lip = glyphMix(17.2f, 18.1f, p.contour) + .8f * accentSweep
-                val shoulder = glyphMix(7.6f, 5.9f, p.contour)
+                val lip = glyphMix(16.8f, 17.9f, p.contour) + .65f * energy
+                val shoulder = glyphMix(8.2f, 6.1f, p.contour) - 1.0f * energy
+                val spread = 1.65f * energy
                 val path = contour.apply {
                     reset()
-                    moveTo(x(4.4f), y(lip))
+                    moveTo(x(4.4f - spread), y(lip))
                     quadraticTo(x(6.3f), y(lip - .8f), x(6.5f), y(14f))
                     lineTo(x(6.5f), y(11.4f))
                     cubicTo(x(6.5f), y(shoulder), x(9.1f), y(5.1f), x(12f), y(5.1f))
                     cubicTo(x(14.9f), y(5.1f), x(17.5f), y(shoulder), x(17.5f), y(11.4f))
                     lineTo(x(17.5f), y(14f))
-                    quadraticTo(x(17.7f), y(lip - .8f), x(19.6f), y(lip))
+                    quadraticTo(x(17.7f), y(lip - .8f), x(19.6f + spread), y(lip))
                     close()
                 }
                 fill(path); stroke(path)
                 segment(at(12f, 3.4f), at(12f, 4.7f))
-                val swing = if (enabled) glyphPulse(phase, .10f, .37f, .79f) else 0f
-                val v = glyphMix(20.0f, 21f, p.detail) + .63f * accentSweep
-                segment(at(10.6f + 2 * swing, v), at(13.4f + 2 * swing, v), if (active) accent else ink, weight = width * .84f)
+                val swing = if (enabled) maxOf(glyphPulse(phase, .10f, .37f, .79f),
+                    glyphPulse(touch, .10f, .40f, .87f)) else 0f
+                val v = glyphMix(19.7f, 20.6f, p.detail) + .60f * energy
+                drawCircle(if (active) accent else ink, unit * (1.05f + .36f * swing),
+                    at(12f + 3.1f * swing, v))
+                if (energy > .06f) {
+                    for (side in -1..1 step 2) {
+                        drawCircle(accent, unit * (.45f + .59f * energy),
+                            at(12f + side * (7.2f + 2.3f * energy), 10.6f - 3.0f * energy),
+                            alpha = energy * .88f)
+                    }
+                }
             }
             MainTab.PROFILE -> {
                 // A small friendly face. Ears unfold and eyes blink, rather than the whole icon wobbling.
-                val perk = .82f * accentSweep + .55f * p.contour
+                val perk = 1.66f * energy + .70f * p.contour
                 val head = contour.apply {
                     reset()
                     moveTo(x(5.8f), y(10.2f))
@@ -174,15 +184,15 @@ internal fun DockGlyph(
                 }
                 val smile = contour.apply {
                     reset()
-                    moveTo(x(10.5f), y(15.6f))
-                    quadraticTo(x(12f), y(16.7f + p.detail * .95f), x(13.5f), y(15.6f))
+                    moveTo(x(10.5f), y(15.6f - .48f * energy))
+                    quadraticTo(x(12f), y(16.7f + p.detail * 1.40f + energy * 1.25f), x(13.5f), y(15.6f - .48f * energy))
                 }
                 drawPath(smile, ink, style = Stroke(width * .75f, cap = StrokeCap.Round))
             }
             MainTab.CREATE -> {
                 val rise = glyphTouchBloom(touch)
-                val arm = glyphMix(5.8f, 7.35f, rise)
-                val cross = glyphMix(5.8f, 6.75f, rise)
+                val arm = glyphMix(5.0f, 9.0f, rise)
+                val cross = glyphMix(5.0f, 7.8f, rise)
                 segment(at(12f - arm, 12f), at(12f + arm, 12f))
                 segment(at(12f, 12f - cross), at(12f, 12f + cross))
             }
