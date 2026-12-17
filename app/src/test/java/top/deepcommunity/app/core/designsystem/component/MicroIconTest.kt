@@ -35,4 +35,20 @@ class MicroIconTest {
         assertEquals(0f, glyphPulse(.92f, .2f, .4f, .7f), 0f)
         assertTrue(GlyphSelectionMs > GlyphReturnMs)
     }
+
+    @Test fun outlineDrawsOnlyDuringAnEnabledGestureOrSelection() {
+        assertEquals(1f, actionStrokeFraction(.28f, .30f, false), 0f)
+        assertEquals(1f, actionStrokeFraction(0f, 0f, true), 0f)
+        assertTrue(actionStrokeFraction(.28f, 0f, true) < .62f)
+        assertTrue(actionStrokeFraction(0f, .30f, true) < .62f)
+        assertEquals(1f, actionStrokeFraction(1.3f, 1f, true), 0f)
+    }
+
+    @Test fun releaseSettlesWithoutReplayingThePathBackward() {
+        assertEquals(0f, glyphTouchBloom(0f), 0f)
+        assertEquals(1f, glyphTouchBloom(1f), 0f)
+        assertTrue(glyphTouchBloom(1.2f) > glyphTouchBloom(1.4f))
+        assertEquals(0f, glyphTouchBloom(1.6f), 0f)
+        assertTrue((100..160).all { actionStrokeFraction(it / 100f, 0f, true) == 1f })
+    }
 }

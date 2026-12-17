@@ -85,7 +85,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassPullRefresh

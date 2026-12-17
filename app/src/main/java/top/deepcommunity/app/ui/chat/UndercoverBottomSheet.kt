@@ -30,7 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField

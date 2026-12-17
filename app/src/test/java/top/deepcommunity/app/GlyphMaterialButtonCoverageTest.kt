@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class GlyphMaterialButtonCoverageTest {
-    @Test fun standardFeatureButtonsUseTheSharedTraceWrappers() {
+    @Test fun standardFeatureButtonsShareTheirInputWithGlyphChildren() {
         val source = listOf("src/main/java", "app/src/main/java").map(::File).first { it.isDirectory }
         val component = "top.deepcommunity.app.core.designsystem.component"
         val buttons = listOf("Button", "TextButton", "OutlinedButton", "FilledTonalButton")
@@ -26,5 +26,14 @@ class GlyphMaterialButtonCoverageTest {
             }
         }
         assertEquals(emptyList<String>(), missing)
+    }
+
+    @Test fun buttonFacesDoNotDrawTravelingRails() {
+        val source = listOf("src/main/java", "app/src/main/java").map(::File).first { it.isDirectory }
+        val legacy = listOf("actionTraceModifier", "glyphTrace(", "withButtonTrace(")
+        val matches = source.walkTopDown().filter { it.extension == "kt" }
+            .flatMap { file -> legacy.filter { it in file.readText() }.map { file.name + ": " + it } }
+            .toList()
+        assertEquals(emptyList<String>(), matches)
     }
 }

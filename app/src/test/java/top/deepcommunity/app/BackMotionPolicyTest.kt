@@ -31,8 +31,8 @@ class BackMotionPolicyTest {
         for (style in PageMotionStyle.entries) {
             val pop = pageTravel(style, returning = true)
             assertTrue(pop.durationMillis in 180..330)
-            assertTrue(pop.frontFraction > 0f)
+            assertTrue(pop.frontFraction > 0f || (pop.fadeOnly && pop.dissolveOnPop))
         }
-        assertTrue(pageTravel(PageMotionStyle.Web, returning = true).backFraction > 0f)
+        assertTrue(pageTravel(PageMotionStyle.Web, returning = true).backFraction == 0f)
     }
 }

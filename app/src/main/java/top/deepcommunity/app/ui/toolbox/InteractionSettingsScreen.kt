@@ -20,7 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,7 +82,7 @@ internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: 
                 InteractionSwitchCard(
                     icon = Icons.Outlined.AutoAwesome,
                     title = "灵动图标",
-                    explanation = "图标会展开轮廓或流动填色，操作按钮也会有描边反馈。遵循系统动画与省电设置。",
+                    explanation = "图标会描绘、变形或填色，按钮外框不跑线。遵循系统动画与省电设置。",
                     checked = glyphMotion,
                     onCheckedChange = { ThemeManager.setGlyphMotionEnabled(context, it) }
                 )

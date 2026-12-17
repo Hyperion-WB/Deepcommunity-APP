@@ -12,17 +12,14 @@ import androidx.compose.material3.FilledTonalButton as MaterialFilledTonalButton
 import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.TextButton as MaterialTextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 
-/**
- * Retain Material3's layout, shape, ripple, focus, click and disabled/semantics handling.
- * The optional overlay observes the same interaction stream; it neither moves the
- * content nor introduces a second pointer target.
- */
+/** Use the button's normal input path. Only icon children consume the motion. */
 @Composable
 private fun glyphButtonSource(
     source: MutableInteractionSource?,
@@ -31,10 +28,6 @@ private fun glyphButtonSource(
     if (source != null || !enabled || !LocalGlyphMotionEnabled.current) return source
     return remember { MutableInteractionSource() }
 }
-
-@Composable
-private fun Modifier.withButtonTrace(source: MutableInteractionSource?, enabled: Boolean, ink: Color): Modifier =
-    if (source == null) this else then(actionTraceModifier(source, enabled = enabled, ink = ink))
 
 @Composable
 internal fun GlyphButton(
@@ -50,9 +43,10 @@ internal fun GlyphButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = glyphButtonSource(interactionSource, enabled)
+    val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialButton(
         onClick = onClick,
-        modifier = modifier.withButtonTrace(source, enabled, colors.contentColor),
+        modifier = modifier,
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -60,7 +54,7 @@ internal fun GlyphButton(
         border = border,
         contentPadding = contentPadding,
         interactionSource = source,
-        content = content,
+        content = { CompositionLocalProvider(LocalGlyphSignal provides glyph) { content() } },
     )
 }
 
@@ -78,9 +72,10 @@ internal fun GlyphTextButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = glyphButtonSource(interactionSource, enabled)
+    val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialTextButton(
         onClick = onClick,
-        modifier = modifier.withButtonTrace(source, enabled, colors.contentColor),
+        modifier = modifier,
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -88,7 +83,7 @@ internal fun GlyphTextButton(
         border = border,
         contentPadding = contentPadding,
         interactionSource = source,
-        content = content,
+        content = { CompositionLocalProvider(LocalGlyphSignal provides glyph) { content() } },
     )
 }
 
@@ -106,9 +101,10 @@ internal fun GlyphOutlinedButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = glyphButtonSource(interactionSource, enabled)
+    val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialOutlinedButton(
         onClick = onClick,
-        modifier = modifier.withButtonTrace(source, enabled, colors.contentColor),
+        modifier = modifier,
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -116,7 +112,7 @@ internal fun GlyphOutlinedButton(
         border = border,
         contentPadding = contentPadding,
         interactionSource = source,
-        content = content,
+        content = { CompositionLocalProvider(LocalGlyphSignal provides glyph) { content() } },
     )
 }
 
@@ -134,9 +130,10 @@ internal fun GlyphFilledTonalButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = glyphButtonSource(interactionSource, enabled)
+    val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialFilledTonalButton(
         onClick = onClick,
-        modifier = modifier.withButtonTrace(source, enabled, colors.contentColor),
+        modifier = modifier,
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -144,6 +141,6 @@ internal fun GlyphFilledTonalButton(
         border = border,
         contentPadding = contentPadding,
         interactionSource = source,
-        content = content,
+        content = { CompositionLocalProvider(LocalGlyphSignal provides glyph) { content() } },
     )
 }

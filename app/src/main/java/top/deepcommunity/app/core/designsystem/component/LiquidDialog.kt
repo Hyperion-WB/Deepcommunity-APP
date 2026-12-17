@@ -194,7 +194,6 @@ internal fun LiquidDialogButton(
     val pressure = animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "liquid-dialog-touch")
     val point = rememberGlassContact(source)
     val glyphMotion = LocalGlyphMotionEnabled.current
-    val trace = actionTraceModifier(source, ink = if (primary) palette.primary else palette.onSurface)
     val feedback = LocalHapticFeedback.current
     val body = themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (primary) .91f else .64f)
     Box(modifier.clickable(source, indication = null, role = Role.Button) {
@@ -209,7 +208,6 @@ internal fun LiquidDialogButton(
         }.clip(RoundedCornerShape(23.dp)).background(body)
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
             .glassContactLight(dark, { point.value }, { pressure.value })
-            .then(trace)
             .drawWithCache {
                 val width = 1.5.dp.toPx()
                 onDrawBehind {

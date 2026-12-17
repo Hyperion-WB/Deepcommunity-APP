@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable

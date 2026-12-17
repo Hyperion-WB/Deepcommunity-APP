@@ -29,3 +29,15 @@ internal fun glyphPulse(progress: Float, start: Float, peak: Float, end: Float):
 
 internal const val GlyphSelectionMs = 425
 internal const val GlyphReturnMs = 260
+
+/** Release settles from 1 to 1.6 without replaying the drawing in reverse. */
+internal fun glyphTouchBloom(pressure: Float): Float =
+    if (pressure <= 1f) glyphStage(pressure, 0f, .76f)
+    else 1f - glyphStage(pressure, 1f, 1.6f)
+
+internal fun actionStrokeFraction(touch: Float, selection: Float, enabled: Boolean): Float {
+    if (!enabled) return 1f
+    val touchInk = glyphPulse(touch, .015f, .28f, .91f)
+    val selectedInk = glyphPulse(selection, .02f, .30f, .89f)
+    return 1f - .52f * maxOf(touchInk, selectedInk)
+}

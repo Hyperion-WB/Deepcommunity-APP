@@ -54,7 +54,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.repository.AuthRepository
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.ui.graphics.vector.ImageVector
 

@@ -1,6 +1,5 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.ContentWaveTiming
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 
 /** One clock for all visible rows; no extra animators or relayout per row. */
 @Composable
@@ -56,7 +56,7 @@ internal fun Modifier.contentWave(phase: State<Float>, rank: Int): Modifier = gr
  * content lifts or compresses, never the hit region or adjacent rows. */
 @Composable
 internal fun Modifier.surfacePress(source: MutableInteractionSource, enabled: Boolean = true): Modifier {
-    if (LocalGlyphMotionEnabled.current) return then(actionTraceModifier(source, enabled))
+    if (!enabled || LocalGlyphMotionEnabled.current) return this
     val pressed by source.collectIsPressedAsState()
     val down = pressed && enabled
     val contact = animateFloatAsState(if (down) 1f else 0f,

@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -318,8 +318,8 @@ internal fun Modifier.glassSelection(
             center = Offset(w * .22f, -h * .05f), radius = h * .48f
         )
         val glint = Brush.radialGradient(
-            listOf(Color.White.copy(alpha = .82f), Color.White.copy(alpha = 0f)),
-            center = Offset(w * .28f, h * .018f), radius = h * .14f
+            listOf(Color.White.copy(alpha = .34f), Color.Transparent),
+            center = Offset(w * .32f, h * .16f), radius = h * .25f
         )
         val shadow = if (dark) .19f else .08f
         onDrawBehind {
@@ -344,8 +344,8 @@ internal fun Modifier.glassSelection(
                     drawRoundRect(accent, size = pill, cornerRadius = radius, alpha = (.035f + .02f * raised) * opacity)
                     drawRoundRect(key, size = pill, cornerRadius = radius, alpha = (.55f + .45f * raised) * opacity)
                     drawRoundRect(bounce, size = pill, cornerRadius = radius, alpha = (.65f + .35f * raised) * opacity)
-                    if (visibility != null) {
-                        drawRoundRect(glint, size = pill, cornerRadius = radius, alpha = (.65f + .35f * raised) * opacity)
+                    if (visibility != null && raised > .01f) {
+                        drawRoundRect(glint, size = pill, cornerRadius = radius, alpha = raised * opacity)
                     }
                 }
             }
@@ -377,14 +377,12 @@ internal fun GlassTabs(
                 val active = (scrub.preview ?: selectedIndex) == index
                 val source = remember { MutableInteractionSource() }
                 val pressure = if (icons.getOrNull(index) != null) rememberMicroIconPress(source) else null
-                val trace = if (pressure == null) actionTraceModifier(source) else Modifier
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp)
                         .selectable(index == selectedIndex, source, indication = null, role = Role.Tab) {
                             haptic.givePulse(if (selectedIndex == index) Pulse.Click else Pulse.Selection)
                             onSelect(index)
                         }
-                        .then(trace)
                         .padding(horizontal = 5.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)

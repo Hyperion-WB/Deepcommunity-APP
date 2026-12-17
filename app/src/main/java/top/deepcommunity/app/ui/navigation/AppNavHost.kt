@@ -3,6 +3,8 @@ package top.deepcommunity.app.ui.navigation
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -49,6 +51,7 @@ import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
 import top.deepcommunity.app.core.common.Constants
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.main.MainScreen
 import top.deepcommunity.app.ui.post.CreatePostScreen
 import top.deepcommunity.app.ui.post.PostDetailScreen
@@ -102,13 +105,30 @@ private fun CommunityGraph(
         CommittedDestinationBack(navController, entry)
         content(entry)
     }
+    val allowPageMotion by rememberUpdatedState(rememberThemeMotionAllowed())
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        enterTransition = { pageEnter() },
-        exitTransition = { pageExit() },
-        popEnterTransition = { pageEnter(back = true) },
-        popExitTransition = { pageExit(back = true) }
+        enterTransition = {
+            if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
+                pageEnter()
+            } else EnterTransition.None
+        },
+        exitTransition = {
+            if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
+                pageExit()
+            } else ExitTransition.None
+        },
+        popEnterTransition = {
+            if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
+                pageEnter(back = true)
+            } else EnterTransition.None
+        },
+        popExitTransition = {
+            if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
+                pageExit(back = true)
+            } else ExitTransition.None
+        }
     ) {
         // 登录页面
         destination(Screen.Login.route) {
@@ -126,7 +146,8 @@ private fun CommunityGraph(
             val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
             val chats by entry.savedStateHandle.getStateFlow(REQUEST_CHAT_TAB, false).collectAsState()
-            CompositionLocalProvider(LocalPostCardMotion provides PostCardMotionScope(sharedScope, this)) {
+            val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) else null
+            CompositionLocalProvider(LocalPostCardMotion provides postMotion) {
                 MainScreen(
                     openChats = chats,
                     chatsHandled = { entry.savedStateHandle[REQUEST_CHAT_TAB] = false },
@@ -217,7 +238,8 @@ private fun CommunityGraph(
             )
         ) { entry ->
             val postId = entry.arguments?.getString("postId").orEmpty()
-            CompositionLocalProvider(LocalPostCardMotion provides PostCardMotionScope(sharedScope, this)) {
+            val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) else null
+            CompositionLocalProvider(LocalPostCardMotion provides postMotion) {
                 Box(Modifier.postCardSharedMotion(postId).fillMaxSize()) {
                     PostDetailScreen(
                         onBackClick = {

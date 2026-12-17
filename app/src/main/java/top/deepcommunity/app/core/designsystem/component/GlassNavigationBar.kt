@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -348,7 +348,7 @@ private fun DockAction(
         val face = DeepTheme.accentBrush
         val dark = DeepTheme.extended.dark
         Modifier.clip(CircleShape).background(face)
-            .glassFaceLighting(GlassPlane.Action, dark, tension = { glyphPress.value })
+            .glassFaceLighting(GlassPlane.Action, dark, tension = { glyphTouchBloom(glyphPress.value) })
             .padding(2.dp)
     } else Modifier
     val click = {

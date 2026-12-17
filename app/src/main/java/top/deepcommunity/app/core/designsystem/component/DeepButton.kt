@@ -73,7 +73,6 @@ fun DeepButton(
         isPrimary -> palette.onPrimary
         else -> palette.primary
     }
-    val trace = actionTraceModifier(interactionSource, interactive, contentColor)
     val accentFill = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < 0.5f
     val fill = if (!enabled && !isLoading) palette.surfaceVariant else themedGlassBody(GlassPlane.Tool, dark)
@@ -115,7 +114,6 @@ fun DeepButton(
             .glassFaceLighting(litPlane, dark, tension = { pressure },
                 opticalGain = if (enabled) 1f else .45f)
             .glassContactLight(dark, { contact.value }, { pressure })
-            .then(trace)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {

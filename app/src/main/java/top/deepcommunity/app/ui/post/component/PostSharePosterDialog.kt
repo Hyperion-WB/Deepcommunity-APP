@@ -46,7 +46,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable

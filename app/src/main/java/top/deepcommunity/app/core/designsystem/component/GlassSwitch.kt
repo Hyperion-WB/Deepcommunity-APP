@@ -46,7 +46,6 @@ internal fun GlassSwitch(
     val off = themedGlassBody(GlassPlane.Tool, dark)
     val on = MaterialTheme.colorScheme.primary
     val source = remember { MutableInteractionSource() }
-    val trace = actionTraceModifier(source, enabled, if (checked) MaterialTheme.colorScheme.onPrimary else on)
     val toggle: (Boolean) -> Unit = { next ->
         // The haptics preference itself must take effect before the pulse.
         onCheckedChange(next)
@@ -65,7 +64,6 @@ internal fun GlassSwitch(
             role = Role.Switch,
             onValueChange = toggle
         )
-        .then(trace)
         .drawWithCache {
             val h = minOf(size.height, 32.dp.toPx())
             val rail = Size(size.width, h)

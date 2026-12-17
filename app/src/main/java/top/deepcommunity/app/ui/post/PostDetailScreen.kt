@@ -91,7 +91,7 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.foundation.layout.aspectRatio
 import top.deepcommunity.app.core.designsystem.component.MeasuredResultRail
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.IconAccent
 import top.deepcommunity.app.core.designsystem.component.MicroIcon

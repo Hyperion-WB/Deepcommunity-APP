@@ -129,27 +129,19 @@ internal fun GlassBackButton(
     GlassIconButton(onClick = onClick, modifier = modifier, enabled = enabled, traceIcon = false) {
         val ink = LocalContentColor.current
         val signal = LocalGlyphSignal.current
-        val accent = MaterialTheme.colorScheme.primary
         Canvas(Modifier.size(20.dp).semantics { contentDescription = label }) {
             val d = if (rtl) -1f else 1f
-            val p = signal.value
+            val p = glyphTouchBloom(signal.value)
             val tip = Offset(center.x - d * size.width * glyphMix(.16f, .35f, p), center.y)
             val x = center.x + d * size.width * glyphMix(.15f, .01f, p)
             val dy = size.height * glyphMix(.31f, .23f, p)
             val line = 2.15.dp.toPx()
             drawLine(ink, Offset(x, center.y - dy), tip, line, StrokeCap.Round)
             drawLine(ink, tip, Offset(x, center.y + dy), line, StrokeCap.Round)
-            val shaft = glyphStage(p, .05f, .83f)
-            if (shaft > 0f) drawLine(ink, tip,
-                Offset(tip.x + d * size.width * .66f * shaft, center.y),
-                line, StrokeCap.Round, alpha = shaft)
-            val sweep = glyphAccent(p)
-            if (sweep > .025f) {
-                val head = tip + Offset(d * size.width * .68f * shaft, 0f)
-                val tail = head - Offset(d * size.width * .24f * shaft, 0f)
-                drawLine(accent, tail, head, line * 1.11f, StrokeCap.Round, alpha = sweep * .95f)
-                drawCircle(accent, line * .62f, head, alpha = sweep * .86f)
-            }
+            val shaftEnd = Offset(center.x + d * size.width * glyphMix(.25f, .36f, p), center.y)
+            val drawn = glyphMix(1f, .58f, glyphPulse(signal.value, .02f, .28f, .91f))
+            drawLine(ink, tip, shaftEnd, line, StrokeCap.Round, alpha = .5f)
+            drawLine(ink, tip, Offset(glyphMix(tip.x, shaftEnd.x, drawn), center.y), line, StrokeCap.Round)
         }
     }
 }

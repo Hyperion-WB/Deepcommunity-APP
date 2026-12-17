@@ -19,7 +19,7 @@ class NavigationTravelTest {
         val normal = pageTravel(PageMotionStyle.Standard, true)
         assertTrue(chat.frontFraction < normal.frontFraction)
         assertTrue(chat.backFraction < normal.backFraction)
-        assertTrue(chat.durationMillis in 210..285)
+        assertTrue(chat.durationMillis in 210..250)
     }
 
     @Test fun fullHeightEditorKeepsItsVerticalExitWithoutDissolve() {
@@ -27,6 +27,18 @@ class NavigationTravelTest {
         assertTrue(compose.frontFraction == 1f && compose.backFraction == 0f)
         assertFalse(compose.dissolveOnPop)
     }
+    @Test fun nativeWebSurfaceNeverNudgesTheUnderlyingPage() {
+        assertTrue(pageTravel(PageMotionStyle.Web, false).backFraction == 0f)
+        assertTrue(pageTravel(PageMotionStyle.Web, true).backFraction == 0f)
+    }
+
+    @Test fun sessionSwitchOnlyDissolvesWithoutPageTranslation() {
+        for (back in listOf(false, true)) {
+            val session = pageTravel(PageMotionStyle.Session, back)
+            assertTrue(session.fadeOnly && session.frontFraction == 0f && session.backFraction == 0f)
+        }
+    }
+
     @Test fun articleHasItsOwnTravelAndKeepsUnderlyingDepthSubtle() {
         val article = pageTravel(PageMotionStyle.Article, false)
         val normal = pageTravel(PageMotionStyle.Standard, false)

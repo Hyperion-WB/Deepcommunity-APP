@@ -31,7 +31,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -195,8 +195,7 @@ internal fun GlassPillAction(
     val pressed by source.collectIsPressedAsState()
     val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "pill-lift")
     val glyphMotion = LocalGlyphMotionEnabled.current
-    val faceInk = if (tinted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
-    val trace = actionTraceModifier(source, enabled, faceInk)
+    val glyphPress = rememberMicroIconPress(source, enabled)
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val feedback = LocalHapticFeedback.current
     val brush = DeepTheme.accentBrush
@@ -216,10 +215,9 @@ internal fun GlassPillAction(
                 .glassFaceLighting(if (tinted) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { lift })
                 .glassContactLight(dark, { contact.value }, { lift })
-                .then(trace)
                 .padding(horizontal = if (compact) 11.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) { content() }
+        ) { MicroIconSlot(glyphPress, content) }
     }
 }
