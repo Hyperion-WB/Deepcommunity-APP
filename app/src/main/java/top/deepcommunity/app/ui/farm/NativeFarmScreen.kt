@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.deepcommunity.app.data.model.*
+import top.deepcommunity.app.ui.expedition.ExpeditionFarmEntry
 import top.deepcommunity.app.ui.toolbox.ToolboxEmptyBox
 import top.deepcommunity.app.ui.toolbox.ToolboxLoadingBox
 import top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold
@@ -54,7 +55,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewModel = hiltViewModel()) {
+fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> Unit, vm: NativeFarmViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsState()
     val farm = ui.farm
     var zone by rememberSaveable { mutableStateOf(FarmZone.Outdoor) }
@@ -159,6 +160,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                 if (module == null && ui.selected == null && ui.sowing == null && ui.barnSale == null && (ui.error != null || ui.message != null)) item(key = "garden-feedback") {
                     FarmFeedback(ui.error, ui.message)
                 }
+                item(key = "expedition-entry") { ExpeditionFarmEntry(onOpen = onExpedition) }
                 item(key = "workspaces") {
                     FarmWorkspaceGrid(ui.busy) { careOwner = null; module = it }
                 }

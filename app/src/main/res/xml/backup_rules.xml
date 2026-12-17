@@ -2,5 +2,6 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="dc_background_group_notice.xml" />
     <exclude domain="sharedpref" path="dc_external_link_policy.xml" />
+    <exclude domain="sharedpref" path="dc_expedition_device.xml" />
     <exclude domain="sharedpref" path="desktop_icon.xml" />
 </full-backup-content>

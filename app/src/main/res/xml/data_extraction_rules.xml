@@ -3,11 +3,13 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="dc_background_group_notice.xml" />
         <exclude domain="sharedpref" path="dc_external_link_policy.xml" />
+        <exclude domain="sharedpref" path="dc_expedition_device.xml" />
         <exclude domain="sharedpref" path="desktop_icon.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="dc_background_group_notice.xml" />
         <exclude domain="sharedpref" path="dc_external_link_policy.xml" />
+        <exclude domain="sharedpref" path="dc_expedition_device.xml" />
         <exclude domain="sharedpref" path="desktop_icon.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -50,6 +50,7 @@ import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
+import top.deepcommunity.app.ui.expedition.ExpeditionScreen
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.main.MainScreen
@@ -369,10 +370,21 @@ private fun CommunityGraph(
             OwnReportsScreen(onBackClick = { navController.popBackStack() }, openPost = { navController.navigate(Screen.PostDetail.createRoute(it)) })
         }
 
-        destination(Screen.NativeFarm.route) {
+        destination(Screen.NativeFarm.route) { entry ->
             NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
                 navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
+            }, onExpedition = {
+                if (navController.currentBackStackEntry == entry) {
+                    navController.navigate(Screen.NativeExpedition.route) { launchSingleTop = true }
+                }
             })
+        }
+        destination(Screen.NativeExpedition.route) { entry ->
+            val top by navController.currentBackStackEntryAsState()
+            ExpeditionScreen(
+                active = top == entry,
+                onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
+            )
         }
 
         // 原生社区百宝箱页面
