@@ -60,6 +60,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.deepcommunity.app.data.model.*
+import top.deepcommunity.app.ui.expedition.EXPEDITION_AVAILABLE
 import top.deepcommunity.app.ui.expedition.ExpeditionFarmEntry
 import top.deepcommunity.app.ui.toolbox.ToolboxEmptyBox
 import top.deepcommunity.app.ui.toolbox.ToolboxLoadingBox
@@ -190,7 +191,9 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                 if (module == null && ui.selected == null && ui.sowing == null && ui.barnSale == null && (ui.error != null || ui.message != null)) item(key = "garden-feedback") {
                     FarmFeedback(ui.error, ui.message)
                 }
-                item(key = "expedition-entry") { ExpeditionFarmEntry(onOpen = onExpedition) }
+                if (EXPEDITION_AVAILABLE) {
+                    item(key = "expedition-entry") { ExpeditionFarmEntry(onOpen = onExpedition) }
+                }
                 item(key = "workspaces") {
                     FarmWorkspaceGrid(ui.busy) { careOwner = null; module = it }
                 }

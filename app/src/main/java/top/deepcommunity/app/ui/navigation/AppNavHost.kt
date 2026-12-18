@@ -56,6 +56,7 @@ import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
+import top.deepcommunity.app.ui.expedition.EXPEDITION_AVAILABLE
 import top.deepcommunity.app.ui.expedition.ExpeditionScreen
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
@@ -409,12 +410,25 @@ private fun CommunityGraph(
             NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
                 navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
             }, onExpedition = {
-                if (navController.currentBackStackEntry == entry) {
+                if (EXPEDITION_AVAILABLE && navController.currentBackStackEntry == entry) {
                     navController.navigate(Screen.NativeExpedition.route) { launchSingleTop = true }
                 }
             })
         }
         destination(Screen.NativeExpedition.route) { entry ->
+            if (!EXPEDITION_AVAILABLE) {
+                LaunchedEffect(entry) {
+                    if (navController.currentBackStackEntry == entry) {
+                        if (!navController.popBackStack(Screen.NativeFarm.route, inclusive = false)) {
+                            navController.navigate(Screen.NativeFarm.route) {
+                                popUpTo(Screen.NativeExpedition.route) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                }
+                return@destination
+            }
             val top by navController.currentBackStackEntryAsState()
             ExpeditionScreen(
                 active = top == entry,
