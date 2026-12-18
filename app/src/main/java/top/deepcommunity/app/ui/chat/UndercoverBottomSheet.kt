@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Visibility
@@ -132,7 +132,7 @@ fun UndercoverBottomSheet(
                 .navigationBarsPadding()
                 .imePadding()
                 .heightIn(max = 680.dp)
-                .verticalScroll(rememberScrollState())
+                .featheredVerticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

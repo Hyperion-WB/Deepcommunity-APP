@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -101,7 +101,7 @@ internal fun FarmMealsPanel(
     val meals = remember(farm, now) { farm.mealChoices(now) }
     val active = remember(farm, now) { MealEffect.entries.mapNotNull { e -> e.wire?.let { farm.state.buffs[it] }
         ?.takeIf { it > now }?.let { e to it } }.sortedBy { it.second } }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    FeatheredLazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(bottom = 12.dp)) {
         item("summary") {
             FarmGlassCard {

@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -94,7 +94,7 @@ internal fun MobileAnnouncementsPane(controller: MobileModerationController, may
             }
         }
         val visible = remember(items, filter) { items.orEmpty().filter { filter == null || it.active == filter } }
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
+        FeatheredLazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!loading && items != null && visible.isEmpty()) item("empty") { MobileAdminHint("没有符合条件的公告。") }
             items(visible, key = { it.id }) { ann ->
@@ -118,7 +118,7 @@ internal fun MobileAnnouncementsPane(controller: MobileModerationController, may
                 }
                 if (busy) GlassProgress(Modifier.fillMaxWidth())
                 error?.let { message -> Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FeatheredLazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (create) {
                         val proposal = pending
                         if (proposal == null) {

@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -153,7 +153,7 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
         if (tab < 2) GlassTabs(listOf("1 件", "5 件", "10 件", "20 件"),
             listOf(1, 5, 10, 20).indexOf(count).coerceAtLeast(0), { count = listOf(1, 5, 10, 20)[it] })
         key(tab) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (itemsByTab.isEmpty()) item("empty") { Text("此分类暂无商品。") }
                 items(itemsByTab, key = { it.key }) { (id, item) ->
                     val quantity = if (tab < 2 && id != "heart_spray") count else 1
@@ -205,7 +205,7 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
         if (data == null && failure == null) QuietActivityDots(true)
         val board = data?.firstOrNull { it.key == key }
         if (board != null) GlyphTextButton({ key = null }) { Text("返回榜单") }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             if (board != null) {
                 item("heading") { Text(board.title, style = MaterialTheme.typography.titleMedium) }
                 if (board.entries.isEmpty()) item("empty") { Text("这期还没有上榜记录。") }

@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.home
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,7 +40,7 @@ internal fun SiteAnnouncementBanner(ann: SystemAnnouncementDto?, accountId: Stri
     if (open) GlassBottomSheet(onDismissRequest = { open = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         emphasis = ModalGlassEmphasis.Reading) {
-        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(18.dp),
+        FeatheredLazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

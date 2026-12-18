@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -68,7 +68,7 @@ internal fun AccountSecurityScreen(
     }
 
     BackHandler(enabled = state.working) { }
-    Column(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().featheredVerticalScroll(rememberScrollState())
         .padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GlassBackButton(onClick = onBack, enabled = !state.working)
@@ -101,7 +101,7 @@ internal fun AccountSecurityScreen(
     if (current != null) {
         GlassBottomSheet(onDismissRequest = { if (!state.working) action = null }, dragHandle = null) {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
+                Modifier.fillMaxWidth().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(when (current) {

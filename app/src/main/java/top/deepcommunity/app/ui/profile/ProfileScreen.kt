@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,8 +48,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,8 +62,6 @@ import top.deepcommunity.app.ui.profile.PrivacyDndBottomSheet
 import top.deepcommunity.app.ui.profile.UserProfileBottomSheet
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
@@ -94,20 +91,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
-import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.theme.AccentOnline
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
-import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.home.PostCard
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,6 +136,8 @@ fun ProfileScreen(
     val accountId = uiState.user?.id
     val shelfViewModel = if (accountId != null) hiltViewModel<OwnShelfViewModel>(key = "profile-shelf:$accountId") else null
     val shelfState = shelfViewModel?.state?.collectAsState()?.value
+    val postsPosition = rememberLazyListState()
+    val collectionsPosition = rememberLazyListState()
     var followListTab by remember { mutableStateOf<Int?>(null) }
     var showPrivacyDndSheet by remember { mutableStateOf(false) }
     var selectedOtherUserId by remember { mutableStateOf<String?>(null) }
@@ -162,12 +164,20 @@ fun ProfileScreen(
         }
     }
 
-    val profilePadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp)
+    val profileListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f)
+        .coerceIn(280f, 640f).dp
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        val header: LazyListScope.() -> Unit = {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .communityCanvas()
+                .padding(paddingValues),
+            contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             item(key = "identity", contentType = "identity") {
                 CompactProfileCard(
                     state = uiState,
@@ -193,8 +203,61 @@ fun ProfileScreen(
                 )
             }
 
-        }
-        val footer: LazyListScope.() -> Unit = {
+            // 动态、收藏和专栏支持左右滑动切换
+            item(key = "profile-content", contentType = "profile-content") {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(profileListHeight)
+                ) { page ->
+                    if (page != 0) {
+                        if (shelfState != null && shelfViewModel != null && accountId != null) {
+                            androidx.compose.runtime.key(accountId) {
+                                if (page == 1) OwnCollectionPane(shelfState, shelfViewModel, collectionsPosition, onPostClick)
+                                else OwnSeriesPane(shelfState, shelfViewModel, onPostClick)
+                            }
+                        } else {
+                            ListSkeleton()
+                        }
+                        return@HorizontalPager
+                    }
+                    val list = uiState.myPosts
+                    if (uiState.isLoadingList && list.isEmpty()) {
+                        ListSkeleton(feed = true)
+                    } else if (list.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "暂未发布任何动态",
+                                fontSize = 13.sp,
+                                color = DeepTheme.extended.textTertiary
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = postsPosition,
+                            modifier = Modifier.fillMaxSize().viewportTopFeather { postsPosition.canScrollBackward },
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 60.dp)
+                        ) {
+                            items(list, key = { it.id }, contentType = { "profile-post" }) { post ->
+                                PostCard(
+                                    post = post,
+                                    onClick = { onPostClick(post.id) },
+                                    onLikeClick = null,
+                                    onImageClick = { onPostClick(post.id) },
+                                    modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
+                                        placementSpec = tween(205))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "profile-blocked-users", contentType = "profile-setting") {
                 ShelfRow(
                     "黑名单与消息屏蔽",
@@ -235,58 +298,6 @@ fun ProfileScreen(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.error
                     )
-                }
-            }
-        }
-
-        // One vertical list owns the full page, including the profile and settings.
-        // Key the three independent scroll anchors to the active account.
-        androidx.compose.runtime.key(accountId) {
-            val postsPosition = rememberLazyListState()
-            val collectionsPosition = rememberLazyListState()
-            val seriesPosition = rememberLazyListState()
-            val reduceMotion = !rememberThemeMotionAllowed()
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues),
-            ) { page ->
-                when {
-                    page == 1 && shelfState != null && shelfViewModel != null ->
-                        OwnCollectionPane(
-                            shelfState, shelfViewModel, collectionsPosition, onPostClick,
-                            profilePadding, header, footer,
-                        )
-                    page == 2 && shelfState != null && shelfViewModel != null ->
-                        OwnSeriesPane(
-                            shelfState, shelfViewModel, onPostClick, seriesPosition, profilePadding,
-                            header, footer, isPageActive = pagerState.settledPage == page,
-                        )
-                    else -> LazyColumn(
-                        state = if (page == 0) postsPosition else if (page == 1) collectionsPosition else seriesPosition,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = profilePadding,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        header()
-                        when {
-                            page != 0 || (uiState.isLoadingList && uiState.myPosts.isEmpty()) ->
-                                item("posts-loading") { ListSkeleton() }
-                            uiState.myPosts.isEmpty() ->
-                                item("posts-empty") { ShelfHint("暂未发布任何动态。") }
-                            else -> items(uiState.myPosts, key = { "profile-post:${it.id}" }, contentType = { "profile-post" }) { post ->
-                                PostCard(
-                                    post = post,
-                                    onClick = { onPostClick(post.id) },
-                                    onLikeClick = null,
-                                    onImageClick = { onPostClick(post.id) },
-                                    modifier = if (reduceMotion) Modifier else Modifier.animateItem(
-                                        fadeInSpec = tween(140), fadeOutSpec = null, placementSpec = tween(205),
-                                    )
-                                )
-                            }
-                        }
-                        footer()
-                    }
                 }
             }
         }

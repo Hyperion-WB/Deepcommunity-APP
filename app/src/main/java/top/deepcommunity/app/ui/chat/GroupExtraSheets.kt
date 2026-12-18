@@ -8,7 +8,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,14 +99,14 @@ internal fun GroupAnnouncementSheet(
                 ) { Text(if (state.pending == "publish") "发布中…" else "发布到本群") }
             } else if (selected == null) {
                 if (!state.loaded && legacyAnnouncement.isNotBlank()) {
-                    LazyColumn(contentPadding = PaddingValues(vertical = 14.dp)) {
+                    FeatheredLazyColumn(contentPadding = PaddingValues(vertical = 14.dp)) {
                         item { MarkdownContent(markdown = legacyAnnouncement) }
                     }
                 } else if (!state.loading && state.error == null) {
                     Text("暂无群公告", Modifier.padding(vertical = 20.dp))
                 }
             } else {
-                LazyColumn(state = announcementList, contentPadding = PaddingValues(bottom = 20.dp),
+                FeatheredLazyColumn(state = announcementList, contentPadding = PaddingValues(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item(key = selected.id + "-body") {
                         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {

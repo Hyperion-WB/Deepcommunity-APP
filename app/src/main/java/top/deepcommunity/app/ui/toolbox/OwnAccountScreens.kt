@@ -33,12 +33,12 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -184,7 +184,7 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
         } else {
             val scroll = rememberScrollState()
             Column(
-                Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(scroll).padding(16.dp),
+                Modifier.fillMaxSize().navigationBarsPadding().featheredVerticalScroll(scroll).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(
@@ -397,7 +397,7 @@ fun OwnReportsScreen(onBackClick: () -> Unit, openPost: (String) -> Unit, vm: Ow
             }
         }
         if (!ui.busy && ui.entries.isEmpty() && ui.page == 1 && ui.error == null) ToolboxEmptyBox("你还没有提交过举报")
-        LazyColumn(state = list, modifier = Modifier.weight(1f).navigationBarsPadding(),
+        FeatheredLazyColumn(state = list, modifier = Modifier.weight(1f).navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(ui.entries, key = { it.id }) { entry ->
                 Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {

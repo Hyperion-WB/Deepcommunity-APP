@@ -50,3 +50,14 @@ internal data class ChatSavedWork(
 
 internal fun validOutgoingChatText(text: String) = text.isNotBlank() &&
     text.codePointCount(0, text.length) <= 5_000
+
+private val DraftDisplaySpace = Regex("[\\s\\p{Z}]+")
+private val DraftDisplayBidi = Regex("[\\u202A-\\u202E\\u2066-\\u2069]")
+
+/** Text only. Quoted content and attachments aren't exposed in a list preview. */
+internal fun ChatDraftWork.listPreview(): String? {
+    val clean = text.replace(DraftDisplayBidi, "").replace(DraftDisplaySpace, " ").trim()
+    if (clean.isBlank()) return null
+    return if (clean.codePointCount(0, clean.length) <= 64) clean
+    else clean.substring(0, clean.offsetByCodePoints(0, 63)).trimEnd() + "…"
+}

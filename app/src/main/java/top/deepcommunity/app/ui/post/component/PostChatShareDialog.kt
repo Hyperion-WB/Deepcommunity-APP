@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -88,7 +88,7 @@ internal fun PostChatShareDialog(post: PostItemDto, share: PostChatShare, onDism
                         (directs + groups).filter { it.name.contains(query.trim(), ignoreCase = true) }
                     }
                     if (recipients.isNotEmpty()) {
-                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+                        FeatheredLazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
                             items(recipients, key = PostShareRecipient::key) { item ->
                                 TextButton(onClick = {
                                     if (!share.isCurrent(session)) {

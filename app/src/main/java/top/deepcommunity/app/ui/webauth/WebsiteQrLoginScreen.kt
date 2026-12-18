@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -93,7 +93,7 @@ fun WebsiteQrLoginScreen(onBack: () -> Unit, viewModel: WebsiteQrLoginViewModel 
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                Modifier.fillMaxWidth().featheredVerticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (val current = stage) {

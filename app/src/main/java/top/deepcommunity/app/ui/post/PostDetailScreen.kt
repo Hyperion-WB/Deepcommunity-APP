@@ -68,7 +68,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.compose.foundation.lazy.items
@@ -470,7 +470,7 @@ private fun PostDetailPage(
             } else {
                 // Move only the overlay while reading. Reserve its measured space at the tail,
                 // not below every viewport, so the last reply / retry action stays reachable.
-                LazyColumn(
+                FeatheredLazyColumn(
                     state = articleScroll,
                     modifier = Modifier.fillMaxSize().padding(top = paddingValues.calculateTopPadding())
                         .nestedScroll(composer).dockSource(commentGlass),
@@ -698,7 +698,7 @@ private fun PostDetailPage(
             stage = commentSheet, onStage = { commentSheet = it }, count = uiState.discussionCount,
             writing = writing, onWrite = onWrite, backdrop = commentGlass
         ) {
-            LazyColumn(state = comments, modifier = Modifier.fillMaxSize(),
+            FeatheredLazyColumn(state = comments, modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 12.dp)) {
                 discussionRows(post.id, inline = false)
             }

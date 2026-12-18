@@ -13,6 +13,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -29,6 +36,14 @@ class ChatWorkStore @Inject constructor(
     private val active = mutableSetOf<ChatWorkKey>()
     private val drafts = mutableMapOf<ChatWorkKey, ChatDraftWork>()
     private val draftJobs = mutableMapOf<ChatWorkKey, Job>()
+    // Account-scoped and in process only; don't duplicate plaintext on disk.
+    // Only rows composed by the lazy list may ask to load a preview.
+    private val previewCache = object : LinkedHashMap<ChatWorkKey, String?>(128, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ChatWorkKey, String?>?) = size > 128
+    }
+    private val changedPreviews = MutableSharedFlow<ChatWorkKey>(
+        extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
 
     init {
         scope.launch(Dispatchers.IO) { for (command in disk) command() }
@@ -40,6 +55,7 @@ class ChatWorkStore @Inject constructor(
 
     internal fun stageDraft(key: ChatWorkKey, draft: ChatDraftWork, immediate: Boolean = false) {
         drafts[key] = draft
+        publishPreview(key, draft)
         draftJobs.remove(key)?.cancel()
         draftJobs[key] = scope.launch {
             if (!immediate) delay(220)
@@ -55,6 +71,27 @@ class ChatWorkStore @Inject constructor(
                 // Keep the in-process draft for the next edit or reopen; never pretend it was sent.
             }
         }
+    }
+
+    internal fun observeDraftPreview(key: ChatWorkKey): Flow<String?> =
+        changedPreviews.onSubscription { emit(key) }.filter { it == key }.mapLatest {
+            if (previewCache.containsKey(key)) return@mapLatest previewCache[key]
+            val preview = try {
+                load(key).draft.listPreview()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@mapLatest null
+            }
+            if (previewCache.containsKey(key)) previewCache[key]
+            else preview.also { previewCache[key] = it }
+        }.distinctUntilChanged()
+
+    private fun publishPreview(key: ChatWorkKey, draft: ChatDraftWork) {
+        val preview = draft.listPreview()
+        val changed = !previewCache.containsKey(key) || previewCache[key] != preview
+        previewCache[key] = preview
+        if (changed) changedPreviews.tryEmit(key)
     }
 
     internal fun flushDraft(key: ChatWorkKey) {
@@ -81,6 +118,7 @@ class ChatWorkStore @Inject constructor(
             draftJobs.remove(key)?.cancel()
             drafts.remove(key)
         }
+        if (result != null) publishPreview(key, drafts[key] ?: result.draft)
         return result
     }
 

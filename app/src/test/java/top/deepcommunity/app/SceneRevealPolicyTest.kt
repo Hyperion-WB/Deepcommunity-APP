@@ -8,16 +8,16 @@ import top.deepcommunity.app.ui.navigation.pageTravel
 
 class SceneRevealPolicyTest {
     @Test fun topLevelRevealIsVisibleButDoesNotBlankTheViewport() {
-        assertTrue(DeepMotion.tabArrivalAlpha in .55f.. .75f)
-        assertTrue(DeepMotion.tabTravelMillis in 200..270)
+        assertTrue(DeepMotion.tabArrivalAlpha in .28f.. .46f)
+        assertTrue(DeepMotion.tabTravelMillis in 250..310)
     }
 
     @Test fun secondaryPageRevealLeavesOldPageOpaqueAndKeepsNativeWebQuiet() {
         val chat = pageTravel(PageMotionStyle.Conversation, false)
         val standard = pageTravel(PageMotionStyle.Standard, false)
         val web = pageTravel(PageMotionStyle.Web, false)
-        assertTrue(chat.arrivalAlpha in .60f.. .80f)
-        assertTrue(standard.arrivalAlpha in .60f.. .80f)
+        assertTrue(chat.arrivalAlpha in .34f.. .55f)
+        assertTrue(standard.arrivalAlpha in .34f.. .55f)
         assertTrue(chat.frontFraction < standard.frontFraction)
         assertTrue(web.arrivalAlpha >= .90f)
         assertTrue(web.backFraction == 0f)

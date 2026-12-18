@@ -107,7 +107,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1013,7 +1013,7 @@ fun ChatScreen(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().viewportTopFeather(depth = 21.dp) { listState.canScrollBackward },
+                modifier = Modifier.fillMaxSize().viewportTopFeather(depth = 50.dp) { listState.canScrollBackward },
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp,
                     bottom = if (uiState.viewingMentionHistory) 220.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -2456,7 +2456,7 @@ private fun GroupInfoSheetContent(
                 GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             }
         } else {
-            LazyVerticalGrid(
+            FeatheredLazyVerticalGrid(
                 columns = GridCells.Fixed(5),
                 modifier = Modifier
                     .fillMaxWidth()

@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
@@ -163,7 +163,7 @@ fun LoginScreen(
                 !uiState.isLoading && uiState.awaitingBrowser == null)
             Column(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
-                    .verticalScroll(scroll)
+                    .featheredVerticalScroll(scroll)
                     .padding(horizontal = metrics.edgeDp.dp, vertical = metrics.gapDp.dp),
                 verticalArrangement = Arrangement.spacedBy(metrics.gapDp.dp),
                 horizontalAlignment = Alignment.CenterHorizontally

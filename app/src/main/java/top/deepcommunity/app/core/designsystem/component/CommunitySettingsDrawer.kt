@@ -35,13 +35,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
@@ -321,7 +319,7 @@ private fun SettingsList(
     LaunchedEffect(context) {
         cacheSizeText = withContext(Dispatchers.IO) { getCacheSize(context) }
     }
-    LazyColumn(modifier, state = listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+    FeatheredLazyColumn(modifier, state = listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
         item("appearance") { Column {
             // 外观与主题设置
             Text(
@@ -589,7 +587,7 @@ private fun AccentGrid(
     }
     // Never squeeze large text or turn swatches into tiny targets on narrow screens.
     val cellWidth = 44.dp + 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    LazyVerticalGrid(
+    FeatheredLazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = cellWidth),
         state = scroll,
         modifier = Modifier.fillMaxSize().selectableGroup(),

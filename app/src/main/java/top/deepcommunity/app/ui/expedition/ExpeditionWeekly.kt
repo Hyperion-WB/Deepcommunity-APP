@@ -3,7 +3,7 @@ package top.deepcommunity.app.ui.expedition
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,7 +69,7 @@ fun ExpeditionWeekly(
         ExpeditionGameRegisterBack("replay:$activeReplay", onBackOverrideChanged, close)
         BackHandler(onBack = close)
         val replay = ui.replay
-        LazyColumn(
+        FeatheredLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = expeditionContentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -117,7 +117,7 @@ fun ExpeditionWeekly(
         return
     }
 
-    LazyColumn(
+    FeatheredLazyColumn(
         modifier = Modifier.fillMaxSize(), contentPadding = expeditionContentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

@@ -9,9 +9,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,7 +113,7 @@ internal fun ExpeditionPacks(
     }
     val until = (draw.guarantee - profile.pity).coerceAtLeast(1)
     val worst = draw.cost.toLong() * until
-    LazyColumn(
+    FeatheredLazyColumn(
         modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -325,7 +325,7 @@ private fun ExpeditionDrawResult(
             Button(onClick = finish) { Text("完成") }
         }
         if (isText) {
-            LazyColumn(
+            FeatheredLazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
@@ -342,7 +342,7 @@ private fun ExpeditionDrawResult(
         } else {
             BoxWithConstraints(Modifier.weight(1f, fill = false)) {
                 val columns = if (results.size == 1) 1 else if (maxWidth >= 760.dp) 5 else if (maxWidth >= 520.dp) 3 else 2
-                LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = if (results.size == 1)
+                FeatheredLazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = if (results.size == 1)
                     Modifier.widthIn(max = 275.dp).fillMaxWidth().align(Alignment.Center)
                     else Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(8.dp)

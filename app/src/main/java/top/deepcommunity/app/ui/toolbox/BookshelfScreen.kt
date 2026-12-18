@@ -41,7 +41,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -394,7 +394,7 @@ fun BookshelfScreen(
             }
             if (isLoading && books.isEmpty()) ToolboxLoadingBox()
             else if (books.isEmpty() && listError == null) ToolboxEmptyBox(if (selectedTab == kinds.lastIndex) "还没有正在追更的作品" else "没有找到作品")
-            else LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
+            else FeatheredLazyColumn(state = list, modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(books, key = { it.id }, contentType = { "book" }) { book ->
                     BookItemCard(book = book, onClick = {
@@ -494,7 +494,7 @@ fun BookshelfScreen(
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                     }
                     if (chapters.isEmpty() && !isCatalogLoading && chapterError == null) Text("没有找到匹配章节", Modifier.padding(vertical = 14.dp))
-                    LazyColumn(state = chapterList, modifier = Modifier.weight(1f, fill = false),
+                    FeatheredLazyColumn(state = chapterList, modifier = Modifier.weight(1f, fill = false),
                         contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(chapters, key = { it.id }, contentType = { "chapter" }) { chapter ->
                             val marked = chapter.id in chapterMarks

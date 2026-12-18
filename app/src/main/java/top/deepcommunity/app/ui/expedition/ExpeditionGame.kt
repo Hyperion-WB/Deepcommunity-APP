@@ -7,7 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -252,7 +252,7 @@ fun ExpeditionCampaign(
         return
     }
 
-    LazyColumn(
+    FeatheredLazyColumn(
         modifier = Modifier.fillMaxSize(), state = state, contentPadding = expeditionContentPadding,
         verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
@@ -413,7 +413,7 @@ internal fun ExpeditionGameBattle(
     val recommendation = remember(run, catalog, quickAssist) { if (quickAssist) expeditionRecommend(run, catalog) else null }
     val useRecommendation = recommendation != null && picked.isEmpty() && selectedItem == null
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(
+        FeatheredLazyColumn(
             modifier = Modifier.weight(1f), contentPadding = expeditionContentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {

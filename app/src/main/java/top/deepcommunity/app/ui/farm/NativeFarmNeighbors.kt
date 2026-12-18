@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -150,7 +150,7 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
                 val entries = ui.page?.neighbors.orEmpty()
                 if (entries.isEmpty() && !ui.loading && ui.error == null) Text(ui.page?.restriction ?: "本范围暂时没有可显示的菜地。")
                 val wave = rememberContentWave(true, entries.isNotEmpty(), key = Triple(ui.ready, ui.friends, ui.offset))
-                LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     itemsIndexed(entries, key = { _, x -> x.id }) { i, x ->
                         FarmGlassCard(Modifier.contentWave(wave, i)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -178,7 +178,7 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
                 val plots = remember(detail.plots) { detail.plots.sortedWith(compareByDescending<NativeNeighborPlot> { it.canSteal || it.canPick }
                     .thenByDescending { it.canWater || it.bugs == true || it.weeds == true }.thenBy { it.id }) }
                 val wave = rememberContentWave(true, plots.isNotEmpty(), key = detail.id)
-                LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     itemsIndexed(plots, key = { _, x -> x.id }) { i, x ->
                         FarmGlassCard(Modifier.contentWave(wave, i)) {
                             Text("${x.title} · ${x.crop?.let(cropName) ?: "空地"}")

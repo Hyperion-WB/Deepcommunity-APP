@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -121,7 +121,7 @@ internal fun FarmRiver(farm: FarmSnapshot, api: FarmApi, chatApi: ChatApi, busy:
             key(castId) { RiverShareControl(castId, label, api, chatApi, canAct) }
         }
         key(tab) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 when (tab) {
                     0 -> {
                         item("rod") { FarmGlassCard(Modifier.contentWave(wave, 0)) {

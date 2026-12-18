@@ -8,11 +8,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -132,7 +132,7 @@ internal fun ExpeditionCollection(vm: ExpeditionViewModel, ui: ExpeditionUiState
         profile.cards.filter { (family == null || it.family == family) &&
             (rarity == null || it.rarity == rarity) && (!ownedOnly || it.id in owned) }
     }
-    LazyVerticalGrid(
+    FeatheredLazyVerticalGrid(
         columns = GridCells.Adaptive(if (isText) 300.dp else 146.dp),
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -275,7 +275,7 @@ private fun ExpeditionDeckEditor(
             budget?.let { ExpeditionDeckPointsSummary(it, it.total(shown, cards)) }
             Text("按顺序摸牌。长按右侧把手拖动，也可用上下箭头调整。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Column(Modifier.weight(1f, fill = false).featheredVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (shown.isEmpty()) Text("还没有上阵卡牌，可以恢复起始牌组。")
                 shown.forEachIndexed { index, id -> key(id) {

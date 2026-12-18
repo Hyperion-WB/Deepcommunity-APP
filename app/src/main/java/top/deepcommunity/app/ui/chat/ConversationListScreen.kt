@@ -19,13 +19,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
-import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,6 +57,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.GroupAdd
@@ -74,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -81,6 +83,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -118,6 +125,9 @@ fun ConversationListScreen(
     }
     val generation by settings.generation.collectAsState()
     val signedIn by settings.signedIn.collectAsState()
+    val draftLookup = remember(viewModel, generation, signedIn) {
+        { id: String -> if (signedIn) viewModel.draftPreview(id, generation) else flowOf(null) }
+    }
     val savedPreferences by settings.state.collectAsState()
     val prefs = savedPreferences.takeIf { signedIn && it.session == generation } ?: ConversationListPreferences()
     var menu by remember(generation, signedIn) { mutableStateOf<ConversationKey?>(null) }
@@ -134,8 +144,8 @@ fun ConversationListScreen(
         shownFilter = filter
         if (!allowMotion) filterReveal.snapTo(1f)
         else if (changed) {
-            filterReveal.snapTo(0.68f)
-            filterReveal.animateTo(1f, tween(210, easing = DeepMotion.glide))
+            filterReveal.snapTo(0.37f)
+            filterReveal.animateTo(1f, tween(270, easing = DeepMotion.sceneReveal))
         } else if (filterReveal.value < 1f) filterReveal.snapTo(1f)
     }
     val inboxState = rememberChatMentionsInboxState(generation)
@@ -175,9 +185,11 @@ fun ConversationListScreen(
         pinConversations(filterUnreadConversations(uiState.groups.filter { it.isMember }, unreadOnly, GroupRoomDto::unreadCount),
             prefs.groupPins, GroupRoomDto::id)
     }
+    var listFilterBeforeMentions by rememberSaveable(generation, signedIn) { mutableStateOf(ConversationFilter.All) }
     val selectFilter: (ConversationFilter) -> Unit = {
         if (it != filter) {
             menu = null
+            if (it == ConversationFilter.Mentions) listFilterBeforeMentions = filter
             filter = it
         }
     }
@@ -198,22 +210,18 @@ fun ConversationListScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         ConversationHeader(
+            signedIn = signedIn,
             groupActionsVisible = !showMentions && pagerState.settledPage == 1 && signedIn,
+            unreadOnly = unreadOnly,
+            showMentions = showMentions,
             onBack = onBack,
-            onMentions = { selectFilter(ConversationFilter.Mentions) },
+            onUnread = { selectFilter(if (unreadOnly) ConversationFilter.All else ConversationFilter.Unread) },
+            onMentions = {
+                selectFilter(if (showMentions) listFilterBeforeMentions else ConversationFilter.Mentions)
+            },
             onDiscovery = { showDiscovery = true }
         )
-
         Spacer(modifier = Modifier.height(10.dp))
-        if (signedIn) {
-            GlassTabs(
-                tabs = ConversationFilter.entries.map { it.label },
-                selectedIndex = filter.ordinal,
-                onSelect = { selectFilter(ConversationFilter.entries[it]) },
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
         if (showMentions) {
             ChatMentionsPanel(
                 state = inboxState,
@@ -270,6 +278,7 @@ fun ConversationListScreen(
                                 isLoading = uiState.isLoading,
                                 prefs = prefs,
                                 settings = settings,
+                                draftLookup = draftLookup,
                                 menu = pageMenu,
                                 openMenu = openMenu,
                                 dismissMenu = dismissMenu,
@@ -282,6 +291,7 @@ fun ConversationListScreen(
                                 isLoading = uiState.isLoading,
                                 prefs = prefs,
                                 settings = settings,
+                                draftLookup = draftLookup,
                                 menu = pageMenu,
                                 openMenu = openMenu,
                                 dismissMenu = dismissMenu,
@@ -314,8 +324,8 @@ internal enum class ConversationHeaderActions {
     Labels, Icons, Overflow;
 
     fun width(discovery: Float): Float = when (this) {
-        Labels -> 52f + discovery
-        Icons -> 100f
+        Labels -> 104f + discovery
+        Icons -> 152f
         Overflow -> 48f
     }
 }
@@ -346,8 +356,12 @@ private fun ConversationHeaderReveal(visible: Boolean, content: @Composable () -
 
 @Composable
 private fun ConversationHeader(
+    signedIn: Boolean,
     groupActionsVisible: Boolean,
+    unreadOnly: Boolean,
+    showMentions: Boolean,
     onBack: (() -> Unit)?,
+    onUnread: () -> Unit,
     onMentions: () -> Unit,
     onDiscovery: () -> Unit
 ) {
@@ -370,10 +384,10 @@ private fun ConversationHeader(
         val edge = if (maxWidth < 280.dp) 12.dp else 20.dp
         val available = (maxWidth - edge * 2).value
         val fit = conversationHeaderActions(available, titleWidth.value, discoveryWidth.value, onBack != null)
-        val actionWidth = fit.width(discoveryWidth.value).dp
+        val actionWidth = if (signedIn) fit.width(discoveryWidth.value).dp else 0.dp
         var overflowOpen by remember { mutableStateOf(false) }
-        LaunchedEffect(groupActionsVisible, fit) {
-            if (!groupActionsVisible || fit != ConversationHeaderActions.Overflow) overflowOpen = false
+        LaunchedEffect(signedIn, fit) {
+            if (!signedIn || fit != ConversationHeaderActions.Overflow) overflowOpen = false
         }
 
         Row(
@@ -395,54 +409,98 @@ private fun ConversationHeader(
             Spacer(Modifier.width(8.dp))
             // Title width and pager height are independent of which page is settled.
             Box(Modifier.width(actionWidth).height(48.dp), contentAlignment = Alignment.CenterEnd) {
-                ConversationHeaderReveal(groupActionsVisible) {
-                    if (fit == ConversationHeaderActions.Overflow) {
-                        Box {
-                            GlassIconButton(enabled = groupActionsVisible, onClick = { overflowOpen = true }) {
-                                Icon(Icons.Outlined.MoreHoriz, "群聊工具", Modifier.size(20.dp))
-                            }
-                            GlassContextMenu(
-                                expanded = overflowOpen && groupActionsVisible,
-                                title = "群聊工具",
-                                onDismissRequest = { overflowOpen = false }
-                            ) {
-                                GlassContextAction(
-                                    text = "@我",
-                                    icon = { Icon(Icons.Outlined.AlternateEmail, null, Modifier.size(17.dp)) },
-                                    onClick = { overflowOpen = false; onMentions() }
-                                )
-                                GlassContextAction(
-                                    text = discovery,
-                                    icon = { Icon(Icons.Outlined.GroupAdd, null, Modifier.size(17.dp)) },
-                                    onClick = { overflowOpen = false; onDiscovery() }
-                                )
+                if (signedIn && fit == ConversationHeaderActions.Overflow) {
+                    Box {
+                        val active = unreadOnly || showMentions
+                        GlassIconButton(
+                            modifier = Modifier.semantics {
+                                if (active) stateDescription = if (unreadOnly) "只看未读" else "正在查看 @我"
+                            },
+                            onClick = { overflowOpen = true },
+                        ) {
+                            HeaderActionInk(active) { tint ->
+                                Icon(Icons.Outlined.MoreHoriz, "会话工具", Modifier.size(20.dp), tint)
                             }
                         }
-                    } else Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        GlassContextMenu(
+                            expanded = overflowOpen,
+                            title = "会话工具",
+                            onDismissRequest = { overflowOpen = false },
+                        ) {
+                            GlassContextAction(
+                                text = if (unreadOnly) "显示全部会话" else "只看未读",
+                                icon = { Icon(Icons.Outlined.FilterList, null, Modifier.size(17.dp)) },
+                                onClick = { overflowOpen = false; onUnread() },
+                            )
+                            GlassContextAction(
+                                text = if (showMentions) "返回会话" else "@我",
+                                icon = { Icon(Icons.Outlined.AlternateEmail, null, Modifier.size(17.dp)) },
+                                onClick = { overflowOpen = false; onMentions() },
+                            )
+                            if (groupActionsVisible) GlassContextAction(
+                                text = discovery,
+                                icon = { Icon(Icons.Outlined.GroupAdd, null, Modifier.size(17.dp)) },
+                                onClick = { overflowOpen = false; onDiscovery() },
+                            )
+                        }
+                    }
+                } else if (signedIn) Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassIconButton(
+                        modifier = Modifier.semantics { stateDescription = if (unreadOnly) "已开启" else "已关闭" },
+                        onClick = onUnread,
                     ) {
-                        GlassIconButton(enabled = groupActionsVisible, onClick = onMentions) {
-                            Icon(Icons.Outlined.AlternateEmail, "查看提到我的群聊消息", Modifier.size(19.dp))
+                        HeaderActionInk(unreadOnly) { tint ->
+                            Icon(Icons.Outlined.FilterList, "只看未读", Modifier.size(19.dp), tint)
                         }
-                        if (fit == ConversationHeaderActions.Labels) {
-                            TextButton(
-                                onClick = onDiscovery,
-                                enabled = groupActionsVisible,
-                                modifier = Modifier.width(discoveryWidth).height(48.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp)
-                            ) {
-                                Text(discovery, style = actionStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        } else {
-                            GlassIconButton(enabled = groupActionsVisible, onClick = onDiscovery) {
-                                Icon(Icons.Outlined.GroupAdd, discovery, Modifier.size(20.dp))
+                    }
+                    GlassIconButton(onClick = onMentions) {
+                        HeaderActionInk(showMentions) { tint ->
+                            Icon(Icons.Outlined.AlternateEmail,
+                                if (showMentions) "返回会话" else "查看提到我的群聊消息",
+                                Modifier.size(19.dp), tint)
+                        }
+                    }
+                    val groupWidth = if (fit == ConversationHeaderActions.Labels) discoveryWidth else 48.dp
+                    Box(Modifier.width(groupWidth).height(48.dp), contentAlignment = Alignment.Center) {
+                        ConversationHeaderReveal(groupActionsVisible) {
+                            if (fit == ConversationHeaderActions.Labels) {
+                                TextButton(
+                                    onClick = onDiscovery,
+                                    enabled = groupActionsVisible,
+                                    modifier = Modifier.width(discoveryWidth).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) {
+                                    Text(discovery, style = actionStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            } else {
+                                GlassIconButton(enabled = groupActionsVisible, onClick = onDiscovery) {
+                                    Icon(Icons.Outlined.GroupAdd, discovery, Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HeaderActionInk(
+    active: Boolean,
+    drawIcon: @Composable (androidx.compose.ui.graphics.Color) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(28.dp).then(
+            if (active) Modifier.background(colors.primaryContainer, CircleShape) else Modifier
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        drawIcon(if (active) colors.onPrimaryContainer else colors.onSurface)
     }
 }
 
@@ -455,6 +513,7 @@ private fun PrivateChatList(
     isLoading: Boolean,
     prefs: ConversationListPreferences,
     settings: ConversationListSettings,
+    draftLookup: (String) -> Flow<String?>,
     menu: ConversationKey?,
     openMenu: (ConversationKey) -> Unit,
     dismissMenu: () -> Unit,
@@ -487,6 +546,7 @@ private fun PrivateChatList(
                 )) {
                     ConversationItemCard(
                         conversation = conv,
+                        draft = conversationDraftPreview(conv.id, draftLookup),
                         pinned = pinned,
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
@@ -518,6 +578,7 @@ private fun GroupChatList(
     isLoading: Boolean,
     prefs: ConversationListPreferences,
     settings: ConversationListSettings,
+    draftLookup: (String) -> Flow<String?>,
     menu: ConversationKey?,
     openMenu: (ConversationKey) -> Unit,
     dismissMenu: () -> Unit,
@@ -550,6 +611,7 @@ private fun GroupChatList(
                 )) {
                     GroupItemCard(
                         group = group,
+                        draft = conversationDraftPreview(group.id, draftLookup),
                         pinned = pinned,
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
@@ -601,6 +663,7 @@ private fun ChatLoading() {
 @Composable
 private fun ConversationItemCard(
     conversation: ConversationDto,
+    draft: String?,
     pinned: Boolean,
     muted: Boolean,
     onLongClick: () -> Unit,
@@ -665,7 +728,7 @@ private fun ConversationItemCard(
                 } }
 
                 Text(
-                    text = preview,
+                    text = draftLine(draft, preview),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -682,6 +745,7 @@ private fun ConversationItemCard(
 @Composable
 private fun GroupItemCard(
     group: GroupRoomDto,
+    draft: String?,
     pinned: Boolean,
     muted: Boolean,
     onLongClick: () -> Unit,
@@ -758,7 +822,7 @@ private fun GroupItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = remember(group) { latestGroupPreview(group) },
+                    text = draftLine(draft, remember(group) { latestGroupPreview(group) }),
                     fontSize = 12.sp,
                     color = DeepTheme.extended.textTertiary,
                     maxLines = 1,
@@ -767,6 +831,28 @@ private fun GroupItemCard(
                 )
 
                 UnreadCountBadge(group.unreadCount, Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun conversationDraftPreview(id: String, lookup: (String) -> Flow<String?>): String? =
+    key(lookup, id) {
+        val flow = remember(lookup, id) { lookup(id) }
+        val preview by flow.collectAsState(initial = null)
+        preview
+    }
+
+@Composable
+private fun draftLine(draft: String?, fallback: String): androidx.compose.ui.text.AnnotatedString {
+    val ink = MaterialTheme.colorScheme.tertiary
+    return remember(draft, fallback, ink) {
+        buildAnnotatedString {
+            if (draft == null) append(fallback)
+            else {
+                withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append("草稿 · ") }
+                append(draft)
             }
         }
     }

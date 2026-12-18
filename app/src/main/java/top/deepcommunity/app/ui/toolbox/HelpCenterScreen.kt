@@ -25,11 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Description
@@ -152,7 +152,7 @@ fun HelpCenterScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .featheredVerticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 14.dp)
                     ) {
                         GlassBox(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
@@ -173,7 +173,7 @@ fun HelpCenterScreen(
                         val folderMap = cat.folders.associateBy { it.id }
                         val grouped = cat.guides.groupBy { it.folderId }
 
-                        LazyColumn(
+                        FeatheredLazyColumn(
                             state = directory,
                             modifier = Modifier
                                 .fillMaxSize()

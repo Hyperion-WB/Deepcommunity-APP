@@ -7,12 +7,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import top.deepcommunity.app.MainActivity
 import top.deepcommunity.app.R
+import top.deepcommunity.app.launcher.DesktopIcons
+import top.deepcommunity.app.launcher.notificationResource
+import top.deepcommunity.app.launcher.previewResource
 
 /**
  * 社区原生通知管理工具
@@ -29,6 +34,28 @@ object DeepNotificationHelper {
     const val REQUEST_GROUP_CHATS = "open_group_chats_once"
     private const val SUMMARY_ID = 0x444349
     private const val GROUP_CHATS_ID = 0x444347
+
+    private data class NotificationArtwork(val resource: Int, val bitmap: Bitmap)
+
+    @Volatile private var lastArtwork: NotificationArtwork? = null
+
+    private fun NotificationCompat.Builder.applyDesktopIcon(context: Context): NotificationCompat.Builder {
+        // Use the enabled launcher alias, even when Android has not run the next
+        // scheduled holiday rotation yet. Fall back to persisted preferences.
+        val icon = runCatching {
+            DesktopIcons.current.value ?: DesktopIcons.actual(context)
+                ?: DesktopIcons.effective(DesktopIcons.choice(context))
+        }.getOrNull()
+        setSmallIcon(icon?.notificationResource() ?: R.drawable.ic_stat_inbox)
+        val resource = icon?.previewResource() ?: return this
+        val bitmap = lastArtwork?.takeIf { it.resource == resource }?.bitmap ?: runCatching {
+            BitmapFactory.decodeResource(context.resources, resource, BitmapFactory.Options().apply {
+                inSampleSize = 2
+            })
+        }.getOrNull()?.also { lastArtwork = NotificationArtwork(resource, it) }
+        if (bitmap != null) setLargeIcon(bitmap)
+        return this
+    }
 
     /**
      * 在 App 启动时注册原生通知渠道
@@ -84,7 +111,7 @@ object DeepNotificationHelper {
             // Don't include a group name, sender, snippet, or internal ID on
             // the lock screen or in data visible to notification listeners.
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_inbox)
+                .applyDesktopIcon(context)
                 .setContentTitle("深度社区")
                 .setContentText("有 " + unreadLabel(count) + " 条未读群聊消息，点按查看")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -124,7 +151,7 @@ object DeepNotificationHelper {
             val pending = PendingIntent.getActivity(context, SUMMARY_ID, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val card = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_inbox)
+                .applyDesktopIcon(context)
                 .setContentTitle("深度社区")
                 .setContentText("有 ${unreadLabel(count)} 条未读提醒，点按查看")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

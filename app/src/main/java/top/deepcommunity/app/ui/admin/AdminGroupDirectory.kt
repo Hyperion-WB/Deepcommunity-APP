@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -104,7 +104,7 @@ internal fun AdminGroupDirectorySheet(
                         TextButton(onClick = { attempt++ }) { Text("重新验证并刷新") }
                     }
                     if (filtered.isEmpty()) Text(if (query.isBlank()) "暂时没有群聊。" else "没有匹配的群聊。")
-                    LazyColumn(Modifier.heightIn(max = 390.dp), contentPadding = PaddingValues(bottom = 16.dp),
+                    FeatheredLazyColumn(Modifier.heightIn(max = 390.dp), contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(filtered, key = { it.id }) { row ->
                             AdminGlassCard(Modifier.fillMaxWidth()) {

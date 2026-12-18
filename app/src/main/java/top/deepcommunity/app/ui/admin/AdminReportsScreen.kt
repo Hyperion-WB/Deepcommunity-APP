@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -167,7 +167,7 @@ private fun ReportQueuePane(state: AdminReportsUiState, vm: AdminReportsViewMode
             Box(Modifier.fillMaxWidth().weight(1f).padding(16.dp), contentAlignment = Alignment.Center) {
                 Text("这一页没有${state.queue.label}的举报", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else LazyColumn(
+        } else FeatheredLazyColumn(
             state = list, modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -208,7 +208,7 @@ private fun ReportReviewPane(
         return
     }
 
-    LazyColumn(
+    FeatheredLazyColumn(
         modifier.fillMaxSize().navigationBarsPadding(), state = detailScroll,
         contentPadding = PaddingValues(horizontal = 17.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)

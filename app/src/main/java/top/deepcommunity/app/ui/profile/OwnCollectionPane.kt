@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -74,9 +75,6 @@ internal fun OwnCollectionPane(
     viewModel: OwnShelfViewModel,
     listState: LazyListState,
     onOpenPost: (String) -> Unit,
-    contentPadding: PaddingValues,
-    header: LazyListScope.() -> Unit,
-    footer: LazyListScope.() -> Unit,
 ) {
     var selectedFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf<CollectionSheet?>(null) }
@@ -95,32 +93,26 @@ internal fun OwnCollectionPane(
         sheet = it
     }
 
-    LazyColumn(
-        state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        header()
-        item("collections-header") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("收藏夹", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { open(CollectionSheet.Manager) }) {
-                    Icon(Icons.Outlined.FolderOpen, null)
-                    Text("管理", Modifier.padding(start = 6.dp))
-                }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("收藏夹", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { open(CollectionSheet.Manager) }) {
+                Icon(Icons.Outlined.FolderOpen, null)
+                Text("管理", Modifier.padding(start = 6.dp))
             }
         }
-        if (folders.isNotEmpty()) item("collections-folders") {
+        if (folders.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item("all") {
                     FilterChip(selected = currentFolder == null, onClick = {
                         selectedFolder = null
-                        scope.launch { listState.scrollToItem(1) }
+                        scope.launch { listState.scrollToItem(0) }
                     }, label = { Text("全部收藏") })
                 }
                 items(folders, key = { "folder:${it.name}" }) { folder ->
                     FilterChip(selected = currentFolder == folder.name, onClick = {
                         selectedFolder = folder.name
-                        scope.launch { listState.scrollToItem(1) }
+                        scope.launch { listState.scrollToItem(0) }
                     }, label = {
                         Text("${folder.name} · ${folder.count}", Modifier.widthIn(max = 210.dp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -128,33 +120,35 @@ internal fun OwnCollectionPane(
                 }
             }
         }
-        state.collectionError?.let { error ->
-            item("collections-retry") { ShelfRetry(error, onRetry = { viewModel.refreshCollections() }) }
-        }
-        if (state.loadingCollections && state.posts != null) item("collections-refresh") { GlassProgress(Modifier.fillMaxWidth()) }
+        state.collectionError?.let { ShelfRetry(it, onRetry = { viewModel.refreshCollections() }) }
+        if (state.loadingCollections && state.posts != null) GlassProgress(Modifier.fillMaxWidth())
         if (state.posts == null && state.collectionError == null) {
-            item("collections-loading") { ListSkeleton() }
+            ListSkeleton(feed = true)
         } else if (posts.isEmpty() && state.posts != null && !state.loadingCollections) {
-            item("collections-empty") {
-                ShelfHint(if (currentFolder == null) "还没有收藏文章。" else "这个收藏夹暂无可查看的文章。")
-            }
+            ShelfHint(if (currentFolder == null) "还没有收藏文章。" else "这个收藏夹暂无可查看的文章。")
         } else {
-            items(posts, key = { "profile-collection:${it.id}" }, contentType = { "collection" }) { post ->
-                Column {
-                    PostCard(post = post, onClick = { onOpenPost(post.id) }, onLikeClick = null,
-                        onImageClick = { onOpenPost(post.id) }, enablePeek = true)
-                    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(post.collectionGroupName ?: DEFAULT_COLLECTION_FOLDER, Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        GlassIconButton(onClick = { open(CollectionSheet.Move(post)) }, enabled = !busy && state.folders != null) {
-                            Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "移动「${post.title}」到收藏夹")
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
+                contentPadding = PaddingValues(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(posts, key = { it.id }, contentType = { "collection" }) { post ->
+                    Column {
+                        PostCard(post = post, onClick = { onOpenPost(post.id) }, onLikeClick = null,
+                            onImageClick = { onOpenPost(post.id) }, enablePeek = true)
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(post.collectionGroupName ?: DEFAULT_COLLECTION_FOLDER, Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            GlassIconButton(onClick = { open(CollectionSheet.Move(post)) }, enabled = !busy && state.folders != null) {
+                                Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "移动「${post.title}」到收藏夹")
+                            }
                         }
                     }
                 }
             }
         }
-        footer()
     }
 
     val step = sheet ?: return

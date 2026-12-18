@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -142,7 +142,7 @@ internal fun GroupMentionPicker(
                     }
                     // Result count, loading and retry stay in the same measured
                     // shelf. Do not move the chat timeline on every typed character.
-                    LazyColumn(state = state, modifier = Modifier.fillMaxWidth().height(mentionHeight)) {
+                    FeatheredLazyColumn(state = state, modifier = Modifier.fillMaxWidth().height(mentionHeight)) {
                         if (hasAllRow) item(key = "mention:all") {
                             MentionAllPickerRow(content.mentionAll, expanded, onSelectAll, onRetryAll)
                         }

@@ -36,12 +36,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -465,7 +465,7 @@ private fun NovelReaderChapter(
     }
     NovelScreenAwakeLease(optedIn = preferences.keepAwake, chapterReady = blocks.isNotEmpty())
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        LazyColumn(state = list,
+        FeatheredLazyColumn(state = list,
             modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 690.dp).fillMaxSize().graphicsLayer {
                 val amount = if (motion) reveal.value else 1f
                 alpha = .87f + .13f * amount
@@ -544,7 +544,7 @@ private fun NovelReaderChapter(
 private fun NovelReaderSettings(preferences: NovelReaderPreferences, onChange: (NovelReaderPreferences) -> Unit, onDismiss: () -> Unit) {
     GlassBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 530.dp).verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().heightIn(max = 530.dp).featheredVerticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

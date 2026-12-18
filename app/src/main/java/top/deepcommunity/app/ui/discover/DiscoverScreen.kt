@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.FilterChip
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
@@ -144,7 +144,7 @@ fun DiscoverScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        LazyColumn(
+        FeatheredLazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.expedition
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -49,7 +49,7 @@ internal fun ExpeditionRaid(
     var pass by rememberSaveable(ui.generation, run?.id, run?.revision) { mutableStateOf(false) }
     val chosen = duel?.takeIf { it.itemUsed == null }?.items?.firstOrNull { it.id == itemId }
     val selected = board?.let { validateExpeditionTurn(it, picks, catalog) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = expeditionContentPadding,
+    FeatheredLazyColumn(Modifier.fillMaxSize(), contentPadding = expeditionContentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "raid-summary") {
             ExpeditionGamePanel {

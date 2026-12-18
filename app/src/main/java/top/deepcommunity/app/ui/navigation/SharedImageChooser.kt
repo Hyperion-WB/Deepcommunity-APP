@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -214,7 +214,7 @@ internal fun SharedImageChooser(
                 )
                 val listState = rememberLazyListState()
                 LaunchedEffect(query.trim()) { listState.scrollToItem(0) }
-                LazyColumn(
+                FeatheredLazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                 ) {

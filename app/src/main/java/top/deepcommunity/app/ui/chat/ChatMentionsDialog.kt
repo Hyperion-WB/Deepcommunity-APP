@@ -320,7 +320,8 @@ internal fun ChatMentionContextDialog(
                         val listState = rememberLazyListState(initialFirstVisibleItemIndex = window.anchorIndex)
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 430.dp).padding(vertical = 7.dp),
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 430.dp).padding(vertical = 7.dp)
+                                .viewportTopFeather { listState.canScrollBackward },
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             items(window.rows, key = { it.id }, contentType = { "context" }) { row ->

@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -75,7 +75,7 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
             GlyphTextButton(onClick = vm::refresh, enabled = !busy) { FarmActionLabel(FarmGlyph.Refresh, "刷新库存") }
         }
         // List of filters scrolls with stock on a short display or with a large font.
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item("filters") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     FarmBarnFilter.entries.filter { !selling || it != FarmBarnFilter.Spoiled }.forEach { option ->
@@ -227,7 +227,7 @@ internal fun FarmStorageCarePanel(farm: FarmSnapshot, busy: Boolean, submit: (su
             }
         }
         if (lots.isEmpty()) Text("本筛选没有可整理的批次。")
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(lots, key = FarmStorageLot::id) { lot -> FarmGlassCard {
                 Text("${farmItemName(farm, lot.item)} ×${lot.count}")
                 LotExpiryLabel(lot, now)

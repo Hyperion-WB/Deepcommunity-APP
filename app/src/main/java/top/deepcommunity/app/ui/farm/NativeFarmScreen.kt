@@ -28,7 +28,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import top.deepcommunity.app.core.common.Pulse
@@ -37,7 +37,7 @@ import top.deepcommunity.app.core.designsystem.component.*
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -133,7 +133,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
             }
             val locked = farm.jail?.case != null
             val zoneWave = rememberContentWave(active = true, contentReady = true, key = zone)
-            LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp),
+            FeatheredLazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item(key = "garden-summary") {
                     GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
@@ -304,7 +304,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                 val valid = selected.filter(ids::contains)
                 var sweeping by remember(picking) { mutableStateOf(false) }
                 GlassBottomSheet(onDismissRequest = { if (!ui.busy) harvestZone = null }) {
-                    Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
+                    Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).featheredVerticalScroll(rememberScrollState())
                         .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${picking.label} · 选地收获", style = MaterialTheme.typography.titleLarge)
@@ -422,14 +422,14 @@ private fun FarmWorkspaceSheet(module: FarmModule, farm: FarmSnapshot, ui: FarmU
             }
             if (module != FarmModule.Orchard) FarmFeedback(ui.error, ui.message)
             when (module) {
-                FarmModule.Orchard -> Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+                FarmModule.Orchard -> Column(Modifier.weight(1f, false).featheredVerticalScroll(rememberScrollState())) {
                     FarmOrchard(farm, ui.busy, vm::orchardAction, vm::harvestOrchard, ui.error)
                 }
                 FarmModule.River -> Box(Modifier.weight(1f, false)) { FarmRiver(farm, vm.farmApi, vm.farmChatApi, ui.busy, vm::runModuleAction) }
                 FarmModule.Workshop -> Box(Modifier.weight(1f, false)) { FarmWorkshopPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction, onBounty) }
                 FarmModule.Bounty -> Box(Modifier.weight(1f, false)) { FarmBountyPanel(farm, vm, ui.busy) }
                 FarmModule.Market -> Box(Modifier.weight(1f, false)) { FarmMarketPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction) }
-                FarmModule.Calendar -> Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+                FarmModule.Calendar -> Column(Modifier.weight(1f, false).featheredVerticalScroll(rememberScrollState())) {
                     FarmCalendarPanel(vm.farmApi, vm::refresh)
                     if (farm.forecast.size > 1) FarmGlassCard {
                         Text("明日天气：${farm.forecast[1].weather}", style = MaterialTheme.typography.bodyMedium)
@@ -438,13 +438,13 @@ private fun FarmWorkspaceSheet(module: FarmModule, farm: FarmSnapshot, ui: FarmU
                 FarmModule.Meals -> Box(Modifier.weight(1f, false)) { FarmMealsPanel(farm, ui.busy, vm::runModuleAction) }
                 FarmModule.Storage -> Box(Modifier.weight(1f, false)) { FarmStorageCarePanel(farm, ui.busy, vm::runModuleAction) }
                 FarmModule.Cooperative -> Box(Modifier.weight(1f, false)) { FarmCooperativePanel(farm, vm.farmApi, ui.busy, vm::runModuleAction) }
-                FarmModule.Commission -> Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+                FarmModule.Commission -> Column(Modifier.weight(1f, false).featheredVerticalScroll(rememberScrollState())) {
                     FarmCommissionPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction)
                 }
                 FarmModule.Ranks -> Box(Modifier.weight(1f, false)) { FarmRankPanel(vm.farmApi, farm.badges) }
                 FarmModule.Estate -> Box(Modifier.weight(1f, false)) { FarmEstatePanel(farm, ui.busy, vm::runModuleAction) }
                 FarmModule.Exchange -> Box(Modifier.weight(1f, false)) { FarmExchangePanel(farm, vm.farmApi, ui.busy, vm::runModuleAction) }
-                FarmModule.Preferences -> Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+                FarmModule.Preferences -> Column(Modifier.weight(1f, false).featheredVerticalScroll(rememberScrollState())) {
                     FarmPrefsPanel(farm.preferences, ui.busy, vm::runModuleAction)
                     Spacer(Modifier.height(8.dp))
                     FarmDefensePanel(farm, ui.busy, vm::runModuleAction)
@@ -463,7 +463,7 @@ private fun FarmPlotDetails(farm: FarmSnapshot, plot: FarmPlot, locked: Boolean,
     val actions = plot.actions(locked, "tea_shears" in farm.state.equipment)
     val supplies = farm.plotSupplies(plot, farm.nowSeconds())
     val shovel = plot.plantedAt != null && plot.crop != null && !plot.ready && !plot.evil && !plot.rotten && !plot.withered && !locked
-    Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).featheredVerticalScroll(rememberScrollState())
         .navigationBarsPadding().padding(start = 17.dp, end = 17.dp, bottom = 17.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("${plot.zone.label} ${plot.number} · " + (farm.catalog[plot.crop]?.name ?: "空地"),
@@ -516,7 +516,7 @@ private fun SowingDetails(farm: FarmSnapshot, sow: SowingState, ui: FarmUiState,
     var sweeping by remember(sow.zone) { mutableStateOf(false) }
     val quote = sow.quote
     val selected = sow.seedId
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 540.dp).navigationBarsPadding(),
+    FeatheredLazyColumn(Modifier.fillMaxWidth().heightIn(max = 540.dp).navigationBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "sowing-title") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

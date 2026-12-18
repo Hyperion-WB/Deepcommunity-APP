@@ -10,8 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
+import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,108 +47,97 @@ private sealed interface SeriesSheet {
 }
 
 @Composable
-internal fun OwnSeriesPane(
-    state: OwnShelfState,
-    viewModel: OwnShelfViewModel,
-    onOpenPost: (String) -> Unit,
-    listState: LazyListState,
-    contentPadding: PaddingValues,
-    header: LazyListScope.() -> Unit,
-    footer: LazyListScope.() -> Unit,
-    isPageActive: Boolean,
-) {
+internal fun OwnSeriesPane(state: OwnShelfState, viewModel: OwnShelfViewModel, onOpenPost: (String) -> Unit) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf<SeriesSheet?>(null) }
+    val listState = rememberLazyListState()
     val active = state.series?.firstOrNull { it.id == selectedId }
     val busy = state.saving || state.loadingSeries || state.loadingCollections
     val open: (SeriesSheet?) -> Unit = {
         viewModel.clearActionError()
         sheet = it
     }
-    BackHandler(enabled = isPageActive && active != null && sheet == null) { selectedId = null }
+    BackHandler(enabled = active != null && sheet == null) { selectedId = null }
 
-    val scrollPosition = if (active == null) listState else key(active.id) {
-        // Start at the shelf controls without overwriting the catalog position.
-        rememberLazyListState(initialFirstVisibleItemIndex = 2)
-    }
-    LazyColumn(
-        state = scrollPosition, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        header()
-        item("series-header") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (active == null) {
-                    Text("我的专栏", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { open(SeriesSheet.Edit(null)) }, enabled = !busy && state.series != null) {
-                        Icon(Icons.Outlined.Add, null)
-                        Text("新建专栏")
-                    }
-                    GlassIconButton(onClick = { viewModel.loadSeries(reset = true) }, enabled = !busy) {
-                        Icon(Icons.Outlined.Refresh, "刷新我的专栏")
-                    }
-                } else {
-                    TextButton(onClick = { selectedId = null }) { Text("‹ 全部专栏") }
-                    TextButton(onClick = {
-                        viewModel.loadPublished()
-                        open(SeriesSheet.Add(active.id))
-                    }, enabled = !busy) { Text("加入文章") }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (active == null) {
+                Text("我的专栏", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { open(SeriesSheet.Edit(null)) }, enabled = !busy && state.series != null) {
+                    Icon(Icons.Outlined.Add, null)
+                    Text("新建专栏")
                 }
+                GlassIconButton(onClick = { viewModel.loadSeries(reset = true) }, enabled = !busy) {
+                    Icon(Icons.Outlined.Refresh, "刷新我的专栏")
+                }
+            } else {
+                TextButton(onClick = { selectedId = null }) { Text("‹ 全部专栏") }
+                TextButton(onClick = {
+                    viewModel.loadPublished()
+                    open(SeriesSheet.Add(active.id))
+                }, enabled = !busy) { Text("加入文章") }
             }
         }
-        if (isPageActive) state.actionError?.takeIf { sheet == null }?.let { error ->
-            item("series-action-error") {
-                Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
+        state.actionError?.takeIf { sheet == null }?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        state.seriesError?.let { error ->
-            item("series-retry") { ShelfRetry(error, onRetry = { viewModel.loadSeries(reset = true) }) }
-        }
-        if ((state.series != null && state.loadingSeries) || state.saving) {
-            item("series-refresh") { GlassProgress(Modifier.fillMaxWidth()) }
-        }
+        state.seriesError?.let { ShelfRetry(it, onRetry = { viewModel.loadSeries(reset = true) }) }
+        if ((state.series != null && state.loadingSeries) || state.saving) GlassProgress(Modifier.fillMaxWidth())
         if (state.series == null && state.seriesError == null) {
-            item("series-loading") { ListSkeleton() }
+            ListSkeleton()
         } else if (active == null) {
-            if (state.series?.isEmpty() == true) item("empty") {
-                ShelfHint("还没有专栏。可以把已发布的文章整理成一份按章节阅读的目录。")
-            }
-            items(state.series.orEmpty(), key = { "series:${it.id}" }, contentType = { "own-series" }) { series ->
-                ShelfRow(series.title, "${series.items.size} 篇", icon = Icons.Outlined.AutoStories) {
-                    viewModel.clearActionError()
-                    selectedId = series.id
+            LazyColumn(
+                state = listState, modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
+                verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                if (state.series?.isEmpty() == true) item("empty") {
+                    ShelfHint("还没有专栏。可以把已发布的文章整理成一份按章节阅读的目录。")
                 }
-            }
-            if (state.hasMoreSeries) item("more") {
-                TextButton(onClick = { viewModel.loadSeries() }, enabled = !busy) { Text("加载更多专栏") }
+                items(state.series.orEmpty(), key = { "series:${it.id}" }, contentType = { "own-series" }) { series ->
+                    ShelfRow(series.title, "${series.items.size} 篇", icon = Icons.Outlined.AutoStories) {
+                        viewModel.clearActionError()
+                        selectedId = series.id
+                    }
+                }
+                if (state.hasMoreSeries) item("more") {
+                    TextButton(onClick = { viewModel.loadSeries() }, enabled = !busy) { Text("加载更多专栏") }
+                }
             }
         } else {
-            item("info") {
-                Column {
-                    Text(active.title, style = MaterialTheme.typography.titleMedium)
-                    if (active.description.isNotBlank()) {
-                        Text(active.description, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            key(active.id) {
+                val chapterPosition = rememberLazyListState()
+                LazyColumn(
+                    state = chapterPosition,
+                    modifier = Modifier.fillMaxSize().viewportTopFeather { chapterPosition.canScrollBackward }, verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    item("info") {
+                        Column {
+                            Text(active.title, style = MaterialTheme.typography.titleMedium)
+                            if (active.description.isNotBlank()) {
+                                Text(active.description, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row {
+                                TextButton(onClick = { open(SeriesSheet.Edit(active.id)) }, enabled = !busy) { Text("编辑信息") }
+                                TextButton(onClick = { open(SeriesSheet.Delete(active.id)) }, enabled = !busy) { Text("删除专栏") }
+                            }
+                        }
                     }
-                    Row {
-                        TextButton(onClick = { open(SeriesSheet.Edit(active.id)) }, enabled = !busy) { Text("编辑信息") }
-                        TextButton(onClick = { open(SeriesSheet.Delete(active.id)) }, enabled = !busy) { Text("删除专栏") }
-                    }
-                }
-            }
-            if (active.items.isEmpty()) item("no-chapters") { ShelfHint("暂无章节。点「加入文章」添加自己已发布的文章。") }
-            itemsIndexed(active.items, key = { _, chapter -> "chapter:${chapter.postId}" }) { i, chapter ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        ShelfRow("${i + 1}. ${chapter.title}") { onOpenPost(chapter.postId) }
-                    }
-                    GlassIconButton(onClick = { open(SeriesSheet.Chapter(active.id, chapter.postId)) }, enabled = !busy) {
-                        Icon(Icons.Outlined.MoreHoriz, "${chapter.title} 的章节操作")
+                    if (active.items.isEmpty()) item("no-chapters") { ShelfHint("暂无章节。点「加入文章」添加自己已发布的文章。") }
+                    itemsIndexed(active.items, key = { _, chapter -> "chapter:${chapter.postId}" }) { i, chapter ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                ShelfRow("${i + 1}. ${chapter.title}") { onOpenPost(chapter.postId) }
+                            }
+                            GlassIconButton(onClick = { open(SeriesSheet.Chapter(active.id, chapter.postId)) }, enabled = !busy) {
+                                Icon(Icons.Outlined.MoreHoriz, "${chapter.title} 的章节操作")
+                            }
+                        }
                     }
                 }
             }
         }
-        footer()
     }
 
     val step = sheet ?: return

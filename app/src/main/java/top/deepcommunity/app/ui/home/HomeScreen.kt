@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassFab
+import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import top.deepcommunity.app.core.designsystem.component.GlassPillAction
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -35,7 +36,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -72,8 +72,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowDropUp
-import top.deepcommunity.app.core.designsystem.component.MicroIcon
-import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -578,60 +576,45 @@ private fun FilterChipsRow(
     ) {
         items(filters, key = { it.first }) { (key, label) ->
             val isSelected = selectedFilter == key
-            val bgColor by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated,
-                animationSpec = tween(180),
-                label = "filter_bg"
-            )
-            val textColor by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary,
-                animationSpec = tween(180),
-                label = "filter_text"
-            )
-
-            Box(
-                modifier = Modifier
-                    .clip(DeepCorners.Pill)
-                    .background(bgColor)
-                    .clickable { onFilterSelected(key) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
+            GlassChoicePill(selected = isSelected, emphasized = isSelected,
+                onClick = { onFilterSelected(key) }) {
                 Text(
                     text = label,
-                    fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = textColor
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }
 
-        // 帖子分类下拉菜单胶囊（紧挨在“讨论最多”旁边）
-        item {
-            val categoryTouch = remember { MutableInteractionSource() }
-            val categoryInk = rememberMicroIconPress(categoryTouch)
-            val isCategoryActive = selectedCategoryId != null
-            val catBgColor = if (isCategoryActive) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated
-            val catTextColor = if (isCategoryActive) MaterialTheme.colorScheme.onPrimary else DeepTheme.extended.textTertiary
-
+        // The dropdown gets the same glass face as the three sort choices.
+        item(key = "post-category") {
+            val selected = selectedCategoryId != null
+            val textColor = if (selected) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant
             Box {
-                Row(
-                    modifier = Modifier
-                        .clip(DeepCorners.Pill)
-                        .background(catBgColor)
-                        .clickable(interactionSource = categoryTouch, indication = null) { isCategoryDropdownExpanded = true }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                GlassChoicePill(
+                    selected = null,
+                    emphasized = selected || isCategoryDropdownExpanded,
+                    onClick = { isCategoryDropdownExpanded = !isCategoryDropdownExpanded }
                 ) {
                     Text(
-                        text = if (currentSelectedCategoryName != null) "分类: $currentSelectedCategoryName" else "帖子分类",
-                        fontSize = 12.sp,
-                        fontWeight = if (isCategoryActive) FontWeight.SemiBold else FontWeight.Normal,
-                        color = catTextColor
+                        text = currentSelectedCategoryName?.let { "分类：$it" } ?: "帖子分类",
+                        modifier = Modifier.widthIn(max = 145.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    MicroIcon(Icons.Default.ArrowDropDown, "选择分类", Modifier.size(16.dp), catTextColor,
-                        categoryInk, filled = Icons.Default.ArrowDropUp, selected = isCategoryDropdownExpanded)
+                    Icon(
+                        if (isCategoryDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = textColor,
+                    )
                 }
 
                 GlassContextMenu(

@@ -31,15 +31,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.filled.Add
@@ -284,7 +284,7 @@ internal fun CreatePostScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
+                .featheredVerticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             // 标题输入框
@@ -415,7 +415,7 @@ internal fun CreatePostScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // 九宫格图片排布
-            LazyVerticalGrid(
+            FeatheredLazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -689,7 +689,7 @@ internal fun CreatePostScreen(
                             Text(text = "暂无草稿记录", color = DeepTheme.extended.textTertiary, fontSize = 13.sp)
                         }
                     } else {
-                        LazyColumn(
+                        FeatheredLazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(320.dp),

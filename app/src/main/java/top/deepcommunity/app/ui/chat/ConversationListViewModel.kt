@@ -9,7 +9,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -31,6 +34,7 @@ import top.deepcommunity.app.core.notification.ConfirmedRead
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.repository.ChatRepository
+import top.deepcommunity.app.data.repository.AuthRepository
 import javax.inject.Inject
 
 data class ConversationListUiState(
@@ -66,6 +70,8 @@ data class ConversationListUiState(
 class ConversationListViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val session: TokenManager,
+    private val auth: AuthRepository,
+    private val chatWork: ChatWorkStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConversationListUiState())
@@ -121,6 +127,14 @@ class ConversationListViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    internal fun draftPreview(conversationId: String, generation: Long): Flow<String?> = flow {
+        if (!current(generation)) return@flow
+        val owner = auth.getSavedUser()?.id?.takeIf { it.isNotBlank() } ?: return@flow
+        if (!current(generation)) return@flow
+        emitAll(chatWork.observeDraftPreview(ChatWorkKey(owner, conversationId))
+            .map { if (current(generation)) it else null })
     }
 
     fun selectTab(tab: Int) {

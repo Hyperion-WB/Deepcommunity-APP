@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -353,7 +353,7 @@ fun GroupPollBottomSheet(
                 }
             } else {
                 // ==================== 投票列表展示 ====================
-                LazyColumn(
+                FeatheredLazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),

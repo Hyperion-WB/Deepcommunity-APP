@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +78,7 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
             farmGlyphs = listOf(FarmGlyph.Workshop, FarmGlyph.Workshop, FarmGlyph.Workshop, FarmGlyph.Orders))
         if (tab == 3) GlyphTextButton(onClick = onBounty, enabled = !busy) { FarmActionLabel(FarmGlyph.Prize, "查看订单悬赏") }
         key(tab) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, false),
+            FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false),
                 verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
                 if (station != null) {
                     item("station") { FarmGlassCard {

@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -81,7 +81,7 @@ internal fun GroupLevelsSheet(
             }
             val rows = board?.items.orEmpty()
             if (!loading && error == null && board != null && rows.isEmpty()) Text("暂无排行。")
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
+            FeatheredLazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
                 contentPadding = PaddingValues(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(rows, key = { it.userId }) { row ->
@@ -210,7 +210,7 @@ internal fun GroupCheckinSettingsSheet(
                     TextButton(onClick = { refresh++ }) { Text("重试") }
                 }
                 server?.let { rule ->
-                    Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).featheredVerticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("成员在群内发送签到语即可打卡。所有时段按北京时间。")
                         Text("平台固定：每天最多 " + rule.times + " 次，每次 " + rule.exp + " XP，每日最多获得 " + rule.expCap + " XP。",

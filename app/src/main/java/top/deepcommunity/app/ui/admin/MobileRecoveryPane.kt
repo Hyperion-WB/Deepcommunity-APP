@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -102,7 +102,7 @@ internal fun MobileRecoveryPane(controller: MobileModerationController, onDenied
         if (loading) GlassProgress(Modifier.fillMaxWidth())
         error?.let { MobileAdminRetry(it) { fetchSeq++ } }
         if (shown != null && shown != request && error != null) MobileAdminHint("下方是上一批结果，请刷新后再操作。")
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
+        FeatheredLazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 18.dp)) {
             if (!loading && shown == request && rows?.isEmpty() == true) item("empty") { MobileAdminHint("当前条件下没有可恢复的账号。") }
             items(rows.orEmpty(), key = { it.id }) { person ->
@@ -131,7 +131,7 @@ internal fun MobileRecoveryPane(controller: MobileModerationController, onDenied
                 AdminGlassAction(enabled = !busy, onClick = { target = null }) { Text("关闭") }
             }
             if (busy) GlassProgress(Modifier.fillMaxWidth())
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+            FeatheredLazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 15.dp)) {
                 previewError?.let { item("error") { MobileAdminRetry(it, "重读预览") { if (!busy) previewSeq++ } } }
                 previewNotice?.let { item("change") { MobileAdminHint(it, important = true) } }

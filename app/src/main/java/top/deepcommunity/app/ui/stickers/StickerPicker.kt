@@ -17,6 +17,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -157,7 +159,7 @@ internal fun StickerPicker(
                     when (page) {
                         1 -> PersonalGrid(shelf, forComment, active, onStickerClick)
                         2 -> OfficialGrid(official, officialLoading, officialError, retryOfficial, forComment, active, onStickerClick)
-                        else -> LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxSize()) {
+                        else -> FeatheredLazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxSize()) {
                             itemsIndexed(emoji, key = { i, glyph -> "$i:$glyph" }) { _, glyph ->
                                 StickerTile(glyph, onClick = { onEmojiClick(glyph) }, enabled = active) {
                                     Text(glyph, fontSize = 24.sp)
@@ -212,7 +214,7 @@ private fun OfficialGrid(
         }
     ) {
         packState.SaveableStateProvider(selected.id) {
-            LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(),
+            FeatheredLazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 itemsIndexed(selected.items, key = { _, item -> item.id }) { i, item ->
                     StickerTile("${selected.name} · 表情 ${i + 1}", onClick = { choose(item) }, enabled = active,
@@ -294,7 +296,7 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, active: Boole
             }
         }
     ) {
-        LazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(), state = grid,
+        FeatheredLazyVerticalGrid(GridCells.Adaptive(58.dp), Modifier.fillMaxSize(), state = grid,
             verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(items, key = { _, item -> item.id }) { i, item ->
                 StickerTile((if (editing) "移除" else "") + "我的表情 ${i + 1}",
@@ -343,7 +345,7 @@ private fun PersonalGrid(shelf: StickerShelf, forComment: Boolean, active: Boole
 
 @Composable
 private fun ShelfStatus(loading: Boolean, info: String, retry: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+    Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         if (loading) QuietActivityDots(true, Modifier.semantics { contentDescription = "正在加载表情" })
         else {
@@ -427,7 +429,7 @@ private fun StickerDialog(
     var ready by remember(model) { mutableStateOf<Boolean?>(null) }
     Dialog(onDismissRequest = close) {
         GlassBox(elevation = 15.dp) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+            Column(Modifier.fillMaxWidth().featheredVerticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(title, style = MaterialTheme.typography.titleMedium)

@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -176,7 +176,7 @@ fun FeedbackScreen(
             } else if (itemsList.isEmpty()) {
                 ToolboxEmptyBox("暂无反馈记录，点击右上角 + 提交第一条建议吧")
             } else {
-                LazyColumn(
+                FeatheredLazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -322,7 +322,7 @@ fun FeedbackScreen(
                     } else if (comments.isEmpty()) {
                         Text("暂无评论", fontSize = 12.sp, color = DeepTheme.extended.textTertiary)
                     } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FeatheredLazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(comments, key = { it.id }) { c ->
                                 Column(
                                     modifier = Modifier

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,13 +46,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.deepcommunity.app.R
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.launcher.DesktopIcon
 import top.deepcommunity.app.launcher.DesktopIconChoice
 import top.deepcommunity.app.launcher.DesktopIcons
+import top.deepcommunity.app.launcher.previewResource
 import java.time.LocalDate
 
 @Composable
@@ -87,7 +87,7 @@ internal fun DesktopIconScreen(onBackClick: () -> Unit) {
 
     ToolboxPageScaffold(title = "桌面图标", onBackClick = onBackClick) {
         val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
-        LazyVerticalGrid(
+        FeatheredLazyVerticalGrid(
             columns = GridCells.Adaptive((102 * fontScale).dp),
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -205,40 +205,4 @@ private fun DesktopIconTile(icon: DesktopIcon, selected: Boolean, enabled: Boole
             )
         }
     }
-}
-
-private fun DesktopIcon.previewResource(): Int = when (this) {
-    DesktopIcon.CLASSIC -> R.drawable.ic_dc_classic_preview
-    DesktopIcon.PIXEL -> R.drawable.ic_dc_pixel
-    DesktopIcon.FELT -> R.drawable.ic_dc_felt
-    DesktopIcon.CLAY -> R.drawable.ic_dc_clay
-    DesktopIcon.GLASS -> R.drawable.ic_dc_glass
-    DesktopIcon.ACRYLIC -> R.drawable.ic_dc_acrylic
-    DesktopIcon.WATERCOLOR -> R.drawable.ic_dc_watercolor
-    DesktopIcon.KRAFT -> R.drawable.ic_dc_kraft
-    DesktopIcon.DOT -> R.drawable.ic_dc_dot
-    DesktopIcon.CARTOON -> R.drawable.ic_dc_cartoon
-    DesktopIcon.TOY -> R.drawable.ic_dc_toy
-    DesktopIcon.DEPTH -> R.drawable.ic_dc_depth
-    DesktopIcon.NEON -> R.drawable.ic_dc_neon
-    DesktopIcon.ENAMEL -> R.drawable.ic_dc_enamel
-    DesktopIcon.CHROME -> R.drawable.ic_dc_chrome
-    DesktopIcon.OBSIDIAN -> R.drawable.ic_dc_obsidian
-    DesktopIcon.JADE -> R.drawable.ic_dc_jade
-    DesktopIcon.DENIM -> R.drawable.ic_dc_denim
-    DesktopIcon.ORIGAMI -> R.drawable.ic_dc_origami
-    DesktopIcon.HOLOGRAM -> R.drawable.ic_dc_hologram
-    DesktopIcon.PORCELAIN -> R.drawable.ic_dc_porcelain
-    DesktopIcon.CARBON -> R.drawable.ic_dc_carbon
-    DesktopIcon.AMBER -> R.drawable.ic_dc_amber
-    DesktopIcon.BLUEPRINT -> R.drawable.ic_dc_blueprint
-    DesktopIcon.TERRACOTTA -> R.drawable.ic_dc_terracotta
-    DesktopIcon.NEWYEAR -> R.drawable.ic_dc_newyear
-    DesktopIcon.SPRING -> R.drawable.ic_dc_spring
-    DesktopIcon.LANTERN -> R.drawable.ic_dc_lantern
-    DesktopIcon.DRAGONBOAT -> R.drawable.ic_dc_dragonboat
-    DesktopIcon.MIDAUTUMN -> R.drawable.ic_dc_midautumn
-    DesktopIcon.NATIONAL -> R.drawable.ic_dc_national
-    DesktopIcon.HALLOWEEN -> R.drawable.ic_dc_halloween
-    DesktopIcon.CHRISTMAS -> R.drawable.ic_dc_christmas
 }

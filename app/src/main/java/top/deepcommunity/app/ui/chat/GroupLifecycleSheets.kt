@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
@@ -129,7 +129,7 @@ internal fun GroupDiscoverySheet(
                         TextButton(enabled = !busy, onClick = onOpenDirectory) { Text("全部群聊") }
                     }
                 }
-                LazyColumn(Modifier.heightIn(max = 400.dp), contentPadding = PaddingValues(bottom = 20.dp),
+                FeatheredLazyColumn(Modifier.heightIn(max = 400.dp), contentPadding = PaddingValues(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(available, key = { it.id }) { room ->
                         val entry = GroupLifecyclePolicy.entry(room, quota?.role)
@@ -271,7 +271,7 @@ internal fun GroupManagementSheet(
                     val candidates = people.filter { it.userId != actor && it.role != "owner" &&
                         (it.displayName.contains(memberQuery, ignoreCase = true) || it.username.contains(memberQuery, ignoreCase = true)) }
                     if (candidates.isEmpty()) Text("没有符合条件的群成员。")
-                    LazyColumn(Modifier.heightIn(max = 200.dp)) {
+                    FeatheredLazyColumn(Modifier.heightIn(max = 200.dp)) {
                         items(candidates, key = { it.userId }) { user ->
                             TextButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { transfer = user }) {
                                 Text(user.displayName + " · @" + user.username)

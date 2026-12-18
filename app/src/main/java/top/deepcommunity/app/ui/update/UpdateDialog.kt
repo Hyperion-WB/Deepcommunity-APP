@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SystemUpdate
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
@@ -121,7 +121,7 @@ internal fun UpdateDialog(activity: ComponentActivity, vm: UpdateViewModel) {
 
         // One modal and one button row. Progress ticks keep the same
         // content key and never restart the dialog or its phase animation.
-        Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().weight(1f, fill = false).featheredVerticalScroll(rememberScrollState())) {
             AnimatedContent(
                 targetState = current,
                 contentKey = ::updateVisualPhase,

@@ -6,7 +6,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -81,7 +81,7 @@ fun PrivacyDndBottomSheet(
         onDismissRequest = { if (!saving) onDismissRequest() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().featheredVerticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("隐私与免打扰", style = MaterialTheme.typography.titleLarge)
             val original = saved

@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -74,7 +74,7 @@ internal fun SuperAdminToolsScreen(
     }
 
     ToolboxPageScaffold(title = "成员管理", subtitle = "仅超级管理员", onBackClick = { if (!writingOrChecking) onBack() }) {
-        LazyColumn(
+        FeatheredLazyColumn(
             modifier = Modifier.weight(1f).navigationBarsPadding().imePadding(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -87,7 +87,7 @@ internal fun SuperAdminToolsScreen(
                         AdminGlassAction(onClick = viewModel::enter) { Text("重新验证") }
                     }
                 }
-                return@LazyColumn
+                return@FeatheredLazyColumn
             }
             item {
                 Text("按用户名或昵称搜索。此处不显示邮箱和登录信息。",
@@ -154,7 +154,7 @@ internal fun SuperAdminToolsScreen(
     }
     if (member != null && actor != null) {
         GlassBottomSheet(onDismissRequest = { if (!state.loading) selected = null }, dragHandle = null) {
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
+            Column(Modifier.fillMaxWidth().imePadding().featheredVerticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(member.nickname?.takeIf(String::isNotBlank) ?: member.username,
                     style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

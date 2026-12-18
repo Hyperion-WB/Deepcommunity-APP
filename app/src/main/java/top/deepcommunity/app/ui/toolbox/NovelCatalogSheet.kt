@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -126,7 +126,7 @@ internal fun NovelCatalogSheet(
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (data != null && data.chapters.isNotEmpty()) {
                     val marks = remember(data.bookmarkIds) { data.bookmarkIds.toSet() }
-                    LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                    FeatheredLazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                         items(data.chapters, key = { it.id }) { chapter ->
                             val selected = chapter.id == current.id
                             Row(

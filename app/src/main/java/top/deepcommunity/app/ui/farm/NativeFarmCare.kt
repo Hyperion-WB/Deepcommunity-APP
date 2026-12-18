@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilterChip
@@ -83,7 +83,7 @@ internal fun NativeCareBoard.workRequest(id: String, action: String, now: Long):
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (board != null) key(pane) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (pane == 0) {
                     val outgoing = board.outgoing.filter { it.expiresAt > now }.distinctBy(NativeCareGrant::id)
                     val contacts = board.contacts.filterNot { c -> outgoing.any { it.id == c.id } }.distinctBy(NativeCareContact::id)

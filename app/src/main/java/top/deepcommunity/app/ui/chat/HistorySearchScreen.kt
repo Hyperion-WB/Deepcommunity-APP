@@ -9,7 +9,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -210,7 +210,7 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
             }
             Text(prompt, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         }
-        LazyColumn(state = list, modifier = Modifier.weight(1f).navigationBarsPadding(),
+        FeatheredLazyColumn(state = list, modifier = Modifier.weight(1f).navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.rows, key = { it.id }) { hit ->
                 Surface(onClick = { vm.context(hit.id) }, shape = RoundedCornerShape(15.dp),
@@ -259,7 +259,7 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
             if (!state.contextBusy && state.contextError == null && state.contextRows.isEmpty()) {
                 Text("这条消息已不存在或不可见。", Modifier.padding(20.dp))
             }
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), contentPadding = PaddingValues(16.dp),
+            FeatheredLazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(state.contextRows, key = { it.id }) { hit ->
                     Surface(color = if (hit.id == match) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,

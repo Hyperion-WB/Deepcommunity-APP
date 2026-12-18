@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -192,7 +192,7 @@ private fun GroupBadgesBody(
             }
 
             key(memberId, managePicker) {
-                LazyColumn(
+                FeatheredLazyColumn(
                     state = rememberLazyListState(),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
@@ -217,19 +217,19 @@ private fun GroupBadgesBody(
                                 if (member.username.isNotBlank() && member.username != member.displayName) BadgeHint("@${member.username}")
                             }
                         }
-                        return@LazyColumn
+                        return@FeatheredLazyColumn
                     }
                     if (isSelf && canManage) item("manage") {
                         TextButton(enabled = !saving, onClick = { search = ""; pickingMember = true }) { Text("为成员管理铭牌") }
                     }
                     if (!mayRead) {
                         item("access") { BadgeHint("加入群聊后才能选择自己的铭牌。") }
-                        return@LazyColumn
+                        return@FeatheredLazyColumn
                     }
                     val data = badges
                     if (data == null) {
                         if (badgeError == null) item("loading") { BadgeHint("正在读取群铭牌…") }
-                        return@LazyColumn
+                        return@FeatheredLazyColumn
                     }
                     item("level") {
                         BadgeEntry(

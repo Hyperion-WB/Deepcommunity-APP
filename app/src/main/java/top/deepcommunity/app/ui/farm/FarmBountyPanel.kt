@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,7 +82,7 @@ private data class BountyConfirm(val title: String, val detail: String, val acti
         }
         if (tab != 0) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         key(tab) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (tab == 0) {
                     val missing = farm.state.orders.take(3).mapIndexedNotNull { index, order ->
                         farm.bountyShortage(index).takeIf { it > 0 }?.let { Triple(index, order, it) }

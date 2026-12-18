@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Flag
@@ -203,7 +203,7 @@ internal fun AdminWorkspace(
     AdminAccessGate(onBack) { scope ->
         var showGroups by remember { mutableStateOf(false) }
         Column(
-            Modifier.fillMaxSize().communityCanvas().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().communityCanvas().statusBarsPadding().featheredVerticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             AdminToolbar("管理工作台", onBack)

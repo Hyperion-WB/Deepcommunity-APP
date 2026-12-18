@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.farm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -53,7 +53,7 @@ private data class FarmTradePending(val title: String, val detail: String, val u
         GlassTabs(listOf("藏品", "兑换", "账本"), tab, { tab = it },
             farmGlyphs = listOf(FarmGlyph.Prize, FarmGlyph.Basket, FarmGlyph.Orders))
         key(tab) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 when (tab) {
                     0 -> {
                         if (own.isEmpty()) item("none") { Text("还没有庄园藏品。") }
@@ -135,7 +135,7 @@ private data class FarmTradePending(val title: String, val detail: String, val u
         error?.let { Text(it, color = MaterialTheme.colorScheme.error); GlyphTextButton({ retry++ }) { Text("重试") } }
         if (current == null && error == null) QuietActivityDots(true)
         if (current != null) key(mode) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (mode == 0) {
                     if (current.offers.isEmpty()) item("empty") { Text("暂无可交换的物品。") }
                     items(current.offers.distinctBy(FarmExchangeOffer::id), key = { it.id }) { offer -> FarmGlassCard {
