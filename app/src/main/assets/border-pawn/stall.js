@@ -54,19 +54,15 @@ export const due=(s)=>WARES.flatMap(w=>{
 const signed=n=>(n>=0?"+":"")+n;
 export const weekLabel=week=>new Date((week*7+4)*DAY).toISOString().slice(0,10);
 export const receipt=(week,r)=>"《边境当铺》同货不同解 · "+weekLabel(week)+" 当周\n我的收支："+signed(r.gain-r.cost)+" 摊票\n同一件货，你会怎么处理？";
+const stallArtIndex=new Map(["overalls-ball","fizz-frog","low-volume-mokugyo","monday-stamp","sunny-thermometer","nap-blind","desk-fern","one-second-pager","last-seat-hook","reverse-timer","empty-refill","slow-chime"].map((id,i)=>[id,i]));
 function drawMark(head,w,add){
-  const sprite={
-    "overalls-ball":["..ooo...","..o..o..","..o..o..",".obbbbo.","obbpbbbo","obbpbbbo",".obbbbo.","..oooo.."],
-    "fizz-frog":["..oo.o..",".ogoggo.","ogwogwo.","oggooggo","oggggggo",".obbbbo.",".obwbwo.","..oooo.."],
-    default:[".oooooo.",".oppbbo.","ooobbooo","obwbbpbo","obbbpwbo","obpbbbbo","obbwbbbo","oooooooo"],
-  }[w.id]||[".oooooo.",".oppbbo.","ooobbooo","obwbbpbo","obbbpwbo","obpbbbbo","obbwbbbo","oooooooo"];
-  const palette={o:"#283538",b:w.id==="overalls-ball"?"#bd6a42":"#c89858",g:"#58977d",w:"#fff0cb",p:"#7a6472"};
+  const cell=stallArtIndex.get(w.id);
+  if(cell===undefined)return;
   const host=add(head,"span",null,"stall-mark");
   host.setAttribute("aria-hidden","true");
-  if(w.id==="overalls-ball"){host.classList.add("stall-basketball");return;}
-  const ns="http:"+"//www.w3.org/2000/svg";
-  const svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 8 8");svg.setAttribute("shape-rendering","crispEdges");host.append(svg);
-  sprite.forEach((row,y)=>Array.from(row,(ink,x)=>{if(!palette[ink])return;const dot=document.createElementNS(ns,"rect");for(const [key,value] of Object.entries({x,y,width:1,height:1,fill:palette[ink]}))dot.setAttribute(key,value);svg.append(dot);}));
+  host.style.setProperty("--item-x",cell%4*100/3+"%");
+  host.style.setProperty("--item-y",Math.floor(cell/4)*50+"%");
+  if(w.id==="overalls-ball")host.classList.add("stall-basketball");
 }
 const captions=["打烊不退货，裤子除外。","发票抬头写‘真的有用’，金额另议。","原厂封条？我厂就在隔壁。","要带走就带走，别问我为什么不留。","收摊了。昨天的货今天有了新主人。"];
 export function stallPanel({root,slot,key,previous,current,repaint,offline=false}){

@@ -37,6 +37,14 @@ internal object BorderPawnAssetPolicy {
         "assets/districts.webp" to "image/webp",
         "assets/night-props.webp" to "image/webp",
         "assets/basketball-toy.webp" to "image/webp",
+        "assets/stall-props.webp" to "image/webp",
+        "assets/guest-props.webp" to "image/webp",
+        "assets/roam-props-1.webp" to "image/webp",
+        "assets/roam-props-2.webp" to "image/webp",
+        "assets/roam-props-3.webp" to "image/webp",
+        "assets/roam-props-4.webp" to "image/webp",
+        "assets/roam-props-5.webp" to "image/webp",
+        "assets/roam-props-6.webp" to "image/webp",
     )
 
     data class Asset(val path: String, val mime: String)

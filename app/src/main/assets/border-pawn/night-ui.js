@@ -4,6 +4,14 @@ import {NIGHT_CHAPTERS_B,NIGHT_WEEKS} from "./night-chapters-b.js";
 import {NIGHT_WARES} from "./night-wares.js";
 import {createNightGame,restoreNightGame,performNightAction,getNightView,nightWeekKey,listNightWeeks,nightSaveKey,receiptText} from "./night-season.js";
 
+const roamArtIndex=new Map([
+  "night-tea-break-seal","night-praise-drops","night-blue-weather-charm","night-canteen-pair-bowl","night-bad-advice-tongue","night-tame-silence-tab","night-soft-idle-rest","night-paw-stamp-clay","night-round-cat-pad","night-notice-pennant","night-unready-question-card","night-excavator-model-hat",
+  "night-backup-spatula","night-complaints-funnel","night-two-chair-audio","night-practice-stripe-medal","night-not-hot-fan","night-corner-peen","night-rural-ceramic-tumbler","night-so-be-it-fan","night-quiet-sachet-casing","night-small-result-scroll","night-gentle-spotlight-sash","night-two-seat-coupon",
+  "night-back-off-prop","night-drawl-whistle","night-lucky-cloth-envelope","night-bamboo-silence-block","night-gentle-rant-mask","night-windbreaker-streamer","night-no-title-lanyard","night-slow-clock-gear","night-cobbled-dino","night-rentable-cape","night-vegetable-wicker-hamper","night-savory-coffee-saucer",
+  "night-perplexed-metal-fish","night-day-trip-harness","night-small-lens-oracle","night-uncombed-stage-wig","night-whistle-frog-figurine","night-crawl-frog-cart","night-kneaded-whisker-ball","night-returning-grass-brim","night-shark-cart-rider","night-shell-buddy-blanket","night-melon-sliver-dialogue","night-stage-stone-mallet",
+  "night-lantern-score","night-far-door-boots","night-same-start-medal","night-glare-ring-dummy","night-second-check-jade","night-ridge-clerk-mask","night-tripod-kiln-charm","night-reconciled-tin-cup","night-alpine-wattle-duck","night-old-dynasty-ledger-token","night-rule-switch-grid","night-woven-loom-pendant",
+  "night-puddle-frog-tableau","night-porch-signal-lens","night-workshop-strap-apron","night-training-rebound-ball","night-cream-lizard-rag","night-yellow-corner-flower","night-shade-night-glasses",
+].map((id,i)=>[id,i]));
 const FIRST_WEEK="2026-12-14";
 const nameOf={story:"五章长线",roam:"偶遇来客",weekly:"本周同案",archives:"旧案档案"};
 const money=n=>Number.isFinite(n)?String(n):"—";
@@ -73,7 +81,7 @@ export function drawNight({root,key,slot,view,focus,repaint}){
         const card=add(shell,"section",null,"night-card night-encounter");
         const copy=add(card,"div");
         const sprite=add(card,"div",null,"night-art");
-        paint(sprite,current.item);
+        paint(sprite,current);
         add(copy,"span",(current.seller??"来客")+" · 第 "+(data.index+1)+" 笔 / "+data.total,"micro");
         add(copy,"h4",current.item?.name??current.title);
         add(copy,"p",current.opening);
@@ -168,9 +176,18 @@ function sessionSeed(key){
   }catch{seed="seventh-street";}
   memorySeeds.set(key,seed);return seed;
 }
-function paint(el,item){
+function paint(el,scene){
+  const item=scene?.item;
   if(!item)return;
   el.setAttribute("role","img");el.setAttribute("aria-label",item.name??"道具");
+  const index=roamArtIndex.get(scene.id);
+  if(Number.isInteger(index)){
+    const cell=index%12;
+    el.dataset.atlas=String(Math.floor(index/12)+1);
+    el.style.setProperty("--nx",cell%4*100/3+"%");
+    el.style.setProperty("--ny",Math.floor(cell/4)*50+"%");
+    return;
+  }
   const samples=[/乌云|风|雨/,/话筒|麦克风|喇叭|呼叫|耳机|留声|铃/,/橡皮|贴纸|牌|印章|纸|书签/,/胸针|徽|绶带/,/邮箱|邮筒|罐头/,/存钱罐|玩偶|抱枕/,/干饭|碗|杯|锅铲/,/符|卷轴|玉|香囊/,/木鱼|锤/,/奶蛙|苏打/,/表|钟|计时|齿轮/,/柜|箱|盾|背包/];
   let cell=samples.findIndex(re=>re.test(item.name??""));
   if(cell<0)cell=11;

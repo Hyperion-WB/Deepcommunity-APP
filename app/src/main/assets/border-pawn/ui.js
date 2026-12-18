@@ -8,6 +8,7 @@ const KEY="deepcommunity:android:border-pawn:v1";
 const ART={watch:0,radio:1,beacon:2,logbook:3,lens:4,battery:5,key:6,tin:7,map:8,token:9,musicbox:10,compass:11,
   lamp:2,relay:5,ticket:3,glass:4,sensor:11,badge:9};
 const REPS={locals:"街坊",guild:"商会",outpost:"哨站"};
+const guestArtIndex=new Map(["guest-pocket-vest","guest-shrug-dice","guest-blank-ink","guest-cat-pad","guest-clock-out-sign","guest-thursday-bag","guest-grudge-box","guest-thanks-banner","guest-pause-band"].map((id,i)=>[id,i]));
 const byId=new Map([...CASES,...GUEST_CASES].map(c=>[c.id,c]));
 const bank=(x)=>Number.isFinite(Number(x))?Number(x).toLocaleString("zh-CN"):"—";
 const line=(value)=>typeof value==="string"?value:(value?.message??value?.text??"");
@@ -142,7 +143,10 @@ function mount() {
     if(c)setAtlas($("client-monogram"),portraitIndex(c),3,2);
     const art=$("item-art"), artIndex=Number.isInteger(c?.art)?c.art:ART[c?.art];
     art.classList.toggle("placeholder",!Number.isInteger(artIndex));
-    if(Number.isInteger(artIndex))setAtlas(art,artIndex,4,3);
+    const guestArt=guestArtIndex.get(c?.id);
+    art.classList.toggle("guest-art",Number.isInteger(guestArt));
+    if(Number.isInteger(guestArt))setAtlas(art,guestArt,3,3);
+    else if(Number.isInteger(artIndex))setAtlas(art,artIndex,4,3);
     art.setAttribute("aria-label",c?titleOf(c)+"的像素画":"空柜台");
     E("item-name",c?titleOf(c):state.ending?.title??"今晚到这里");
     E("item-summary",c?[c.condition,c.material].filter(Boolean).join(" · "):"可以翻阅流水、库房和纪事。");
