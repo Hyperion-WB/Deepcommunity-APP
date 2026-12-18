@@ -56,6 +56,7 @@ internal class SharedImageIntakeViewModel : ViewModel() {
         request++
         transfer?.cancel()
         transfer = null
+        handoff?.discard()
         staged?.delete()
         staged = null
         handoff = null

@@ -12,10 +12,10 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,10 +33,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import top.deepcommunity.app.core.common.Constants
@@ -46,11 +47,8 @@ import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
-import top.deepcommunity.app.core.designsystem.component.GlyphButton
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon
 import top.deepcommunity.app.core.designsystem.component.glassFaceLighting
-import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
-import top.deepcommunity.app.core.designsystem.component.sheetFaceOpacity
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
@@ -72,16 +70,24 @@ internal fun finishPostPeekDrag(verticalDp: Float, horizontalDp: Float): PostPee
 private val paragraphBreak = Regex("\\n[ \\t]*\\n")
 private val markdownMedia = Regex("(!?\\[([^]\\n]{0,160})]\\([^()\\n]{1,800}\\))")
 private val markdownLine = Regex("(?m)^[ \\t]{0,3}(?:#{1,6}[ \\t]+|>[ \\t]?|[-*+][ \\t]+)")
+private val peekWhitespace = Regex("\\s+")
+private val peekRawUrl = Regex("(?i)(?:https?://|ftp://|www\\.)[\\x21-\\x7e]+")
 private val htmlBreak = Regex("(?i)</(?:p|div|h[1-6]|li|blockquote)>|<br\\s*/?>")
 
 /** Uses only the already-authorized feed/collection payload; no detail request,
  * read receipt, visit count, reward, or preflight navigation. */
 internal fun postPeekExcerpt(post: PostItemDto): String {
-    val source = sequenceOf(post.summary, post.contentMd, post.contentHtml, post.matchSnippet)
-        .firstOrNull { !it.isNullOrBlank() }.orEmpty().take(5_000)
-    val plain = HtmlCompatPlain.parse(source)
-    return plain.split(paragraphBreak).asSequence().map(String::trim).filter(String::isNotEmpty)
-        .take(2).joinToString("\n\n").take(420).trim()
+    val limit = 118
+    val paragraphs = sequenceOf(post.summary, post.contentMd, post.contentHtml, post.matchSnippet)
+        .filterNotNull().filter(String::isNotBlank)
+        .map { HtmlCompatPlain.parse(it.take(5_000)).split(paragraphBreak)
+            .map { part -> part.replace(peekRawUrl, "").replace(peekWhitespace, " ").trim() }.filter(String::isNotEmpty) }
+        .firstOrNull { it.isNotEmpty() }.orEmpty()
+    val lead = paragraphs.firstOrNull() ?: return ""
+    val length = lead.codePointCount(0, lead.length)
+    val end = lead.offsetByCodePoints(0, minOf(length, limit))
+    val bounded = lead.substring(0, end).trimEnd()
+    return if (paragraphs.size > 1 || length > limit) bounded.trimEnd('…') + "…" else bounded
 }
 
 // Android's parser decodes entities; explicitly exclude media and script/style body
@@ -218,9 +224,10 @@ internal fun PostPeekOverlay(host: PostPeekHost) {
     Box(Modifier.fillMaxSize()) {
         val backdropTap = remember { MutableInteractionSource() }
         Box(Modifier.matchParentSize().graphicsLayer { alpha = progress }
-            .background(Color.Black.copy(alpha = if (DeepTheme.extended.dark) .55f else .36f))
+            .background(Color.Black.copy(alpha = if (DeepTheme.extended.dark) .44f else .27f))
             .clickable(backdropTap, null, onClickLabel = "关闭帖子预览") { controller.close() })
         var panel by remember { mutableStateOf<Rect?>(null) }
+        var frame by remember { mutableStateOf<Rect?>(null) }
         val dragState = rememberDraggableState { value -> controller.drag(Offset(0f, value)) }
         val stop: (Float) -> Unit = {
             if (active) when (controller.finish(density)) {
@@ -234,9 +241,20 @@ internal fun PostPeekOverlay(host: PostPeekHost) {
         val excerpt = remember(p) { postPeekExcerpt(p) }
         val colors = MaterialTheme.colorScheme
         val dark = DeepTheme.extended.dark
-        Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.widthIn(max = 490.dp).fillMaxWidth().onGloballyPositioned { panel = it.boundsInWindow() }) {
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)
+            .onGloballyPositioned { frame = it.boundsInWindow() }, contentAlignment = Alignment.Center) {
+            val compressed = maxHeight < 315.dp
+            val showCover = cover != null && maxWidth >= 230.dp && !compressed
+            Box(Modifier.widthIn(max = 396.dp).fillMaxWidth().offset {
+                val position = frame
+                val anchor = source
+                val height = panel?.height ?: 0f
+                val shift = if (position != null && anchor != null && height > 0f) {
+                    val available = ((position.height - height) / 2f).coerceIn(0f, 68.dp.toPx())
+                    ((anchor.center.y - position.center.y) * .36f).coerceIn(-available, available)
+                } else 0f
+                IntOffset(0, shift.toInt())
+            }.onGloballyPositioned { panel = it.boundsInWindow() }) {
                 GlassBox(
                     modifier = Modifier.fillMaxWidth().graphicsLayer {
                         val start = source
@@ -250,34 +268,55 @@ internal fun PostPeekOverlay(host: PostPeekHost) {
                             translationY = (start.top - end.top) * from + friction
                         } else translationY = friction
                         alpha = (progress * 2.5f).coerceIn(0f, 1f)
-                    }.semantics { paneTitle = "帖子预览" },
+                    }.semantics { paneTitle = "帖子预览" }
+                        // Claim touches within the panel, without consuming its child gestures.
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
                     shape = DeepCorners.Card, elevation = 18.dp,
-                    backgroundColor = colors.surface.copy(alpha = sheetFaceOpacity(dark, .96f, ModalGlassEmphasis.Reading)),
+                    // This is a brief excerpt, not the near-opaque full reading surface.
+                    backgroundColor = colors.surface.copy(alpha = if (dark) .95f else .93f),
                 ) {
-                    Column(Modifier.fillMaxWidth().glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .60f)) {
+                    Column(Modifier.fillMaxWidth().glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .54f)) {
                         Row(Modifier.fillMaxWidth().draggable(dragState, Orientation.Vertical, enabled = active,
-                            onDragStopped = { stop(it) }).padding(start = 18.dp, end = 8.dp),
+                            onDragStopped = { stop(it) }).padding(start = 18.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("帖子预览", Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                            Text("快速预览", Modifier.weight(1f), color = colors.primary,
+                                style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             GlassIconButton(onClick = controller::close) { GlyphIcon(Icons.Default.Close, "关闭预览") }
                         }
-                        Column(Modifier.weight(1f, fill = false).heightIn(max = 410.dp)
-                            .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (cover != null) Box(Modifier.fillMaxWidth().height(133.dp).clip(DeepCorners.Media)
-                                .background(Brush.linearGradient(listOf(colors.surfaceVariant, colors.secondaryContainer)))) {
-                                AsyncImage(cover, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                        Column(Modifier.weight(1f, fill = false).padding(start = 18.dp, end = 18.dp, bottom = 15.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(p.title, style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(p.authorNickname ?: p.authorUsername ?: p.author?.nickname ?: "居民",
+                                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (showCover) {
+                                    AsyncImage(cover, null, Modifier.size(width = 72.dp, height = 57.dp)
+                                        .clip(DeepCorners.Media).background(colors.surfaceVariant),
+                                        contentScale = ContentScale.Crop)
+                                }
                             }
-                            Text(p.title, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            Text(p.authorNickname ?: p.authorUsername ?: p.author?.nickname ?: "居民",
-                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            Text(excerpt.ifBlank { "这篇帖子没有可预览的文字，打开可看完整内容。" },
+                            Text(excerpt.ifBlank { "暂无文字节选，可打开查看。" },
                                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 8, overflow = TextOverflow.Ellipsis)
+                                maxLines = if (compressed) 2 else 3, overflow = TextOverflow.Ellipsis)
                         }
-                        GlyphButton(onClick = { if (active) host.open(peek) },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-                            Text("打开完整帖子")
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .65f), modifier = Modifier.padding(horizontal = 17.dp))
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(enabled = active, role = Role.Button,
+                                    onClick = { if (active) host.open(peek) })
+                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("打开全文", Modifier.weight(1f), color = colors.primary,
+                                style = MaterialTheme.typography.labelLarge)
+                            GlyphIcon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(17.dp),
+                                tint = colors.primary)
                         }
                     }
                 }

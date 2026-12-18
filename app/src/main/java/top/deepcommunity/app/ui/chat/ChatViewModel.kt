@@ -159,12 +159,15 @@ class ChatViewModel @Inject constructor(
             combine(tokens.isLoggedIn, tokens.chatSessionGeneration) { loggedIn, generation ->
                 loggedIn && generation == sessionGeneration
             }.collect { sameSession ->
-                if (!sameSession) _uiState.update {
-                    it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(),
-                        messages = if (it.isGroupChat) emptyList() else it.messages,
-                        isGroupChat = false,
-                        groupAccessNotice = if (knownGroup == true) "登录状态已变化，请返回会话列表。" else it.groupAccessNotice,
-                        isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null)
+                if (!sameSession) {
+                    _uiState.value.photoDraft?.ownedEditFile?.delete()
+                    _uiState.update {
+                        it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(),
+                            messages = if (it.isGroupChat) emptyList() else it.messages,
+                            isGroupChat = false,
+                            groupAccessNotice = if (knownGroup == true) "登录状态已变化，请返回会话列表。" else it.groupAccessNotice,
+                            isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null)
+                    }
                 }
             }
         }
@@ -260,6 +263,7 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         workKey?.let(chatWork::flushDraft)
+        _uiState.value.photoDraft?.ownedEditFile?.delete()
         super.onCleared()
     }
 
@@ -495,9 +499,9 @@ class ChatViewModel @Inject constructor(
             state.photoDraft == null && !state.isSending && !state.isUploadingImage
     }
 
-    internal fun stageSharedChatPhoto(source: Uri, group: Boolean): Boolean {
+    internal fun stageSharedChatPhoto(source: Uri, group: Boolean, ownedEditFile: java.io.File? = null): Boolean {
         if (source.scheme != "content" || !canStageSharedChatPhoto(group)) return false
-        stageChatPhoto(source)
+        setChatPhoto(source, ownedEditFile)
         return _uiState.value.photoDraft?.source == source
     }
 
@@ -505,12 +509,30 @@ class ChatViewModel @Inject constructor(
         if (!sameSession()) return
         if (source.scheme != "content") return messageToast("无法从相册读取这张图片")
         if (!draftReady || knownGroup == null) return messageToast("会话尚未加载，请稍后选图")
+        setChatPhoto(source, null)
+    }
+
+    private fun setChatPhoto(source: Uri, ownedEditFile: java.io.File?) {
+        val state = _uiState.value
+        if (!sameSession() || state.isSending || state.isUploadingImage) return
+        val old = state.photoDraft
+        val next = if (old?.source == source) old.copy(error = null)
+            else ChatPhotoDraft(source, old?.caption ?: state.inputText, ownedEditFile = ownedEditFile)
+        _uiState.value = state.copy(photoDraft = next, showStickerPanel = false)
+        if (old?.ownedEditFile != next.ownedEditFile) old?.ownedEditFile?.delete()
+    }
+
+    internal fun replaceChatPhotoWithEdit(expected: Uri, edited: top.deepcommunity.app.ui.common.QuickEditedImage): Boolean {
+        if (_uiState.value.photoDraft?.source != expected) return false
+        setChatPhoto(edited.uri, edited.file)
+        return _uiState.value.photoDraft?.source == edited.uri
+    }
+
+    internal fun blockChatPhotoAfterEditFailure(expected: Uri) {
         _uiState.update { state ->
-            if (state.isSending || state.isUploadingImage) state else state.copy(
-                photoDraft = if (state.photoDraft?.source == source) state.photoDraft?.copy(error = null)
-                    else ChatPhotoDraft(source, state.photoDraft?.caption ?: state.inputText),
-                showStickerPanel = false
-            )
+            val draft = state.photoDraft
+            if (draft?.source != expected) state
+            else state.copy(photoDraft = draft.copy(editApplyFailed = true))
         }
     }
 
@@ -527,9 +549,10 @@ class ChatViewModel @Inject constructor(
     }
 
     internal fun removeChatPhoto() {
-        _uiState.update { state ->
-            if (state.isSending || state.isUploadingImage) state else state.copy(photoDraft = null)
-        }
+        val state = _uiState.value
+        if (state.isSending || state.isUploadingImage) return
+        _uiState.value = state.copy(photoDraft = null)
+        state.photoDraft?.ownedEditFile?.delete()
     }
 
     private fun failChatPhoto(source: Uri, message: String) {
@@ -548,6 +571,7 @@ class ChatViewModel @Inject constructor(
         val kind = knownGroup ?: return messageToast("会话尚未加载，图片未发送")
         val state = _uiState.value
         val photo = state.photoDraft ?: return
+        if (photo.editApplyFailed) return messageToast("请重新应用图片编辑，或换一张图片")
         if (photoCaptionLength(photo.caption) > CHAT_PHOTO_CAPTION_MAX)
             return failChatPhoto(photo.source, "说明过长，请缩短后发送")
         if (!draftReady || state.isSending || state.isUploadingImage || !chatWork.reserve(key)) return
@@ -573,7 +597,7 @@ class ChatViewModel @Inject constructor(
                         }
                     }
                     if (!sameSession()) return@launch
-                    val part = MultipartBody.Part.createFormData("file", "chat_photo.jpg", body)
+                    val part = MultipartBody.Part.createFormData("file", photo.ownedEditFile?.let { "chat_photo.${it.extension}" } ?: "chat_photo.jpg", body)
                     when (val result = chatRepository.uploadChatImage(bearer, part)) {
                         is Resource.Success -> uploadChatPhotoPath(result.data.finalUrl)
                             ?: return@launch failChatPhoto(photo.source, "图片地址未确认，请重试")
@@ -594,6 +618,7 @@ class ChatViewModel @Inject constructor(
                     onQueued = {
                         stored = true
                         _uiState.update { it.copy(isUploadingImage = false, photoDraft = null) }
+                        photo.ownedEditFile?.delete()
                     })
                 if (!stored) failChatPhoto(photo.source, "图片未写入待发箱；原草稿与预览均已保留")
             } catch (cancel: CancellationException) {

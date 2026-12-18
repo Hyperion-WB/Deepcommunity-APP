@@ -69,6 +69,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -238,30 +240,53 @@ private fun PostDetailPage(
 
     val articleScroll = rememberLazyListState()
     val comments = rememberLazyListState()
-    var commentSheet by rememberSaveable(post?.id) { mutableStateOf(ArticleCommentStage.Hidden) }
-    BackHandler(enabled = commentSheet != ArticleCommentStage.Hidden && !writing) {
-        commentSheet = ArticleCommentStage.Hidden
+    val fontScale = LocalDensity.current.fontScale
+    val discussionLayout = remember(article, post?.imageUrls, post?.pollId, fontScale) {
+        article?.let { articleDiscussionLayout(it, post?.imageUrls.orEmpty(), post?.pollId != null, fontScale) }
     }
+    val inlineDiscussion = discussionLayout == ArticleDiscussionLayout.Inline
+    val heading = article?.let { commentHeadingIndex(it.size) }
+    val scrollMotion = rememberThemeMotionAllowed()
+    var commentSheet by rememberSaveable(post?.id) { mutableStateOf(ArticleCommentStage.Hidden) }
+    val showingComments = discussionLayout == ArticleDiscussionLayout.Drawer && commentSheet != ArticleCommentStage.Hidden
+    BackHandler(enabled = showingComments && !writing) { commentSheet = ArticleCommentStage.Hidden }
+
+    fun openDiscussion() {
+        if (inlineDiscussion && heading != null) {
+            scope.launch {
+                if (scrollMotion) articleScroll.animateScrollToItem(heading)
+                else articleScroll.scrollToItem(heading)
+            }
+        } else if (discussionLayout == ArticleDiscussionLayout.Drawer) commentSheet = ArticleCommentStage.Half
+    }
+
     val anchor = uiState.commentAnchor
     val anchorRequester = remember(anchor?.targetId) { BringIntoViewRequester() }
     var anchorPlaced by remember(anchor?.targetId, anchor?.rootId) { mutableStateOf(false) }
     var highlightedComment by remember(anchor?.targetId) { mutableStateOf<String?>(null) }
-    var positionedAnchor by rememberSaveable(anchor?.targetId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(post?.id, anchor?.targetId) {
-        if (post != null && anchor?.targetId != null) commentSheet = ArticleCommentStage.Half
+    var positionedAnchor by rememberSaveable(post?.id, anchor?.targetId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(post?.id, anchor?.targetId, discussionLayout) {
+        if (post != null && anchor?.targetId != null && discussionLayout == ArticleDiscussionLayout.Drawer) {
+            commentSheet = ArticleCommentStage.Half
+        }
     }
-    val showingComments = commentSheet != ArticleCommentStage.Hidden
-    LaunchedEffect(post?.id, anchor?.targetId, anchor?.rootId, anchor?.locating, writing, showingComments) {
+    LaunchedEffect(post?.id, anchor?.targetId, anchor?.rootId, anchor?.locating, writing, showingComments, discussionLayout) {
         val state = anchor ?: return@LaunchedEffect
-        if (post == null || state.locating || writing || !showingComments ||
-            positionedAnchor == state.targetId) return@LaunchedEffect
+        if (post == null || state.locating || writing || positionedAnchor == state.targetId) return@LaunchedEffect
+        val discussionTop = when {
+            inlineDiscussion && heading != null -> heading
+            showingComments -> 0
+            else -> return@LaunchedEffect
+        }
+        val list = if (inlineDiscussion) articleScroll else comments
         val rootIndex = uiState.comments.indexOfFirst { it.id == state.rootId }
-        if (rootIndex < 0) return@LaunchedEffect
-        // The lazy list first mounts the owning thread (including a deep reply).
-        // Only then ask the exact row to become visible, not the entire thread.
+        if (rootIndex < 0) {
+            list.scrollToItem(discussionTop)
+            return@LaunchedEffect
+        }
         highlightedComment = state.targetId
         try {
-            comments.scrollToItem(rootIndex + 1)
+            list.scrollToItem(discussionTop + 1 + rootIndex)
             if (withTimeoutOrNull(1800) { snapshotFlow { anchorPlaced }.first { it } } == true) {
                 anchorRequester.bringIntoView()
                 positionedAnchor = state.targetId
@@ -280,6 +305,87 @@ private fun PostDetailPage(
         .onGloballyPositioned { anchorPlaced = true }
         .semantics { stateDescription = "通知中的评论" }
         .background(anchorAccent, DeepCorners.Control)
+    fun LazyListScope.discussionRows(postId: String, inline: Boolean) {
+        item(key = "comments:$postId") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                if (inline) {
+                    HorizontalDivider(color = DeepTheme.extended.border.copy(alpha = .5f))
+                    Row(Modifier.fillMaxWidth().padding(top = 15.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("评论", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Text("${uiState.discussionCount} 条", style = MaterialTheme.typography.labelMedium,
+                            color = DeepTheme.extended.textSecondary)
+                    }
+                }
+                when {
+                    anchor?.locating == true -> Text("正在定位评论…", Modifier.padding(top = 7.dp),
+                        style = MaterialTheme.typography.labelMedium, color = DeepTheme.extended.textSecondary)
+                    anchor?.unavailable == true -> Text("该评论已删除或不可查看", Modifier.padding(top = 7.dp),
+                        style = MaterialTheme.typography.bodySmall, color = DeepTheme.extended.textSecondary)
+                    anchor?.retryable == true -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("暂时无法定位评论", Modifier.weight(1f), color = DeepTheme.extended.textSecondary,
+                            style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = viewModel::retryCommentAnchor) { Text("重试") }
+                    }
+                }
+            }
+        }
+
+        // 评论列表
+        items(uiState.comments, key = { it.id }) { comment ->
+            CommentItem(
+                comment = comment,
+                reactions = uiState.commentReactions[comment.id],
+                loadingReplies = comment.id in uiState.loadingReplies,
+                anchorId = anchor?.targetId?.takeIf { comment.id == anchor?.rootId },
+                anchorModifier = anchorModifier,
+                anchorCanFetch = anchor?.rootId == comment.id && anchor?.hasUnloadedReplies == true,
+                onExpand = { viewModel.expandReplies(comment.id) },
+                onReplyClick = { commentId, authorName ->
+                    viewModel.setReplyTo(commentId, authorName)
+                    onWrite()
+                },
+                onCommentLikeClick = viewModel::toggleCommentLike,
+                onCommentReactionClick = { emoji ->
+                    viewModel.toggleCommentReaction(comment.id, emoji)
+                },
+                onImageClick = { previewImageUrl = it },
+                onAvatarLongClick = { username ->
+                    viewModel.appendText("@$username ")
+                    onWrite()
+                },
+                onUserClick = { uName, uId ->
+                    selectedUsername = uName
+                    selectedUserId = uId
+                },
+                onAcceptClick = { cId -> viewModel.acceptComment(cId) },
+                onFeatureClick = { cId -> viewModel.featureComment(cId) },
+                onReportClick = { cId, cText -> reportCommentTarget = cId to cText }
+            )
+        }
+        item {
+            val retry = uiState.commentsError != null
+            if (uiState.loadingComments || retry || uiState.hasMoreComments) {
+                TextButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !uiState.loadingComments,
+                    onClick = { viewModel.loadComments(append = uiState.commentPage > 0 && uiState.hasMoreComments) }
+                ) {
+                    Text(when {
+                        uiState.loadingComments -> "正在加载评论…"
+                        retry -> "评论加载失败，点此重试"
+                        else -> "加载更多评论"
+                    })
+                }
+            } else if (uiState.comments.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Text("还没有评论", style = MaterialTheme.typography.bodyMedium,
+                        color = DeepTheme.extended.textSecondary)
+                    TextButton(onClick = onWrite) { Text("写第一条评论") }
+                }
+            }
+        }
+    }
     val commentGlass = rememberDockBackdrop()
     LaunchedEffect(writing, showingComments) {
         if (showingComments || writing) articleScroll.stopScroll()
@@ -344,7 +450,7 @@ private fun PostDetailPage(
                         backdrop = commentGlass,
                         onWrite = onWrite,
                         onLike = viewModel::toggleLike,
-                        onComments = { commentSheet = ArticleCommentStage.Half },
+                        onComments = ::openDiscussion,
                         onCollect = viewModel::toggleCollect,
                         collectPending = uiState.collectPending,
                         collectReceipt = uiState.collectReceipt,
@@ -574,6 +680,7 @@ private fun PostDetailPage(
 
                             }
                         }
+                        if (inlineDiscussion) discussionRows(post.id, inline = true)
                     } else {
                         item {
                             Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
@@ -587,82 +694,13 @@ private fun PostDetailPage(
             }
 
         }
-        if (post != null) ArticleCommentTrackingSheet(
+        if (post != null && discussionLayout == ArticleDiscussionLayout.Drawer) ArticleCommentTrackingSheet(
             stage = commentSheet, onStage = { commentSheet = it }, count = uiState.discussionCount,
-            writing = writing, onWrite = onWrite
+            writing = writing, onWrite = onWrite, backdrop = commentGlass
         ) {
             LazyColumn(state = comments, modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 12.dp)) {
-                item(key = "comments:${post.id}") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-                        when {
-                            anchor?.locating == true -> Text("正在定位评论…", Modifier.padding(top = 7.dp),
-                                style = MaterialTheme.typography.labelMedium, color = DeepTheme.extended.textSecondary)
-                            anchor?.unavailable == true -> Text("该评论已删除或不可查看", Modifier.padding(top = 7.dp),
-                                style = MaterialTheme.typography.bodySmall, color = DeepTheme.extended.textSecondary)
-                            anchor?.retryable == true -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("暂时无法定位评论", Modifier.weight(1f), color = DeepTheme.extended.textSecondary,
-                                    style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = viewModel::retryCommentAnchor) { Text("重试") }
-                            }
-                        }
-                    }
-                }
-
-                // 评论列表
-                items(uiState.comments, key = { it.id }) { comment ->
-                    CommentItem(
-                        comment = comment,
-                        reactions = uiState.commentReactions[comment.id],
-                        loadingReplies = comment.id in uiState.loadingReplies,
-                        anchorId = anchor?.targetId?.takeIf { comment.id == anchor?.rootId },
-                        anchorModifier = anchorModifier,
-                        anchorCanFetch = anchor?.rootId == comment.id && anchor?.hasUnloadedReplies == true,
-                        onExpand = { viewModel.expandReplies(comment.id) },
-                        onReplyClick = { commentId, authorName ->
-                            viewModel.setReplyTo(commentId, authorName)
-                            onWrite()
-                        },
-                        onCommentLikeClick = viewModel::toggleCommentLike,
-                        onCommentReactionClick = { emoji ->
-                            viewModel.toggleCommentReaction(comment.id, emoji)
-                        },
-                        onImageClick = { previewImageUrl = it },
-                        onAvatarLongClick = { username ->
-                            viewModel.appendText("@$username ")
-                            onWrite()
-                        },
-                        onUserClick = { uName, uId ->
-                            selectedUsername = uName
-                            selectedUserId = uId
-                        },
-                        onAcceptClick = { cId -> viewModel.acceptComment(cId) },
-                        onFeatureClick = { cId -> viewModel.featureComment(cId) },
-                        onReportClick = { cId, cText -> reportCommentTarget = cId to cText }
-                    )
-                }
-                item {
-                    val retry = uiState.commentsError != null
-                    if (uiState.loadingComments || retry || uiState.hasMoreComments) {
-                        TextButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !uiState.loadingComments,
-                            onClick = { viewModel.loadComments(append = uiState.commentPage > 0 && uiState.hasMoreComments) }
-                        ) {
-                            Text(when {
-                                uiState.loadingComments -> "正在加载评论…"
-                                retry -> "评论加载失败，点此重试"
-                                else -> "加载更多评论"
-                            })
-                        }
-                    } else if (uiState.comments.isEmpty()) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-                            Text("还没有评论", style = MaterialTheme.typography.bodyMedium,
-                                color = DeepTheme.extended.textSecondary)
-                            TextButton(onClick = onWrite) { Text("写第一条评论") }
-                        }
-                    }
-                }
+                discussionRows(post.id, inline = false)
             }
         }
         if (!writing && showingComments) SnackbarHost(snackbarHostState, Modifier.align(Alignment.TopCenter).statusBarsPadding())

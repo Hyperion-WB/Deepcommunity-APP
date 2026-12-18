@@ -1,6 +1,10 @@
 package top.deepcommunity.app.ui.chat
 
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton
+import top.deepcommunity.app.ui.common.QuickEditedImage
+import top.deepcommunity.app.ui.common.QuickImageEditor
+import top.deepcommunity.app.ui.common.quickEditedImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,10 +68,24 @@ internal fun ChatPhotoPreview(
     onCaptionChange: (String) -> Unit,
     onChooseAnother: () -> Unit,
     onRemove: () -> Unit,
+    onApplyEdit: (QuickEditedImage) -> Boolean,
+    onEditRejected: () -> Unit,
     onSend: () -> Unit
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    var editing by remember(draft.source) { mutableStateOf(false) }
+    if (editing && !sending) {
+        QuickImageEditor(source = draft.source, onDismiss = { editing = false }) { file ->
+            val safe = quickEditedImage(context, file)
+            if (safe == null || !onApplyEdit(safe)) {
+                file.delete()
+                onEditRejected()
+            }
+            editing = false
+        }
+        return
+    }
     var state by remember(draft.source) { mutableStateOf(PhotoPreviewState.Loading) }
     val image = remember(context, draft.source) {
         ImageRequest.Builder(context)
@@ -79,7 +97,7 @@ internal fun ChatPhotoPreview(
     }
     val count = photoCaptionLength(draft.caption)
     val invalidCaption = count > CHAT_PHOTO_CAPTION_MAX
-    val canSend = state == PhotoPreviewState.Ready || draft.readyUploadPath != null
+    val canSend = !draft.editApplyFailed && (state == PhotoPreviewState.Ready || draft.readyUploadPath != null)
     Dialog(
         onDismissRequest = { if (!sending) onRemove() },
         properties = DialogProperties(
@@ -139,6 +157,15 @@ internal fun ChatPhotoPreview(
                                 PhotoPreviewState.Ready -> Unit
                             }
                         }
+                        Row(Modifier.fillMaxWidth().padding(start = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (draft.ownedEditFile != null) "已编辑，只发送预览图" else "裁剪 · 圈画 · 实心打码",
+                                Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant)
+                            GlyphTextButton(enabled = state == PhotoPreviewState.Ready && !sending,
+                                onClick = { editing = true }) {
+                                Text(if (draft.ownedEditFile != null) "继续编辑" else "编辑图片")
+                            }
+                        }
                         replyName?.takeIf { it.isNotBlank() }?.let {
                             Text("回复 $it", Modifier.padding(start = 7.dp), color = colors.primary,
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -163,7 +190,8 @@ internal fun ChatPhotoPreview(
                                 }
                             )
                         }
-                        val notice = draft.error ?: if (invalidCaption) "说明过长，请缩短后发送" else null
+                        val notice = if (draft.editApplyFailed) "未能保存编辑结果，图片没有发送。请重新编辑或换图。"
+                            else draft.error ?: if (invalidCaption) "说明过长，请缩短后发送" else null
                         if (notice != null) Text(
                             notice, color = colors.error, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 7.dp).semantics { liveRegion = LiveRegionMode.Polite }

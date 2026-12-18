@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -38,14 +39,15 @@ import kotlin.math.roundToInt
 
 internal class LiftedChatAction(val label: String, val icon: ImageVector, val destructive: Boolean = false, val action: () -> Unit)
 internal class LiftedChatMessage(val bounds: Rect, val snapshot: ImageBitmap, val isMe: Boolean,
-    val quick: List<LiftedChatAction>, val extra: List<LiftedChatAction>)
+    val quick: List<LiftedChatAction>, val extra: List<LiftedChatAction>,
+    val bubbleShape: Shape? = RoundedCornerShape(16.dp))
 
 internal fun liftedTrayPlacement(top: Float, bottom: Float, height: Float, row: Float, gap: Float, edge: Float, showExtra: Boolean): Pair<Float, Float?> {
     val ceiling = (height - row - edge).coerceAtLeast(edge)
     fun fit(y: Float) = y.coerceIn(edge, ceiling)
     val high = top - row - gap
     val low = bottom + gap
-    if (!showExtra) return fit(if (high >= edge || low > ceiling) high else low) to null
+    if (!showExtra) return fit(if (low <= ceiling) low else high) to null
     if (high >= edge && low <= ceiling) return high to low
     val total = 2 * row + gap
     val cap = (height - total - edge).coerceAtLeast(edge)
@@ -73,12 +75,12 @@ internal fun LiftedChatMessageOverlay(item: LiftedChatMessage, onDismiss: () -> 
     BackHandler(onBack = { finish() })
     BoxWithConstraints(Modifier.fillMaxSize().zIndex(8f).onGloballyPositioned { origin = it.positionInRoot() }) {
         Box(Modifier.matchParentSize().graphicsLayer { alpha = motion.value }
-            .background(Color.Black.copy(alpha = .32f)).clickable(
+            .background(Color.Black.copy(alpha = .38f)).clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
                 onClickLabel = "关闭消息操作", onClick = { finish() }))
         if (origin != Offset.Unspecified) {
             val vw = constraints.maxWidth.toFloat(); val vh = constraints.maxHeight.toFloat()
-            val edge = with(density) { 10.dp.toPx() }; val gap = with(density) { 7.dp.toPx() }
+            val edge = with(density) { 10.dp.toPx() }; val gap = with(density) { 5.dp.toPx() }
             val row = with(density) { 52.dp.toPx() }
             val anchor = item.bounds.translate(-origin)
             val (a,b) = liftedTrayPlacement(anchor.top,anchor.bottom,vh,row,gap,edge,item.extra.isNotEmpty())
@@ -86,9 +88,11 @@ internal fun LiftedChatMessageOverlay(item: LiftedChatMessage, onDismiss: () -> 
                 .requiredSize(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })
                 .graphicsLayer {
                     val lift = motion.value
-                    scaleX = 1f + .014f*lift
-                    scaleY = scaleX
-                    shadowElevation = 4.dp.toPx()*lift
+                    item.bubbleShape?.let { bubble ->
+                        shape = bubble
+                        clip = true
+                        shadowElevation = 2.dp.toPx() * lift
+                    }
                 }, contentScale = ContentScale.FillBounds)
             @Composable fun Tray(actions: List<LiftedChatAction>, y: Float) {
                 if (actions.isEmpty()) return
@@ -96,9 +100,9 @@ internal fun LiftedChatMessageOverlay(item: LiftedChatMessage, onDismiss: () -> 
                 val rowWidth = cell * actions.size
                 val x = (if (item.isMe) anchor.right-rowWidth else anchor.left).coerceIn(edge,(vw-rowWidth-edge).coerceAtLeast(edge))
                 Surface(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                    .graphicsLayer { alpha = motion.value; translationY = gap*.45f*(1f-motion.value) }
+                    .graphicsLayer { alpha = motion.value; translationY = (if (y < anchor.top) gap else -gap) * .55f * (1f - motion.value) }
                     .semantics { paneTitle = "消息操作" }, shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
+                    color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         actions.forEach { action ->
                             val source = remember { MutableInteractionSource() }

@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.3", "polish/clear-liquid-glass" ]
+    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.4", "polish/clear-liquid-glass" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -44,17 +44,17 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.3'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.4'"
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Copy debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.3'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.4'"
         run: |
           mkdir -p output_apk
           cp app/build/outputs/apk/debug/app-debug.apk output_apk/DeepCommunity-debug.apk
 
       - name: Upload debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.3'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.4'"
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-APK
@@ -76,7 +76,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.3'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.4'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -91,7 +91,7 @@ jobs:
             echo "The APK version and release tag must match."
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/heads/release/android-2.3.3 && "$version" != "2.3.3" ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/android-2.3.4 && "$version" != "2.3.4" ]]; then
             echo "The APK version and one-time release branch must match."
             exit 1
           fi
@@ -127,7 +127,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.3'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.4'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -137,7 +137,7 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.3'
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.4'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -161,8 +161,8 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
-          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.3 ]]; then
-            tag=v2.3.3
+          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.4 ]]; then
+            tag=v2.3.4
           else
             echo "This ref is not authorized to publish."
             exit 1
@@ -202,12 +202,12 @@ jobs:
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### 深度社区 2.3.3 · Android
+            ### 深度社区 2.3.4 · Android
 
-            - 首页与「我的收藏」可长按帖子预览。往上拖后松手打开，往下拖关闭；预览不增加浏览量。
-            - 评论半屏抽屉跟手停靠，输入框避开键盘，通知仍可定位到对应评论。
-            - 菜园支持长按划选播种和选地收获，松手只更新选择；首页切换单双列保留浏览位置。
-            - 同时包含聊天专注操作、引用定位、图片过渡、通知及小说阅读打磨。
+            - 评论文字和回复对象按账号及帖子加密保存在本机，重开可继续写。
+            - 聊天选图与系统分享支持裁剪、圈画、实心打码和撤销。应用编辑不发送，确认时只使用处理后的图片。
+            - 帖子长按改为紧凑预览；短帖评论跟在正文后，长帖用跟手玻璃抽屉。
+            - 修复群聊长按时选中气泡发灰、像直角截图的问题。
 
             使用同一正式签名。在 **Assets** 下载 **DeepCommunity.apk**，无需解压。
           draft: false

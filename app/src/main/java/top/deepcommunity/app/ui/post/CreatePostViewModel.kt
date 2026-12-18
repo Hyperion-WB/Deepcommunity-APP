@@ -251,10 +251,13 @@ class CreatePostViewModel @Inject constructor(
         }
     }
 
-    fun uploadSelectedImage(uri: Uri, cover: Boolean = false) {
+    fun uploadSelectedImage(uri: Uri, cover: Boolean = false, ownedPreviewFile: java.io.File? = null) {
         val state = _uiState.value
         if (state.busy || (!cover && state.imageUrls.size >= 10) ||
-            (cover && (state.bookDraft == null || state.bookDraft.kind == "chapter"))) return
+            (cover && (state.bookDraft == null || state.bookDraft.kind == "chapter"))) {
+            ownedPreviewFile?.delete()
+            return
+        }
         _uiState.update { it.copy(isUploadingImage = true) }
         viewModelScope.launch {
             try {
@@ -296,6 +299,7 @@ class CreatePostViewModel @Inject constructor(
             } catch (e: IllegalArgumentException) {
                 toast("图片不可用，请重新选择")
             } finally {
+                ownedPreviewFile?.delete()
                 _uiState.update { it.copy(isUploadingImage = false) }
             }
         }

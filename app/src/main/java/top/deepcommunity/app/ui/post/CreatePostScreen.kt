@@ -163,10 +163,10 @@ internal fun CreatePostScreen(
                 else "确认后将上传图片并追加到当前草稿，保留原正文与图片，不会发布帖子。",
             confirmLabel = "上传并添加到草稿",
             enabled = !uiState.busy && uiState.imageUrls.size < 10,
-            accept = {
+            accept = { selected, owned ->
                 if (uiState.busy || uiState.imageUrls.size >= 10) false
                 else {
-                    viewModel.uploadSelectedImage(imageHandoff.uri)
+                    viewModel.uploadSelectedImage(selected, ownedPreviewFile = owned)
                     editorTab = 0
                     true
                 }

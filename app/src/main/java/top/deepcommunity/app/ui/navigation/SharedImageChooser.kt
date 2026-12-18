@@ -1,6 +1,7 @@
 package top.deepcommunity.app.ui.navigation
 
 import android.net.Uri
+import top.deepcommunity.app.ui.common.QuickEditedImage
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,10 +51,50 @@ internal sealed interface SharedImageTarget {
 
 internal class SharedImageHandoff(
     val id: Long,
-    val uri: Uri,
+    original: Uri,
     val target: SharedImageTarget,
-    val consume: () -> Unit
-)
+    private val onConsume: () -> Unit,
+) {
+    private val originalUri = original
+    private var selectedEdit by mutableStateOf<QuickEditedImage?>(null)
+    private var closing = false
+    var editApplyFailed by mutableStateOf(false)
+        private set
+    fun editFailed() { if (!closing) editApplyFailed = true }
+    val isEdited get() = selectedEdit != null
+    val uri get() = selectedEdit?.uri ?: originalUri
+
+    fun useEdit(edit: QuickEditedImage): Boolean {
+        if (closing) return false
+        val prior = selectedEdit
+        selectedEdit = edit
+        editApplyFailed = false
+        if (prior?.file != edit.file) prior?.file?.delete()
+        return true
+    }
+
+    /** Ownership of the flattened file moves to the receiver only on acceptance. */
+    fun confirm(accept: (Uri, java.io.File?) -> Boolean) {
+        if (closing || editApplyFailed) return
+        if (!accept(uri, selectedEdit?.file)) return
+        selectedEdit = null
+        closing = true
+        onConsume()
+    }
+
+    val consume: () -> Unit = {
+        if (!closing) {
+            discard()
+            onConsume()
+        }
+    }
+
+    fun discard() {
+        closing = true
+        selectedEdit?.file?.delete()
+        selectedEdit = null
+    }
+}
 
 internal val LocalSharedImageHandoff = staticCompositionLocalOf<SharedImageHandoff?> { null }
 

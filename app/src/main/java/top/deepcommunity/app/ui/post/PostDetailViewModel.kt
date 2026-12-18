@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.model.CommentDto
 import top.deepcommunity.app.data.model.CreateCommentRequest
 import top.deepcommunity.app.data.model.OfficialStickerCatalog
@@ -33,11 +35,13 @@ import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.model.QaQuestionStateDto
 import top.deepcommunity.app.data.model.ReactionSummaryDto
 import top.deepcommunity.app.data.model.StickerItemDto
+import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.ChatRepository
 import top.deepcommunity.app.data.repository.PersonalStickerRepository
 import top.deepcommunity.app.ui.stickers.StickerShelf
 import top.deepcommunity.app.data.repository.PostRepository
 import top.deepcommunity.app.data.repository.UserRepository
+import java.util.UUID
 import javax.inject.Inject
 
 data class PostDetailUiState(
@@ -83,7 +87,9 @@ class PostDetailViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val chatRepository: ChatRepository,
     stickerRepository: PersonalStickerRepository,
-    postShareTokens: top.deepcommunity.app.core.network.TokenManager,
+    private val postShareTokens: TokenManager,
+    private val authRepository: AuthRepository,
+    private val commentDraftStore: CommentDraftStore,
     private val userRepository: UserRepository,
     @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle
@@ -97,9 +103,15 @@ class PostDetailViewModel @Inject constructor(
     internal val stickerShelf = StickerShelf(stickerRepository, viewModelScope)
 
     private val postId: String = checkNotNull(savedStateHandle["postId"])
+    private val accountAtOpen = authRepository.getSavedUser()?.id?.takeIf(String::isNotBlank)
+    private val generationAtOpen = postShareTokens.chatSessionGeneration.value
+    private val commentDraftKey = accountAtOpen?.let { CommentDraftKey(it, postId) }
+    private var commentDraftRevision: String? = null
+    private var commentUserEdit = false
     private var discussionWriteRevision = 0L
     private var discussionDeleteRevision = 0L
     private var commentAnchorJob: kotlinx.coroutines.Job? = null
+    private var commentSendJob: kotlinx.coroutines.Job? = null
 
     private val _uiState = MutableStateFlow(PostDetailUiState())
     val uiState: StateFlow<PostDetailUiState> = _uiState.asStateFlow()
@@ -108,6 +120,27 @@ class PostDetailViewModel @Inject constructor(
     val eventFlow: SharedFlow<PostDetailEvent> = _eventFlow.asSharedFlow()
 
     init {
+        viewModelScope.launch {
+            combine(postShareTokens.isLoggedIn, postShareTokens.chatSessionGeneration) { loggedIn, generation ->
+                loggedIn && generation == generationAtOpen
+            }.collect { active ->
+                if (!active) {
+                    commentSendJob?.cancel()
+                    _uiState.update { it.copy(commentInput = "", replyingToCommentId = null,
+                        replyingToAuthorName = null, attachedImageUrl = null, attachedImageKind = null,
+                        isSendingComment = false, isUploadingCommentImage = false, showStickerPanel = false) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            val key = commentDraftKey ?: return@launch
+            if (!sameCommentSession(verifyIdentity = true)) return@launch
+            val restored = commentDraftStore.load(key) ?: return@launch
+            if (commentUserEdit || !sameCommentSession(verifyIdentity = true)) return@launch
+            commentDraftRevision = restored.revision
+            _uiState.update { it.copy(commentInput = restored.text, replyingToCommentId = restored.replyId,
+                replyingToAuthorName = restored.replyName) }
+        }
         loadPostDetail()
         loadComments()
         loadPoll()
@@ -351,12 +384,31 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
+    private fun sameCommentSession(verifyIdentity: Boolean = false): Boolean =
+        postShareTokens.isLoggedIn.value && postShareTokens.chatSessionGeneration.value == generationAtOpen &&
+            (!verifyIdentity || accountAtOpen == null || authRepository.getSavedUser()?.id == accountAtOpen)
+
+    private fun updateCommentDraft(change: (PostDetailUiState) -> PostDetailUiState) {
+        if (!sameCommentSession()) return
+        val before = _uiState.value
+        val after = change(before)
+        if (before == after) return
+        commentUserEdit = true
+        val revision = UUID.randomUUID().toString()
+        commentDraftRevision = revision
+        _uiState.update(change)
+        commentDraftKey?.let { key ->
+            commentDraftStore.stage(key, CommentDraft(revision, after.commentInput,
+                after.replyingToCommentId, after.replyingToAuthorName))
+        }
+    }
+
     fun onCommentInputChange(text: String) {
-        _uiState.update { it.copy(commentInput = text) }
+        updateCommentDraft { it.copy(commentInput = text) }
     }
 
     fun appendText(text: String) {
-        _uiState.update { it.copy(commentInput = it.commentInput + text) }
+        updateCommentDraft { it.copy(commentInput = it.commentInput + text) }
     }
 
     fun toggleLike() {
@@ -421,7 +473,7 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun setReplyTo(commentId: String, authorName: String) {
-        _uiState.update {
+        updateCommentDraft {
             it.copy(
                 replyingToCommentId = commentId,
                 replyingToAuthorName = authorName
@@ -430,7 +482,7 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun cancelReply() {
-        _uiState.update {
+        updateCommentDraft {
             it.copy(
                 replyingToCommentId = null,
                 replyingToAuthorName = null
@@ -469,7 +521,7 @@ class PostDetailViewModel @Inject constructor(
 
     fun canAddAttachment(): Boolean {
         val state = _uiState.value
-        if (state.isUploadingCommentImage || state.isSendingComment) return false
+        if (!sameCommentSession() || state.isUploadingCommentImage || state.isSendingComment) return false
         if (state.attachedImageUrl == null) return true
         viewModelScope.launch {
             _eventFlow.emit(PostDetailEvent.ShowToast("每条评论限一张图片或表情，请先移除当前附件"))
@@ -505,7 +557,9 @@ class PostDetailViewModel @Inject constructor(
                     requestBody
                 )
 
+                if (!sameCommentSession()) return@launch
                 postRepository.uploadImage(filePart).collect { result ->
+                    if (!sameCommentSession()) return@collect
                     when (result) {
                         is Resource.Loading -> _uiState.update { it.copy(isUploadingCommentImage = true) }
                         is Resource.Success -> {
@@ -626,7 +680,10 @@ class PostDetailViewModel @Inject constructor(
 
     fun sendComment() {
         val draft = _uiState.value
-        if (draft.isSendingComment || draft.isUploadingCommentImage) return
+        if (!sameCommentSession(verifyIdentity = true) || draft.isSendingComment || draft.isUploadingCommentImage) return
+        val sentDraftRevision = commentDraftRevision
+        // An attachment-only send while restoration is in flight must not overwrite
+        // a matching saved text draft that has not entered the editor yet.
         // An attachment-only comment has an empty body. Do not also show a
         // synthetic [表情] line next to the actual image on the web or in-app.
         val request = CreateCommentRequest(
@@ -641,32 +698,50 @@ class PostDetailViewModel @Inject constructor(
             return
         }
         _uiState.update { it.copy(isSendingComment = true) }
-        viewModelScope.launch {
+        commentSendJob = viewModelScope.launch {
+            if (!sameCommentSession(verifyIdentity = true)) {
+                _uiState.update { it.copy(isSendingComment = false) }
+                return@launch
+            }
             postRepository.createComment(request).collect { result ->
+                if (!sameCommentSession()) return@collect
                 when (result) {
                     is Resource.Loading -> Unit
                     is Resource.Success -> {
+                        val receipt = result.data
+                        if (receipt.postId != postId || receipt.id.isBlank()) {
+                            _uiState.update { it.copy(isSendingComment = false) }
+                            _eventFlow.emit(PostDetailEvent.ShowToast("未能确认发送结果，草稿已保留，请先检查评论区"))
+                            return@collect
+                        }
                         discussionWriteRevision++
+                        val matching = matchesCommentDraftReceipt(sentDraftRevision, commentDraftRevision)
+                        if (matching && sentDraftRevision != null) {
+                            commentUserEdit = true
+                            commentDraftRevision = null
+                        }
+                        if (sentDraftRevision != null) commentDraftKey?.let { key ->
+                            commentDraftStore.clearIfMatching(key, sentDraftRevision)
+                        }
                         _uiState.update {
-                            val sameReply = it.replyingToCommentId == draft.replyingToCommentId
-                            val receipt = result.data
+                            val sameAttachment = it.attachedImageUrl == draft.attachedImageUrl &&
+                                it.attachedImageKind == draft.attachedImageKind
                             it.copy(
                                 post = it.post?.let { post ->
                                     post.copy(commentCount = articleDiscussionTotal(post.commentCount, delta = 1))
                                 },
                                 comments = insertAcknowledgedComment(it.comments, receipt),
                                 isSendingComment = false,
-                                commentInput = if (it.commentInput == draft.commentInput) "" else it.commentInput,
-                                replyingToCommentId = if (sameReply) null else it.replyingToCommentId,
-                                replyingToAuthorName = if (sameReply) null else it.replyingToAuthorName,
-                                attachedImageUrl = null,
-                                attachedImageKind = null,
-                                showStickerPanel = false
+                                commentInput = if (matching) "" else it.commentInput,
+                                replyingToCommentId = if (matching) null else it.replyingToCommentId,
+                                replyingToAuthorName = if (matching) null else it.replyingToAuthorName,
+                                attachedImageUrl = if (sameAttachment) null else it.attachedImageUrl,
+                                attachedImageKind = if (sameAttachment) null else it.attachedImageKind,
+                                showStickerPanel = if (matching) false else it.showStickerPanel
                             )
                         }
                         // The server receipt is enough for visible roots. Reload only when
                         // a simultaneous refresh removed the target thread from this page.
-                        val receipt = result.data
                         if (receipt.parentId != null && _uiState.value.comments.none { root ->
                                 root.replies.any { it.id == receipt.id }
                             }) loadComments()

@@ -19,4 +19,11 @@ class ArticleCommentStageTest {
     @Test fun briefFingerDriftDoesNotCloseHalfSheet() {
         assertEquals(ArticleCommentStage.Half, settleArticleCommentStage(.37f, 640f))
     }
+    @Test
+    fun springRetainsOnlyVelocityTowardItsTarget() {
+        assertEquals(3f, articleCommentSpringVelocity(.51f, .92f, 6f), 0f)
+        assertEquals(-2f, articleCommentSpringVelocity(.92f, .51f, -2f), 0f)
+        assertEquals(0f, articleCommentSpringVelocity(.51f, .92f, -2f), 0f)
+        assertEquals(0f, articleCommentSpringVelocity(.51f, .51f, 2f), 0f)
+    }
 }

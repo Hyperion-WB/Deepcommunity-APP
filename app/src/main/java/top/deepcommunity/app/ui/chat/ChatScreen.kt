@@ -290,9 +290,8 @@ fun ChatScreen(
         }
         return
     }
-    if (handoff != null && target != null && isImageDestination &&
-        shareLifecycle.isAtLeast(Lifecycle.State.RESUMED) && !uiState.isLoading
-    ) {
+    val showingSharedPreview = isImageDestination && shareLifecycle.isAtLeast(Lifecycle.State.RESUMED) && !uiState.isLoading
+    if (handoff != null && target != null && showingSharedPreview) {
         SharedImageReview(
             handoff = handoff,
             title = "预览分享图片",
@@ -301,7 +300,7 @@ fun ChatScreen(
             else "图片只会加入当前会话的发送预览，不会自动发送。",
             confirmLabel = "加入发送预览",
             enabled = viewModel.canStageSharedChatPhoto(target.group),
-            accept = { viewModel.stageSharedChatPhoto(handoff.uri, target.group) }
+            accept = { selected, owned -> viewModel.stageSharedChatPhoto(selected, target.group, owned) }
         )
     }
     val pickerState = rememberSaveableStateHolder()
@@ -1258,7 +1257,7 @@ fun ChatScreen(
             )
         }
 
-        uiState.photoDraft?.let { photo ->
+        uiState.photoDraft?.takeUnless { showingSharedPreview }?.let { photo ->
             ChatPhotoPreview(
                 draft = photo,
                 replyName = uiState.replyingToMessage?.displayName,
@@ -1266,6 +1265,8 @@ fun ChatScreen(
                 onCaptionChange = viewModel::editChatPhotoCaption,
                 onChooseAnother = chooseChatPhoto,
                 onRemove = viewModel::removeChatPhoto,
+                onApplyEdit = { viewModel.replaceChatPhotoWithEdit(photo.source, it) },
+                onEditRejected = { viewModel.blockChatPhotoAfterEditFailure(photo.source) },
                 onSend = viewModel::sendChatPhoto
             )
         }
@@ -1628,6 +1629,11 @@ private fun ChatMessageBubble(
                 var capturing by remember(message.id) { mutableStateOf(false) }
                 val liftLayer = rememberGraphicsLayer()
                 val liftScope = rememberCoroutineScope()
+                val liftedShape = if (parsed.envelope != null) DeepCorners.Card else RoundedCornerShape(
+                    topStart = 16.dp, topEnd = 16.dp,
+                    bottomStart = if (isMe) 16.dp else 4.dp,
+                    bottomEnd = if (isMe) 4.dp else 16.dp
+                )
                 fun openLongPress() {
                     val bounds = liftBounds
                     if (onLiftedMenu == null || bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
@@ -1656,7 +1662,8 @@ private fun ChatMessageBubble(
                                             onCollectSticker(parsed.imageUrls.first())
                                         })
                                         if (isMe) add(LiftedChatAction("撤回", Icons.Default.Undo, destructive = true) { confirmRecall = true })
-                                    }
+                                    },
+                                    bubbleShape = liftedShape.takeUnless { standaloneMedia }
                                 ))
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -1674,14 +1681,14 @@ private fun ChatMessageBubble(
                     modifier = Modifier
                         .widthIn(max = 280.dp)
                         .surfacePress(bubbleInteractionSource)
-                        .clip(
-                            if (parsed.envelope != null) DeepCorners.Card else RoundedCornerShape(
-                                topStart = 16.dp,
-                                topEnd = 16.dp,
-                                bottomStart = if (isMe) 16.dp else 4.dp,
-                                bottomEnd = if (isMe) 4.dp else 16.dp
-                            )
-                        )
+                        // Capture the finished bubble, including its fill and original clipping.
+                        .then(if (onLiftedMenu != null) Modifier.drawWithContent {
+                            if (capturing) {
+                                liftLayer.record { this@drawWithContent.drawContent() }
+                                drawLayer(liftLayer)
+                            } else drawContent()
+                        } else Modifier)
+                        .clip(liftedShape)
                         .then(
                             if (standaloneMedia) Modifier
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
@@ -1691,12 +1698,6 @@ private fun ChatMessageBubble(
                             val rect = it.boundsInRoot()
                             liftBounds = rect
                             onReplyBounds?.invoke(rect)
-                        } else Modifier)
-                        .then(if (onLiftedMenu != null) Modifier.drawWithContent {
-                            if (capturing) {
-                                liftLayer.record { this@drawWithContent.drawContent() }
-                                drawLayer(liftLayer)
-                            } else drawContent()
                         } else Modifier)
                         .combinedClickable(
                             interactionSource = bubbleInteractionSource,
