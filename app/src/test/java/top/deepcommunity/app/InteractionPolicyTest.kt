@@ -7,6 +7,7 @@ import org.junit.Test
 import top.deepcommunity.app.core.common.FrameVotes
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.PulseGate
+import top.deepcommunity.app.core.common.GestureThresholdLatch
 import top.deepcommunity.app.core.common.dispatchPulse
 import top.deepcommunity.app.core.common.entryRefreshDue
 
@@ -53,7 +54,7 @@ class InteractionPolicyTest {
         for (sdk in 26..36) for (pulse in Pulse.entries) {
             val attempts = mutableListOf<String>()
             dispatchPulse(sdk, pulse, { attempts += "view"; true }, { attempts += "touch"; true })
-            val custom = pulse != Pulse.Hold && pulse != Pulse.Tick && pulse != Pulse.Reject
+            val custom = pulse != Pulse.Hold && pulse != Pulse.Tick && pulse != Pulse.Reject && pulse != Pulse.Threshold
             val preferTouch = sdk >= 33 && pulse == Pulse.Click
             assertEquals(listOf(if (preferTouch) "touch" else "view"), attempts)
             attempts.clear()
@@ -65,6 +66,17 @@ class InteractionPolicyTest {
             }
             assertEquals(expected, attempts)
         }
+    }
+
+    @Test fun crossingRefreshThresholdRearmsOnlyAfterAnIntentionalRelease() {
+        val latch = GestureThresholdLatch()
+        assertFalse(latch.cross(.92f))
+        assertTrue(latch.cross(1.03f))
+        assertFalse(latch.cross(.96f))
+        assertFalse(latch.cross(1.08f))
+        assertFalse(latch.cross(.76f))
+        assertTrue(latch.cross(1f))
+        assertFalse(latch.cross(Float.NaN))
     }
 
     @Test fun rapidReentrySkipsAutoRefreshWithoutSuppressingStaleIdleEntries() {

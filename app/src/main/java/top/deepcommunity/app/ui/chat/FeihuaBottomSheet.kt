@@ -1,7 +1,11 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.common.Pulse
+import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,11 +19,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,9 +56,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.designsystem.component.DeepButton
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.LocalExtendedColors
 import top.deepcommunity.app.data.model.FeihuaStateDto
@@ -69,11 +78,15 @@ fun FeihuaBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
+    val resultHaptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val extColors = LocalExtendedColors.current
 
     var feihuaState by remember { mutableStateOf<FeihuaStateDto?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var loadIssue by remember { mutableStateOf(false) }
+    var deadlineMs by remember { mutableLongStateOf(0L) }
+    var secondsLeft by remember { mutableIntStateOf(0) }
     var inputVerse by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
     var selectedFlag by remember { mutableStateOf("") }
@@ -81,20 +94,44 @@ fun FeihuaBottomSheet(
 
     fun loadState() {
         scope.launch {
+            isLoading = feihuaState == null
+            loadIssue = false
             chatRepository.getFeihuaState(roomId).collect { res ->
-                isLoading = false
-                if (res is Resource.Success) {
-                    feihuaState = res.data
-                    if (selectedMinutes !in res.data.presets && res.data.presets.isNotEmpty()) {
-                        selectedMinutes = res.data.presets.first()
+                when (res) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> {
+                        feihuaState = res.data
+                        secondsLeft = res.data.remainingSeconds.coerceIn(0, 86_400)
+                        deadlineMs = if (res.data.active && secondsLeft > 0) {
+                            SystemClock.elapsedRealtime() + secondsLeft * 1_000L
+                        } else 0L
+                        if (selectedMinutes !in res.data.presets && res.data.presets.isNotEmpty()) {
+                            selectedMinutes = res.data.presets.first()
+                        }
+                        isLoading = false
+                    }
+                    is Resource.Error -> {
+                        isLoading = false
+                        loadIssue = true
                     }
                 }
             }
         }
     }
 
-    LaunchedEffect(roomId) {
-        loadState()
+    LaunchedEffect(roomId) { loadState() }
+    LaunchedEffect(deadlineMs) {
+        val deadline = deadlineMs
+        if (deadline == 0L) return@LaunchedEffect
+        while (true) {
+            val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            secondsLeft = ((remaining + 999L) / 1_000L).toInt()
+            if (remaining == 0L) {
+                loadState()
+                break
+            }
+            delay((remaining % 1_000L).takeIf { it > 0L } ?: 1_000L)
+        }
     }
 
     GlassBottomSheet(
@@ -107,6 +144,8 @@ fun FeihuaBottomSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .heightIn(max = 680.dp)
+                .featheredVerticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             // 顶部拖拽条
@@ -171,6 +210,7 @@ fun FeihuaBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            if (loadIssue) GroupGameLoadIssue("飞花令状态没加载出来", ::loadState)
             if (isLoading) {
                 Box(
                     modifier = Modifier
@@ -180,12 +220,12 @@ fun FeihuaBottomSheet(
                 ) {
                     GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                 }
-            } else {
+            } else if (feihuaState != null) {
                 val state = feihuaState
                 if (state?.active == true && state.state != null) {
                     val detail = state.state
-                    val remainMin = (state.remainingSeconds / 60).coerceAtLeast(0)
-                    val remainSec = (state.remainingSeconds % 60).coerceAtLeast(0)
+                    val remainMin = secondsLeft / 60
+                    val remainSec = secondsLeft % 60
 
                     // 当前令字展示卡
                     GlassBox(
@@ -269,14 +309,15 @@ fun FeihuaBottomSheet(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     // 提交诗句输入框
+                    val editorVisibility = rememberGameEditorVisibility()
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(editorVisibility.row),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
                             value = inputVerse,
                             onValueChange = { inputVerse = it },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).then(editorVisibility.field),
                             placeholder = { Text("输入含「${detail.flag}」的诗句…", fontSize = 13.sp) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
@@ -287,7 +328,8 @@ fun FeihuaBottomSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         GlassIconButton(
-                            enabled = !isSubmitting && inputVerse.isNotBlank(),
+                            enabled = !isSubmitting && secondsLeft > 0 && inputVerse.isNotBlank(),
+                            clickPulse = false,
                             onClick = {
                                 val verse = inputVerse.trim()
                                 scope.launch {
@@ -298,16 +340,19 @@ fun FeihuaBottomSheet(
                                             is Resource.Success -> {
                                                 isSubmitting = false
                                                 if (res.data.ok) {
+                                                    resultHaptic.givePulse(Pulse.Confirm)
                                                     inputVerse = ""
                                                     val expHint = res.data.expGained?.takeIf { it > 0 }?.let { " (+$it 群经验)" } ?: ""
                                                     Toast.makeText(context, "对诗成功$expHint", Toast.LENGTH_SHORT).show()
                                                     loadState()
                                                 } else {
+                                                    resultHaptic.givePulse(Pulse.Reject)
                                                     Toast.makeText(context, res.data.reason ?: "未通过校验", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                             is Resource.Error -> {
                                                 isSubmitting = false
+                                                resultHaptic.givePulse(Pulse.Reject)
                                                 Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
                                             }
                                         }

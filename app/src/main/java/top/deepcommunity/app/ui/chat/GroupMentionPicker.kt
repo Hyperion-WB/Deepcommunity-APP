@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
+import top.deepcommunity.app.core.designsystem.component.MicroIcon
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.deepcommunity.app.core.designsystem.component.glyphClickable
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import androidx.compose.animation.AnimatedVisibility
@@ -26,7 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
-import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
@@ -236,11 +238,13 @@ private fun MentionAllPickerRow(
         is MentionAllStatus.Unavailable -> status.message
     }
     val available = status is MentionAllStatus.Available && onSelect != null
+    val source = remember { MutableInteractionSource() }
+    val ink = rememberMicroIconPress(source, available && enabled)
     Row(
         Modifier.fillMaxWidth().padding(bottom = 2.dp).clip(DeepCorners.Control)
             .background(colors.primary.copy(alpha = if (available) .08f else .035f))
             .heightIn(min = 53.dp)
-            .then(if (available) Modifier.glyphClickable(enabled = enabled,
+            .then(if (available) Modifier.clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button,
                 onClickLabel = "将 @全体成员 插入草稿") {
                 haptics.givePulse(Pulse.Selection)
                 onSelect?.invoke()
@@ -250,8 +254,8 @@ private fun MentionAllPickerRow(
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(21.dp),
-                tint = if (available) colors.primary else colors.onSurfaceVariant)
+            MicroIcon(Icons.Outlined.Groups, null, Modifier.size(21.dp),
+                if (available) colors.primary else colors.onSurfaceVariant, ink)
         }
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
             Text(MENTION_ALL_TOKEN, color = if (available) colors.primary else colors.onSurface,

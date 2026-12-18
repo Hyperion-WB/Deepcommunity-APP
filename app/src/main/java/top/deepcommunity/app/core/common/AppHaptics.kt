@@ -20,6 +20,7 @@ internal fun HapticFeedback.givePulse(pulse: Pulse) {
         Pulse.Click -> HapticFeedbackType.ContextClick
         Pulse.Hold -> HapticFeedbackType.LongPress
         Pulse.Selection -> HapticFeedbackType.GestureEnd
+        Pulse.Threshold -> HapticFeedbackType.GestureThresholdActivate
         Pulse.Tick -> HapticFeedbackType.SegmentFrequentTick
         Pulse.ToggleOn -> HapticFeedbackType.ToggleOn
         Pulse.ToggleOff -> HapticFeedbackType.ToggleOff
@@ -45,7 +46,8 @@ internal class AppHaptics(private val view: View) : HapticFeedback {
             HapticFeedbackType.LongPress, HapticFeedbackType.ContextClick -> Pulse.Hold
             HapticFeedbackType.Confirm -> Pulse.Confirm
             HapticFeedbackType.GestureEnd -> Pulse.Selection
-            HapticFeedbackType.GestureThresholdActivate, HapticFeedbackType.SegmentTick,
+            HapticFeedbackType.GestureThresholdActivate -> Pulse.Threshold
+            HapticFeedbackType.SegmentTick,
             HapticFeedbackType.SegmentFrequentTick, HapticFeedbackType.TextHandleMove,
             HapticFeedbackType.KeyboardTap -> Pulse.Tick
             HapticFeedbackType.ToggleOn -> Pulse.ToggleOn
@@ -81,6 +83,8 @@ internal class AppHaptics(private val view: View) : HapticFeedback {
                 else HapticFeedbackConstants.CLOCK_TICK
             Pulse.Confirm -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
                 else HapticFeedbackConstants.VIRTUAL_KEY
+            Pulse.Threshold -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                else HapticFeedbackConstants.CLOCK_TICK
             Pulse.Tick -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
                 else HapticFeedbackConstants.CLOCK_TICK
             Pulse.ToggleOn -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_ON

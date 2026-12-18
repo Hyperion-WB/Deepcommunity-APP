@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.common.Pulse
+import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,7 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -46,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.designsystem.component.DeepButton
@@ -63,6 +70,7 @@ fun IdiomChainBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
+    val resultHaptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val extColors = LocalExtendedColors.current
 
@@ -71,19 +79,26 @@ fun IdiomChainBottomSheet(
     var inputWord by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    fun loadState() {
-        scope.launch {
+    var loadError by remember(roomId) { mutableStateOf<String?>(null) }
+    var refreshGeneration by remember(roomId) { mutableStateOf(0) }
+    fun loadState() { refreshGeneration++ }
+
+    LaunchedEffect(roomId, refreshGeneration) {
+        while (true) {
             chatRepository.getIdiomChainState(roomId).collect { res ->
-                isLoading = false
-                if (res is Resource.Success) {
-                    chainState = res.data
+                if (res !is Resource.Loading) isLoading = false
+                when (res) {
+                    is Resource.Success -> {
+                        chainState = res.data
+                        loadError = null
+                    }
+                    is Resource.Error -> if (chainState == null) loadError = res.message ?: "接龙暂不可用"
+                    else -> Unit
                 }
             }
+            if (chainState == null) break
+            delay(4_000)
         }
-    }
-
-    LaunchedEffect(roomId) {
-        loadState()
     }
 
     GlassBottomSheet(
@@ -96,6 +111,8 @@ fun IdiomChainBottomSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .heightIn(max = 680.dp)
+                .featheredVerticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             Box(
@@ -176,6 +193,9 @@ fun IdiomChainBottomSheet(
                 ) {
                     GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 }
+            } else if (chainState == null && loadError != null) {
+                Text(loadError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                DeepButton("重新加载", { isLoading = true; loadError = null; loadState() }, isPrimary = false)
             } else {
                 val state = chainState?.state
                 if (chainState?.active == true && state != null) {
@@ -231,8 +251,9 @@ fun IdiomChainBottomSheet(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // 接龙输入提交行
+                    val editorVisibility = rememberGameEditorVisibility()
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(editorVisibility.row),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
@@ -241,7 +262,7 @@ fun IdiomChainBottomSheet(
                             placeholder = { Text("输入以「${state.currentChar}」开头的四字成语", fontSize = 13.sp, color = extColors.textTertiary) },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).then(editorVisibility.field),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                                 unfocusedBorderColor = extColors.border
@@ -256,19 +277,22 @@ fun IdiomChainBottomSheet(
                                 isSubmitting = true
                                 scope.launch {
                                     chatRepository.answerIdiomChain(roomId, inputWord).collect { res ->
-                                        isSubmitting = false
+                                        if (res !is Resource.Loading) isSubmitting = false
                                         when (res) {
                                             is Resource.Success -> {
                                                 val answerRes = res.data
                                                 if (answerRes?.ok == true) {
+                                                    resultHaptic.givePulse(Pulse.Confirm)
                                                     Toast.makeText(context, "接得漂亮！已记录", Toast.LENGTH_SHORT).show()
                                                     inputWord = ""
                                                     loadState()
                                                 } else {
+                                                    resultHaptic.givePulse(Pulse.Reject)
                                                     Toast.makeText(context, answerRes?.reason ?: "接龙不合规则", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                             is Resource.Error -> {
+                                                resultHaptic.givePulse(Pulse.Reject)
                                                 Toast.makeText(context, res.message ?: "接龙失败", Toast.LENGTH_SHORT).show()
                                             }
                                             else -> {}
@@ -276,7 +300,8 @@ fun IdiomChainBottomSheet(
                                     }
                                 }
                             },
-                            enabled = !isSubmitting && inputWord.isNotBlank()
+                            enabled = !isSubmitting && inputWord.isNotBlank(),
+                            clickPulse = false,
                         ) {
                             if (isSubmitting) {
                                 GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))

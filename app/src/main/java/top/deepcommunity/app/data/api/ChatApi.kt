@@ -16,6 +16,7 @@ import top.deepcommunity.app.data.model.DrawGuessBoardStateDto
 import top.deepcommunity.app.data.model.DrawGuessCanvasRequest
 import top.deepcommunity.app.data.model.DrawGuessCreateBoardRequest
 import top.deepcommunity.app.data.model.DrawGuessInputRequest
+import top.deepcommunity.app.data.model.DrawGuessNextRoundRequest
 import top.deepcommunity.app.data.model.DrawGuessRoundRequest
 import top.deepcommunity.app.data.model.DrawGuessStrokeRequest
 import top.deepcommunity.app.data.model.FeihuaAnswerRequest
@@ -42,6 +43,9 @@ import top.deepcommunity.app.data.model.LunchWheelStateDto
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.MuteMemberRequest
 import top.deepcommunity.app.data.model.SendMessageRequest
+import top.deepcommunity.app.data.model.UndercoverMatchDto
+import top.deepcommunity.app.data.model.UndercoverMatchRequest
+import top.deepcommunity.app.data.model.UndercoverHistoryPageDto
 import top.deepcommunity.app.data.model.UndercoverActionRequest
 import top.deepcommunity.app.data.model.UndercoverStateDto
 import top.deepcommunity.app.data.model.UnreadCountDto
@@ -314,6 +318,21 @@ interface ChatApi {
     ): Response<MessageResponse>
 
     // 谁是卧底
+    @GET("api/chat/groups/{room_id}/undercover/match")
+    suspend fun getUndercoverMatch(@Path("room_id") roomId: String): Response<UndercoverMatchDto>
+
+    @POST("api/chat/groups/{room_id}/undercover/match")
+    suspend fun changeUndercoverMatch(
+        @Path("room_id") roomId: String,
+        @Body request: UndercoverMatchRequest
+    ): Response<UndercoverMatchDto>
+
+    @GET("api/chat/groups/{room_id}/undercover/history")
+    suspend fun getUndercoverHistory(
+        @Path("room_id") roomId: String,
+        @Query("page") page: Int
+    ): Response<UndercoverHistoryPageDto>
+
     @GET("api/chat/groups/{room_id}/undercover/state")
     suspend fun getUndercoverState(
         @Path("room_id") roomId: String,
@@ -388,6 +407,13 @@ interface ChatApi {
         @Path("room_id") roomId: String,
         @Path("board_id") boardId: String,
         @Body request: DrawGuessInputRequest
+    ): Response<DrawGuessBoardStateDto>
+
+    @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/next")
+    suspend fun nextDrawGuessRound(
+        @Path("room_id") roomId: String,
+        @Path("board_id") boardId: String,
+        @Body request: DrawGuessNextRoundRequest
     ): Response<DrawGuessBoardStateDto>
 
     @POST("api/chat/groups/{room_id}/draw-guess/boards/{board_id}/end")

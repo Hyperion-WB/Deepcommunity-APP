@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.chat
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableLongStateOf
 import top.deepcommunity.app.core.designsystem.component.CheckmarkTrace
@@ -24,7 +26,8 @@ import top.deepcommunity.app.ui.navigation.SharedImageTarget
 
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
-import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
+import top.deepcommunity.app.core.designsystem.component.viewportEdgeFeather
+import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.common.messageIndex
 import top.deepcommunity.app.core.notification.initialMessageIndex
@@ -64,6 +67,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -84,13 +88,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import top.deepcommunity.app.core.common.ThemeManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -118,6 +122,7 @@ import top.deepcommunity.app.core.common.givePulse
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Article
 import top.deepcommunity.app.core.designsystem.component.GlassBackButton
 import androidx.compose.material.icons.automirrored.filled.Reply
@@ -132,15 +137,8 @@ import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Brush
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.HistoryEdu
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.ui.graphics.vector.ImageVector
 import top.deepcommunity.app.ui.chat.component.DiceCube
 import top.deepcommunity.app.ui.chat.component.EnvelopeCard
 import top.deepcommunity.app.ui.chat.component.envelopeSurface
@@ -187,6 +185,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -406,10 +405,36 @@ fun ChatScreen(
     var showDailyFortuneDialog by remember { mutableStateOf(false) }
     var showIdiomChainSheet by remember { mutableStateOf(false) }
     var showFeihuaSheet by remember { mutableStateOf(false) }
-    var showDrawGuessSheet by remember { mutableStateOf(false) }
-    var showUndercoverSheet by remember { mutableStateOf(false) }
+    // Chat route memory only: do not put unsent game text in SavedState or a disk cache.
+    var savedGameResume by remember(viewModel.convId, uiState.currentUserId, uiState.isGroupChat) {
+        mutableStateOf<ScopedGroupGameResume?>(null)
+    }
+    var openingGameResume by remember(viewModel.convId, uiState.currentUserId, uiState.isGroupChat) {
+        mutableStateOf<GroupGameResumePoint?>(null)
+    }
+    var showDrawGuessSheet by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf(false) }
+    var showUndercoverSheet by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf(false) }
+    val gameToResume = savedGameResume?.takeIf {
+        it.belongsTo(uiState.currentUserId, viewModel.convId, uiState.isGroupChat)
+    }
+    fun returnFromGame(point: GroupGameResumePoint) {
+        // Drop callbacks that cross a room/account change during sheet exit.
+        val latestAccount = viewModel.uiState.value.currentUserId
+        if (latestAccount == uiState.currentUserId && viewModel.uiState.value.isGroupChat) {
+            savedGameResume = scopedGroupGameResume(latestAccount, viewModel.convId, point)
+        }
+        openingGameResume = null
+        showUndercoverSheet = false
+        showDrawGuessSheet = false
+    }
     var showLunchWheelSheet by remember { mutableStateOf(false) }
     var showGroupPollSheet by remember { mutableStateOf(false) }
+    var showGroupActivities by remember(viewModel.convId) { mutableStateOf(false) }
+    val groupGameHints = rememberGroupGameHints(
+        viewModel.convId, viewModel.chatRepo, lifecycle,
+        enabled = uiState.isGroupChat && uiState.groupAccessNotice == null,
+        readingGame = showUndercoverSheet || showDrawGuessSheet,
+    )
 
     // The system picker only stages a local preview; the preview's primary
     // action is the sole route to a network upload and a durable outbox entry.
@@ -812,70 +837,81 @@ fun ChatScreen(
                     }
                 }
 
-                // 群互动快捷胶囊条 (支持横向平滑滑动，避免窄屏按钮挤压截断)
+                // Keep common actions in place and make every other activity discoverable.
                 if (uiState.isGroupChat) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val checkinAction = quickGroupCheckinStatus(uiState.groupCheckinStatus)
-                        val checkinBusy = uiState.isRunningQuickCheckin && checkinAction.label != "已签到"
-                        GroupActionChip(
-                            icon = Icons.Outlined.CalendarMonth,
-                            label = if (checkinBusy) "签到中" else checkinAction.label,
-                            loading = checkinBusy,
-                            detail = if (checkinBusy) "正在核实群签到状态"
-                                else (checkinAction as? QuickGroupCheckin.Blocked)?.reason,
-                            signed = checkinAction.label == "已签到",
-                            checkinReceipt = uiState.groupCheckinReceipt,
-                            tapFeedback = false,
-                            onClick = viewModel::runGroupQuickCheckin,
-                        )
-                        GroupActionChip(
-                            icon = Icons.Outlined.Casino,
-                            label = "掷骰子",
-                            loading = uiState.isRollingDice,
-                            onClick = { viewModel.rollDice() }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Outlined.AutoAwesome,
-                            label = "每日求签",
-                            onClick = { showDailyFortuneDialog = true }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Outlined.Translate,
-                            label = "成语接龙",
-                            onClick = { showIdiomChainSheet = true }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Outlined.HistoryEdu,
-                            label = "飞花令",
-                            onClick = { showFeihuaSheet = true }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Outlined.Brush,
-                            label = "你画我猜",
-                            onClick = { showDrawGuessSheet = true }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Outlined.Visibility,
-                            label = "谁是卧底",
-                            onClick = { showUndercoverSheet = true }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Outlined.Restaurant,
-                            label = "午餐转盘",
-                            onClick = { showLunchWheelSheet = true }
-                        )
-                        GroupActionChip(
-                            icon = Icons.Default.Poll,
-                            label = "群投票",
-                            onClick = { showGroupPollSheet = true }
-                        )
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)) {
+                        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        val iconOnly = maxWidth < 296.dp || fontScale > 1.32f ||
+                            (gameToResume != null && (maxWidth < 390.dp || fontScale > 1.12f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val checkinAction = quickGroupCheckinStatus(uiState.groupCheckinStatus)
+                            val checkinBusy = uiState.isRunningQuickCheckin && checkinAction.label != "已签到"
+                            GroupActionChip(
+                                control = GroupControl.Calendar,
+                                label = if (checkinBusy) "签到中" else checkinAction.label,
+                                showLabel = !iconOnly, loading = checkinBusy,
+                                detail = if (checkinBusy) "正在核实群签到状态"
+                                    else (checkinAction as? QuickGroupCheckin.Blocked)?.reason,
+                                signed = checkinAction.label == "已签到",
+                                checkinReceipt = uiState.groupCheckinReceipt,
+                                tapFeedback = false, onClick = viewModel::runGroupQuickCheckin,
+                            )
+                            GroupActionChip(
+                                control = GroupControl.Dice, label = "掷骰子",
+                                showLabel = !iconOnly, loading = uiState.isRollingDice,
+                                onClick = { viewModel.rollDice() },
+                            )
+                            Spacer(Modifier.weight(1f))
+                            val activeGame = groupGameHints.firstOrNull()
+                            if (gameToResume != null) {
+                                val label = when (gameToResume.point.kind) {
+                                    GroupGameResumeKind.Undercover -> "继续游戏：谁是卧底"
+                                    GroupGameResumeKind.DrawGuess -> "继续游戏：你画我猜"
+                                }
+                                GlassChoicePill(
+                                    selected = null, emphasized = true, compact = true,
+                                    onClick = {
+                                        val point = gameToResume.point
+                                        keyboard?.hide()
+                                        savedGameResume = null
+                                        openingGameResume = point
+                                        showUndercoverSheet = point.kind == GroupGameResumeKind.Undercover
+                                        showDrawGuessSheet = point.kind == GroupGameResumeKind.DrawGuess
+                                    },
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = label, modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary)
+                                    Text(if (iconOnly) "续玩" else "继续游戏", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
+                            }
+                            val compactInteraction = gameToResume != null && iconOnly
+                            GlassChoicePill(selected = null, emphasized = showGroupActivities || activeGame != null,
+                                modifier = if (compactInteraction) Modifier.semantics { contentDescription = "群互动" } else Modifier,
+                                compact = compactInteraction, onClick = { showGroupActivities = true }) {
+                                Box(Modifier.size(19.dp)) {
+                                    GroupControlGlyph(GroupControl.Games, MaterialTheme.colorScheme.primary, Modifier.matchParentSize())
+                                    if (activeGame != null) Box(Modifier.align(Alignment.TopEnd).size(5.dp)
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape))
+                                }
+                                if (!compactInteraction) Box(contentAlignment = Alignment.CenterStart) {
+                                    Text("群互动", style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                        modifier = Modifier.graphicsLayer { alpha = 0f }
+                                            .semantics { hideFromAccessibility() })
+                                    Crossfade(activeGame?.label ?: "群互动",
+                                        animationSpec = tween(if (allowChatMotion) 185 else 0),
+                                        label = "group-game-hint") { label ->
+                                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                            modifier = Modifier.semantics {
+                                                if (activeGame != null) stateDescription = activeGame.detail
+                                            })
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1013,7 +1049,12 @@ fun ChatScreen(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().viewportTopFeather(depth = 50.dp) { listState.canScrollBackward },
+                modifier = Modifier.fillMaxSize().viewportEdgeFeather(
+                    topDepth = 50.dp,
+                    showTop = { listState.canScrollBackward },
+                    bottomDepth = 54.dp,
+                    showBottom = { listState.canScrollForward },
+                ),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp,
                     bottom = if (uiState.viewingMentionHistory) 220.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1386,6 +1427,31 @@ fun ChatScreen(
             )
         }
 
+        if (showGroupActivities && uiState.isGroupChat) {
+            GroupActivitiesSheet(
+                hints = groupGameHints,
+                onDismiss = { showGroupActivities = false },
+                onOpen = { activity ->
+                    showGroupActivities = false
+                    when (activity) {
+                        GroupActivity.Fortune -> showDailyFortuneDialog = true
+                        GroupActivity.Idioms -> showIdiomChainSheet = true
+                        GroupActivity.Feihua -> showFeihuaSheet = true
+                        GroupActivity.DrawGuess -> {
+                            openingGameResume = null
+                            showDrawGuessSheet = true
+                        }
+                        GroupActivity.Undercover -> {
+                            openingGameResume = null
+                            showUndercoverSheet = true
+                        }
+                        GroupActivity.Lunch -> showLunchWheelSheet = true
+                        GroupActivity.Poll -> showGroupPollSheet = true
+                    }
+                },
+            )
+        }
+
         // 每日求签弹窗
         if (showDailyFortuneDialog) {
             DailyFortuneDialog(
@@ -1418,7 +1484,9 @@ fun ChatScreen(
             DrawGuessBottomSheet(
                 roomId = viewModel.convId,
                 chatRepository = viewModel.chatRepo,
-                onDismissRequest = { showDrawGuessSheet = false }
+                onDismissRequest = { openingGameResume = null; showDrawGuessSheet = false },
+                resumePoint = openingGameResume,
+                onReturnToChat = ::returnFromGame,
             )
         }
 
@@ -1427,7 +1495,9 @@ fun ChatScreen(
             UndercoverBottomSheet(
                 roomId = viewModel.convId,
                 chatRepository = viewModel.chatRepo,
-                onDismissRequest = { showUndercoverSheet = false }
+                onDismissRequest = { openingGameResume = null; showUndercoverSheet = false },
+                resumePoint = openingGameResume,
+                onReturnToChat = ::returnFromGame,
             )
         }
 
@@ -1459,8 +1529,9 @@ fun ChatScreen(
 
 @Composable
 private fun GroupActionChip(
-    icon: ImageVector,
+    control: GroupControl,
     label: String,
+    showLabel: Boolean = true,
     loading: Boolean = false,
     detail: String? = null,
     signed: Boolean = false,
@@ -1483,18 +1554,26 @@ private fun GroupActionChip(
         } else trace.snapTo(1f)
     }
     val interactionSource = remember { MutableInteractionSource() }
-    val glyphPress = rememberMicroIconPress(interactionSource, !loading)
+    val glyphPress = rememberMicroIconPress(interactionSource)
 
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    val shape = DeepCorners.Pill
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.85f))
-            .border(1.dp, DeepTheme.extended.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-            .then(if (detail == null) Modifier else Modifier.semantics { stateDescription = detail })
+            .heightIn(min = 44.dp)
+            .widthIn(min = 46.dp)
+            .clip(shape)
+            .background(glassNeutralBody(GlassPlane.Tool, dark).copy(alpha = .76f))
+            .glassFaceLighting(GlassPlane.Tool, dark)
+            .semantics {
+                if (detail != null) stateDescription = detail
+                if (!showLabel) contentDescription = label
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = !loading,
+                role = androidx.compose.ui.semantics.Role.Button,
                 onClick = {
                     if (tapFeedback) ThemeManager.hapticIfEnabled(haptic)
                     onClick()
@@ -1502,22 +1581,24 @@ private fun GroupActionChip(
             )
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
     ) {
         if (signed) {
-            CheckmarkTrace(trace.value, MaterialTheme.colorScheme.primary, Modifier.size(13.dp))
-        } else if (loading) {
-            GlassWaitingMark(
-                modifier = Modifier.size(12.dp),
-                strokeWidth = 1.5.dp,
-                color = MaterialTheme.colorScheme.primary
-            )
+            CheckmarkTrace(trace.value, MaterialTheme.colorScheme.primary, Modifier.size(18.dp))
         } else {
-            MicroIcon(icon, null, Modifier.size(13.dp),
-                MaterialTheme.colorScheme.primary, glyphPress)
+            Box(Modifier.size(18.dp)) {
+                GroupControlGlyph(control, MaterialTheme.colorScheme.primary.copy(alpha = if (loading) .61f else 1f),
+                    Modifier.matchParentSize(), glyphPress)
+                if (loading) GlassWaitingMark(
+                    modifier = Modifier.align(Alignment.BottomEnd).size(8.dp),
+                    strokeWidth = 1.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
-        Text(
+        if (showLabel) Text(
             text = label,
+            maxLines = 1,
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium
@@ -1580,6 +1661,7 @@ private fun ChatMessageBubble(
         ChatContentParser.parse(message.content, message.msgType)
     }
     val standaloneMedia = parsed.drawStandaloneMedia
+    val themedOwn = themedOutgoingChat(parsed, isMe)
 
     val traceEnabled = LocalGlyphMotionEnabled.current && rememberThemeMotionAllowed()
     val trace = remember { Animatable(0f) }
@@ -1743,7 +1825,7 @@ private fun ChatMessageBubble(
                         .then(
                             if (standaloneMedia) Modifier
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
-                            else Modifier.background(if (isMe) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
+                            else Modifier.background(if (isMe) themedOwn?.fill ?: MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
                         )
                         .then(if (onReplyBounds != null || onLiftedMenu != null) Modifier.onGloballyPositioned {
                             val rect = it.boundsInRoot()
@@ -1772,7 +1854,7 @@ private fun ChatMessageBubble(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(when {
                                     standaloneMedia -> MaterialTheme.colorScheme.surfaceVariant
-                                    isMe -> Color.White.copy(alpha = .15f)
+                                    isMe -> themedOwn?.ink?.copy(alpha = .12f) ?: Color.White.copy(alpha = .15f)
                                     else -> MaterialTheme.colorScheme.surface
                                 })
                                 .clickable {
@@ -1787,7 +1869,7 @@ private fun ChatMessageBubble(
                                 overflow = TextOverflow.Ellipsis,
                                 color = when {
                                     standaloneMedia -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    isMe -> MaterialTheme.colorScheme.onPrimary
+                                    isMe -> themedOwn?.ink ?: MaterialTheme.colorScheme.onPrimary
                                     else -> DeepTheme.extended.textSecondary
                                 }
                             )
@@ -2071,7 +2153,7 @@ private fun ChatMessageBubble(
                             val content = parsed.pureText
                             val urlPattern = remember { Pattern.compile("(https?://[a-zA-Z0-9][-a-zA-Z0-9+&@#/%?=~_|!:,.;]*[a-zA-Z0-9+&@#/%=~_|]|www\\.[a-zA-Z0-9][-a-zA-Z0-9+&@#/%?=~_|!:,.;]*[a-zA-Z0-9+&@#/%=~_|])") }
                             val hasUrl = remember(content) { urlPattern.matcher(content).find() }
-                            val linkColor = if (isMe) Color.White else MaterialTheme.colorScheme.primary
+                            val linkColor = if (isMe) themedOwn?.ink ?: Color.White else MaterialTheme.colorScheme.primary
 
                             if (hasUrl) {
                                 val annotatedString = remember(content, linkColor) {
@@ -2107,7 +2189,7 @@ private fun ChatMessageBubble(
                                     style = LocalTextStyle.current.copy(
                                         fontSize = 14.sp,
                                         lineHeight = 20.sp,
-                                        color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                        color = if (isMe) themedOwn?.ink ?: MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                     ),
                                     onClick = { offset ->
                                         annotatedString.getStringAnnotations(tag = "URL", start = offset, end = offset)
@@ -2121,7 +2203,7 @@ private fun ChatMessageBubble(
                                     text = content,
                                     fontSize = 14.sp,
                                     lineHeight = 20.sp,
-                                    color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                    color = if (isMe) themedOwn?.ink ?: MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }

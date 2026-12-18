@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalHapticFeedback
+import top.deepcommunity.app.core.common.GestureThresholdLatch
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import androidx.compose.ui.Alignment
@@ -37,10 +38,12 @@ internal fun GlassPullRefresh(
     val feedback = LocalHapticFeedback.current
     LaunchedEffect(gesture, feedback, isRefreshing) {
         if (!isRefreshing) {
-            var previous: Boolean? = null
-            snapshotFlow { gesture.distanceFraction >= 1f }.collect { ready ->
-                if (ready && previous == false) feedback.givePulse(Pulse.Selection)
-                previous = ready
+            val threshold = GestureThresholdLatch()
+            var initialized = false
+            snapshotFlow { gesture.distanceFraction }.collect { fraction ->
+                val crossed = threshold.cross(fraction)
+                if (initialized && crossed) feedback.givePulse(Pulse.Threshold)
+                initialized = true
             }
         }
     }

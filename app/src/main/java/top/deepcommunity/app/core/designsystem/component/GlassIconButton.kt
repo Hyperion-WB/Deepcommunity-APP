@@ -51,6 +51,7 @@ internal fun GlassIconButton(
     prominent: Boolean = false,
     floating: Boolean = false,
     traceIcon: Boolean = true,
+    clickPulse: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -71,7 +72,7 @@ internal fun GlassIconButton(
         indication = null,
         enabled = enabled,
         role = Role.Button,
-        onClick = { feedback.givePulse(Pulse.Click); onClick() }
+        onClick = { if (clickPulse) feedback.givePulse(Pulse.Click); onClick() }
     ), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(if (prominent) 52.dp else 38.dp).graphicsLayer {

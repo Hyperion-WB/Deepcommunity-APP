@@ -86,6 +86,7 @@ fun LunchWheelBottomSheet(
 
     var wheelState by remember { mutableStateOf<LunchWheelStateDto?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var loadIssue by remember { mutableStateOf(false) }
     var isSpinning by remember { mutableStateOf(false) }
     var spinResult by remember { mutableStateOf<LunchSpinResponse?>(null) }
     var newDishInput by remember { mutableStateOf("") }
@@ -94,11 +95,13 @@ fun LunchWheelBottomSheet(
 
     fun loadWheel() {
         scope.launch {
+            isLoading = wheelState == null
+            loadIssue = false
             chatRepository.getLunchWheel(roomId).collect { res ->
-                if (res !is Resource.Loading) isLoading = false
-                if (res is Resource.Success) wheelState = res.data
-                else if (res is Resource.Error) {
-                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                when (res) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> { wheelState = res.data; isLoading = false }
+                    is Resource.Error -> { isLoading = false; loadIssue = true }
                 }
             }
         }
@@ -142,18 +145,19 @@ fun LunchWheelBottomSheet(
             Text(
                 text = if (groupPool != null) {
                     "本群菜盘共 ${groupPool.dishes.size} 道菜 · 今日剩余 ${groupPool.spinLeft} 次"
-                } else "加载群菜盘中…",
+                } else if (loadIssue) "暂时无法读取群菜盘" else "正在加载群菜盘…",
                 fontSize = 12.sp,
                 color = DeepTheme.extended.textTertiary
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            if (loadIssue) GroupGameLoadIssue("群菜盘没加载出来", ::loadWheel)
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                     GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                 }
-            } else {
+            } else if (wheelState != null) {
                 // 转盘可视区
                 val dishCount = groupPool?.dishes?.size?.coerceAtLeast(1) ?: 6
                 val sliceColors = remember {
@@ -282,8 +286,9 @@ fun LunchWheelBottomSheet(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     if (groupPool.status != "frozen") {
+                        val editorVisibility = rememberGameEditorVisibility()
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().then(editorVisibility.row),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedTextField(
@@ -292,7 +297,7 @@ fun LunchWheelBottomSheet(
                                 placeholder = { Text("输入你想加的菜名…", fontSize = 13.sp) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).then(editorVisibility.field)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             GlassIconButton(

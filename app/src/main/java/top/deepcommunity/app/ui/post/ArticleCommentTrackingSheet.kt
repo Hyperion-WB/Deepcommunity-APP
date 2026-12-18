@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
@@ -89,6 +91,7 @@ internal fun ArticleCommentTrackingSheet(stage: ArticleCommentStage, onStage: (A
         val density = LocalDensity.current
         val px = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val maximumHeight = maxHeight
+        val compactHeader = maxWidth < 315.dp || density.fontScale > 1.32f
         val colors = MaterialTheme.colorScheme
         val dark = DeepTheme.extended.dark
         val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
@@ -166,8 +169,13 @@ internal fun ArticleCommentTrackingSheet(stage: ArticleCommentStage, onStage: (A
                         }
                         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 9.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("评论 · $count", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            GlyphTextButton(onClick = onWrite, enabled = !writing) { Text("写评论") }
+                            Text("评论 · $count", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (compactHeader) {
+                                GlassIconButton(onClick = onWrite, enabled = !writing) {
+                                    GlyphIcon(Icons.Outlined.Edit, "写评论", Modifier.size(19.dp))
+                                }
+                            } else GlyphTextButton(onClick = onWrite, enabled = !writing) { Text("写评论") }
                             GlassIconButton(onClick = { onStage(ArticleCommentStage.Hidden) }, enabled = !writing) {
                                 GlyphIcon(Icons.Default.Close, "关闭评论", Modifier.size(19.dp))
                             }

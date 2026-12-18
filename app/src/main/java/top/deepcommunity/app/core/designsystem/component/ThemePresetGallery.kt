@@ -25,6 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemePreset
+import top.deepcommunity.app.core.common.ThemePresetFamily
+import top.deepcommunity.app.core.common.PresetOutgoingInk
+import top.deepcommunity.app.core.common.themePresets
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.effectiveAccent
 import top.deepcommunity.app.core.common.communityMaterial
@@ -54,13 +60,20 @@ internal fun ThemePresetGallery(selected: AppThemePreset, classicAccent: AppAcce
     val dark = DeepTheme.extended.dark
     val text = DeepTheme.extended.textSecondary
     val feedback = LocalHapticFeedback.current
+    val families = ThemePresetFamily.entries
+    var familyIndex by rememberSaveable { mutableIntStateOf(selected.family.ordinal) }
+    val visiblePresets = remember(familyIndex) {
+        themePresets(families.getOrElse(familyIndex) { selected.family })
+    }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("主题预设", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        Text("预览当前深浅模式。主题会同时更换页面、卡片和玻璃底色。", style = MaterialTheme.typography.bodySmall, color = text)
+        Text("按当前深浅模式预览页面、玻璃和聊天配色。", style = MaterialTheme.typography.bodySmall, color = text)
+        GlassTabs(tabs = families.map { it.title },
+            selectedIndex = familyIndex.coerceIn(families.indices), onSelect = { familyIndex = it })
         BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
             val columns = presetGalleryColumns(maxWidth.value, LocalDensity.current.fontScale)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppThemePreset.entries.chunked(columns).forEach { choices ->
+                visiblePresets.chunked(columns).forEach { choices ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         choices.forEach { preset ->
                             ThemePreviewCard(preset, dark, classicAccent, active = selected == preset,
@@ -91,9 +104,11 @@ private fun ThemePreviewCard(
     val colors = MaterialTheme.colorScheme
     val line = if (active) colors.primary.copy(alpha = .68f) else DeepTheme.extended.border
     val material = remember(preset, dark) { communityMaterial(preset, dark) }
-    val swatch = Color(effectiveAccent(preset, classicAccent).argb(dark))
+    val ink = Color(effectiveAccent(preset, classicAccent).argb(dark))
+    val bubble = preset.tones(dark).outgoingBubble
+    val swatch = bubble?.let { Color(it) } ?: ink
+    val swatchInk = if (bubble != null) Color(PresetOutgoingInk) else Color(if (dark) material.base else material.face)
     val surface = Color(material.face)
-    val background = Color(material.base)
     val wash = rememberCommunityWash(material)
     Column(modifier.clip(DeepCorners.Control).background(colors.surface)
         .border(if (active) 1.dp else .6.dp, line, DeepCorners.Control)
@@ -107,13 +122,13 @@ private fun ThemePreviewCard(
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp).fillMaxWidth(.55f)
                 .height(26.dp).clip(DeepCorners.Control)
                 .background(lerp(surface, Color(material.elevated), .22f))
-                .border(.5.dp, swatch.copy(alpha = .22f), DeepCorners.Control)
+                .border(.5.dp, ink.copy(alpha = .22f), DeepCorners.Control)
                 .padding(6.dp), contentAlignment = Alignment.TopStart) {
-                Spacer(Modifier.fillMaxWidth(.66f).height(3.dp).background(swatch.copy(alpha = .67f), DeepCorners.Pill))
+                Spacer(Modifier.fillMaxWidth(.66f).height(3.dp).background(ink.copy(alpha = .67f), DeepCorners.Pill))
             }
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(25.dp)
                 .background(swatch, DeepCorners.Pill), contentAlignment = Alignment.Center) {
-                ThemeCheckGlyph(active, if (dark) background else surface, Modifier.size(15.dp))
+                ThemeCheckGlyph(active, swatchInk, Modifier.size(15.dp))
             }
         }
         Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically,

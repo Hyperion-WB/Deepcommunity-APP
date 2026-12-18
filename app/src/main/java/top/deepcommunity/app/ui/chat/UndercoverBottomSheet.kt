@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.common.Pulse
+import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
@@ -69,9 +72,12 @@ import top.deepcommunity.app.data.repository.ChatRepository
 fun UndercoverBottomSheet(
     roomId: String,
     chatRepository: ChatRepository,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    resumePoint: GroupGameResumePoint? = null,
+    onReturnToChat: ((GroupGameResumePoint) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val resultHaptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -80,44 +86,84 @@ fun UndercoverBottomSheet(
     var isActing by remember { mutableStateOf(false) }
     var wordHidden by remember { mutableStateOf(false) }
     var speechInput by remember { mutableStateOf("") }
-    var activeGameId by remember { mutableStateOf<String?>(null) }
+    var pendingResume by remember(roomId) {
+        mutableStateOf(resumePoint?.takeIf { it.kind == GroupGameResumeKind.Undercover && it.gameId.isNotBlank() })
+    }
+    var activeGameId by remember(roomId) { mutableStateOf(pendingResume?.gameId) }
+    var resumeUnavailable by remember(roomId) { mutableStateOf(false) }
+    var returningToChat by remember(roomId) { mutableStateOf(false) }
+    var showHistory by remember(roomId) { mutableStateOf(false) }
+    var loadError by remember(roomId) { mutableStateOf<String?>(null) }
+    var readAttempt by remember(roomId) { mutableStateOf(0) }
+    var writeRevision by remember(roomId) { mutableStateOf(0) }
 
-    fun refreshState(silent: Boolean = false) {
-        scope.launch {
-            chatRepository.getUndercoverState(roomId, activeGameId).collect { res ->
-                if (!silent && res !is Resource.Loading) isLoading = false
-                if (res is Resource.Success) {
-                    isLoading = false
-                    gameState = res.data
-                    if (res.data.id != null) activeGameId = res.data.id
+    suspend fun refreshState() {
+        val requestedId = activeGameId
+        val revision = writeRevision
+        chatRepository.getUndercoverState(roomId, requestedId).collect { res ->
+            if (activeGameId != requestedId || revision != writeRevision || isActing) return@collect
+            if (res !is Resource.Loading) isLoading = false
+            when (res) {
+                is Resource.Success -> {
+                    val state = res.data
+                    pendingResume?.let { saved ->
+                        if (!matchesResumeGame(saved.gameId, state.id) ||
+                            (state.phase != "finished" && (!state.joined || !state.phase.isUndercoverResumablePhase()))) {
+                            pendingResume = null
+                            resumeUnavailable = true
+                            loadError = "这局已结束或暂时无法加入，可回大厅查看。"
+                            return@collect
+                        }
+                        speechInput = saved.safeDraft(state.resumeRoundKey(), state.canSpeak && state.joined)
+                        pendingResume = null
+                    }
+                    gameState = state
+                    loadError = null
+                    if (state.id != null) activeGameId = state.id
                 }
+                is Resource.Error -> if (gameState == null) {
+                    if (pendingResume != null && groupGameResumeDefinitelyUnavailable(res.code)) {
+                        pendingResume = null
+                        resumeUnavailable = true
+                        loadError = "这局已结束或暂时无法加入，可回大厅查看。"
+                    } else {
+                        loadError = res.message.ifBlank { "对局暂不可用" }
+                    }
+                }
+                else -> Unit
             }
         }
     }
 
     fun sendAction(request: UndercoverActionRequest, onDone: (() -> Unit)? = null) {
+        if (isActing || returningToChat) return
+        isActing = true
+        writeRevision++
         scope.launch {
-            isActing = true
             chatRepository.undercoverAction(roomId, request).collect { res ->
                 if (res !is Resource.Loading) isActing = false
                 when (res) {
                     is Resource.Success -> {
                         gameState = res.data
                         if (res.data.id != null) activeGameId = res.data.id
+                        if (request.action == "vote") resultHaptic.givePulse(Pulse.Confirm)
                         onDone?.invoke()
                     }
-                    is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                    is Resource.Error -> {
+                        if (request.action == "vote") resultHaptic.givePulse(Pulse.Reject)
+                        Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                    }
                     else -> Unit
                 }
             }
         }
     }
 
-    LaunchedEffect(roomId, activeGameId) {
-        refreshState()
+    LaunchedEffect(roomId, activeGameId, readAttempt) {
         while (true) {
-            delay(3000)
-            refreshState(silent = true)
+            if (!isActing && !returningToChat) refreshState()
+            if (resumeUnavailable || (pendingResume != null && loadError != null)) break
+            delay(3_000)
         }
     }
 
@@ -184,14 +230,55 @@ fun UndercoverBottomSheet(
                 }
             }
 
+            if (st?.id != null && st.joined && st.phase.isUndercoverResumablePhase() && onReturnToChat != null) {
+                DeepButton("回到聊天", onClick = {
+                    if (!returningToChat && !isActing) {
+                        returningToChat = true
+                        val point = GroupGameResumePoint(GroupGameResumeKind.Undercover, st.id,
+                            st.resumeRoundKey(), if (st.canSpeak) speechInput else "")
+                        scope.launch { sheetState.hide(); onReturnToChat(point) }
+                    }
+                }, enabled = !isActing && !returningToChat, isPrimary = false, height = 44.dp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("不退出对局，回聊后可以继续。", color = DeepTheme.extended.textSecondary, fontSize = 12.sp)
+            }
             Spacer(modifier = Modifier.height(14.dp))
 
-            if (isLoading || st == null) {
+            if (st == null && loadError != null) {
+                Text(loadError.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                DeepButton(if (resumeUnavailable) "返回大厅" else "重新加载对局", {
+                    if (resumeUnavailable) {
+                        resumeUnavailable = false
+                        activeGameId = null
+                    }
+                    loadError = null
+                    isLoading = true
+                    readAttempt++
+                }, isPrimary = false)
+            } else if (isLoading || st == null) {
                 Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                     GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 val playerMap = st.players.associateBy { it.id }
+
+                if (!st.joined || st.phase in setOf("idle", "finished", "lobby")) {
+                    UndercoverMobileMatch(roomId, chatRepository) { id ->
+                        if (id != activeGameId && !isActing) {
+                            gameState = null
+                            isLoading = true
+                            activeGameId = id
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DeepButton(
+                        text = if (showHistory) "收起今日战绩" else "查看今日战绩",
+                        onClick = { showHistory = !showHistory },
+                        height = 40.dp, isPrimary = false,
+                    )
+                    if (showHistory) UndercoverMobileHistory(roomId, chatRepository)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 when (st.phase) {
                     "idle", "finished" -> {
@@ -233,8 +320,11 @@ fun UndercoverBottomSheet(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(DeepTheme.extended.surfaceElevated)
                                         .clickable {
-                                            activeGameId = session.id
-                                            refreshState()
+                                            if (!isActing && session.id != activeGameId) {
+                                                gameState = null
+                                                isLoading = true
+                                                activeGameId = session.id
+                                            }
                                         }
                                         .padding(12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -349,31 +439,11 @@ fun UndercoverBottomSheet(
                             Spacer(modifier = Modifier.height(12.dp))
                         }
 
-                        // 玩家状态与本轮发言
-                        if (st.speeches.isNotEmpty()) {
-                            Text("本轮描述发言", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            st.speeches.forEach { sp ->
-                                val speakerName = playerMap[sp.id]?.name ?: "玩家"
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 6.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(DeepTheme.extended.surfaceElevated)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Text("$speakerName：", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text(sp.text, fontSize = 12.sp)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                        }
-
                         // 发言输入框
                         if (st.canSpeak) {
+                            val editor = rememberGameEditorVisibility()
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().then(editor.row),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedTextField(
@@ -382,7 +452,7 @@ fun UndercoverBottomSheet(
                                     placeholder = { Text("输入你的词语描述（勿直接写出原词）", fontSize = 12.sp) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).then(editor.field)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 GlassIconButton(
@@ -454,6 +524,27 @@ fun UndercoverBottomSheet(
                                 color = DeepTheme.extended.textSecondary
                             )
                         }
+
+                        // 玩家状态与本轮发言
+                        if (st.speeches.isNotEmpty()) {
+                            Text("本轮描述发言", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            st.speeches.forEach { sp ->
+                                val speakerName = playerMap[sp.id]?.name ?: "玩家"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 6.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(DeepTheme.extended.surfaceElevated)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text("$speakerName：", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(sp.text, fontSize = 12.sp)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
                     }
                 }
             }
@@ -461,3 +552,5 @@ fun UndercoverBottomSheet(
         }
     }
 }
+
+private fun UndercoverStateDto.resumeRoundKey() = "$round:$phase:${turn.orEmpty()}"

@@ -1,9 +1,12 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.designsystem.component.GlassSwitch
+import androidx.compose.ui.text.style.TextOverflow
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -74,6 +77,7 @@ fun GroupPollBottomSheet(
 
     var polls by remember { mutableStateOf<List<GroupPollDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var loadIssue by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
 
     // 勾选选项集合 Map<pollId, Set<optionId>>
@@ -88,11 +92,13 @@ fun GroupPollBottomSheet(
 
     fun loadPolls() {
         scope.launch {
-            isLoading = true
+            isLoading = polls.isEmpty()
+            loadIssue = false
             chatRepository.getGroupPolls(roomId).collect { res ->
-                isLoading = false
-                if (res is Resource.Success) {
-                    polls = res.data
+                when (res) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> { polls = res.data; isLoading = false }
+                    is Resource.Error -> { isLoading = false; loadIssue = true }
                 }
             }
         }
@@ -137,7 +143,7 @@ fun GroupPollBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Poll,
                         contentDescription = null,
@@ -146,7 +152,8 @@ fun GroupPollBottomSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "社群互动 · 群投票",
+                        text = if (showCreateDialog) "新建群投票" else "群投票",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -158,7 +165,8 @@ fun GroupPollBottomSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (showCreateDialog) "返回列表" else "+ 发起投票",
+                        text = if (showCreateDialog) "返回列表" else "发起投票",
+                        maxLines = 1,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -171,7 +179,7 @@ fun GroupPollBottomSheet(
 
                     GlassIconButton(
                         onClick = onDismissRequest,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -183,6 +191,9 @@ fun GroupPollBottomSheet(
                 }
             }
 
+            if (loadIssue && !showCreateDialog) Column(Modifier.padding(horizontal = 20.dp)) {
+                GroupGameLoadIssue("群投票没加载出来", ::loadPolls)
+            }
             if (isLoading) {
                 Box(
                     modifier = Modifier
@@ -194,114 +205,114 @@ fun GroupPollBottomSheet(
                 }
             } else if (showCreateDialog) {
                 // ==================== 发起新群投票表单 ====================
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = newTitle,
-                        onValueChange = { newTitle = it },
-                        label = { Text("投票标题 / 主题") },
-                        placeholder = { Text("例如：本周六极客线上分享会主题？") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = DeepTheme.extended.border
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "投票选项 (最少 2 项)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DeepTheme.extended.textSecondary
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    newOptions.forEachIndexed { index, opt ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = opt,
-                                onValueChange = { updated ->
-                                    val copy = newOptions.toMutableList()
-                                    copy[index] = updated
-                                    newOptions = copy
-                                },
-                                placeholder = { Text("选项 ${index + 1}") },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = DeepTheme.extended.border
-                                )
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Column(Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .featheredVerticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                        val titleVisibility = rememberGameEditorVisibility()
+                        OutlinedTextField(
+                            value = newTitle,
+                            onValueChange = { newTitle = it },
+                            label = { Text("投票标题 / 主题") },
+                            placeholder = { Text("例如：本周六极客线上分享会主题？") },
+                            modifier = Modifier.fillMaxWidth().then(titleVisibility.row).then(titleVisibility.field),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = DeepTheme.extended.border
                             )
+                        )
 
-                            if (newOptions.size > 2) {
-                                GlassIconButton(
-                                    onClick = {
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "投票选项 (最少 2 项)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = DeepTheme.extended.textSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        newOptions.forEachIndexed { index, opt ->
+                            val optionVisibility = rememberGameEditorVisibility()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp).then(optionVisibility.row),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = opt,
+                                    onValueChange = { updated ->
                                         val copy = newOptions.toMutableList()
-                                        copy.removeAt(index)
+                                        copy[index] = updated
                                         newOptions = copy
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "删除选项",
-                                        tint = DeepTheme.extended.textTertiary,
-                                        modifier = Modifier.size(18.dp)
+                                    },
+                                    placeholder = { Text("选项 ${index + 1}") },
+                                    modifier = Modifier.weight(1f).then(optionVisibility.field),
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = DeepTheme.extended.border
                                     )
+                                )
+
+                                if (newOptions.size > 2) {
+                                    GlassIconButton(
+                                        onClick = {
+                                            val copy = newOptions.toMutableList()
+                                            copy.removeAt(index)
+                                            newOptions = copy
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "删除选项",
+                                            tint = DeepTheme.extended.textTertiary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
+
+                        if (newOptions.size < 8) {
+                            Text(
+                                text = "+ 添加更多选项",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { newOptions = newOptions + "" }
+                                    .padding(vertical = 6.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "允许多选",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            GlassSwitch(
+                                checked = newIsMultiple,
+                                onCheckedChange = { newIsMultiple = it }
+                            )
+                        }
+
                     }
-
-                    if (newOptions.size < 8) {
-                        Text(
-                            text = "+ 添加更多选项",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { newOptions = newOptions + "" }
-                                .padding(vertical = 6.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "允许多选",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Switch(
-                            checked = newIsMultiple,
-                            onCheckedChange = { newIsMultiple = it }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
                     DeepButton(
                         text = if (isCreating) "正在发起…" else "确认发起群投票",
                         enabled = !isCreating && newTitle.isNotBlank() && newOptions.count { it.isNotBlank() } >= 2,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                         onClick = {
+                            if (isCreating) return@DeepButton
                             isCreating = true
                             scope.launch {
                                 val validOpts = newOptions.filter { it.isNotBlank() }
@@ -311,7 +322,7 @@ fun GroupPollBottomSheet(
                                     options = validOpts,
                                     isMultiple = newIsMultiple
                                 ).collect { res ->
-                                    isCreating = false
+                                    if (res !is Resource.Loading) isCreating = false
                                     when (res) {
                                         is Resource.Success -> {
                                             Toast.makeText(context, "群投票已成功发起！", Toast.LENGTH_SHORT).show()
@@ -330,7 +341,7 @@ fun GroupPollBottomSheet(
                         }
                     )
                 }
-            } else if (polls.isEmpty()) {
+            } else if (polls.isEmpty() && !loadIssue) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

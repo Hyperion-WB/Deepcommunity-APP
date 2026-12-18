@@ -52,6 +52,8 @@ internal fun ChatQueuedRow(
     )
     val parsed = remember(item.content) { ChatContentParser.parse(item.content) }
     val standalone = parsed.drawStandaloneMedia
+    val themedOwn = themedOutgoingChat(parsed)
+    val ownInk = themedOwn?.ink ?: colors.onPrimary
     val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
     Column(
         Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 4.dp),
@@ -60,16 +62,16 @@ internal fun ChatQueuedRow(
         Box {
             Column(
                 Modifier.widthIn(max = 280.dp)
-                    .then(if (standalone) Modifier else Modifier.background(colors.primary, shape))
+                    .then(if (standalone) Modifier else Modifier.background(themedOwn?.fill ?: colors.primary, shape))
                     .padding(horizontal = if (standalone) 0.dp else 12.dp,
                         vertical = if (standalone) 2.dp else 8.dp)
             ) {
                 if (!item.replyId.isNullOrBlank()) {
                     Text("回复消息", modifier = Modifier.fillMaxWidth()
-                        .background(if (standalone) colors.surfaceVariant else colors.onPrimary.copy(alpha = .15f),
+                        .background(if (standalone) colors.surfaceVariant else ownInk.copy(alpha = if (themedOwn == null) .15f else .12f),
                             RoundedCornerShape(6.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = if (standalone) colors.onSurfaceVariant else colors.onPrimary,
+                        color = if (standalone) colors.onSurfaceVariant else ownInk,
                         maxLines = 1, fontSize = 11.sp)
                     Spacer(Modifier.height(4.dp))
                 }
@@ -77,7 +79,7 @@ internal fun ChatQueuedRow(
                 // the user's text or replace a thumbnail with a one-line label.
                 if (parsed.pureText.isNotBlank() || parsed.imageUrls.isEmpty()) {
                     Text(parsed.pureText.ifBlank { item.attachmentLabel ?: item.content },
-                        color = colors.onPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                        color = ownInk, fontSize = 14.sp, lineHeight = 20.sp)
                 }
                 if (parsed.imageUrls.isNotEmpty()) {
                     if (parsed.pureText.isNotBlank()) Spacer(Modifier.height(6.dp))

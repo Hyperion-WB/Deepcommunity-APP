@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -51,6 +52,15 @@ import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+
+/** Height here is measured after system insets and the keyboard/picker slot. */
+internal data class ArticleComposerFit(val compact: Boolean, val showSendLabel: Boolean)
+
+internal fun articleComposerFit(availableWidth: Float, availableHeight: Float, fontScale: Float): ArticleComposerFit {
+    val scale = if (fontScale.isFinite()) fontScale.coerceIn(1f, 3f) else 1f
+    val compact = availableWidth < 260f || availableHeight < 164f + (scale - 1f) * 56f
+    return ArticleComposerFit(compact, showSendLabel = !compact && availableWidth >= 316f && scale <= 1.35f)
+}
 
 /** The reading page stays mounted behind this modal, including its lazy scroll anchor. */
 @OptIn(ExperimentalAnimationApi::class)
@@ -132,7 +142,20 @@ internal fun ArticleCommentEditor(
                         // Blank glass is not part of the dismissible background.
                         .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                 ) {
-                    Box(Modifier.weight(1f, fill = false).fillMaxWidth().observeArticleGlass(glass)) {
+                    BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth().observeArticleGlass(glass)) {
+                        val fit = articleComposerFit(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+                        val tools: @Composable () -> Unit = {
+                            GlassIconButton(onClick = onPhoto, enabled = !sending && !state.isUploadingCommentImage) {
+                                ComposerToolGlyph(ComposerGlyph.Photo, "选择图片", Modifier.size(22.dp))
+                            }
+                            GlassIconButton(onClick = { switchPanel() }, enabled = !sending) {
+                                ComposerToolGlyph(ComposerGlyph.InputMode,
+                                    if (panel) "切换到键盘" else "选择表情", Modifier.size(24.dp), keyboard = panel)
+                            }
+                            GlassIconButton(onClick = onDismiss) {
+                                ComposerToolGlyph(ComposerGlyph.Collapse, "收起评论框", Modifier.size(23.dp))
+                            }
+                        }
                         val optical = Modifier.matchParentSize().articleGlassDeform(glass, ArticleGlassFace.Editor)
                         // Separate reading and typing planes: do not let sharp
                         // text from the article compete with the draft or keys.
@@ -143,21 +166,14 @@ internal fun ArticleCommentEditor(
                         GlassChassis(optical, GlassPlane.Composer, active = visible)
                         Box(optical.articleGlassGlint(glass, dark, ArticleGlassFace.Editor))
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = if (fit.compact) 4.dp else 7.dp)
                         ) {
-                            // Leave the toolbar reachable in landscape, even for
-                            // a tall reply, a photo and a large-font multiline draft.
+                            // Keep the recipient out of the draft scroller. In a short
+                            // viewport it shares the fixed send rail, saving one row.
+                            if (!fit.compact) state.replyingToAuthorName?.let { name ->
+                                ArticleReplyContext(name, sending, viewModel::cancelReply)
+                            }
                             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                                state.replyingToAuthorName?.let { name ->
-                                    Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("回复 @$name", Modifier.weight(1f), maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.primary)
-                                        GlassIconButton(onClick = viewModel::cancelReply, enabled = !sending) {
-                                            ComposerToolGlyph(ComposerGlyph.Close, "取消回复", Modifier.size(18.dp))
-                                        }
-                                    }
-                                }
                                 // Request focus from the same subcomposition as the editor,
                                 // after BoxWithConstraints has attached the requester.
                                 LaunchedEffect(visible, panel) {
@@ -171,7 +187,9 @@ internal fun ArticleCommentEditor(
                                 }
                                 BasicTextField(
                                     value = field, onValueChange = { edit(it) },
-                                    minLines = 2, maxLines = 5, readOnly = sending || !visible,
+                                    minLines = if (fit.compact) 1 else 2,
+                                    maxLines = if (fit.compact) 3 else 5,
+                                    readOnly = sending || !visible,
                                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                                         color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp
                                     ),
@@ -189,7 +207,7 @@ internal fun ArticleCommentEditor(
                                             shortcut || dismiss
                                         },
                                     decorationBox = { inner ->
-                                        Box(Modifier.padding(horizontal = 9.dp, vertical = 10.dp)) {
+                                        Box(Modifier.padding(horizontal = 9.dp, vertical = if (fit.compact) 5.dp else 10.dp)) {
                                             if (field.text.isEmpty()) Text(
                                                 if (state.replyingToCommentId != null) "写回复…" else "写评论…",
                                                 color = DeepTheme.extended.textSecondary, fontSize = 16.sp
@@ -212,30 +230,34 @@ internal fun ArticleCommentEditor(
                                         }
                                     }
                                 }
+                                if (fit.compact) Row(verticalAlignment = Alignment.CenterVertically) { tools() }
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                GlassIconButton(onClick = onPhoto, enabled = !sending && !state.isUploadingCommentImage) {
-                                    ComposerToolGlyph(ComposerGlyph.Photo, "选择图片", Modifier.size(22.dp))
+                                if (fit.compact) {
+                                    val name = state.replyingToAuthorName
+                                    if (name != null) {
+                                        ArticleReplyContext(name, sending, viewModel::cancelReply, Modifier.weight(1f))
+                                    } else Spacer(Modifier.weight(1f))
+                                } else {
+                                    tools()
+                                    Spacer(Modifier.weight(1f))
                                 }
-                                GlassIconButton(onClick = { switchPanel() }, enabled = !sending) {
-                                    ComposerToolGlyph(ComposerGlyph.InputMode,
-                                        if (panel) "切换到键盘" else "选择表情", Modifier.size(24.dp), keyboard = panel)
-                                }
-                                GlassIconButton(onClick = onDismiss) {
-                                    ComposerToolGlyph(ComposerGlyph.Collapse, "收起评论框", Modifier.size(23.dp))
-                                }
-                                Spacer(Modifier.weight(1f))
                                 Button(
                                     onClick = { send() }, enabled = ready,
-                                    shape = DeepCorners.Pill, modifier = Modifier.padding(end = 4.dp),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+                                    shape = DeepCorners.Pill,
+                                    modifier = if (fit.showSendLabel) Modifier.padding(end = 4.dp).heightIn(min = 48.dp)
+                                        else Modifier.size(48.dp).semantics { contentDescription = "发送" },
+                                    contentPadding = if (fit.showSendLabel) PaddingValues(horizontal = 15.dp, vertical = 8.dp)
+                                        else PaddingValues(0.dp)
                                 ) {
                                     if (sending) GlassWaitingMark(Modifier.size(18.dp)
                                         .semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp)
                                     else {
                                         ComposerToolGlyph(ComposerGlyph.Send, null, Modifier.size(17.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text("发送", maxLines = 1)
+                                        if (fit.showSendLabel) {
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("发送", maxLines = 1)
+                                        }
                                     }
                                 }
                             }
@@ -280,6 +302,23 @@ internal fun ArticleCommentEditor(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ArticleReplyContext(
+    name: String,
+    sending: Boolean,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("回复 @$name", Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.primary)
+        GlassIconButton(onClick = onCancel, enabled = !sending) {
+            ComposerToolGlyph(ComposerGlyph.Close, "取消回复", Modifier.size(18.dp))
         }
     }
 }

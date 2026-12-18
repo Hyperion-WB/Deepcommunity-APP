@@ -1,7 +1,11 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.common.Pulse
+import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -11,6 +15,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -88,60 +94,143 @@ private fun parseHexColor(hex: String): Color {
 /**
  * 群内原生「你画我猜」游戏弹窗（支持手绘笔画同步、撤销清空、实时猜词）
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DrawGuessBottomSheet(
     roomId: String,
     chatRepository: ChatRepository,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    resumePoint: GroupGameResumePoint? = null,
+    onReturnToChat: ((GroupGameResumePoint) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val resultHaptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var boards by remember { mutableStateOf<List<DrawGuessBoardSummaryDto>>(emptyList()) }
-    var activeBoardId by remember { mutableStateOf<String?>(null) }
+    var pendingResume by remember(roomId) {
+        mutableStateOf(resumePoint?.takeIf { it.kind == GroupGameResumeKind.DrawGuess && it.gameId.isNotBlank() })
+    }
+    var activeBoardId by remember(roomId) { mutableStateOf(pendingResume?.gameId) }
+    var resumeUnavailable by remember(roomId) { mutableStateOf(false) }
+    var returningToChat by remember(roomId) { mutableStateOf(false) }
+    var pendingBoardWrites by remember(roomId) { mutableStateOf(0) }
     var boardState by remember { mutableStateOf<DrawGuessBoardStateDto?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var isBusy by remember { mutableStateOf(false) }
 
     var selectedColor by remember { mutableStateOf(DRAW_PALETTE.first()) }
     var selectedWidth by remember { mutableFloatStateOf(6f) }
+    var isSubmittingGuess by remember(roomId) { mutableStateOf(false) }
     var guessInput by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var failure by remember(roomId) { mutableStateOf<String?>(null) }
+    var reload by remember(roomId) { mutableStateOf(0) }
+    var writeRevision by remember(roomId) { mutableStateOf(0) }
+    var countdownDeadline by remember(roomId) { mutableStateOf(0L) }
+    var secondsLeft by remember(roomId) { mutableStateOf(0L) }
+
+    fun accept(state: DrawGuessBoardStateDto) {
+        if (boardState?.roundId != state.roundId) guessInput = ""
+        boardState = state
+        failure = null
+        val remaining = if (state.status == "drawing") validDrawGuessRemainingMillis(state.endsAt, state.serverTime) else 0L
+        countdownDeadline = SystemClock.elapsedRealtime() + remaining
+        secondsLeft = (remaining + 999L) / 1000L
+    }
+
     val activeStrokePoints = remember { mutableStateListOf<DrawPointDto>() }
+    fun trackBoardWrite(block: suspend () -> Unit) {
+        if (returningToChat) return
+        pendingBoardWrites++
+        writeRevision++
+        scope.launch {
+            try { block() } finally { pendingBoardWrites-- }
+        }
+    }
 
     fun loadBoards() {
         scope.launch {
             chatRepository.getDrawGuessBoards(roomId).collect { res ->
                 if (res !is Resource.Loading) isLoading = false
-                if (res is Resource.Success) {
-                    boards = res.data
+                when (res) {
+                    is Resource.Success -> { boards = res.data; failure = null }
+                    is Resource.Error -> failure = res.message ?: "画板列表暂不可用"
+                    else -> Unit
                 }
             }
         }
     }
 
-    fun loadBoardState(boardId: String) {
-        scope.launch {
-            chatRepository.getDrawGuessState(roomId, boardId).collect { res ->
-                if (res is Resource.Success) {
-                    boardState = res.data
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(roomId, activeBoardId) {
-        if (activeBoardId == null) {
+    LaunchedEffect(roomId, activeBoardId, reload) {
+        val bid = activeBoardId
+        if (bid == null) {
             loadBoards()
         } else {
-            val bid = activeBoardId!!
-            loadBoardState(bid)
             while (activeBoardId == bid) {
-                delay(2000)
-                loadBoardState(bid)
+                val revision = writeRevision
+                if (!isBusy && pendingBoardWrites == 0 && !isSubmittingGuess) chatRepository.getDrawGuessState(roomId, bid).collect { res ->
+                    if (activeBoardId != bid || isBusy || writeRevision != revision || isSubmittingGuess || returningToChat) return@collect
+                    when (res) {
+                        is Resource.Success -> {
+                            val state = res.data
+                            val saved = pendingResume
+                            if (saved != null &&
+                                (!matchesResumeGame(saved.gameId, state.boardId) ||
+                                    (state.status == "drawing" && !(state.joined || state.isDrawer)))) {
+                                pendingResume = null
+                                failure = "这块画板已结束或不可进入，可回大厅查看。"
+                                resumeUnavailable = true
+                                return@collect
+                            }
+                            accept(state)
+                            if (saved != null) {
+                                guessInput = saved.safeDraft(state.roundId,
+                                    state.status == "drawing" && state.joined && !state.myGuessed && !state.isDrawer)
+                                pendingResume = null
+                            }
+                        }
+                        is Resource.Error -> if (boardState == null) {
+                            if (pendingResume != null && groupGameResumeDefinitelyUnavailable(res.code)) {
+                                pendingResume = null
+                                failure = "这块画板已结束或不可进入，可回大厅查看。"
+                                resumeUnavailable = true
+                            } else {
+                                failure = res.message.ifBlank { "无法读取画板" }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                if (resumeUnavailable || (pendingResume != null && failure != null)) break
+                delay(2_000)
             }
+        }
+    }
+    LaunchedEffect(countdownDeadline) {
+        while (true) {
+            secondsLeft = matchSecondsRemaining(countdownDeadline, SystemClock.elapsedRealtime())
+            if (secondsLeft == 0L) break
+            delay(250)
+        }
+    }
+
+    fun nextRound(st: DrawGuessBoardStateDto, role: String) {
+        if (isBusy || pendingBoardWrites > 0 || returningToChat) return
+        isBusy = true
+        writeRevision++
+        scope.launch {
+            try {
+                chatRepository.nextDrawGuessRound(roomId, st.boardId, st.roundId, role).collect { res ->
+                    if (activeBoardId != st.boardId) return@collect
+                    when (res) {
+                        is Resource.Success -> accept(res.data)
+                        is Resource.Error -> Toast.makeText(context, res.message ?: "开启下一轮失败", Toast.LENGTH_SHORT).show()
+                        else -> Unit
+                    }
+                }
+            } finally { isBusy = false }
         }
     }
 
@@ -175,7 +264,7 @@ fun DrawGuessBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "你画我猜",
                         fontSize = 18.sp,
@@ -198,19 +287,43 @@ fun DrawGuessBottomSheet(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable {
+                            .clickable(enabled = !isBusy && !isSubmittingGuess && pendingBoardWrites == 0 && !returningToChat) {
+                                pendingResume = null
+                                resumeUnavailable = false
+                                failure = null
+                                isLoading = true
                                 activeBoardId = null
                                 boardState = null
-                                loadBoards()
+                                guessInput = ""
+                                activeStrokePoints.clear()
                             }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
 
+            if (st != null && st.boardId.isNotBlank() && st.roundId.isNotBlank() &&
+                st.status == "drawing" && (st.joined || st.isDrawer) && onReturnToChat != null) {
+                val canReturn = !isBusy && !isSubmittingGuess && pendingBoardWrites == 0 &&
+                    activeStrokePoints.isEmpty() && !returningToChat
+                DeepButton("回到聊天", onClick = {
+                    if (!returningToChat && !isBusy && !isSubmittingGuess &&
+                        pendingBoardWrites == 0 && activeStrokePoints.isEmpty()) {
+                        returningToChat = true
+                        val point = GroupGameResumePoint(GroupGameResumeKind.DrawGuess, st.boardId, st.roundId,
+                            if (!st.isDrawer && !st.myGuessed) guessInput else "")
+                        scope.launch { sheetState.hide(); onReturnToChat(point) }
+                    }
+                }, enabled = canReturn, isPrimary = false, height = 44.dp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("保留在当前画板，回聊后可以继续。", color = DeepTheme.extended.textSecondary, fontSize = 12.sp)
+            }
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (activeBoardId == null) {
+            if (activeBoardId != null && st == null) {
+                Text(failure ?: "正在读取画板…", fontSize = 13.sp)
+                if (failure != null && !resumeUnavailable) DeepButton("重试", { failure = null; reload++ }, isPrimary = false)
+            } else if (activeBoardId == null) {
                 if (isLoading) {
                     Box(modifier = Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
                         GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
@@ -219,7 +332,7 @@ fun DrawGuessBottomSheet(
                     // 开新画板主题
                     Text("开新画板主题", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(null to "随机", "everyday" to "日常", "nature" to "自然", "adventure" to "探险").forEach { (key, label) ->
                             val selected = selectedCategory == key
                             Box(
@@ -248,7 +361,7 @@ fun DrawGuessBottomSheet(
                                     if (res !is Resource.Loading) isBusy = false
                                     when (res) {
                                         is Resource.Success -> {
-                                            boardState = res.data
+                                            accept(res.data)
                                             activeBoardId = res.data.boardId
                                         }
                                         is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
@@ -262,7 +375,10 @@ fun DrawGuessBottomSheet(
                     Spacer(modifier = Modifier.height(16.dp))
                     Text("群内画板列表 (${boards.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(8.dp))
-                    if (boards.isEmpty()) {
+                    if (failure != null) {
+                        Text(failure.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        DeepButton("重试列表", { failure = null; isLoading = true; reload++ }, isPrimary = false)
+                    } else if (boards.isEmpty()) {
                         Text("暂无画板，快开一个当画手吧", fontSize = 12.sp, color = DeepTheme.extended.textTertiary)
                     } else {
                         boards.forEach { b ->
@@ -277,7 +393,7 @@ fun DrawGuessBottomSheet(
                                         scope.launch {
                                             chatRepository.joinDrawGuessBoard(roomId, b.boardId).collect { res ->
                                                 if (res is Resource.Success) {
-                                                    boardState = res.data
+                                                    accept(res.data)
                                                     activeBoardId = b.boardId
                                                 } else if (res is Resource.Error) {
                                                     Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
@@ -305,6 +421,22 @@ fun DrawGuessBottomSheet(
             } else if (st != null) {
                 // 画布区域（统一白色画布底）
                 val canDraw = st.isDrawer && st.status == "drawing"
+                val label = if (st.status == "drawing") {
+                    if (secondsLeft > 0) "第 ${st.roundNo} 轮 · 剩余 ${secondsLeft / 60}:${(secondsLeft % 60).toString().padStart(2, '0')}"
+                    else "正在确认本轮状态…"
+                } else {
+                    when (st.endedReason) {
+                        "timeout" -> "时间到"
+                        "all_guessed" -> "全员猜中"
+                        else -> "本轮已结束"
+                    } + (st.winnerName?.let { " · 首位猜中：$it" } ?: "")
+                }
+                Text(label, color = DeepTheme.extended.textSecondary, fontSize = 12.sp)
+                if (st.status != "drawing") st.answer?.takeIf { it.isNotBlank() }?.let {
+                    Text("答案：$it", fontWeight = FontWeight.SemiBold)
+                }
+                if (st.hint.isNotBlank() && !st.isDrawer) Text("画手提示：${st.hint}", fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -338,7 +470,7 @@ fun DrawGuessBottomSheet(
                                     val pts = activeStrokePoints.toList()
                                     activeStrokePoints.clear()
                                     if (pts.isNotEmpty()) {
-                                        scope.launch {
+                                        trackBoardWrite {
                                             chatRepository.sendDrawGuessStroke(
                                                 roomId = roomId,
                                                 boardId = st.boardId,
@@ -348,7 +480,7 @@ fun DrawGuessBottomSheet(
                                                 width = selectedWidth,
                                                 points = pts
                                             ).collect { res ->
-                                                if (res is Resource.Success) boardState = res.data
+                                                if (res is Resource.Success) accept(res.data)
                                             }
                                         }
                                     }
@@ -409,17 +541,17 @@ fun DrawGuessBottomSheet(
 
                 // 画手工具条
                 if (canDraw) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             DRAW_PALETTE.forEach { hex ->
                                 val isChosen = selectedColor == hex
                                 Box(
                                     modifier = Modifier
-                                        .size(if (isChosen) 26.dp else 22.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
                                         .background(parseHexColor(hex))
                                         .border(
@@ -434,9 +566,9 @@ fun DrawGuessBottomSheet(
                         Row {
                             if (st.canRevealHint) {
                                 GlassIconButton(onClick = {
-                                    scope.launch {
+                                    trackBoardWrite {
                                         chatRepository.revealDrawGuessHint(roomId, st.boardId, st.roundId).collect {
-                                            if (it is Resource.Success) boardState = it.data
+                                            if (it is Resource.Success) accept(it.data)
                                         }
                                     }
                                 }) {
@@ -444,18 +576,18 @@ fun DrawGuessBottomSheet(
                                 }
                             }
                             GlassIconButton(onClick = {
-                                scope.launch {
+                                trackBoardWrite {
                                     chatRepository.undoDrawGuessBoard(roomId, st.boardId, st.roundId, st.canvasVersion).collect {
-                                        if (it is Resource.Success) boardState = it.data
+                                        if (it is Resource.Success) accept(it.data)
                                     }
                                 }
                             }) {
                                 Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销")
                             }
                             GlassIconButton(onClick = {
-                                scope.launch {
+                                trackBoardWrite {
                                     chatRepository.clearDrawGuessBoard(roomId, st.boardId, st.roundId, st.canvasVersion).collect {
-                                        if (it is Resource.Success) boardState = it.data
+                                        if (it is Resource.Success) accept(it.data)
                                     }
                                 }
                             }) {
@@ -465,8 +597,9 @@ fun DrawGuessBottomSheet(
                     }
                 } else if (st.status == "drawing" && !st.myGuessed) {
                     // 猜词区
+                    val editor = rememberGameEditorVisibility()
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(editor.row),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
@@ -475,15 +608,15 @@ fun DrawGuessBottomSheet(
                             placeholder = { Text("输入你的猜测答案…", fontSize = 13.sp) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).then(editor.field)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         if (st.canRequestHint) {
                             GlassIconButton(onClick = {
-                                scope.launch {
+                                trackBoardWrite {
                                     chatRepository.requestDrawGuessHint(roomId, st.boardId, st.roundId).collect {
                                         if (it is Resource.Success) {
-                                            boardState = it.data
+                                            accept(it.data)
                                             Toast.makeText(context, "已向画手请求提示", Toast.LENGTH_SHORT).show()
                                         }
                                     }
@@ -493,20 +626,31 @@ fun DrawGuessBottomSheet(
                             }
                         }
                         GlassIconButton(
-                            enabled = guessInput.isNotBlank(),
+                            enabled = !isSubmittingGuess && guessInput.isNotBlank(),
+                            clickPulse = false,
                             onClick = {
                                 val text = guessInput.trim()
+                                if (isSubmittingGuess || returningToChat || text.isEmpty()) return@GlassIconButton
+                                isSubmittingGuess = true
+                                writeRevision++
+                                val previouslyGuessed = st.myGuessed
                                 scope.launch {
-                                    chatRepository.submitDrawGuess(roomId, st.boardId, st.roundId, text).collect { res ->
-                                        if (res is Resource.Success) {
-                                            guessInput = ""
-                                            boardState = res.data
-                                            if (res.data.myGuessed) {
-                                                Toast.makeText(context, "恭喜你猜中了！🎉", Toast.LENGTH_SHORT).show()
+                                    try {
+                                        chatRepository.submitDrawGuess(roomId, st.boardId, st.roundId, text).collect { res ->
+                                            if (res is Resource.Success) {
+                                                guessInput = ""
+                                                accept(res.data)
+                                                if (!previouslyGuessed && res.data.myGuessed) {
+                                                    resultHaptic.givePulse(Pulse.Confirm)
+                                                    Toast.makeText(context, "恭喜你猜中了！🎉", Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else if (res is Resource.Error) {
+                                                resultHaptic.givePulse(Pulse.Reject)
+                                                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
                                             }
-                                        } else if (res is Resource.Error) {
-                                            Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
                                         }
+                                    } finally {
+                                        isSubmittingGuess = false
                                     }
                                 }
                             },
@@ -554,6 +698,26 @@ fun DrawGuessBottomSheet(
                     }
                 }
 
+                if (st.status != "drawing") {
+                    Spacer(Modifier.height(10.dp))
+                    if (st.scores.isNotEmpty()) {
+                        Text("积分榜", fontWeight = FontWeight.SemiBold)
+                        st.scores.take(5).forEachIndexed { index, score ->
+                            Text("${index + 1}. ${score.name} · ${score.score} 分", fontSize = 12.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    DeepButton(
+                        text = if (st.isDrawer) "继续画" else "换我画",
+                        onClick = { nextRound(st, "drawer") },
+                        enabled = !isBusy, height = 40.dp,
+                    )
+                    if (!st.isDrawer) DeepButton(
+                        text = "继续猜（保留画手）",
+                        onClick = { nextRound(st, "guesser") },
+                        enabled = !isBusy, height = 40.dp, isPrimary = false,
+                    )
+                }
                 if (st.canEnd && st.status == "drawing") {
                     Spacer(modifier = Modifier.height(10.dp))
                     DeepButton(
@@ -561,9 +725,9 @@ fun DrawGuessBottomSheet(
                         isPrimary = false,
                         height = 40.dp,
                         onClick = {
-                            scope.launch {
+                            trackBoardWrite {
                                 chatRepository.endDrawGuessBoard(roomId, st.boardId, st.roundId).collect { res ->
-                                    if (res is Resource.Success) boardState = res.data
+                                    if (res is Resource.Success) accept(res.data)
                                 }
                             }
                         }

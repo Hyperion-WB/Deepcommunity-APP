@@ -20,6 +20,7 @@ import top.deepcommunity.app.data.model.DrawGuessBoardSummaryDto
 import top.deepcommunity.app.data.model.DrawGuessCanvasRequest
 import top.deepcommunity.app.data.model.DrawGuessCreateBoardRequest
 import top.deepcommunity.app.data.model.DrawGuessInputRequest
+import top.deepcommunity.app.data.model.DrawGuessNextRoundRequest
 import top.deepcommunity.app.data.model.DrawGuessRoundRequest
 import top.deepcommunity.app.data.model.DrawGuessStrokeRequest
 import top.deepcommunity.app.data.model.DrawPointDto
@@ -50,6 +51,9 @@ import top.deepcommunity.app.data.model.LunchWheelStateDto
 import top.deepcommunity.app.data.model.MuteMemberRequest
 import top.deepcommunity.app.data.model.OfficialStickerCatalog
 import top.deepcommunity.app.data.model.SendMessageRequest
+import top.deepcommunity.app.data.model.UndercoverMatchDto
+import top.deepcommunity.app.data.model.UndercoverMatchRequest
+import top.deepcommunity.app.data.model.UndercoverHistoryPageDto
 import top.deepcommunity.app.data.model.UndercoverActionRequest
 import top.deepcommunity.app.data.model.UndercoverStateDto
 import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
@@ -769,12 +773,37 @@ class ChatRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // ---------- 谁是卧底 ----------
+    private fun <T : Any> groupGameCall(call: suspend () -> retrofit2.Response<T>): Flow<Resource<T>> = flow {
+        emit(Resource.Loading)
+        try {
+            val response = call()
+            val data = response.body()
+            if (response.isSuccessful && data != null) emit(Resource.Success(data))
+            else emit(Resource.Error(parseError(response.errorBody()?.string()), response.code()))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun getUndercoverMatch(roomId: String): Flow<Resource<UndercoverMatchDto>> =
+        groupGameCall { chatApi.getUndercoverMatch(roomId) }
+
+    fun changeUndercoverMatch(roomId: String, request: UndercoverMatchRequest): Flow<Resource<UndercoverMatchDto>> =
+        groupGameCall { chatApi.changeUndercoverMatch(roomId, request) }
+
+    fun getUndercoverHistory(roomId: String, page: Int): Flow<Resource<UndercoverHistoryPageDto>> =
+        groupGameCall { chatApi.getUndercoverHistory(roomId, page) }
+
     fun getUndercoverState(roomId: String, gameId: String? = null): Flow<Resource<UndercoverStateDto>> = flow {
         emit(Resource.Loading)
         try {
             val res = chatApi.getUndercoverState(roomId, gameId)
             if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
-            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+            else emit(Resource.Error(parseError(res.errorBody()?.string()), res.code()))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -792,6 +821,9 @@ class ChatRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // ---------- 你画我猜 ----------
+    fun nextDrawGuessRound(roomId: String, boardId: String, roundId: String, role: String): Flow<Resource<DrawGuessBoardStateDto>> =
+        groupGameCall { chatApi.nextDrawGuessRound(roomId, boardId, DrawGuessNextRoundRequest(roundId, role)) }
+
     fun getDrawGuessBoards(roomId: String): Flow<Resource<List<DrawGuessBoardSummaryDto>>> = flow {
         emit(Resource.Loading)
         try {
@@ -819,7 +851,9 @@ class ChatRepository @Inject constructor(
         try {
             val res = chatApi.getDrawGuessState(roomId, boardId)
             if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
-            else emit(Resource.Error(parseError(res.errorBody()?.string())))
+            else emit(Resource.Error(parseError(res.errorBody()?.string()), res.code()))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }

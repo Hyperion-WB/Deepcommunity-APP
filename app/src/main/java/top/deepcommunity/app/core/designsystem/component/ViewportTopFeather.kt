@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -33,41 +34,66 @@ import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.LocalThemeTransition
 
 /**
- * Mask only the leading edge of the scrolling content, never the controls over
- * it. The mask reveals the actual themed page underneath, not a tinted strip.
- * Keep the offscreen buffer off when the list is flush with its first item.
+ * Reveal the themed page at the edge, without tinting the list or its controls.
+ * The optional trailing edge shares the same buffer and leaves the latest
+ * messages completely opaque when there is nothing below them.
  */
 @Composable
 internal fun Modifier.viewportTopFeather(
     depth: Dp = 56.dp,
     scrolled: () -> Boolean,
+): Modifier = viewportEdgeFeather(depth, scrolled)
+
+@Composable
+internal fun Modifier.viewportEdgeFeather(
+    topDepth: Dp,
+    showTop: () -> Boolean,
+    bottomDepth: Dp = 0.dp,
+    showBottom: () -> Boolean = { false },
 ): Modifier {
-    // Fade the mask in/out at the boundary too, so the first pixel of scroll
-    // doesn't suddenly erase the whole top line. Steady scrolling is still
-    // spatial: rows move under the fixed mask and do not each animate.
     val motion = LocalThemeTransition.current != null
-    val maskStrength = animateFloatAsState(
-        if (scrolled()) 1f else 0f,
-        tween(if (motion) 175 else 0, easing = DeepMotion.glide),
-        label = "scroll-edge-feather",
+    val spec = tween<Float>(if (motion) 175 else 0, easing = DeepMotion.glide)
+    val top = animateFloatAsState(if (showTop()) 1f else 0f, spec, label = "top-edge-feather")
+    val bottom = animateFloatAsState(
+        if (bottomDepth > 0.dp && showBottom()) 1f else 0f, spec, label = "bottom-edge-feather",
     )
     return graphicsLayer {
-        compositingStrategy = if (maskStrength.value > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        compositingStrategy = if (top.value > 0f || bottom.value > 0f) {
+            CompositingStrategy.Offscreen
+        } else CompositingStrategy.Auto
     }.drawWithCache {
-        val edge = depth.toPx().coerceIn(0f, size.height * .34f)
-        val mask = Brush.verticalGradient(
+        val topPx = topDepth.toPx().coerceIn(0f, size.height * .34f)
+        val bottomPx = bottomDepth.toPx().coerceIn(0f, size.height * .26f)
+        val bottomStart = size.height - bottomPx
+        val topMask = Brush.verticalGradient(
             0f to Color.Black,
             .21f to Color.Black.copy(alpha = .92f),
             .47f to Color.Black.copy(alpha = .59f),
             .77f to Color.Black.copy(alpha = .14f),
             1f to Color.Transparent,
-            endY = edge.coerceAtLeast(1f),
+            endY = topPx.coerceAtLeast(1f),
         )
+        val bottomMask = if (bottomPx > 0f) Brush.verticalGradient(
+            0f to Color.Transparent,
+            .30f to Color.Black.copy(alpha = .12f),
+            .56f to Color.Black.copy(alpha = .52f),
+            .81f to Color.Black.copy(alpha = .86f),
+            1f to Color.Black,
+            startY = bottomStart,
+            endY = size.height,
+        ) else null
         onDrawWithContent {
             drawContent()
-            val amount = maskStrength.value.coerceIn(0f, 1f)
-            if (edge > 0f && amount > 0f) {
-                drawRect(mask, size = Size(size.width, edge), alpha = amount, blendMode = BlendMode.DstOut)
+            val topAmount = top.value.coerceIn(0f, 1f)
+            val bottomAmount = bottom.value.coerceIn(0f, 1f)
+            if (topPx > 0f && topAmount > 0f) {
+                drawRect(topMask, size = Size(size.width, topPx), alpha = topAmount, blendMode = BlendMode.DstOut)
+            }
+            if (bottomMask != null && bottomAmount > 0f) {
+                drawRect(
+                    bottomMask, topLeft = Offset(0f, bottomStart), size = Size(size.width, bottomPx),
+                    alpha = bottomAmount, blendMode = BlendMode.DstOut,
+                )
             }
         }
     }

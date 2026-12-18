@@ -6,6 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemePreset
+import top.deepcommunity.app.core.common.ThemePresetFamily
+import top.deepcommunity.app.core.common.PresetOutgoingInk
+import top.deepcommunity.app.core.common.themePresets
 import top.deepcommunity.app.core.common.effectiveAccent
 import top.deepcommunity.app.core.common.presetGalleryColumns
 import top.deepcommunity.app.core.designsystem.theme.ThemeAppearance
@@ -18,11 +21,16 @@ class GlobalThemePresetTest {
         assertEquals(AppThemePreset.CLASSIC, AppThemePreset.fromKey("not-a-real-preset"))
         assertEquals(AppAccent.OLIVE, effectiveAccent(AppThemePreset.CLASSIC, AppAccent.OLIVE))
         val presets = AppThemePreset.entries
-        assertEquals(6, presets.size)
-        assertEquals(6, presets.map { it.key }.toSet().size)
+        val legacy = listOf("classic", "tidepool", "moss", "lavender", "oat", "rosewood")
+        assertEquals(legacy, themePresets(ThemePresetFamily.CLASSIC).map { it.key })
+        assertEquals(presets.size, presets.map { it.key }.toSet().size)
+        assertEquals(presets.toSet(), ThemePresetFamily.entries.flatMap { themePresets(it) }.toSet())
+        assertEquals(5, themePresets(ThemePresetFamily.CLEAR).size)
+        assertEquals(4, themePresets(ThemePresetFamily.SEASONAL).size)
+        assertEquals(3, themePresets(ThemePresetFamily.FESTIVE).size)
         for (dark in listOf(false, true)) {
-            assertEquals(6, presets.map { it.tones(dark).background }.toSet().size)
-            assertEquals(6, presets.map { it.tones(dark).surface }.toSet().size)
+            assertEquals(presets.size, presets.map { it.tones(dark).background }.toSet().size)
+            assertEquals(presets.size, presets.map { it.tones(dark).surface }.toSet().size)
         }
         for (preset in presets) assertEquals(preset, AppThemePreset.fromKey(preset.key))
         assertEquals(AppAccent.PINE, effectiveAccent(AppThemePreset.MOSS, AppAccent.OLIVE))
@@ -40,6 +48,21 @@ class GlobalThemePresetTest {
                 assertTrue("$p dark=$dark accent", contrast(action, surface) >= 4.5)
             }
             assertTrue(contrast(action, if (dark) t.background else t.surface) >= 4.5)
+        }
+    }
+
+    @Test fun vividChatFillIsSeparateFromInkAndLegacyPresetsAreUnchanged() {
+        assertEquals(0xFFB4D400L, AppThemePreset.SPROUT.tones(false).outgoingBubble)
+        for (p in AppThemePreset.entries) for (dark in listOf(false, true)) {
+            val tones = p.tones(dark)
+            val bubble = tones.outgoingBubble
+            if (p.family == ThemePresetFamily.CLASSIC) {
+                assertEquals(null, bubble)
+            } else {
+                checkNotNull(bubble)
+                assertTrue("$p dark=$dark bubble text", contrast(PresetOutgoingInk, bubble) >= 7.0)
+                assertTrue("$p bubble/ink separated", bubble != p.accent.argb(dark))
+            }
         }
     }
 

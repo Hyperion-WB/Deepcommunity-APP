@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemePreset
+import top.deepcommunity.app.core.common.PresetOutgoingInk
 import top.deepcommunity.app.core.common.effectiveAccent
 import top.deepcommunity.app.core.common.communityMaterial
 import top.deepcommunity.app.core.common.ThemeManager
@@ -44,7 +45,9 @@ data class ExtendedColors(
     val accent: AppAccent = AppAccent.INK,
     val preset: AppThemePreset = AppThemePreset.CLASSIC,
     val canvasGlow: Color = Color.Unspecified,
-    val canvasAmbient: Color = Color.Unspecified
+    val canvasAmbient: Color = Color.Unspecified,
+    val outgoingBubble: Color? = null,
+    val outgoingBubbleInk: Color? = null
 ) {
     val accentStart: Color get() = Color(accent.argb(dark))
     val accentEnd: Color get() = Color(accent.endArgb(dark))
@@ -169,6 +172,8 @@ fun DeepCommunityTheme(
             base.copy(preset = displayedPreset,
                 canvasGlow = Color(tones.glow),
                 canvasAmbient = Color(tones.ambient),
+                outgoingBubble = tones.outgoingBubble?.let { Color(it) },
+                outgoingBubbleInk = if (tones.outgoingBubble != null) Color(PresetOutgoingInk) else null,
                 surfaceElevated = Color(tones.elevated),
                 border = tintedEdge,
                 glassBackground = Color(tones.surface).copy(alpha = base.glassBackground.alpha),

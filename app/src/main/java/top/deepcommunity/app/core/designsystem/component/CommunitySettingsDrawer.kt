@@ -362,6 +362,9 @@ private fun SettingsList(
             Spacer(modifier = Modifier.height(24.dp))
         }
         item("cache") { Column {
+            val cacheContact = remember { MutableInteractionSource() }
+            val cacheEnabled = cacheSizeText != null && !cacheClearing
+            val cacheGlyph = rememberMicroIconPress(cacheContact, cacheEnabled)
             // 缓存管理
             Text(
                 text = "存储与清理",
@@ -377,7 +380,7 @@ private fun SettingsList(
                     .fillMaxWidth()
                     .clip(DeepCorners.Control)
                     .background(DeepTheme.extended.surfaceElevated)
-                    .clickable(enabled = cacheSizeText != null && !cacheClearing, role = Role.Button) {
+                    .clickable(interactionSource = cacheContact, indication = null, enabled = cacheEnabled, role = Role.Button) {
                         if (cacheClearing) return@clickable
                         cacheClearing = true
                         cacheClearedToast = false
@@ -400,12 +403,8 @@ private fun SettingsList(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.CleaningServices,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    MicroIcon(Icons.Outlined.CleaningServices, null, Modifier.size(20.dp),
+                        MaterialTheme.colorScheme.primary, cacheGlyph)
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
@@ -655,6 +654,7 @@ private fun DrawerActionItem(
     onClick: () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
+    val glyph = rememberMicroIconPress(source)
     val feedback = LocalHapticFeedback.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     Row(
@@ -672,7 +672,7 @@ private fun DrawerActionItem(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MicroIcon(icon, null, Modifier.size(19.dp), MaterialTheme.colorScheme.primary, rememberMicroIconPress(source))
+            MicroIcon(icon, null, Modifier.size(19.dp), MaterialTheme.colorScheme.primary, glyph)
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = title,
@@ -680,7 +680,7 @@ private fun DrawerActionItem(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
-        MicroIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), DeepTheme.extended.textTertiary, rememberMicroIconPress(source))
+        MicroIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), DeepTheme.extended.textTertiary, glyph)
     }
 }
 

@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.notification
 
+import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
@@ -8,8 +12,7 @@ import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
-import top.deepcommunity.app.core.designsystem.component.GlassChassis
-import top.deepcommunity.app.core.designsystem.component.GlassPlane
+import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.heading
@@ -41,8 +45,6 @@ import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -266,21 +268,13 @@ fun NotificationScreen(
             }
         }
 
-        InboxCategorySelector(pendingCategory ?: uiState.category, viewModel::selectCategory)
-
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            InboxTopAction(if (unreadOnly) "只看未读 ✓" else "只看未读", enabled = !uiState.isUpdating,
-                accent = unreadOnly) { unreadOnly = !unreadOnly }
-            Text(
-                if (unreadOnly) "按原列表分页" else "显示全部状态",
-                Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        InboxFilters(
+            selected = pendingCategory ?: uiState.category,
+            unreadOnly = unreadOnly,
+            unreadEnabled = !uiState.isUpdating,
+            onSelect = viewModel::selectCategory,
+            onUnreadChange = { unreadOnly = it },
+        )
         // The status row keeps the feed at the same top edge while the glass
         // selector responds immediately. Prior rows stay labeled and inert.
         Row(
@@ -475,70 +469,80 @@ fun NotificationScreen(
 }
 
 @Composable
-private fun InboxCategorySelector(selected: InboxCategory, onSelect: (InboxCategory) -> Unit) {
+private fun InboxFilters(
+    selected: InboxCategory,
+    unreadOnly: Boolean,
+    unreadEnabled: Boolean,
+    onSelect: (InboxCategory) -> Unit,
+    onUnreadChange: (Boolean) -> Unit,
+) {
     val feedback = LocalHapticFeedback.current
+    var categoryMenu by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         if (compactInboxCategoryLayout(maxWidth.value, LocalDensity.current.fontScale)) {
-            Column(
-                Modifier.fillMaxWidth().selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                InboxCategory.entries.chunked(3).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        row.forEach { category ->
-                            val active = category == selected
-                            val source = remember { MutableInteractionSource() }
-                            Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                                .selectable(active, interactionSource = source, indication = null, role = Role.Tab) {
-                                    if (!active) feedback.givePulse(Pulse.Selection)
-                                    onSelect(category)
-                                },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(Modifier.fillMaxWidth().surfacePress(source)
-                                    .clip(DeepCorners.Pill)
-                                    .background(if (active) MaterialTheme.colorScheme.primaryContainer else
-                                        DeepTheme.extended.surfaceElevated)
-                                    .padding(horizontal = 5.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(category.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (active) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary)
-                                }
-                            }
+                Box(Modifier.weight(1f)) {
+                    GlassChoicePill(
+                        selected = null, emphasized = categoryMenu, compact = true,
+                        modifier = Modifier.semantics {
+                            contentDescription = "通知分类"
+                            stateDescription = selected.title
+                        },
+                        onClick = { categoryMenu = !categoryMenu },
+                    ) {
+                        Text(selected.title, Modifier.weight(1f, fill = false), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                        Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
+                    }
+                    GlassContextMenu(expanded = categoryMenu, title = "通知分类",
+                        onDismissRequest = { categoryMenu = false }) {
+                        InboxCategory.entries.forEach { category ->
+                            GlassContextAction(category.title, icon = {
+                                Icon(if (category == selected) Icons.Outlined.RadioButtonChecked else Icons.Outlined.RadioButtonUnchecked, null)
+                            },
+                                onClick = {
+                                    categoryMenu = false
+                                    if (category != selected) {
+                                        feedback.givePulse(Pulse.Selection)
+                                        onSelect(category)
+                                    }
+                                })
                         }
                     }
                 }
+                Text("未读", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                InboxUnreadSwitch(unreadOnly, unreadEnabled, onUnreadChange)
             }
-        } else GlassTabs(
-            tabs = InboxCategory.entries.map(InboxCategory::title),
-            selectedIndex = selected.ordinal, onSelect = { onSelect(InboxCategory.entries[it]) }
-        )
+        } else Column {
+            GlassTabs(
+                tabs = InboxCategory.entries.map(InboxCategory::title), selectedIndex = selected.ordinal,
+                onSelect = { onSelect(InboxCategory.entries[it]) },
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InboxUnreadSwitch(unreadOnly, unreadEnabled, onUnreadChange)
+                Text("只看未读", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (unreadOnly) FontWeight.SemiBold else FontWeight.Medium)
+                if (unreadOnly) Text(
+                    "按原列表分页", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun InboxTopAction(title: String, enabled: Boolean, accent: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val haptic = LocalHapticFeedback.current
-    Box(
-        Modifier.heightIn(min = 48.dp).clickable(
-            interactionSource = source, indication = null, enabled = enabled, role = Role.Button
-        ) {
-            haptic.givePulse(Pulse.Selection)
-            onClick()
-        },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.surfacePress(source, enabled), contentAlignment = Alignment.Center) {
-            GlassChassis(Modifier.matchParentSize(), GlassPlane.Tool)
-            Text(title, Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                color = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant else if (accent)
-                    MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-        }
-    }
+private fun InboxUnreadSwitch(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    GlassSwitch(checked = checked, enabled = enabled, onCheckedChange = onChange,
+        modifier = Modifier.semantics { contentDescription = "只看未读" })
 }
 
 /**

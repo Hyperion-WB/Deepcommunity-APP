@@ -71,7 +71,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -565,23 +564,29 @@ private fun FilterChipsRow(
     )
 
     var isCategoryDropdownExpanded by remember { mutableStateOf(false) }
+    val animateSortControls = rememberThemeMotionAllowed()
+    val categoryArrowRotation by animateFloatAsState(
+        if (isCategoryDropdownExpanded) 180f else 0f,
+        tween(if (animateSortControls) 190 else 0, easing = DeepMotion.glide),
+        label = "home-category-chevron",
+    )
     val currentSelectedCategoryName = remember(categories, selectedCategoryId) {
         if (selectedCategoryId == null) null else categories.find { it.id == selectedCategoryId }?.name
     }
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items(filters, key = { it.first }) { (key, label) ->
             val isSelected = selectedFilter == key
-            GlassChoicePill(selected = isSelected, emphasized = isSelected,
+            GlassChoicePill(selected = isSelected, emphasized = isSelected, compact = true,
                 onClick = { onFilterSelected(key) }) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     color = if (isSelected) MaterialTheme.colorScheme.onSurface
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -598,6 +603,7 @@ private fun FilterChipsRow(
                 GlassChoicePill(
                     selected = null,
                     emphasized = selected || isCategoryDropdownExpanded,
+                    compact = true,
                     onClick = { isCategoryDropdownExpanded = !isCategoryDropdownExpanded }
                 ) {
                     Text(
@@ -610,9 +616,9 @@ private fun FilterChipsRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Icon(
-                        if (isCategoryDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                        Icons.Default.ArrowDropDown,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp).graphicsLayer { rotationZ = categoryArrowRotation },
                         tint = textColor,
                     )
                 }

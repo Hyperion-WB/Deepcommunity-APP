@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
@@ -19,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -37,6 +41,7 @@ internal fun GlassChoicePill(
     emphasized: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -63,17 +68,22 @@ internal fun GlassChoicePill(
     ) else Modifier.selectable(
         selected = selected, interactionSource = source, indication = null, role = Role.Tab, onClick = activate,
     )
-    Row(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(DeepCorners.Pill)
-            .background(themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (dark) .77f else .72f))
-            .background(DeepTheme.accentBrush, alpha = selection * if (dark) .24f else .13f)
-            .glassFaceLighting(GlassPlane.Tool, dark, tension = { maxOf(selection * .43f, contact) })
-            .glassContactLight(dark, { point.value }, { contact })
-            .then(input)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-    ) { val row = this; MicroIconSlot(glyph) { content(row) } }
+    val verticalInset = if (compact) 7.dp else 2.dp
+    val insetPx = with(LocalDensity.current) { verticalInset.toPx() }
+    val selectedEdge = MaterialTheme.colorScheme.primary
+    Box(modifier.then(input).padding(vertical = verticalInset), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = if (compact) 34.dp else 44.dp)
+                .clip(DeepCorners.Pill)
+                .background(themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (dark) .77f else .72f))
+                .background(DeepTheme.accentBrush, alpha = selection * if (dark) .37f else .24f)
+                .border(1.dp, selectedEdge.copy(alpha = selection * if (dark) .64f else .53f), DeepCorners.Pill)
+                .glassFaceLighting(GlassPlane.Tool, dark, tension = { maxOf(selection * .43f, contact) })
+                .glassContactLight(dark, { point.value }, { contact }, hitInsetPx = { _, _ -> Offset(0f, insetPx) })
+                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        ) { val row = this; MicroIconSlot(glyph) { content(row) } }
+    }
 }

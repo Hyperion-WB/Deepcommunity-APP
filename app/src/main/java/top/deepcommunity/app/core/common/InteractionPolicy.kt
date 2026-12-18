@@ -1,6 +1,6 @@
 package top.deepcommunity.app.core.common
 
-internal enum class Pulse { Click, Hold, Selection, Tick, ToggleOn, ToggleOff, Confirm, Reject }
+internal enum class Pulse { Click, Hold, Selection, Threshold, Tick, ToggleOn, ToggleOff, Confirm, Reject }
 
 /** Shared across controls on the same view. Fast drags should feel like detents,
  * not a continuous buzz; don't stack a click on a just-crossed boundary. */
@@ -9,11 +9,23 @@ internal class PulseGate {
     fun take(pulse: Pulse, now: Long): Boolean {
         val gap = when (pulse) {
             Pulse.Tick -> 34L
-            Pulse.Selection, Pulse.ToggleOn, Pulse.ToggleOff -> 45L
+            Pulse.Selection, Pulse.Threshold, Pulse.ToggleOn, Pulse.ToggleOff -> 45L
             else -> 55L
         }
         if (now - last < gap) return false
         last = now
+        return true
+    }
+}
+
+/** Require a little slack before rearming: hovering around the action point
+ * should feel like one notch, not repeat feedback for every micro-movement. */
+internal class GestureThresholdLatch(private val rearmAt: Float = .78f) {
+    private var armed = true
+    fun cross(progress: Float): Boolean {
+        if (progress <= rearmAt) armed = true
+        if (progress < 1f || !armed || !progress.isFinite()) return false
+        armed = false
         return true
     }
 }
@@ -43,7 +55,7 @@ internal inline fun dispatchPulse(
     sdk: Int, pulse: Pulse, platform: () -> Boolean, preset: () -> Boolean
 ) {
     when {
-        sdk < 29 || pulse == Pulse.Tick || pulse == Pulse.Hold || pulse == Pulse.Reject -> platform()
+        sdk < 29 || pulse == Pulse.Tick || pulse == Pulse.Hold || pulse == Pulse.Threshold || pulse == Pulse.Reject -> platform()
         sdk >= 33 && pulse == Pulse.Click -> if (!preset()) platform()
         else -> if (!platform()) preset()
     }

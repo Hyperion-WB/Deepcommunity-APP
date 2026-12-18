@@ -453,7 +453,9 @@ private fun ConversationHeader(
                         onClick = onUnread,
                     ) {
                         HeaderActionInk(unreadOnly) { tint ->
-                            Icon(Icons.Outlined.FilterList, "只看未读", Modifier.size(19.dp), tint)
+                            Icon(Icons.Outlined.FilterList,
+                                if (unreadOnly) "显示全部会话" else "只看未读",
+                                Modifier.size(19.dp), tint)
                         }
                     }
                     GlassIconButton(onClick = onMentions) {
