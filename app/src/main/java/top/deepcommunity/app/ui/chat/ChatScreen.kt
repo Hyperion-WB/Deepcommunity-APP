@@ -1,10 +1,23 @@
 package top.deepcommunity.app.ui.chat
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableLongStateOf
+import top.deepcommunity.app.core.designsystem.component.CheckmarkTrace
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import top.deepcommunity.app.ui.navigation.LocalSharedImageHandoff
 import top.deepcommunity.app.ui.navigation.SharedImageReview
 import top.deepcommunity.app.ui.navigation.SharedImageTarget
@@ -357,8 +370,11 @@ fun ChatScreen(
     val composerHaptic = LocalHapticFeedback.current
     var showPrivateMenu by remember { mutableStateOf(false) }
     var showBlockConfirmDialog by remember { mutableStateOf(false) }
-    var highlightedMsgId by remember { mutableStateOf<String?>(null) }
+    var highlightedMsgId by remember(viewModel.convId) { mutableStateOf<String?>(null) }
+    var quoteJump by remember(viewModel.convId) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var liftedMessage by remember(viewModel.convId) { mutableStateOf<LiftedChatMessage?>(null) }
     var previewChatImageUrl by remember { mutableStateOf<String?>(null) }
+    var previewChatAnchor by remember { mutableStateOf<(() -> Rect?)?>(null) }
     var showGroupRequestsSheet by remember { mutableStateOf(false) }
     var showAnnouncement by remember { mutableStateOf(false) }
     var showGroupManagement by remember { mutableStateOf(false) }
@@ -759,12 +775,16 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val checkinAction = quickGroupCheckinStatus(uiState.groupCheckinStatus)
+                        val checkinBusy = uiState.isRunningQuickCheckin && checkinAction.label != "已签到"
                         GroupActionChip(
                             icon = Icons.Outlined.CalendarMonth,
-                            label = if (uiState.isRunningQuickCheckin) "签到中" else checkinAction.label,
-                            loading = uiState.isRunningQuickCheckin,
-                            detail = if (uiState.isRunningQuickCheckin) "正在核实群签到状态"
+                            label = if (checkinBusy) "签到中" else checkinAction.label,
+                            loading = checkinBusy,
+                            detail = if (checkinBusy) "正在核实群签到状态"
                                 else (checkinAction as? QuickGroupCheckin.Blocked)?.reason,
+                            signed = checkinAction.label == "已签到",
+                            checkinReceipt = uiState.groupCheckinReceipt,
+                            tapFeedback = false,
                             onClick = viewModel::runGroupQuickCheckin,
                         )
                         GroupActionChip(
@@ -980,6 +1000,7 @@ fun ChatScreen(
                     else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
                         message = msg,
+                        onLiftedMenu = if (expressiveReply) ({ liftedMessage = it }) else null,
                         onReplyBounds = if (expressiveReply) ({ sourceBounds = it }) else null,
                         listState = listState,
                         isMe = isMe,
@@ -998,10 +1019,21 @@ fun ChatScreen(
                         onQuoteClick = { replyId ->
                             val targetIndex = uiState.messages.indexOfFirst { it.id == replyId }
                             if (targetIndex != -1) {
-                                scope.launch {
-                                    listState.animateScrollToItem(messageRow(targetIndex))
+                                quoteJump?.cancel()
+                                highlightedMsgId = null
+                                quoteJump = scope.launch {
+                                    val target = messageRow(targetIndex)
+                                    val layout = listState.layoutInfo
+                                    val row = layout.visibleItemsInfo.firstOrNull { it.index == target }
+                                    val alreadyVisible = row != null && row.offset >= layout.viewportStartOffset &&
+                                        row.offset + row.size <= layout.viewportEndOffset
+                                    if (!alreadyVisible) {
+                                        val near = layout.visibleItemsInfo.any { kotlin.math.abs(it.index - target) <= 3 }
+                                        if (allowChatMotion && near) listState.animateScrollToItem(target)
+                                        else listState.scrollToItem(target)
+                                    }
                                     highlightedMsgId = replyId
-                                    delay(1500)
+                                    delay(1350)
                                     highlightedMsgId = null
                                 }
                             } else {
@@ -1035,7 +1067,10 @@ fun ChatScreen(
                                 scope.launch { snackbarHostState.showSnackbar("已复制到剪贴板") }
                             }
                         },
-                        onImageClick = { previewChatImageUrl = it },
+                        onImageClick = { url, anchor ->
+                            previewChatAnchor = if (expressiveReply) anchor else null
+                            previewChatImageUrl = url
+                        },
                         onPostClick = onPostClick,
                         onCollectSticker = viewModel::collectSticker,
                         onChainClick = { showIdiomChainSheet = true },
@@ -1235,10 +1270,13 @@ fun ChatScreen(
             )
         }
 
+        liftedMessage?.let { LiftedChatMessageOverlay(it, onDismiss = { liftedMessage = null }) }
+
         // 沉浸式专业看图弹层（双指缩放/双击放大/下拉退出/一键保存相册）
         ImageViewerDialog(
             imageUrl = previewChatImageUrl,
-            onDismissRequest = { previewChatImageUrl = null }
+            motionAnchor = previewChatAnchor,
+            onDismissRequest = { previewChatImageUrl = null; previewChatAnchor = null }
         )
 
         // 入群审批中心抽屉
@@ -1373,9 +1411,25 @@ private fun GroupActionChip(
     label: String,
     loading: Boolean = false,
     detail: String? = null,
+    signed: Boolean = false,
+    checkinReceipt: Long = 0,
+    tapFeedback: Boolean = true,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val motion = rememberThemeMotionAllowed()
+    val trace = remember { Animatable(1f) }
+    var shownReceipt by rememberSaveable { mutableLongStateOf(checkinReceipt) }
+    LaunchedEffect(checkinReceipt, motion) {
+        if (checkinReceipt != shownReceipt) {
+            shownReceipt = checkinReceipt
+            haptic.givePulse(Pulse.Confirm)
+            if (motion) {
+                trace.snapTo(0f)
+                trace.animateTo(1f, tween(350))
+            } else trace.snapTo(1f)
+        } else trace.snapTo(1f)
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val glyphPress = rememberMicroIconPress(interactionSource, !loading)
 
@@ -1390,7 +1444,7 @@ private fun GroupActionChip(
                 indication = null,
                 enabled = !loading,
                 onClick = {
-                    ThemeManager.hapticIfEnabled(haptic)
+                    if (tapFeedback) ThemeManager.hapticIfEnabled(haptic)
                     onClick()
                 }
             )
@@ -1398,7 +1452,9 @@ private fun GroupActionChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        if (loading) {
+        if (signed) {
+            CheckmarkTrace(trace.value, MaterialTheme.colorScheme.primary, Modifier.size(13.dp))
+        } else if (loading) {
             GlassWaitingMark(
                 modifier = Modifier.size(12.dp),
                 strokeWidth = 1.5.dp,
@@ -1422,6 +1478,7 @@ private fun GroupActionChip(
 private fun ChatMessageBubble(
     message: ChatMessageDto,
     onReplyBounds: ((Rect) -> Unit)? = null,
+    onLiftedMenu: ((LiftedChatMessage) -> Unit)? = null,
     listState: LazyListState,
     isMe: Boolean,
     isGroup: Boolean,
@@ -1433,7 +1490,7 @@ private fun ChatMessageBubble(
     onReplyClick: () -> Unit,
     onRecallClick: () -> Unit,
     onCopyClick: (String) -> Unit,
-    onImageClick: (String) -> Unit = {},
+    onImageClick: (String, () -> Rect?) -> Unit = { _, _ -> },
     onPostClick: (String) -> Unit,
     onCollectSticker: (String) -> Unit = {},
     onChainClick: () -> Unit = {},
@@ -1472,17 +1529,35 @@ private fun ChatMessageBubble(
     }
     val standaloneMedia = parsed.drawStandaloneMedia
 
-    // 高亮定位动画
-    val highlightColor by animateColorAsState(
-        targetValue = if (isHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent,
-        label = "msg_highlight"
-    )
+    val traceEnabled = LocalGlyphMotionEnabled.current && rememberThemeMotionAllowed()
+    val trace = remember { Animatable(0f) }
+    LaunchedEffect(isHighlighted, traceEnabled) {
+        trace.snapTo(if (isHighlighted && !traceEnabled) 1f else 0f)
+        if (isHighlighted && traceEnabled) {
+            trace.animateTo(1f, tween(265))
+            delay(460)
+            trace.animateTo(0f, tween(440))
+        }
+    }
+    val traceColor = MaterialTheme.colorScheme.primary
+    val highlightColor = if (isHighlighted) traceColor.copy(alpha = if (traceEnabled) .08f else .18f) else Color.Transparent
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(highlightColor)
+            .drawWithContent {
+                drawContent()
+                val stroke = 1.5.dp.toPx()
+                val width = size.width - stroke
+                val height = size.height - stroke
+                if (trace.value > 0f && width > 0f && height > 0f) drawRoundRect(
+                    color = traceColor.copy(alpha = trace.value * .72f),
+                    topLeft = Offset(stroke / 2, stroke / 2), size = Size(width, height),
+                    cornerRadius = CornerRadius(12.dp.toPx()), style = Stroke(stroke)
+                )
+            }
             .padding(vertical = 2.dp, horizontal = 4.dp),
         horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
@@ -1549,6 +1624,51 @@ private fun ChatMessageBubble(
             }
             // 气泡本体 + 长按弹出操作条
             Box {
+                var liftBounds by remember(message.id) { mutableStateOf<Rect?>(null) }
+                var capturing by remember(message.id) { mutableStateOf(false) }
+                val liftLayer = rememberGraphicsLayer()
+                val liftScope = rememberCoroutineScope()
+                fun openLongPress() {
+                    val bounds = liftBounds
+                    if (onLiftedMenu == null || bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
+                        showMenu = true
+                    } else if (!capturing) {
+                        capturing = true
+                        liftScope.launch {
+                            try {
+                                androidx.compose.runtime.withFrameNanos { }
+                                androidx.compose.runtime.withFrameNanos { }
+                                if (liftLayer.size.width <= 0 || liftLayer.size.height <= 0) {
+                                    showMenu = true
+                                    return@launch
+                                }
+                                val snapshot = liftLayer.toImageBitmap()
+                                onLiftedMenu(LiftedChatMessage(bounds, snapshot, isMe,
+                                    quick = buildList {
+                                        add(LiftedChatAction("回复", Icons.AutoMirrored.Filled.Reply, action = onReplyClick))
+                                        if (isGroup && !isMe) add(LiftedChatAction("提及", Icons.Default.AlternateEmail, action = onAvatarLongClick))
+                                        if (parsed.pureText.isNotBlank()) add(LiftedChatAction("复制", Icons.Default.ContentCopy) {
+                                            onCopyClick(parsed.envelope?.preview ?: parsed.pureText)
+                                        })
+                                    },
+                                    extra = buildList {
+                                        if (parsed.imageUrls.isNotEmpty()) add(LiftedChatAction("存为表情", Icons.Outlined.AutoAwesome) {
+                                            onCollectSticker(parsed.imageUrls.first())
+                                        })
+                                        if (isMe) add(LiftedChatAction("撤回", Icons.Default.Undo, destructive = true) { confirmRecall = true })
+                                    }
+                                ))
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                showMenu = true
+                            } finally {
+                                capturing = false
+                            }
+                        }
+                    }
+                }
+
                 val bubbleInteractionSource = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
@@ -1567,8 +1687,16 @@ private fun ChatMessageBubble(
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
                             else Modifier.background(if (isMe) MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
                         )
-                        .then(if (onReplyBounds != null) Modifier.onGloballyPositioned {
-                            onReplyBounds(it.boundsInRoot())
+                        .then(if (onReplyBounds != null || onLiftedMenu != null) Modifier.onGloballyPositioned {
+                            val rect = it.boundsInRoot()
+                            liftBounds = rect
+                            onReplyBounds?.invoke(rect)
+                        } else Modifier)
+                        .then(if (onLiftedMenu != null) Modifier.drawWithContent {
+                            if (capturing) {
+                                liftLayer.record { this@drawWithContent.drawContent() }
+                                drawLayer(liftLayer)
+                            } else drawContent()
                         } else Modifier)
                         .combinedClickable(
                             interactionSource = bubbleInteractionSource,
@@ -1576,7 +1704,7 @@ private fun ChatMessageBubble(
                             onClickLabel = "消息操作",
                             onClick = { showMenu = true },
                             onLongClickLabel = "消息操作",
-                            onLongClick = { showMenu = true }
+                            onLongClick = ::openLongPress
                         )
                         .padding(horizontal = if (standaloneMedia) 0.dp else 12.dp,
                             vertical = if (standaloneMedia) 2.dp else 8.dp)
@@ -1969,8 +2097,8 @@ private fun ChatMessageBubble(
                                     fullUrl = fullUrl,
                                     frame = frame,
                                     playVisibleSticker = visible,
-                                    onOpen = { onImageClick(fullUrl) },
-                                    onActions = { showMenu = true }
+                                    onOpenWithAnchor = { onImageClick(fullUrl, it) },
+                                    onActions = ::openLongPress
                                 )
                                 Spacer(Modifier.height(4.dp))
                             }

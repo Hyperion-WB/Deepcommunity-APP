@@ -84,6 +84,7 @@ data class ChatUiState(
     val isRollingDice: Boolean = false,
     val groupCheckinStatus: GroupCheckinStatusDto? = null,
     val isRunningQuickCheckin: Boolean = false,
+    val groupCheckinReceipt: Long = 0,
     // 历史消息翻页与未读定位 (对齐 Web 端)
     val unreadAtEntry: Int = 0,
     val currentPage: Int = 1,
@@ -723,7 +724,7 @@ class ChatViewModel @Inject constructor(
                 _uiState.update { it.copy(groupCheckinStatus = fresh) }
                 val ready = when (val decision = quickGroupCheckinStatus(fresh)) {
                     is QuickGroupCheckin.Blocked -> {
-                        messageToast(decision.reason)
+                        if (decision.label != "已签到") messageToast(decision.reason)
                         return@launch
                     }
                     is QuickGroupCheckin.Ready -> decision
@@ -757,12 +758,14 @@ class ChatViewModel @Inject constructor(
                                 remaining = fresh.remaining?.let { (it - 1).coerceAtLeast(0) },
                                 doneSlots = fresh.doneSlots.orEmpty() + ready.slot,
                             ) else fresh
-                            current.copy(messages = timeline, groupCheckinStatus = updated)
+                            current.copy(messages = timeline, groupCheckinStatus = updated,
+                                groupCheckinReceipt = if (sent.msgType == "checkin") current.groupCheckinReceipt + 1
+                                    else current.groupCheckinReceipt)
                         }
                         scheduleChatCatchup()
                         if (_uiState.value.timelineEdge().tailKey != previousTail)
                             _eventFlow.emit(ChatEvent.TimelineGrew(previousTail))
-                        messageToast(if (sent.msgType == "checkin") "群签到成功。" else "消息已发送，但服务器未计入群签到。")
+                        if (sent.msgType != "checkin") messageToast("消息已发送，但服务器未计入群签到。")
                         val latest = chatRepository.groupCheckinStatus(convId, bearer)
                         if (latest is Resource.Success && stillHere()) {
                             _uiState.update { it.copy(groupCheckinStatus = latest.data) }

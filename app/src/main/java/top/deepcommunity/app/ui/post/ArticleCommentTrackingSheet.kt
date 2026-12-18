@@ -1,0 +1,127 @@
+package top.deepcommunity.app.ui.post
+
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlassPlane
+import top.deepcommunity.app.core.designsystem.component.GlyphIcon
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton
+import top.deepcommunity.app.core.designsystem.component.glassFaceLighting
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+
+internal enum class ArticleCommentStage(val fraction: Float) { Hidden(0f), Half(.51f), Expanded(.92f) }
+
+internal fun settleArticleCommentStage(fraction: Float, velocityDpPerSecond: Float): ArticleCommentStage {
+    val x = fraction.coerceIn(0f, .92f)
+    return when {
+        velocityDpPerSecond < -650f -> if (x < .42f) ArticleCommentStage.Half else ArticleCommentStage.Expanded
+        velocityDpPerSecond > 650f -> if (x > .60f) ArticleCommentStage.Half else ArticleCommentStage.Hidden
+        x < .27f -> ArticleCommentStage.Hidden
+        x < .72f -> ArticleCommentStage.Half
+        else -> ArticleCommentStage.Expanded
+    }
+}
+
+@Composable
+internal fun ArticleCommentTrackingSheet(stage: ArticleCommentStage, onStage: (ArticleCommentStage) -> Unit,
+    count: Int, writing: Boolean, onWrite: () -> Unit, list: @Composable () -> Unit) {
+    val move = rememberThemeMotionAllowed()
+    val position = remember { androidx.compose.animation.core.Animatable(0f) }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    var releasedAt by remember { mutableStateOf<Float?>(null) }
+    var releaseNumber by remember { mutableIntStateOf(0) }
+    LaunchedEffect(stage, move, releaseNumber) {
+        val start = releasedAt
+        if (start != null) {
+            position.snapTo(start)
+            releasedAt = null
+            drag = null
+        } else if (drag != null) {
+            if (stage != ArticleCommentStage.Hidden) return@LaunchedEffect
+            position.snapTo(drag ?: position.value)
+            drag = null
+        }
+        if (move) position.animateTo(stage.fraction, tween(245, easing = DeepMotion.glide))
+        else position.snapTo(stage.fraction)
+    }
+    val fraction = { drag ?: position.value }
+    if (stage == ArticleCommentStage.Hidden && drag == null && position.value <= .002f) return
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+        val density = LocalDensity.current
+        val px = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val maximumHeight = maxHeight
+        val setStage = rememberUpdatedState(onStage)
+        val controller = rememberDraggableState { delta ->
+            drag = (fraction() - delta / px).coerceIn(.02f, .92f)
+        }
+        val interactions = remember { MutableInteractionSource() }
+        val darkness = if (DeepTheme.extended.dark) .51f else .33f
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = (fraction() / .51f).coerceIn(0f, 1f) }
+            .background(Color.Black.copy(alpha = darkness)).clickable(enabled = !writing,
+                interactionSource = interactions, indication = null, onClickLabel = "关闭评论",
+                onClick = { onStage(ArticleCommentStage.Hidden) }))
+        Surface(modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth()
+            .height(maximumHeight * fraction().coerceIn(0f, .92f))
+            .then(if (writing) Modifier.clearAndSetSemantics {} else Modifier.semantics { paneTitle = "评论" })
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = .97f), shadowElevation = 16.dp) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding().glassFaceLighting(
+                GlassPlane.Panel, DeepTheme.extended.dark, opticalGain = .6f)) {
+                val expanded = stage == ArticleCommentStage.Expanded
+                Column(Modifier.fillMaxWidth().draggable(controller, Orientation.Vertical, enabled = !writing,
+                    onDragStarted = {
+                        drag = fraction()
+                        position.stop()
+                    }, onDragStopped = { velocity ->
+                        val released = fraction()
+                        releasedAt = released
+                        releaseNumber++
+                        setStage.value(settleArticleCommentStage(released, velocity / density.density))
+                    })) {
+                    Box(Modifier.fillMaxWidth().height(24.dp).clickable(enabled = !writing,
+                        onClickLabel = if (expanded) "缩至半屏" else "展开评论") {
+                            onStage(if (expanded) ArticleCommentStage.Half else ArticleCommentStage.Expanded)
+                        }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(36.dp, 4.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .28f),
+                            RoundedCornerShape(50)))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("评论 · $count", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        GlyphTextButton(onClick = onWrite, enabled = !writing) { Text("写评论") }
+                        GlassIconButton(onClick = { onStage(ArticleCommentStage.Hidden) }, enabled = !writing) {
+                            GlyphIcon(Icons.Default.Close, "关闭评论", Modifier.size(19.dp))
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) { list() }
+            }
+        }
+    }
+}

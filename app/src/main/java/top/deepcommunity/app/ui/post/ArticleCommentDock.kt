@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.post
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -75,8 +78,18 @@ internal fun ArticleCommentDock(
     onLike: () -> Unit,
     onComments: (() -> Unit)?,
     onCollect: () -> Unit,
+    collectPending: Boolean = false,
+    collectReceipt: Long = 0,
     onShare: () -> Unit
 ) {
+    val resultHaptic = LocalHapticFeedback.current
+    var shownReceipt by rememberSaveable(post.id) { mutableLongStateOf(collectReceipt) }
+    LaunchedEffect(collectReceipt) {
+        if (collectReceipt > shownReceipt) {
+            shownReceipt = collectReceipt
+            resultHaptic.givePulse(if (post.isCollected) Pulse.Confirm else Pulse.ToggleOff)
+        }
+    }
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val visibility by composerMotion.animateFloat(
         transitionSpec = { tween(if (targetState) 145 else 205, easing = DeepMotion.glide) },
@@ -165,8 +178,8 @@ internal fun ArticleCommentDock(
                     CountGlyph(Icons.Outlined.ChatBubbleOutline, count, ink, it, accent = IconAccent.Comment)
                 }
                 if (fit.inlineSlots == 4) {
-                    RailButton(if (saved) "取消收藏" else "收藏", Modifier.weight(1f),
-                        if (writing) null else onCollect, if (saved) Pulse.ToggleOff else Pulse.ToggleOn, selectedState = saved) {
+                    RailButton(if (collectPending) "正在更新收藏" else if (saved) "已收藏，点击取消" else "收藏", Modifier.weight(1f),
+                        if (writing || collectPending) null else onCollect, pulse = null, selectedState = saved) {
                         CountGlyph(Icons.Outlined.BookmarkBorder, null, if (saved) AccentCollect else ink,
                             it, Icons.Filled.Bookmark, saved, IconAccent.Bookmark)
                     }
@@ -184,9 +197,9 @@ internal fun ArticleCommentDock(
                                     icon = { Icon(Icons.Outlined.FavoriteBorder, null) },
                                     onClick = { moreOpen = false; onLike() })
                             }
-                            GlassContextAction(if (saved) "取消收藏" else "收藏",
-                                icon = { Icon(Icons.Outlined.BookmarkBorder, null) },
-                                onClick = { moreOpen = false; onCollect() })
+                            GlassContextAction(if (collectPending) "正在更新收藏" else if (saved) "取消收藏" else "收藏",
+                                icon = { Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null) },
+                                onClick = { if (!collectPending) { moreOpen = false; onCollect() } })
                             GlassContextAction("分享帖子", icon = { Icon(Icons.Outlined.Share, null) },
                                 onClick = { moreOpen = false; onShare() })
                         }
@@ -219,7 +232,7 @@ private fun RailButton(
     label: String,
     modifier: Modifier,
     onClick: (() -> Unit)?,
-    pulse: Pulse = Pulse.Click,
+    pulse: Pulse? = Pulse.Click,
     selectedState: Boolean? = null,
     content: @Composable (State<Float>) -> Unit
 ) {
@@ -230,7 +243,7 @@ private fun RailButton(
         modifier.fillMaxHeight().clickable(
             interactionSource = source, indication = null, enabled = onClick != null, role = Role.Button
         ) {
-            haptics.givePulse(pulse)
+            pulse?.let { haptics.givePulse(it) }
             onClick?.invoke()
         },
         contentAlignment = Alignment.Center

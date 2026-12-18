@@ -1,5 +1,20 @@
 package top.deepcommunity.app.ui.farm
 
+import top.deepcommunity.app.core.designsystem.component.FarmActionIcon
+import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import android.os.SystemClock
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
 import top.deepcommunity.app.core.designsystem.component.GlyphFilledTonalButton as FilledTonalButton
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
@@ -61,6 +76,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
     var zone by rememberSaveable { mutableStateOf(FarmZone.Outdoor) }
     var fieldFilter by rememberSaveable { mutableStateOf(FarmFieldFilter.All) }
     var module by rememberSaveable { mutableStateOf<FarmModule?>(null) }
+    var harvestZone by rememberSaveable { mutableStateOf<FarmZone?>(null) }
     var careOwner by rememberSaveable { mutableStateOf<String?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, vm) {
@@ -101,7 +117,20 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
             val counts = remember(zoneFields, hasShears) {
                 FarmFieldFilter.entries.associateWith { filter -> zoneFields.count { filter.accepts(it, hasShears) } }
             }
-            val visible = remember(zoneFields, fieldFilter, hasShears) { zoneFields.filter { fieldFilter.accepts(it, hasShears) } }
+            val motion = rememberThemeMotionAllowed()
+            val harvest = ui.harvestReceipt
+            var activeHarvest by remember { mutableStateOf<FarmHarvestReceipt?>(null) }
+            LaunchedEffect(harvest, motion) {
+                val left = (harvest?.timeMs ?: 0L) + 780L - SystemClock.elapsedRealtime()
+                activeHarvest = harvest?.takeIf { motion && left > 0L }
+                if (activeHarvest != null) delay(left)
+                activeHarvest = null
+            }
+            val settling = activeHarvest?.plotIds.orEmpty()
+            val visible = remember(zoneFields, fieldFilter, hasShears, settling) {
+                zoneFields.filter { fieldFilter.accepts(it, hasShears) ||
+                    (fieldFilter == FarmFieldFilter.Ready && it.id in settling) }
+            }
             val locked = farm.jail?.case != null
             val zoneWave = rememberContentWave(active = true, contentReady = true, key = zone)
             LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp),
@@ -119,6 +148,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                             }
                             val summary = listOf("${farm.state.coins} 金币", "体力 ${farm.stamina}/24", "$ripe 块待收")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                HarvestCount(farm.state.barn.harvested.values.sumOf { it.toLong() }, motion && harvest != null)
                                 summary.forEach { value ->
                                     Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .52f)) {
                                         Text(value, Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -169,12 +199,21 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                         GlassTabs(FarmZone.entries.map(FarmZone::label), zone.ordinal, { zone = FarmZone.entries[it] },
                             farmGlyphs = listOf(FarmGlyph.Seed, FarmGlyph.Shield, FarmGlyph.Orchard))
                         val count = farm.sowingPlots(zone).size
+                        val zoneRipe = farm.harvestablePlots(zone).size
                         Row(Modifier.fillMaxWidth().padding(start = 3.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("${zone.label} · $count 块可播", Modifier.weight(1f),
+                            Text("${zone.label} · $count 块可播 · $zoneRipe 块待收", Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelLarge)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = { vm.beginBatchSowing(zone) }, enabled = !ui.busy && count > 0) {
                                 FarmActionLabel(FarmGlyph.Seed, "批量播种")
+                            }
+                            if (zoneRipe > 0) TextButton(onClick = {
+                                vm.clearHarvestSelectionFeedback()
+                                harvestZone = zone
+                            }, enabled = !ui.busy) {
+                                FarmActionLabel(FarmGlyph.Harvest, "选地收获")
                             }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -187,6 +226,19 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                 }
                 itemsIndexed(visible, key = { _, plot -> plot.id }, contentType = { _, _ -> "farm-plot" }) { index, plot ->
                     val contact = remember(plot.id) { MutableInteractionSource() }
+                    val harvested = plot.id in settling
+                    val color = MaterialTheme.colorScheme
+                    val glyphMotion = motion && LocalGlyphMotionEnabled.current
+                    val cropCollapse = remember(plot.id) { Animatable(1f) }
+                    LaunchedEffect(harvested, activeHarvest?.timeMs, glyphMotion) {
+                        if (harvested && glyphMotion) {
+                            cropCollapse.snapTo(0f)
+                            cropCollapse.animateTo(1f, tween(290))
+                        } else cropCollapse.snapTo(1f)
+                    }
+                    val tileTint by animateColorAsState(
+                        if (harvested) color.primaryContainer else color.secondaryContainer,
+                        tween(if (motion) 250 else 0), label = "harvest tile tint")
                     GlassBox(
                         modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(190))
                             .contentWave(zoneWave, index).surfacePress(contact, enabled = !ui.busy)
@@ -195,9 +247,17 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                     ) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = tileTint) {
                                 Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     Text(plot.number.toString(), style = MaterialTheme.typography.titleSmall)
+                                    if (harvested && glyphMotion) FarmActionIcon(
+                                        FarmGlyph.Harvest, Modifier.size(28.dp).graphicsLayer {
+                                            val phase = cropCollapse.value
+                                            alpha = (1f - phase) * .86f
+                                            scaleX = 1.12f - .70f * phase
+                                            scaleY = 1.12f - .70f * phase
+                                        }, tint = color.primary
+                                    )
                                 }
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -209,7 +269,10 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            Text("查看 ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Box(Modifier.widthIn(min = 46.dp), contentAlignment = Alignment.CenterEnd) {
+                                Text(if (harvested) "已收获" else "查看 ›", style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -231,6 +294,31 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onExpedition: () -> 
                     FarmPlotDetails(farm, plot, locked, ui, vm)
                 } else if (sow != null) {
                     SowingDetails(farm, sow, ui, vm)
+                }
+            }
+
+            harvestZone?.let { picking ->
+                val offered = remember(farm, picking) { farm.harvestablePlots(picking) }
+                var selected by rememberSaveable(picking) { mutableStateOf(arrayListOf<Int>()) }
+                val ids = remember(offered) { offered.mapTo(hashSetOf(), FarmPlot::id) }
+                val valid = selected.filter(ids::contains)
+                var sweeping by remember(picking) { mutableStateOf(false) }
+                GlassBottomSheet(onDismissRequest = { if (!ui.busy) harvestZone = null }) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
+                        .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${picking.label} · 选地收获", style = MaterialTheme.typography.titleLarge)
+                        FarmPlotSweep(offered, valid, !ui.busy,
+                            onSelect = { selected = ArrayList(it) },
+                            onToggle = { selected = ArrayList(if (it in valid) valid - it else valid + it) },
+                            emptyLabel = "本区没有可收获的地块。", selectLabel = "全选可收地块",
+                            onSweeping = { sweeping = it })
+                        FarmFeedback(ui.error, ui.message)
+                        Button(onClick = { vm.harvestSelection(picking, valid) },
+                            enabled = !ui.busy && !sweeping && valid.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                            Text(if (ui.busy) "正在收获…" else "收获 ${valid.size} 块")
+                        }
+                    }
                 }
             }
 
@@ -425,6 +513,7 @@ private fun SowingDetails(farm: FarmSnapshot, sow: SowingState, ui: FarmUiState,
         }.sortedWith(compareByDescending<Map.Entry<String, FarmCrop>> { (farm.state.barn.seeds[it.key] ?: 0) > 0 }.thenBy { it.value.name }).toList()
     }
     val available = remember(farm, sow.zone) { farm.sowingPlots(sow.zone) }
+    var sweeping by remember(sow.zone) { mutableStateOf(false) }
     val quote = sow.quote
     val selected = sow.seedId
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 540.dp).navigationBarsPadding(),
@@ -435,22 +524,8 @@ private fun SowingDetails(farm: FarmSnapshot, sow: SowingState, ui: FarmUiState,
                     "给 ${sow.zone.label} ${(sow.plotIds.firstOrNull() ?: sow.zone.start) - sow.zone.start + 1} 播种"
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 if (sow.batch) {
-                    val allIds = available.map(FarmPlot::id)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { vm.setSowingPlots(if (sow.plotIds == allIds) emptyList() else allIds) },
-                            enabled = !ui.busy && allIds.isNotEmpty()) {
-                            Text(if (sow.plotIds == allIds) "取消全选" else "全选可播地块")
-                        }
-                        Text("已选 ${sow.plotIds.size} 块", modifier = Modifier.padding(top = 12.dp))
-                    }
-                    if (available.isEmpty()) Text("本区没有已翻好的空地。")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        available.forEach { plot ->
-                            FarmSelectableTile(plot.id in sow.plotIds, !ui.busy, { vm.toggleSowingPlot(plot.id) }) {
-                                Text("${plot.number} 号", Modifier.padding(horizontal = 10.dp, vertical = 9.dp))
-                            }
-                        }
-                    }
+                    FarmPlotSweep(available, sow.plotIds, !ui.busy, vm::setSowingPlots, vm::toggleSowingPlot,
+                        onSweeping = { sweeping = it })
                 }
                 FarmFeedback(ui.error ?: sow.error, ui.message)
                 if (sow.loading) Text("正在计算成熟时间和种子缺口…", style = MaterialTheme.typography.bodySmall)
@@ -464,18 +539,18 @@ private fun SowingDetails(farm: FarmSnapshot, sow: SowingState, ui: FarmUiState,
                     if (quote.offSeason > 0) Text("反季种植，成熟时间可能受影响。", style = MaterialTheme.typography.bodySmall)
                     if (quote.needsShears) Text("收获时需要茶剪。", style = MaterialTheme.typography.bodySmall)
                     if (quote.blocked.isNotBlank()) Text(quote.blocked, color = MaterialTheme.colorScheme.error)
-                    else if (quote.missing == 0) Button(onClick = vm::plant, enabled = !ui.busy && !sow.loading) { Text("播种 ${sow.plotIds.size} 块") }
+                    else if (quote.missing == 0) Button(onClick = vm::plant, enabled = !ui.busy && !sweeping && !sow.loading) { Text("播种 ${sow.plotIds.size} 块") }
                     else if (selected != null && quote.buyRequest(sow.plotIds, selected) != null)
-                        Button(onClick = vm::buy, enabled = !ui.busy && !sow.loading) { Text("补 ${quote.missing} 粒种子 · ${quote.cost} 金币") }
+                        Button(onClick = vm::buy, enabled = !ui.busy && !sweeping && !sow.loading) { Text("补 ${quote.missing} 粒种子 · ${quote.cost} 金币") }
                 } else if (!sow.loading && selected != null && sow.plotIds.isNotEmpty()) {
-                    TextButton(enabled = !ui.busy, onClick = { vm.chooseSeed(selected) }) { Text("刷新种植预览") }
+                    TextButton(enabled = !ui.busy && !sweeping, onClick = { vm.chooseSeed(selected) }) { Text("刷新种植预览") }
                 }
                 Text("选择种子", style = MaterialTheme.typography.titleSmall)
             }
         }
         if (choices.isEmpty()) item(key = "no-seeds") { Text("暂无适合这块地的种子。") }
         items(choices, key = { it.key }, contentType = { "seed" }) { (id, crop) ->
-            FarmSelectableTile(id == selected, !ui.busy && sow.plotIds.isNotEmpty(), { vm.chooseSeed(id) },
+            FarmSelectableTile(id == selected, !ui.busy && !sweeping && sow.plotIds.isNotEmpty(), { vm.chooseSeed(id) },
                 Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(crop.name)
@@ -522,4 +597,23 @@ internal fun farmItemName(farm: FarmSnapshot, id: String): String {
     return farm.catalog[base]?.let { crop ->
         crop.name + when (suffix) { "diamond" -> " · 钻石"; "gold" -> " · 金色"; else -> "" }
     } ?: farmSupplyName(id)
+}
+
+@Composable
+private fun HarvestCount(count: Long, animate: Boolean) {
+    val label = "仓库收成 $count"
+    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .52f)) {
+        Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp).clearAndSetSemantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val style = MaterialTheme.typography.labelLarge
+            Text("仓库收成", style = style)
+            AnimatedContent(targetState = count, transitionSpec = {
+                if (animate && targetState > initialState) {
+                    (slideInVertically(tween(270)) { it / 2 } + fadeIn(tween(230)) togetherWith
+                        slideOutVertically(tween(210)) { -it / 2 } + fadeOut(tween(160)))
+                        .using(SizeTransform(clip = true))
+                } else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+            }, label = "harvest count") { value -> Text(value.toString(), style = style) }
+        }
+    }
 }

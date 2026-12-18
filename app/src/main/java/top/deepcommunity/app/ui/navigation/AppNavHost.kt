@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.runtime.mutableStateOf
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
@@ -106,26 +110,40 @@ private fun CommunityGraph(
         CommittedDestinationBack(navController, entry)
         content(entry)
     }
+    val hero = remember { mutableStateOf<PostHeroPreview?>(null) }
+    fun isFeedHero(from: NavBackStackEntry, to: NavBackStackEntry): Boolean {
+        val post = when {
+            from.destination.route == Screen.Main.route && to.destination.route == Screen.PostDetail.route -> to
+            to.destination.route == Screen.Main.route && from.destination.route == Screen.PostDetail.route -> from
+            else -> return false
+        }
+        return hero.value?.id == post.arguments?.getString("postId") &&
+            post.arguments?.getString("commentId").isNullOrBlank()
+    }
     val allowPageMotion by rememberUpdatedState(rememberThemeMotionAllowed())
     NavHost(
         navController = navController,
         startDestination = startDestination,
         enterTransition = {
+            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageEnter()
             } else EnterTransition.None
         },
         exitTransition = {
+            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageExit()
             } else ExitTransition.None
         },
         popEnterTransition = {
+            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageEnter(back = true)
             } else EnterTransition.None
         },
         popExitTransition = {
+            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageExit(back = true)
             } else ExitTransition.None
@@ -147,7 +165,7 @@ private fun CommunityGraph(
             val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
             val chats by entry.savedStateHandle.getStateFlow(REQUEST_CHAT_TAB, false).collectAsState()
-            val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) else null
+            val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) { hero.value = it } else null
             CompositionLocalProvider(LocalPostCardMotion provides postMotion) {
                 MainScreen(
                     openChats = chats,
@@ -241,8 +259,10 @@ private fun CommunityGraph(
             val postId = entry.arguments?.getString("postId").orEmpty()
             val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) else null
             CompositionLocalProvider(LocalPostCardMotion provides postMotion) {
-                Box(Modifier.postCardSharedMotion(postId).fillMaxSize()) {
+                val preview = hero.value?.takeIf { it.id == postId && entry.arguments?.getString("commentId").isNullOrBlank() }
+                Box(Modifier.fillMaxSize().then(if (preview?.cover != null) Modifier.postCardSharedMotion(postId) else Modifier)) {
                     PostDetailScreen(
+                        heroPreview = preview,
                         onBackClick = {
                             if (navController.currentBackStackEntry == entry) navController.popBackStack()
                         }

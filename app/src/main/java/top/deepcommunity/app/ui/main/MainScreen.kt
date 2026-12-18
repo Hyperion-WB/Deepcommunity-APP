@@ -1,5 +1,15 @@
 package top.deepcommunity.app.ui.main
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import top.deepcommunity.app.ui.home.LocalPostPeek
+import top.deepcommunity.app.ui.home.PostPeekController
+import top.deepcommunity.app.ui.home.PostPeekHost
+import top.deepcommunity.app.ui.home.PostPeekOverlay
+import top.deepcommunity.app.ui.home.postPeekCover
+import top.deepcommunity.app.ui.navigation.LocalPostCardMotion
+import top.deepcommunity.app.ui.navigation.PostHeroPreview
 import android.os.SystemClock
 import androidx.compose.runtime.mutableLongStateOf
 import top.deepcommunity.app.core.common.entryRefreshDue
@@ -156,6 +166,24 @@ fun MainScreen(
         }
     }
 
+    val peekController = remember { PostPeekController() }
+    val peekNavigate = rememberUpdatedState(onNavigateToPostDetail)
+    val peekHero = rememberUpdatedState(LocalPostCardMotion.current)
+    val peekHost = remember(peekController) {
+        PostPeekHost(peekController) { selection ->
+            if (peekController.selection === selection) {
+                if (selection.home) {
+                    val post = selection.post
+                    peekHero.value?.capture?.invoke(PostHeroPreview(post.id, post.title, postPeekCover(post)))
+                }
+                peekController.clear()
+                peekNavigate.value(selection.post.id)
+            }
+        }
+    }
+    LaunchedEffect(currentTab, settingsOpen) { peekController.clear() }
+    val previewBehind = if (peekController.selection != null) Modifier.clearAndSetSemantics {} else Modifier
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -165,7 +193,7 @@ fun MainScreen(
         Box(
             // Keep the scene capture anchored to the screen. Only the page moves;
             // the dock and its optical material keep the same coordinates.
-            Modifier.fillMaxSize().nestedScroll(dock).dockSource(backdrop)
+            Modifier.fillMaxSize().then(previewBehind).nestedScroll(dock).dockSource(backdrop)
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer {
                 val shift = minOf(18.dp.toPx(), size.width * 0.046f)
@@ -178,40 +206,42 @@ fun MainScreen(
                 scaleX = 1f - 0.004f * distance
                 scaleY = scaleX
             }) {
-                tabState.SaveableStateProvider(currentTab.name) {
-                    when (currentTab) {
-                        MainTab.HOME -> HomeScreen(
-                            onPostClick = onNavigateToPostDetail,
-                            onOpenDrawer = { settingsOpen = true },
-                            settingsOpen = settingsOpen,
-                            onOpenDiscover = onNavigateToDiscover,
-                            onOpenWebsiteQrLogin = {
-                                onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route)
-                            },
-                            refreshTrigger = homeRefreshTrigger
-                        )
-                        MainTab.CHAT -> ConversationListScreen(
-                            onConversationClick = onNavigateToChatDetail,
-                            viewModel = conversationViewModel,
-                            openGroupChats = openGroupChats,
-                            groupChatsHandled = groupChatsHandled
-                        )
-                        MainTab.CREATE -> {} // 浮动发帖按钮
-                        MainTab.NOTIFICATION -> NotificationScreen(
-                            viewModel = notificationViewModel,
-                            onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment) }
-                        )
-                        MainTab.PROFILE -> ProfileScreen(
-                            onLogoutSuccess = onLogoutSuccess,
-                            onPostClick = onNavigateToPostDetail,
-                            onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
-                            onInteractionSettings = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.InteractionSettings.route) },
-                        )
+                CompositionLocalProvider(LocalPostPeek provides peekHost) {
+                    tabState.SaveableStateProvider(currentTab.name) {
+                        when (currentTab) {
+                            MainTab.HOME -> HomeScreen(
+                                onPostClick = onNavigateToPostDetail,
+                                onOpenDrawer = { settingsOpen = true },
+                                settingsOpen = settingsOpen,
+                                onOpenDiscover = onNavigateToDiscover,
+                                onOpenWebsiteQrLogin = {
+                                    onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route)
+                                },
+                                refreshTrigger = homeRefreshTrigger
+                            )
+                            MainTab.CHAT -> ConversationListScreen(
+                                onConversationClick = onNavigateToChatDetail,
+                                viewModel = conversationViewModel,
+                                openGroupChats = openGroupChats,
+                                groupChatsHandled = groupChatsHandled
+                            )
+                            MainTab.CREATE -> {} // 浮动发帖按钮
+                            MainTab.NOTIFICATION -> NotificationScreen(
+                                viewModel = notificationViewModel,
+                                onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment) }
+                            )
+                            MainTab.PROFILE -> ProfileScreen(
+                                onLogoutSuccess = onLogoutSuccess,
+                                onPostClick = onNavigateToPostDetail,
+                                onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
+                                onInteractionSettings = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.InteractionSettings.route) },
+                            )
+                        }
                     }
                 }
             }
         }
-        DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter)) {
+        DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter).then(previewBehind)) {
             // Badge updates invalidate only the dock, not the page or its view models.
             val notificationCount by remember(notificationViewModel) {
                 notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
@@ -240,6 +270,7 @@ fun MainScreen(
                 visibility = dock
             )
         }
+        PostPeekOverlay(peekHost)
     }
 
     if (settingsOpen) {

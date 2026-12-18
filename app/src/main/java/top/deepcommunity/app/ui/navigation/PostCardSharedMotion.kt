@@ -17,7 +17,10 @@ import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 internal data class PostCardMotionScope(
     val shared: SharedTransitionScope,
     val visibility: AnimatedVisibilityScope,
+    val capture: (PostHeroPreview) -> Unit = {},
 )
+
+internal data class PostHeroPreview(val id: String, val title: String, val cover: String?)
 
 internal val LocalPostCardMotion = staticCompositionLocalOf<PostCardMotionScope?> { null }
 
@@ -25,12 +28,12 @@ internal val LocalPostCardMotion = staticCompositionLocalOf<PostCardMotionScope?
  * bounds rather than remeasuring the article on every motion frame. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun Modifier.postCardSharedMotion(postId: String): Modifier {
+internal fun Modifier.postCardSharedMotion(postId: String, part: String = "surface"): Modifier {
     val motion = LocalPostCardMotion.current ?: return this
     if (postId.isBlank()) return this
     return with(motion.shared) {
         this@postCardSharedMotion.sharedBounds(
-            sharedContentState = rememberSharedContentState(key = "home-post-surface:$postId"),
+            sharedContentState = rememberSharedContentState(key = "home-post-$part:$postId"),
             animatedVisibilityScope = motion.visibility,
             boundsTransform = BoundsTransform { _, _ -> tween(305, easing = DeepMotion.glide) },
             enter = fadeIn(tween(155, delayMillis = 60, easing = DeepMotion.glide)),

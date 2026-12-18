@@ -5,6 +5,8 @@ import top.deepcommunity.app.core.designsystem.component.MicroIcon
 import top.deepcommunity.app.core.designsystem.component.IconAccent
 import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import top.deepcommunity.app.ui.navigation.postCardSharedMotion
+import top.deepcommunity.app.ui.navigation.LocalPostCardMotion
+import top.deepcommunity.app.ui.navigation.PostHeroPreview
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -35,12 +36,10 @@ import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -64,61 +63,6 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.data.model.PostItemDto
 import kotlin.math.roundToInt
 
-internal data class VisibleFeedCard(val frame: FeedFrame, val rank: Int)
-
-internal class HomeLayoutMorph(val compact: Boolean, val from: Map<String, VisibleFeedCard>) {
-    private val targets = mutableMapOf<String, FeedFrame>()
-
-    // Read only while these few captured cards are animating. Lazy grid
-    // placement provides the real destination, including actual text heights.
-    fun destination(id: String, grid: LazyGridState): FeedFrame? {
-        targets[id]?.let { return it }
-        val old = from[id]?.frame ?: return null
-        val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } ?: return null
-        val width = item.size.width.toFloat()
-        if (if (compact) width >= old.width else width <= old.width) return null
-        return FeedFrame(item.offset.x.toFloat(), item.offset.y.toFloat(), width, item.size.height.toFloat())
-            .also { targets[id] = it }
-    }
-}
-
-internal fun Modifier.feedReflow(
-    id: String, morph: HomeLayoutMorph?, grid: LazyGridState, clock: State<Float>,
-    photo: Boolean = false, rtl: Boolean = false
-): Modifier {
-    val run = morph ?: return this
-    val shot = run.from[id] ?: return this
-    return graphicsLayer {
-        val fraction = FeedReflow.localProgress(clock.value, shot.rank)
-        if (fraction >= 1f) {
-            translationX = 0f
-            translationY = 0f
-            scaleX = 1f
-            scaleY = 1f
-        } else {
-            val target = run.destination(id, grid)
-            if (target != null) {
-                val p = FeedReflow.dampedProgress(fraction)
-                val card = FeedReflow.transform(shot.frame, target, p)
-                val movement = if (photo) FeedReflow.photoTransform(
-                    FeedReflow.photo(shot.frame.width, !run.compact, rtl, density),
-                    FeedReflow.photo(target.width, run.compact, rtl, density), card, p
-                ) else card
-                transformOrigin = TransformOrigin(0f, 0f)
-                translationX = movement.x
-                translationY = movement.y
-                scaleX = movement.sx
-                scaleY = movement.sy
-            } else {
-                translationX = 0f
-                translationY = 0f
-                scaleX = 1f
-                scaleY = 1f
-            }
-        }
-    }
-}
-
 private val markup = Regex("<[^>]*>")
 
 @Composable
@@ -130,7 +74,6 @@ internal fun HomeFeedCard(
     onImage: (String) -> Unit,
     onAuthor: (String?, String?) -> Unit,
     modifier: Modifier = Modifier,
-    imageMotion: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val interaction = remember(post.id) { MutableInteractionSource() }
@@ -164,11 +107,22 @@ internal fun HomeFeedCard(
                 .crossfade(false).build()
         }
     }
+    val hero = LocalPostCardMotion.current
+    val peek = LocalPostPeek.current
+    fun canTap() = peek?.controller?.selection == null
     Layout(
-        modifier = modifier.fillMaxWidth().postCardSharedMotion(post.id)
+        modifier = modifier.fillMaxWidth().then(if (url != null) Modifier.postCardSharedMotion(post.id) else Modifier)
             // The hit bounds, nested actions and shared origin stay fixed;
             // only the drawn card reacts to the press.
-            .clickable(interaction, indication = null, role = Role.Button, onClick = onPost)
+            .postPeekSource(post, home = true)
+            .clickable(interaction, indication = null, role = Role.Button) {
+                // A stationary long press may hand an up event to the nested tap handler.
+                // Read the live controller, not a cached composition flag.
+                if (canTap()) {
+                    hero?.capture?.invoke(PostHeroPreview(post.id, post.title, url))
+                    onPost()
+                }
+            }
             .graphicsLayer { scaleX = press; scaleY = press }
             .communityRow()
             .drawWithCache {
@@ -185,8 +139,8 @@ internal fun HomeFeedCard(
             .padding(12.dp),
         content = {
             if (thumbnail != null && url != null) {
-                Box(imageMotion.clip(DeepCorners.Media).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .glyphClickable { onImage(url) }) {
+                Box(Modifier.clip(DeepCorners.Media).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .glyphClickable { if (canTap()) onImage(url) }) {
                     AsyncImage(thumbnail, "封面图", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                     if (albumSize > 1) Text(
                         "+${albumSize - 1}", color = androidx.compose.ui.graphics.Color.White,
@@ -211,7 +165,7 @@ internal fun HomeFeedCard(
             Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 30.dp else 0.dp)
-                        .glyphClickable { onAuthor(post.effectiveAuthorUsername, post.effectiveAuthorId) },
+                        .glyphClickable { if (canTap()) onAuthor(post.effectiveAuthorUsername, post.effectiveAuthorId) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -229,7 +183,7 @@ internal fun HomeFeedCard(
                 if (badge.isNotBlank()) Text(badge, color = MaterialTheme.colorScheme.primary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, lineHeight = 16.sp)
                 Text(
-                    post.title, color = MaterialTheme.colorScheme.onSurface,
+                    post.title, modifier = Modifier.postCardSharedMotion(post.id, "title"), color = MaterialTheme.colorScheme.onSurface,
                     fontSize = if (compact) 15.sp else 18.sp,
                     lineHeight = if (compact) 20.sp else 24.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
@@ -251,7 +205,7 @@ internal fun HomeFeedCard(
                         role = Role.Button
                     ) {
                         ThemeManager.hapticIfEnabled(haptic)
-                        onLike()
+                        if (canTap()) onLike()
                     }.padding(vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         MicroIcon(Icons.Outlined.FavoriteBorder, if (post.isLiked) "取消点赞" else "点赞",

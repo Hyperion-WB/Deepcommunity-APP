@@ -10,8 +10,8 @@ internal fun liquidDialogFaceOpacity(
     emphasis == ModalGlassEmphasis.Reading && !nativeBlur -> if (dark) .99f else .985f
     emphasis == ModalGlassEmphasis.Reading -> if (dark) .96f else .955f
     !nativeBlur -> if (dark) .97f else .96f
-    dark -> .90f
-    else -> .88f
+    dark -> .93f
+    else -> .92f
 }
 
 /** Dense sheets are unblurred: opt in without changing the other sheets or underlying chrome. */

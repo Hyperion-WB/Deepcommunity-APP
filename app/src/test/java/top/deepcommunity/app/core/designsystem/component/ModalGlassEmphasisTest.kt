@@ -9,7 +9,7 @@ class ModalGlassEmphasisTest {
         for (dark in listOf(false, true)) {
             val standard = liquidDialogFaceOpacity(dark, nativeBlur = true)
             val reading = liquidDialogFaceOpacity(dark, nativeBlur = true, emphasis = ModalGlassEmphasis.Reading)
-            assertTrue(standard in 0.88f..0.90f)
+            assertTrue(standard in 0.92f..0.93f)
             assertTrue(reading >= .955f && reading < 1f)
             assertTrue(reading > standard)
         }

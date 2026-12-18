@@ -10,7 +10,6 @@ import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import top.deepcommunity.app.core.designsystem.component.GlassChassis
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
-import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -141,6 +140,11 @@ fun NotificationScreen(
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
     val pendingCategory = uiState.requested
     val categoryChanging = pendingCategory != null && pendingCategory != uiState.category
+    val failedSwitch = uiState.errorMessage != null && uiState.displayedReady && uiState.retryCategory != uiState.category
+    fun canOpenRows(): Boolean {
+        val live = viewModel.uiState.value
+        return InboxPageKey(live.category, live.page) == visibleKey && (live.requested == null || live.requested == live.category)
+    }
     val feedback = LocalHapticFeedback.current
     var ownMutation by remember { mutableStateOf(false) }
     fun mutate(action: () -> Unit): Boolean {
@@ -279,35 +283,42 @@ fun NotificationScreen(
         // The status row keeps the feed at the same top edge while the glass
         // selector responds immediately. Prior rows stay labeled and inert.
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 31.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = when {
+                    failedSwitch -> "${uiState.retryCategory.title}加载失败 · 仍显示${uiState.category.title}"
                     categoryChanging && uiState.displayedReady ->
                         "正在加载${pendingCategory?.title.orEmpty()} · 仍显示${uiState.category.title}"
                     pendingCategory != null -> "正在加载${pendingCategory.title}"
                     uiState.isUpdating -> "正在更新通知"
+                    uiState.errorMessage != null -> uiState.errorMessage.orEmpty()
                     else -> "当前：${uiState.category.title}"
                 },
                 modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelSmall,
+                color = if (uiState.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            QuietActivityDots(active = busy)
+            if (uiState.errorMessage != null) {
+                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = uiState.retryPage, category = uiState.retryCategory) }) { Text("重试") }
+            } else QuietActivityDots(active = busy)
         }
         uiState.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-        uiState.errorMessage?.let {
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(uiState.retryCategory.title + " · " + it, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = uiState.retryPage, category = uiState.retryCategory) }) { Text("重试") }
-            }
-        }
         if (uiState.hasNew) {
             TextButton(enabled = !busy, onClick = { viewModel.loadNotifications(isRefresh = true, page = 1, category = InboxCategory.ALL) }) { Text("有新通知，查看全部") }
         }
         if (busy && !uiState.displayedReady) {
-            ListSkeleton()
+            LazyColumn(Modifier.fillMaxSize().semantics { hideFromAccessibility() },
+                contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), userScrollEnabled = false) {
+                items(6) { index ->
+                    Box(Modifier.fillMaxWidth().height(maxOf(86.dp, detailHeight + 10.dp))) {
+                        NotificationDetailPlaceholder(leading = index % 2 == 0)
+                    }
+                }
+            }
         } else if (uiState.displayedReady) {
             listStateHolder.SaveableStateProvider(uiState.category.name + if (unreadOnly) ":unread" else ":all") {
                 val listState = rememberLazyListState()
@@ -353,8 +364,10 @@ fun NotificationScreen(
                                         notification = head,
                                         actionsEnabled = !busy,
                                         onClick = {
-                                            if (!head.isRead && !busy) viewModel.markSingleAsRead(head.id)
-                                            if (!categoryChanging) onNotificationClick(head)
+                                            if (canOpenRows()) {
+                                                if (!head.isRead && !busy) viewModel.markSingleAsRead(head.id)
+                                                onNotificationClick(head)
+                                            }
                                         },
                                         onMarkAsRead = { mutate { viewModel.markSingleAsRead(head.id) } },
                                         onDelete = { mutate { viewModel.deleteNotification(head.id) } }
@@ -367,7 +380,7 @@ fun NotificationScreen(
                                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(135),
                                     placementSpec = tween(215, easing = DeepMotion.glide))) {
                                     NotificationCard(head, stackExpanded = stack != null) {
-                                        if (!categoryChanging) viewModel.toggleStack(head.id)
+                                        if (canOpenRows()) viewModel.toggleStack(head.id)
                                     }
                                 }
                             }
@@ -398,8 +411,10 @@ fun NotificationScreen(
                                                         compact = true,
                                                         actionsEnabled = !busy,
                                                         onClick = {
-                                                            if (!notice.isRead && !busy) viewModel.markSingleAsRead(notice.id)
-                                                            if (!categoryChanging) onNotificationClick(notice)
+                                                            if (canOpenRows()) {
+                                                                if (!notice.isRead && !busy) viewModel.markSingleAsRead(notice.id)
+                                                                onNotificationClick(notice)
+                                                            }
                                                         },
                                                         onMarkAsRead = { mutate { viewModel.markSingleAsRead(notice.id) } },
                                                         onDelete = { mutate { viewModel.deleteNotification(notice.id) } }

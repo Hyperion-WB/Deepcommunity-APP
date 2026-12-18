@@ -1,5 +1,12 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -76,6 +83,7 @@ import kotlin.math.abs
 @Composable
 fun ImageViewerDialog(
     imageUrl: String?,
+    motionAnchor: (() -> Rect?)? = null,
     onDismissRequest: () -> Unit
 ) {
     if (imageUrl.isNullOrBlank()) return
@@ -94,9 +102,40 @@ fun ImageViewerDialog(
     var closing by remember(fullUrl) { mutableStateOf(false) }
     val dismiss by rememberUpdatedState(onDismissRequest)
     val motion by rememberUpdatedState(rememberThemeMotionAllowed())
+    val shared = motionAnchor != null && motion
+    var screenOrigin by remember(fullUrl) { mutableStateOf(Offset.Unspecified) }
+    var transitionAnchor by remember(fullUrl) { mutableStateOf(if (shared) motionAnchor?.invoke() else null) }
+    val transfer = remember(fullUrl) { Animatable(if (shared) 0f else 1f) }
+    LaunchedEffect(shared, screenOrigin != Offset.Unspecified, source.width > 0f) {
+        if (!shared) transfer.snapTo(1f)
+        else if (!closing && screenOrigin != Offset.Unspecified && source.width > 0f && transfer.value < 1f) {
+            transfer.animateTo(1f, tween(255))
+        }
+    }
+    LaunchedEffect(shared) {
+        if (shared) {
+            delay(450)
+            if (source.width <= 0f && !closing) {
+                transitionAnchor = null
+                transfer.animateTo(1f, tween(125))
+            }
+        }
+    }
+    fun closeViewer() {
+        if (closing) return
+        if (!shared) { dismiss(); return }
+        closing = true
+        motionJob?.cancel()
+        transitionAnchor = if (screenOrigin != Offset.Unspecified) motionAnchor?.invoke() else null
+        motionJob = coroutineScope.launch {
+            transfer.animateTo(0f, tween(if (transitionAnchor != null) 215 else 135))
+            dismiss()
+        }
+    }
     fun constrain(candidate: ViewerPoint, nextScale: Float): Offset =
         restrictViewerPan(candidate, viewport, source, nextScale).let { Offset(it.x, it.y) }
     fun settleDrag(close: Boolean) {
+        if (close && shared) { closeViewer(); return }
         motionJob?.cancel()
         if (close) closing = true
         if (!motion) {
@@ -113,16 +152,25 @@ fun ImageViewerDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = ::closeViewer,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = true,
             dismissOnClickOutside = false
         )
     ) {
+        val viewerView = LocalView.current
+        if (shared) SideEffect {
+            (viewerView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (shared) Modifier.onGloballyPositioned {
+                    val screen = IntArray(2).also(viewerView::getLocationOnScreen)
+                    val window = IntArray(2).also(viewerView::getLocationInWindow)
+                    screenOrigin = it.positionInWindow() + Offset((screen[0] - window[0]).toFloat(), (screen[1] - window[1]).toFloat())
+                } else Modifier)
                 .graphicsLayer { clip = true }
                 .onSizeChanged {
                     viewport = ViewerSize(it.width.toFloat(), it.height.toFloat())
@@ -131,7 +179,7 @@ fun ImageViewerDialog(
                 }
                 .drawBehind {
                     val progress = dragY / viewport.height.coerceAtLeast(1f)
-                    drawRect(Color.Black.copy(alpha = (1f - progress).coerceIn(0f, 1f)))
+                    drawRect(Color.Black.copy(alpha = (1f - progress).coerceIn(0f, 1f) * transfer.value))
                 }
                 .pointerInput(fullUrl) {
                     detectTapGestures(
@@ -162,7 +210,7 @@ fun ImageViewerDialog(
                             val fitted = fitViewerImage(viewport, source)
                             val outside = abs(tap.x - viewport.width / 2f) > fitted.width / 2f ||
                                 abs(tap.y - viewport.height / 2f) > fitted.height / 2f
-                            if (outside && scale <= 1.01f && dragY == 0f && !closing) dismiss()
+                            if (outside && scale <= 1.01f && dragY == 0f && !closing) closeViewer()
                         }
                     )
                 }
@@ -219,10 +267,24 @@ fun ImageViewerDialog(
                     .fillMaxSize()
                     .offset { IntOffset(0, dragY.roundToInt()) }
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
+                        val anchor = transitionAnchor
+                        val fitted = fitViewerImage(viewport, source)
+                        val fraction = transfer.value
+                        if (shared && anchor != null && screenOrigin != Offset.Unspecified && fitted.width > 0f && fitted.height > 0f) {
+                            val towardAnchor = 1f - fraction
+                            val startScale = minOf(anchor.width / fitted.width, anchor.height / fitted.height).coerceIn(.015f, 1f)
+                            scaleX = scale * fraction + startScale * towardAnchor
+                            scaleY = scaleX
+                            translationX = offset.x * fraction + (anchor.center.x - screenOrigin.x - viewport.width / 2f) * towardAnchor
+                            translationY = offset.y * fraction + (anchor.center.y - screenOrigin.y - viewport.height / 2f - dragY) * towardAnchor
+                            alpha = (fraction * 8f).coerceIn(0f, 1f)
+                        } else {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                            alpha = fraction
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -244,6 +306,7 @@ fun ImageViewerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
+                    .graphicsLayer { alpha = transfer.value }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -256,7 +319,7 @@ fun ImageViewerDialog(
                         .background(Color.White.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    GlassIconButton(onClick = onDismissRequest) {
+                    GlassIconButton(onClick = ::closeViewer) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "关闭",

@@ -1,5 +1,10 @@
 package top.deepcommunity.app.ui.chat
 
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.geometry.Rect
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -40,11 +45,21 @@ internal fun ChatTimelineMedia(
     frame: ChatMediaFrame,
     playVisibleSticker: Boolean = false,
     onOpen: (() -> Unit)? = null,
-    onActions: (() -> Unit)? = null
+    onActions: (() -> Unit)? = null,
+    onOpenWithAnchor: ((() -> Rect?) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    var coordinates by remember(fullUrl) { mutableStateOf<LayoutCoordinates?>(null) }
+    val anchor: () -> Rect? = {
+        coordinates?.takeIf { it.isAttached }?.boundsInWindow()?.takeIf { it.width > 2 && it.height > 2 }?.let {
+            val screen = IntArray(2).also(view::getLocationOnScreen)
+            val window = IntArray(2).also(view::getLocationInWindow)
+            it.translate((screen[0] - window[0]).toFloat(), (screen[1] - window[1]).toFloat())
+        }
+    }
     val sticker = frame == ChatMediaFrame.Sticker
-    val animate = onOpen != null && sticker && Build.VERSION.SDK_INT >= 28 &&
+    val animate = (onOpen != null || onOpenWithAnchor != null) && sticker && Build.VERSION.SDK_INT >= 28 &&
         android.animation.ValueAnimator.areAnimatorsEnabled() &&
         fullUrl.commentImagePath()?.let { it.startsWith("/uploads/stickers/") && it.endsWith(".webp", true) } == true
     // Prefetch can precede visibility. Start one animation per composition, not a new
@@ -60,11 +75,13 @@ internal fun ChatTimelineMedia(
     }
     var failed by remember(fullUrl) { mutableStateOf(false) }
     var loaded by remember(fullUrl) { mutableStateOf(false) }
+    val canOpen = onOpen != null || onOpenWithAnchor != null
     Box(
         modifier = Modifier.size(frame.widthDp.dp, frame.heightDp.dp)
             .clip(if (sticker) RoundedCornerShape(2.dp) else DeepCorners.Media)
-            .then(if (onOpen != null) Modifier.combinedClickable(
-                onClickLabel = "查看图片", onClick = onOpen,
+            .then(if (onOpenWithAnchor != null) Modifier.onGloballyPositioned { coordinates = it } else Modifier)
+            .then(if (canOpen) Modifier.combinedClickable(
+                onClickLabel = "查看图片", onClick = { if (onOpenWithAnchor != null) onOpenWithAnchor(anchor) else onOpen?.invoke() },
                 onLongClickLabel = if (onActions != null) "消息操作" else null, onLongClick = onActions
             ) else Modifier),
         contentAlignment = Alignment.Center

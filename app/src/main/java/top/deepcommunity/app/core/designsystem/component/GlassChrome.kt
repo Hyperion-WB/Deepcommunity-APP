@@ -177,7 +177,7 @@ private fun SearchClearAffordance(visible: Boolean, onClear: () -> Unit) {
 @Composable
 internal fun GlassFab(onClick: () -> Unit, content: @Composable () -> Unit) {
     GlassIconButton(onClick = onClick, modifier = Modifier.size(56.dp),
-        prominent = true, content = content)
+        prominent = true, floating = true, content = content)
 }
 
 /** A compact action inside the floating toolbar. Touch bounds don't move while
@@ -188,6 +188,7 @@ internal fun GlassPillAction(
     enabled: Boolean,
     tinted: Boolean,
     compact: Boolean,
+    tapFeedback: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
@@ -200,7 +201,7 @@ internal fun GlassPillAction(
     val feedback = LocalHapticFeedback.current
     val brush = DeepTheme.accentBrush
     Box(Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button) {
-        feedback.givePulse(Pulse.Click)
+        if (tapFeedback) feedback.givePulse(Pulse.Click)
         onClick()
     }) {
         Row(

@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.profile
 
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
@@ -68,6 +70,7 @@ fun UserProfileBottomSheet(
     onReportUser: ((targetUserId: String, userName: String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val followHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val extColors = LocalExtendedColors.current
@@ -270,15 +273,11 @@ fun UserProfileBottomSheet(
                                         userRepository.followUser(identifier)
                                     }
                                     flow.collect { res ->
-                                        isFollowLoading = false
+                                        isFollowLoading = res is Resource.Loading
                                         when (res) {
                                             is Resource.Success -> {
                                                 isFollowing = !isFollowing
-                                                Toast.makeText(
-                                                    context,
-                                                    if (isFollowing) "已关注" else "已取消关注",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                                                followHaptic.givePulse(if (isFollowing) Pulse.Confirm else Pulse.ToggleOff)
                                             }
                                             is Resource.Error -> {
                                                 Toast.makeText(context, res.message ?: "操作失败", Toast.LENGTH_SHORT).show()

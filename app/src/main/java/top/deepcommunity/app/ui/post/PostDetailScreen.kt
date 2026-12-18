@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.post
 
+import top.deepcommunity.app.ui.navigation.postCardSharedMotion
+import top.deepcommunity.app.ui.navigation.PostHeroPreview
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
@@ -142,8 +144,9 @@ import top.deepcommunity.app.data.model.ReactionSummaryDto
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun PostDetailScreen(
+internal fun PostDetailScreen(
     onBackClick: () -> Unit,
+    heroPreview: PostHeroPreview? = null,
     viewModel: PostDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -190,7 +193,7 @@ fun PostDetailScreen(
     // The editor is a sibling, not Scaffold's bottom bar. IME, sticker drawer and
     // multiline growth never change the reading viewport or its trailing padding.
     Box(Modifier.fillMaxSize()) {
-        PostDetailPage(uiState, viewModel, snackbar, writing, composerMotion, onBackClick, onWrite = { writing = true })
+        PostDetailPage(uiState, viewModel, snackbar, writing, composerMotion, onBackClick, heroPreview, onWrite = { writing = true })
         ArticleCommentEditor(
             visible = writing,
             composerMotion = composerMotion,
@@ -218,6 +221,7 @@ private fun PostDetailPage(
     writing: Boolean,
     composerMotion: Transition<Boolean>,
     onBackClick: () -> Unit,
+    heroPreview: PostHeroPreview?,
     onWrite: () -> Unit
 ) {
     val post = uiState.post
@@ -232,27 +236,32 @@ private fun PostDetailPage(
     var selectedUserId by remember { mutableStateOf<String?>(null) }
     var selectedUsername by remember { mutableStateOf<String?>(null) }
 
+    val articleScroll = rememberLazyListState()
     val comments = rememberLazyListState()
+    var commentSheet by rememberSaveable(post?.id) { mutableStateOf(ArticleCommentStage.Hidden) }
+    BackHandler(enabled = commentSheet != ArticleCommentStage.Hidden && !writing) {
+        commentSheet = ArticleCommentStage.Hidden
+    }
     val anchor = uiState.commentAnchor
     val anchorRequester = remember(anchor?.targetId) { BringIntoViewRequester() }
     var anchorPlaced by remember(anchor?.targetId, anchor?.rootId) { mutableStateOf(false) }
     var highlightedComment by remember(anchor?.targetId) { mutableStateOf<String?>(null) }
     var positionedAnchor by rememberSaveable(anchor?.targetId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(post?.id, article != null, anchor?.targetId, anchor?.rootId, anchor?.locating, writing) {
+    LaunchedEffect(post?.id, anchor?.targetId) {
+        if (post != null && anchor?.targetId != null) commentSheet = ArticleCommentStage.Half
+    }
+    val showingComments = commentSheet != ArticleCommentStage.Hidden
+    LaunchedEffect(post?.id, anchor?.targetId, anchor?.rootId, anchor?.locating, writing, showingComments) {
         val state = anchor ?: return@LaunchedEffect
-        val blocks = article ?: return@LaunchedEffect
-        if (post == null || state.locating || writing || positionedAnchor == state.targetId) return@LaunchedEffect
-        val heading = commentHeadingIndex(blocks.size)
+        if (post == null || state.locating || writing || !showingComments ||
+            positionedAnchor == state.targetId) return@LaunchedEffect
         val rootIndex = uiState.comments.indexOfFirst { it.id == state.rootId }
-        if (rootIndex < 0) {
-            comments.scrollToItem(heading)
-            return@LaunchedEffect
-        }
+        if (rootIndex < 0) return@LaunchedEffect
         // The lazy list first mounts the owning thread (including a deep reply).
         // Only then ask the exact row to become visible, not the entire thread.
         highlightedComment = state.targetId
         try {
-            comments.scrollToItem(heading + 1 + rootIndex)
+            comments.scrollToItem(rootIndex + 1)
             if (withTimeoutOrNull(1800) { snapshotFlow { anchorPlaced }.first { it } } == true) {
                 anchorRequester.bringIntoView()
                 positionedAnchor = state.targetId
@@ -272,8 +281,11 @@ private fun PostDetailPage(
         .semantics { stateDescription = "通知中的评论" }
         .background(anchorAccent, DeepCorners.Control)
     val commentGlass = rememberDockBackdrop()
-    LaunchedEffect(writing) { if (writing) comments.stopScroll() }
-    val atEdge by remember(comments) { derivedStateOf { !comments.canScrollBackward || !comments.canScrollForward } }
+    LaunchedEffect(writing, showingComments) {
+        if (showingComments || writing) articleScroll.stopScroll()
+        if (writing) comments.stopScroll()
+    }
+    val atEdge by remember(articleScroll) { derivedStateOf { !articleScroll.canScrollBackward || !articleScroll.canScrollForward } }
     val density = LocalDensity.current.density
     val context = LocalContext.current
     // Keep one nested-scroll connection across IME/attachment changes so child focus is not lost.
@@ -287,366 +299,373 @@ private fun PostDetailPage(
     )
     SideEffect { composer.touch(writing || pinned) }
 
-    Scaffold(
-        modifier = if (writing) Modifier.clearAndSetSemantics { } else Modifier,
-        snackbarHost = { if (!writing) SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassBackButton(onClick = onBackClick)
-                    Text(
-                        text = "动态详情",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                GlassIconButton(onClick = { showReportPostDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.Flag,
-                        contentDescription = "举报帖子",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            if (post != null) DockVisibilityFrame(composer, Modifier.fillMaxWidth()) {
-                ArticleCommentDock(
-                    post = post,
-                    count = uiState.discussionCount,
-                    hasDraft = uiState.commentInput.isNotEmpty() || uiState.attachedImageUrl != null ||
-                        uiState.isUploadingCommentImage,
-                    replying = uiState.replyingToCommentId != null,
-                    writing = writing,
-                    composerMotion = composerMotion,
-                    backdrop = commentGlass,
-                    onWrite = onWrite,
-                    onLike = viewModel::toggleLike,
-                    onComments = article?.let { blocks ->
-                        { scope.launch { comments.animateScrollToItem(commentHeadingIndex(blocks.size)) }; Unit }
-                    },
-                    onCollect = viewModel::toggleCollect,
-                    onShare = { showSharePosterDialog = true }
-                )
-            }
-        }
-    ) { paddingValues ->
-        if ((uiState.isLoading && post == null) || (post != null && article == null)) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                GlassWaitingMark(color = MaterialTheme.colorScheme.primary)
-            }
-        } else {
-            // Move only the overlay while reading. Reserve its measured space at the tail,
-            // not below every viewport, so the last reply / retry action stays reachable.
-            LazyColumn(
-                state = comments,
-                modifier = Modifier.fillMaxSize().padding(top = paddingValues.calculateTopPadding())
-                    .nestedScroll(composer).dockSource(commentGlass),
-                contentPadding = PaddingValues(bottom = paddingValues.calculateBottomPadding() + 16.dp)
-            ) {
-                if (post != null) {
-                    item {
-                        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            // 作者横条
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val authorName = post.authorNickname ?: post.authorUsername ?: post.author?.nickname ?: "居民"
-                                val targetAuthorUsername = post.authorUsername?.takeIf { it.isNotBlank() } ?: authorName
-                                val postAvatarInteractionSource = remember { MutableInteractionSource() }
-                                val isPostAvatarPressed by postAvatarInteractionSource.collectIsPressedAsState()
-                                val postAvatarScale by animateFloatAsState(
-                                    targetValue = if (isPostAvatarPressed) 0.92f else 1f,
-                                    animationSpec = DeepMotion.bouncy(),
-                                    label = "post_avatar_press"
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .scale(postAvatarScale)
-                                        .clip(CircleShape)
-                                        .combinedClickable(
-                                            interactionSource = postAvatarInteractionSource,
-                                            indication = null,
-                                            onClick = {
-                                                selectedUsername = post.effectiveAuthorUsername
-                                                selectedUserId = post.effectiveAuthorId
-                                            },
-                                            onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                viewModel.appendText("@$targetAuthorUsername ")
-                                                onWrite()
-                                            }
-                                        )
-                                ) {
-                                    UserAvatar(
-                                        avatarUrl = post.finalAvatarUrl,
-                                        displayName = authorName,
-                                        size = 42.dp
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(
-                                    modifier = Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        selectedUsername = post.effectiveAuthorUsername
-                                        selectedUserId = post.effectiveAuthorId
-                                    }
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = authorName,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = "Lv.${post.authorLevel}",
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = post.createdAt.take(16).replace("T", " "),
-                                        fontSize = 11.sp,
-                                        color = DeepTheme.extended.textTertiary
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            // 问答广场悬赏卡片
-                            uiState.qaState?.let { qa ->
-                                if (qa.isQa) {
-                                    QaBountyCard(qaState = qa)
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                }
-                            }
-
-                            // 标题
-                            Text(
-                                text = post.title,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-
-                            Spacer(modifier = Modifier.height(2.dp))
-                        }
-                    }
-
-                    // Keep article blocks in this LazyColumn: only visible paragraphs and images are composed.
-                    val blocks = article.orEmpty()
-                    items(count = blocks.size, key = { "article:${post.id}:$it" },
-                        contentType = { blocks[it].content.javaClass }) { index ->
-                        ArticleBlockView(blocks[index], Modifier.padding(horizontal = 20.dp)) { previewImageUrl = it }
-                    }
-                    item(key = "actions:${post.id}") {
-                        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            val gallery = remember(post.imageUrls) {
-                                post.imageUrls.orEmpty().mapNotNull(ArticleParser::webUrl)
-                            }
-                            if (gallery.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                PostDetailImageGallery(
-                                    images = gallery,
-                                    onImageClick = { previewImageUrl = it }
-                                )
-                            }
-
-                            // 随帖投票模块
-                            if (uiState.poll != null) {
-                                Spacer(modifier = Modifier.height(18.dp))
-                                PollCard(
-                                    poll = uiState.poll!!,
-                                    selectedOptionIds = uiState.selectedOptionIds,
-                                    isVoting = uiState.isVoting,
-                                    onOptionClick = viewModel::toggleOptionSelect,
-                                    onSubmitVote = viewModel::submitVote
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            // 表情回应 Reactions 极客态度条（展示实时数量与高亮已选）
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.5f))
-                                    .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "极客态度",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = DeepTheme.extended.textTertiary
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val emojis = listOf("👍", "❤️", "🚀", "💡", "🎉", "🔥")
-                                    val summary = uiState.postReactions
-                                    emojis.forEach { emoji ->
-                                        val count = summary.counts[emoji] ?: 0
-                                        val isSelected = summary.userReactions.contains(emoji)
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                                    else MaterialTheme.colorScheme.surface
-                                                )
-                                                .border(
-                                                    0.8.dp,
-                                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                                    else DeepTheme.extended.border.copy(alpha = 0.5f),
-                                                    RoundedCornerShape(8.dp)
-                                                )
-                                                .clickable {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    viewModel.toggleReaction(emoji)
-                                                }
-                                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                Text(text = emoji, fontSize = 13.sp)
-                                                if (count > 0) {
-                                                    Text(
-                                                        text = "$count",
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (isSelected) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                        }
-                    }
-                    // Independent target so the jump skips a tall gallery or ballot.
-                    item(key = "comments:${post.id}") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-                            HorizontalDivider(color = DeepTheme.extended.border.copy(alpha = .55f))
-                            Row(
-                                Modifier.padding(top = 17.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("评论", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onBackground)
-                                Text("${uiState.discussionCount} 条", style = MaterialTheme.typography.labelMedium,
-                                    color = DeepTheme.extended.textSecondary)
-                            }
-                            when {
-                                anchor?.locating == true -> Text("正在定位评论…", Modifier.padding(top = 7.dp),
-                                    style = MaterialTheme.typography.labelMedium, color = DeepTheme.extended.textSecondary)
-                                anchor?.unavailable == true -> Text("该评论已删除或不可查看", Modifier.padding(top = 7.dp),
-                                    style = MaterialTheme.typography.bodySmall, color = DeepTheme.extended.textSecondary)
-                                anchor?.retryable == true -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("暂时无法定位评论", Modifier.weight(1f), color = DeepTheme.extended.textSecondary,
-                                        style = MaterialTheme.typography.bodySmall)
-                                    TextButton(onClick = viewModel::retryCommentAnchor) { Text("重试") }
-                                }
-                            }
-                        }
-                    }
-
-                    // 评论列表
-                    items(uiState.comments, key = { it.id }) { comment ->
-                        CommentItem(
-                            comment = comment,
-                            reactions = uiState.commentReactions[comment.id],
-                            loadingReplies = comment.id in uiState.loadingReplies,
-                            anchorId = anchor?.targetId?.takeIf { comment.id == anchor?.rootId },
-                            anchorModifier = anchorModifier,
-                            anchorCanFetch = anchor?.rootId == comment.id && anchor?.hasUnloadedReplies == true,
-                            onExpand = { viewModel.expandReplies(comment.id) },
-                            onReplyClick = { commentId, authorName ->
-                                viewModel.setReplyTo(commentId, authorName)
-                                onWrite()
-                            },
-                            onCommentLikeClick = viewModel::toggleCommentLike,
-                            onCommentReactionClick = { emoji ->
-                                viewModel.toggleCommentReaction(comment.id, emoji)
-                            },
-                            onImageClick = { previewImageUrl = it },
-                            onAvatarLongClick = { username ->
-                                viewModel.appendText("@$username ")
-                                onWrite()
-                            },
-                            onUserClick = { uName, uId ->
-                                selectedUsername = uName
-                                selectedUserId = uId
-                            },
-                            onAcceptClick = { cId -> viewModel.acceptComment(cId) },
-                            onFeatureClick = { cId -> viewModel.featureComment(cId) },
-                            onReportClick = { cId, cText -> reportCommentTarget = cId to cText }
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = if (writing || showingComments) Modifier.clearAndSetSemantics { } else Modifier,
+            snackbarHost = { if (!writing && !showingComments) SnackbarHost(snackbarHostState) },
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GlassBackButton(onClick = onBackClick)
+                        Text(
+                            text = "动态详情",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    item {
-                        val retry = uiState.commentsError != null
-                        if (uiState.loadingComments || retry || uiState.hasMoreComments) {
-                            TextButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = !uiState.loadingComments,
-                                onClick = { viewModel.loadComments(append = uiState.commentPage > 0 && uiState.hasMoreComments) }
-                            ) {
-                                Text(when {
-                                    uiState.loadingComments -> "正在加载评论…"
-                                    retry -> "评论加载失败，点此重试"
-                                    else -> "加载更多评论"
-                                })
-                            }
-                        } else if (uiState.comments.isEmpty()) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-                                Text("还没有评论", style = MaterialTheme.typography.bodyMedium,
-                                    color = DeepTheme.extended.textSecondary)
-                                TextButton(onClick = onWrite) { Text("写第一条评论") }
+
+                    GlassIconButton(onClick = { showReportPostDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Flag,
+                            contentDescription = "举报帖子",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+            },
+            bottomBar = {
+                if (post != null) DockVisibilityFrame(composer, Modifier.fillMaxWidth()) {
+                    ArticleCommentDock(
+                        post = post,
+                        count = uiState.discussionCount,
+                        hasDraft = uiState.commentInput.isNotEmpty() || uiState.attachedImageUrl != null ||
+                            uiState.isUploadingCommentImage,
+                        replying = uiState.replyingToCommentId != null,
+                        writing = writing,
+                        composerMotion = composerMotion,
+                        backdrop = commentGlass,
+                        onWrite = onWrite,
+                        onLike = viewModel::toggleLike,
+                        onComments = { commentSheet = ArticleCommentStage.Half },
+                        onCollect = viewModel::toggleCollect,
+                        collectPending = uiState.collectPending,
+                        collectReceipt = uiState.collectReceipt,
+                        onShare = { showSharePosterDialog = true }
+                    )
+                }
+            }
+        ) { paddingValues ->
+            if ((post == null && (uiState.isLoading || (heroPreview != null && uiState.errorMessage == null))) || (post != null && article == null)) {
+                Box(Modifier.fillMaxSize().padding(top = paddingValues.calculateTopPadding())) {
+                    if (heroPreview != null) Text(heroPreview.title,
+                        modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 20.dp, vertical = 12.dp)
+                            .postCardSharedMotion(heroPreview.id, "title"),
+                        style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+                    Box(Modifier.align(Alignment.Center)) { GlassWaitingMark(color = MaterialTheme.colorScheme.primary) }
+                }
+            } else {
+                // Move only the overlay while reading. Reserve its measured space at the tail,
+                // not below every viewport, so the last reply / retry action stays reachable.
+                LazyColumn(
+                    state = articleScroll,
+                    modifier = Modifier.fillMaxSize().padding(top = paddingValues.calculateTopPadding())
+                        .nestedScroll(composer).dockSource(commentGlass),
+                    contentPadding = PaddingValues(bottom = paddingValues.calculateBottomPadding() + 16.dp)
+                ) {
+                    if (post != null) {
+                        item {
+                            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                // 标题
+                                Text(
+                                    text = post.title,
+                                    modifier = Modifier.postCardSharedMotion(post.id, "title"),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                // 作者横条
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val authorName = post.authorNickname ?: post.authorUsername ?: post.author?.nickname ?: "居民"
+                                    val targetAuthorUsername = post.authorUsername?.takeIf { it.isNotBlank() } ?: authorName
+                                    val postAvatarInteractionSource = remember { MutableInteractionSource() }
+                                    val isPostAvatarPressed by postAvatarInteractionSource.collectIsPressedAsState()
+                                    val postAvatarScale by animateFloatAsState(
+                                        targetValue = if (isPostAvatarPressed) 0.92f else 1f,
+                                        animationSpec = DeepMotion.bouncy(),
+                                        label = "post_avatar_press"
+                                    )
+
+                                    Box(
+                                        modifier = Modifier
+                                            .scale(postAvatarScale)
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                interactionSource = postAvatarInteractionSource,
+                                                indication = null,
+                                                onClick = {
+                                                    selectedUsername = post.effectiveAuthorUsername
+                                                    selectedUserId = post.effectiveAuthorId
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    viewModel.appendText("@$targetAuthorUsername ")
+                                                    onWrite()
+                                                }
+                                            )
+                                    ) {
+                                        UserAvatar(
+                                            avatarUrl = post.finalAvatarUrl,
+                                            displayName = authorName,
+                                            size = 42.dp
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(
+                                        modifier = Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            selectedUsername = post.effectiveAuthorUsername
+                                            selectedUserId = post.effectiveAuthorId
+                                        }
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = authorName,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                color = MaterialTheme.colorScheme.onBackground
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Lv.${post.authorLevel}",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = post.createdAt.take(16).replace("T", " "),
+                                            fontSize = 11.sp,
+                                            color = DeepTheme.extended.textTertiary
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                // 问答广场悬赏卡片
+                                uiState.qaState?.let { qa ->
+                                    if (qa.isQa) {
+                                        QaBountyCard(qaState = qa)
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(2.dp))
                             }
                         }
-                    }
-                } else {
-                    item {
-                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                            TextButton(onClick = viewModel::loadPostDetail) {
-                                Text("正文加载失败，点此重试")
+
+                        // Keep article blocks in this LazyColumn: only visible paragraphs and images are composed.
+                        val blocks = article.orEmpty()
+                        items(count = blocks.size, key = { "article:${post.id}:$it" },
+                            contentType = { blocks[it].content.javaClass }) { index ->
+                            ArticleBlockView(blocks[index], Modifier.padding(horizontal = 20.dp)) { previewImageUrl = it }
+                        }
+                        item(key = "actions:${post.id}") {
+                            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                val gallery = remember(post.imageUrls) {
+                                    post.imageUrls.orEmpty().mapNotNull(ArticleParser::webUrl)
+                                }
+                                if (gallery.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    PostDetailImageGallery(
+                                        images = gallery,
+                                        onImageClick = { previewImageUrl = it }
+                                    )
+                                }
+
+                                // 随帖投票模块
+                                if (uiState.poll != null) {
+                                    Spacer(modifier = Modifier.height(18.dp))
+                                    PollCard(
+                                        poll = uiState.poll!!,
+                                        selectedOptionIds = uiState.selectedOptionIds,
+                                        isVoting = uiState.isVoting,
+                                        onOptionClick = viewModel::toggleOptionSelect,
+                                        onSubmitVote = viewModel::submitVote
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(20.dp))
+
+                                // 表情回应 Reactions 极客态度条（展示实时数量与高亮已选）
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.5f))
+                                        .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "极客态度",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = DeepTheme.extended.textTertiary
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val emojis = listOf("👍", "❤️", "🚀", "💡", "🎉", "🔥")
+                                        val summary = uiState.postReactions
+                                        emojis.forEach { emoji ->
+                                            val count = summary.counts[emoji] ?: 0
+                                            val isSelected = summary.userReactions.contains(emoji)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                                        else MaterialTheme.colorScheme.surface
+                                                    )
+                                                    .border(
+                                                        0.8.dp,
+                                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                                        else DeepTheme.extended.border.copy(alpha = 0.5f),
+                                                        RoundedCornerShape(8.dp)
+                                                    )
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        viewModel.toggleReaction(emoji)
+                                                    }
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Text(text = emoji, fontSize = 13.sp)
+                                                    if (count > 0) {
+                                                        Text(
+                                                            text = "$count",
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (isSelected) MaterialTheme.colorScheme.primary else DeepTheme.extended.textSecondary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                            }
+                        }
+                    } else {
+                        item {
+                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                                TextButton(onClick = viewModel::loadPostDetail) {
+                                    Text("正文加载失败，点此重试")
+                                }
                             }
                         }
                     }
                 }
             }
+
         }
+        if (post != null) ArticleCommentTrackingSheet(
+            stage = commentSheet, onStage = { commentSheet = it }, count = uiState.discussionCount,
+            writing = writing, onWrite = onWrite
+        ) {
+            LazyColumn(state = comments, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 12.dp)) {
+                item(key = "comments:${post.id}") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                        when {
+                            anchor?.locating == true -> Text("正在定位评论…", Modifier.padding(top = 7.dp),
+                                style = MaterialTheme.typography.labelMedium, color = DeepTheme.extended.textSecondary)
+                            anchor?.unavailable == true -> Text("该评论已删除或不可查看", Modifier.padding(top = 7.dp),
+                                style = MaterialTheme.typography.bodySmall, color = DeepTheme.extended.textSecondary)
+                            anchor?.retryable == true -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("暂时无法定位评论", Modifier.weight(1f), color = DeepTheme.extended.textSecondary,
+                                    style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = viewModel::retryCommentAnchor) { Text("重试") }
+                            }
+                        }
+                    }
+                }
+
+                // 评论列表
+                items(uiState.comments, key = { it.id }) { comment ->
+                    CommentItem(
+                        comment = comment,
+                        reactions = uiState.commentReactions[comment.id],
+                        loadingReplies = comment.id in uiState.loadingReplies,
+                        anchorId = anchor?.targetId?.takeIf { comment.id == anchor?.rootId },
+                        anchorModifier = anchorModifier,
+                        anchorCanFetch = anchor?.rootId == comment.id && anchor?.hasUnloadedReplies == true,
+                        onExpand = { viewModel.expandReplies(comment.id) },
+                        onReplyClick = { commentId, authorName ->
+                            viewModel.setReplyTo(commentId, authorName)
+                            onWrite()
+                        },
+                        onCommentLikeClick = viewModel::toggleCommentLike,
+                        onCommentReactionClick = { emoji ->
+                            viewModel.toggleCommentReaction(comment.id, emoji)
+                        },
+                        onImageClick = { previewImageUrl = it },
+                        onAvatarLongClick = { username ->
+                            viewModel.appendText("@$username ")
+                            onWrite()
+                        },
+                        onUserClick = { uName, uId ->
+                            selectedUsername = uName
+                            selectedUserId = uId
+                        },
+                        onAcceptClick = { cId -> viewModel.acceptComment(cId) },
+                        onFeatureClick = { cId -> viewModel.featureComment(cId) },
+                        onReportClick = { cId, cText -> reportCommentTarget = cId to cText }
+                    )
+                }
+                item {
+                    val retry = uiState.commentsError != null
+                    if (uiState.loadingComments || retry || uiState.hasMoreComments) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !uiState.loadingComments,
+                            onClick = { viewModel.loadComments(append = uiState.commentPage > 0 && uiState.hasMoreComments) }
+                        ) {
+                            Text(when {
+                                uiState.loadingComments -> "正在加载评论…"
+                                retry -> "评论加载失败，点此重试"
+                                else -> "加载更多评论"
+                            })
+                        }
+                    } else if (uiState.comments.isEmpty()) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            Text("还没有评论", style = MaterialTheme.typography.bodyMedium,
+                                color = DeepTheme.extended.textSecondary)
+                            TextButton(onClick = onWrite) { Text("写第一条评论") }
+                        }
+                    }
+                }
+            }
+        }
+        if (!writing && showingComments) SnackbarHost(snackbarHostState, Modifier.align(Alignment.TopCenter).statusBarsPadding())
 
         // 行业级全功能沉浸式大图浏览器（捏合缩放/双击放大/下拉阻尼退出/长按或一键保存到本地相册）
         ImageViewerDialog(

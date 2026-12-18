@@ -135,7 +135,7 @@ internal fun OwnCollectionPane(
                 items(posts, key = { it.id }, contentType = { "collection" }) { post ->
                     Column {
                         PostCard(post = post, onClick = { onOpenPost(post.id) }, onLikeClick = null,
-                            onImageClick = { onOpenPost(post.id) })
+                            onImageClick = { onOpenPost(post.id) }, enablePeek = true)
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(post.collectionGroupName ?: DEFAULT_COLLECTION_FOLDER, Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,

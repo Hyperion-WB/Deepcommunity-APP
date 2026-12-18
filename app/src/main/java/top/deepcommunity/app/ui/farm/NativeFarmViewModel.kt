@@ -34,8 +34,11 @@ data class BarnSaleState(
     val loading: Boolean = false
 )
 
+data class FarmHarvestReceipt(val plotIds: Set<Int>, val timeMs: Long)
+
 data class FarmUiState(
     val farm: FarmSnapshot? = null,
+    val harvestReceipt: FarmHarvestReceipt? = null,
     val busy: Boolean = false,
     val selected: Int? = null,
     val barnSale: BarnSaleState? = null,
@@ -83,11 +86,60 @@ class NativeFarmViewModel @Inject constructor(
         if (action == FarmAction.Plant) {
             mutable.update { it.copy(sowing = SowingState(plot.zone, listOf(plot.id)), error = null) }
         } else {
-            request { api.plot(FarmPlotRequest(action.wire, plot.id)) }
+            request(harvestIds = if (action == FarmAction.Harvest) setOf(plot.id) else emptySet()) {
+                api.plot(FarmPlotRequest(action.wire, plot.id))
+            }
         }
     }
 
-    fun harvestAll() = request { api.batch(FarmBatchRequest("harvest")) }
+    fun harvestAll() {
+        val farm = mutable.value.farm ?: return
+        val shears = "tea_shears" in farm.state.equipment
+        val ids = farm.state.plots.filter {
+            farm.state.unlocked(it) && FarmAction.Harvest in it.actions(farm.jail?.case != null, shears)
+        }.mapTo(hashSetOf(), FarmPlot::id)
+        if (ids.isEmpty()) return
+        request(harvestIds = ids) { api.batch(FarmBatchRequest("harvest")) }
+    }
+
+    internal fun clearHarvestSelectionFeedback() {
+        mutable.update { if (it.busy) it else it.copy(message = null, error = null) }
+    }
+
+    fun harvestSelection(zone: FarmZone, selected: List<Int>) {
+        val original = ui.value.farm ?: return
+        val plots = original.harvestablePlots(zone).filter { it.id in selected }
+        if (plots.isEmpty() || plots.size != selected.toSet().size) return
+        // The deployed API supports all-or-one only. Never send the global harvest
+        // for a subset. On partial success, retain the latest confirmed farm and stop.
+        request(harvestIds = plots.mapTo(hashSetOf(), FarmPlot::id)) {
+            var latest = original
+            var confirmed = 0
+            var reason: String? = null
+            for (plot in plots) {
+                val pending = latest.harvestablePlots(zone).firstOrNull { it.id == plot.id }
+                if (pending == null || pending.crop != plot.crop || pending.plantedAt != plot.plantedAt) {
+                    reason = "地块状态已变，请重新选择。"
+                    break
+                }
+                try {
+                    latest = checked(api.plot(FarmPlotRequest("harvest", plot.id)))
+                    confirmed++
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (confirmed == 0) throw e
+                    reason = feedback(e)
+                    break
+                }
+            }
+            if (confirmed == 0 && reason != null) throw FarmRejected(reason)
+            Response.success(latest.copy(message = when {
+                reason != null -> "已确认收获 $confirmed 块，剩余操作已暂停：$reason"
+                else -> "已收获 $confirmed 块"
+            }))
+        }
+    }
 
     internal val farmApi: FarmApi get() = api
     internal val ownerId: String? get() = auth.getSavedUser()?.id
@@ -280,11 +332,11 @@ class NativeFarmViewModel @Inject constructor(
     }
 
     private fun request(closeSowing: Boolean = false, saleCompleted: Boolean = false,
-        then: (() -> Unit)? = null, run: suspend () -> Response<FarmSnapshot>) {
+        then: (() -> Unit)? = null, harvestIds: Set<Int> = emptySet(), run: suspend () -> Response<FarmSnapshot>) {
         if (mutable.value.busy) return
         quoteJob?.cancel()
         saleJob?.cancel()
-        mutable.update { it.copy(busy = true, message = null, error = null,
+        mutable.update { it.copy(busy = true, message = null, error = null, harvestReceipt = null,
             sowing = it.sowing?.copy(quote = null, loading = false),
             barnSale = it.barnSale?.copy(quote = null, loading = false)) }
         viewModelScope.launch {
@@ -299,7 +351,18 @@ class NativeFarmViewModel @Inject constructor(
                     val existing = current.barnSale
                     val kept = existing?.let { merged.storage.unchangedSaleLines(it.selection, merged.nowSeconds()) }
                     val selectionChanged = existing != null && kept != existing.selection
-                    current.copy(farm = merged, busy = false, message = fresh.message,
+                    val harvested = if (old != null && harvestIds.isNotEmpty()) {
+                        val before = old.state.plots.filter { it.id in harvestIds && it.ready }.associateBy(FarmPlot::id)
+                        fresh.state.plots.filter { after ->
+                            before[after.id]?.let { prior ->
+                                !after.evil && !after.rotten && !after.withered &&
+                                    (!after.ready || prior.crop != after.crop || prior.plantedAt != after.plantedAt)
+                            } == true
+                        }.mapTo(hashSetOf(), FarmPlot::id)
+                    } else emptySet()
+                    current.copy(farm = merged, busy = false,
+                        message = fresh.message ?: "已收获 ${harvested.size} 块地".takeIf { harvested.isNotEmpty() },
+                        harvestReceipt = if (harvested.isEmpty()) null else FarmHarvestReceipt(harvested, lastSync),
                         error = "部分批次已到期或数量变动，已保留其他勾选。".takeIf { selectionChanged && !saleCompleted },
                         barnSale = if (saleCompleted) BarnSaleState() else if (selectionChanged) BarnSaleState(kept.orEmpty()) else existing,
                         sowing = if (closeSowing) null else current.sowing)
@@ -319,4 +382,9 @@ class NativeFarmViewModel @Inject constructor(
     }
     private fun feedback(e: Exception) = if (e is FarmRejected) e.message.orEmpty() else "菜园连接失败，请检查网络后重试。"
     private class FarmRejected(message: String) : Exception(message)
+}
+
+internal fun FarmSnapshot.harvestablePlots(zone: FarmZone): List<FarmPlot> {
+    val shears = "tea_shears" in state.equipment
+    return visibleFields(zone).filter { FarmAction.Harvest in it.actions(jail?.case != null, shears) }
 }

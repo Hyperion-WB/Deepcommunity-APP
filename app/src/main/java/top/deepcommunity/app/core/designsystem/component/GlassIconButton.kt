@@ -49,6 +49,7 @@ internal fun GlassIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     prominent: Boolean = false,
+    floating: Boolean = false,
     traceIcon: Boolean = true,
     content: @Composable () -> Unit
 ) {
@@ -87,7 +88,7 @@ internal fun GlassIconButton(
                 onDrawBehind { drawCircle(shade, radius = r * 1.23f, center = below,
                     alpha = .72f + .28f * pressure.coerceIn(0f, 1f)) }
             }.clip(CircleShape)
-                .then(if (prominent) Modifier.background(accent, alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
+                .then(if (prominent) Modifier.background(accent, alpha = if (floating) (if (dark) .88f else .85f) else glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
                     else Modifier.background(themedGlassBody(GlassPlane.Tool, dark)))
                 .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { pressure })

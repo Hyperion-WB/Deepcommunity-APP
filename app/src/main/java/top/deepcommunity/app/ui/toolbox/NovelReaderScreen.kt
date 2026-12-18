@@ -1,5 +1,14 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.view.View
 import androidx.activity.compose.BackHandler
@@ -82,11 +91,7 @@ import top.deepcommunity.app.core.designsystem.component.ArticleContent
 import top.deepcommunity.app.core.designsystem.component.ArticleParser
 import top.deepcommunity.app.core.designsystem.component.ArticleReadingTypography
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
-import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
-import top.deepcommunity.app.core.designsystem.component.rememberArticleBlocks
-import top.deepcommunity.app.core.designsystem.component.contentWave
-import top.deepcommunity.app.core.designsystem.component.rememberContentWave
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
@@ -103,6 +108,8 @@ internal fun NovelReaderScreen(
     onPost: (String) -> Unit,
 ) {
     var ready by remember(account, bookId) { mutableStateOf<NovelReadingLoad.Ready?>(null) }
+    var readyProse by remember(account, bookId) { mutableStateOf(emptyList<ArticleBlock>()) }
+    var readerFocused by rememberSaveable(account, bookId) { mutableStateOf(false) }
     var loadError by remember(account, bookId) { mutableStateOf<String?>(null) }
     var fetching by remember(account, bookId) { mutableStateOf(true) }
     var attempt by remember(account, bookId, chapterId) { mutableIntStateOf(0) }
@@ -122,12 +129,15 @@ internal fun NovelReaderScreen(
         loadError = null
         when (val result = viewModel.load(account, bookId, chapterId, resumeCloud)) {
             is NovelReadingLoad.Ready -> {
+                val post = result.post
+                val prose = withContext(Dispatchers.Default) { ArticleParser.parse(post.contentMd, post.contentHtml, post.contentType) }
                 val previous = ready
                 advancedChapter = result.chapter.id.takeIf { !resumeCloud && previous != null && previous.chapter.id != it }
                 if (!syncInitialized) {
                     sync = viewModel.beginPositionSync(account, result.book)
                     syncInitialized = true
                 }
+                readyProse = prose
                 ready = result
             }
             is NovelReadingLoad.Failed -> loadError = result.message
@@ -153,7 +163,8 @@ internal fun NovelReaderScreen(
                     }
                     val status = sync?.status?.collectAsState()?.value ?: NovelPositionStatus.Idle
                     NovelReaderChapter(
-                        current, preferences,
+                        current, preferences, parsed = readyProse,
+                        focused = readerFocused, onFocusChanged = { readerFocused = it },
                         resume = fallbackResume,
                         cloudResume = cloudPoint,
                         cloudRequested = resumeCloud,
@@ -172,9 +183,8 @@ internal fun NovelReaderScreen(
                         onChapter = onChapter, onPost = { onPost(visibleId) },
                     )
                 }
-                if (fetching && visibleId != chapterId) GlassProgress(
-                    Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing)
-                )
+                if (fetching && visibleId != chapterId) QuietActivityDots(active = true,
+                    modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 52.dp))
                 if (!fetching && visibleId != chapterId && loadError != null) {
                     Row(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(horizontal = 12.dp, vertical = 44.dp),
@@ -310,6 +320,9 @@ private fun NovelScreenAwakeLease(optedIn: Boolean, chapterReady: Boolean) {
 private fun NovelReaderChapter(
     page: NovelReadingLoad.Ready,
     preferences: NovelReaderPreferences,
+    parsed: List<ArticleBlock>,
+    focused: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
     resume: NovelAnchor?,
     cloudResume: CloudNovelAnchor?,
     cloudRequested: Boolean,
@@ -326,26 +339,21 @@ private fun NovelReaderChapter(
     val feedback = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val list = rememberLazyListState()
-    var focused by rememberSaveable { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var preview by remember(chapterId) { mutableStateOf<String?>(null) }
-    val parsed = rememberArticleBlocks(page.post.contentMd, page.post.contentHtml, page.post.contentType)
     val blocks = remember(parsed, page.post.imageUrls) {
-        if (parsed == null) null else {
-            val present = parsed.mapNotNull { (it.content as? ArticleContent.Picture)?.url }.toSet()
-            parsed + page.post.imageUrls.orEmpty().mapNotNull(ArticleParser::webUrl).distinct()
-                .filterNot { it in present }
-                .map { url -> ArticleBlock(ArticleContent.Picture(url, "章节配图", null)) }
-        }
+        val present = parsed.mapNotNull { (it.content as? ArticleContent.Picture)?.url }.toSet()
+        parsed + page.post.imageUrls.orEmpty().mapNotNull(ArticleParser::webUrl).distinct()
+            .filterNot { it in present }.map { url -> ArticleBlock(ArticleContent.Picture(url, "章节配图", null)) }
     }
     val title = page.chapter.title.ifBlank { page.post.title }
     val anchorData by produceState<NovelChapterAnchors?>(null, blocks, title, page.post.contentType) {
-        val prose = blocks ?: return@produceState
+        val prose = blocks
         value = withContext(Dispatchers.Default) {
             val local = listOf(NovelReaderPolicy.signature("heading:$title")) + prose.map(::novelSignature)
             val plain = page.post.contentMd?.takeIf { it.isNotBlank() } ?: page.post.contentHtml.orEmpty()
             val projection = if (page.post.contentType == "plain") {
-                NovelCloudProjection.plain(local, plain, parsed.orEmpty().map { block ->
+                NovelCloudProjection.plain(local, plain, parsed.map { block ->
                     (block.content as? ArticleContent.Paragraph)?.runs?.sumOf { it.text.length } ?: 0
                 })
             } else NovelCloudProjection.rich(local, prose.map(::novelWebSignature))
@@ -370,9 +378,9 @@ private fun NovelReaderChapter(
     }
 
     fun updatePreferences(value: NovelReaderPreferences) {
-        if (value.size != preferences.size || value.spacing != preferences.spacing) {
+        if (value.size != preferences.size || value.spacing != preferences.spacing || value.paper != preferences.paper) {
             checkpoint()
-            val anchor = visibleNovelAnchor(list, signatures)
+            val anchor = pendingAnchor ?: visibleNovelAnchor(list, signatures)
             if (anchor != null) {
                 pendingAnchor = anchor
                 isRestoring = true
@@ -443,77 +451,72 @@ private fun NovelReaderChapter(
         else -> cloudHint
     }
 
-    val headingWave = rememberContentWave(active = true, contentReady = blocks != null, key = chapterId)
-    Box(Modifier.fillMaxSize()) {
-        NovelScreenAwakeLease(optedIn = preferences.keepAwake, chapterReady = !blocks.isNullOrEmpty())
-        Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            AnimatedVisibility(visible = !focused,
-                enter = expandVertically(tween(205, easing = DeepMotion.glide)) + fadeIn(tween(160)),
-                exit = shrinkVertically(tween(185, easing = DeepMotion.glide)) + fadeOut(tween(120))
-            ) {
+    val motion = rememberThemeMotionAllowed()
+    val reveal = remember(chapterId) { Animatable(if (motion && deliberateChapterChange) 0f else 1f) }
+    LaunchedEffect(chapterId, motion) {
+        if (motion) reveal.animateTo(1f, tween(165, easing = DeepMotion.glide)) else reveal.snapTo(1f)
+    }
+    val reading = remember(preferences.size, preferences.spacing) {
+        ArticleReadingTypography(preferences.size, preferences.lineMultiplier)
+    }
+    val (topSpace, bottomSpace) = with(LocalDensity.current) {
+        (maxOf(48.dp, 27.sp.toDp() + 18.dp) + 34.sp.toDp() + 16.dp) to
+            (maxOf(48.dp, 27.sp.toDp() + 18.dp) + 20.dp)
+    }
+    NovelScreenAwakeLease(optedIn = preferences.keepAwake, chapterReady = blocks.isNotEmpty())
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        LazyColumn(state = list,
+            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 690.dp).fillMaxSize().graphicsLayer {
+                val amount = if (motion) reveal.value else 1f
+                alpha = .87f + .13f * amount
+                translationY = 7.dp.toPx() * (1f - amount)
+            }, contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = topSpace, bottom = bottomSpace)) {
+            item(key = "chapter-heading") {
+                Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    if (page.book.kind == "long") {
+                        Text("第 " + page.chapter.number + " 章", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                }
+            }
+            itemsIndexed(blocks, key = { index, _ -> "prose:$index" }, contentType = { _, block -> block.content::class }) { _, block ->
+                ArticleBlockView(block, reading = reading) { preview = it }
+            }
+            if (blocks.isEmpty()) item(key = "empty-content") {
+                Text("暂无正文。", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 14.dp))
+            }
+        }
+        AnimatedVisibility(!focused, modifier = Modifier.align(Alignment.TopCenter),
+            enter = if (motion) slideInVertically(tween(195, easing = DeepMotion.glide)) { -it / 3 } + fadeIn(tween(140)) else androidx.compose.animation.EnterTransition.None,
+            exit = if (motion) slideOutVertically(tween(160, easing = DeepMotion.glide)) { -it / 3 } + fadeOut(tween(125)) else androidx.compose.animation.ExitTransition.None) {
+            Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                shape = DeepCorners.Control, color = colors.surface.copy(alpha = .97f)) {
                 Column {
-                    Row(
-                        Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { feedback.givePulse(Pulse.Selection); checkpoint(); onCatalog() }) {
                             Text(if (page.book.kind == "long") "目录" else "书架")
                         }
-                        Text(
-                            page.book.title, Modifier.weight(1f).padding(horizontal = 4.dp),
-                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(page.book.title, Modifier.weight(1f).padding(horizontal = 2.dp),
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         TextButton(onClick = { showSettings = true }) { Text("排版") }
-                        TextButton(onClick = { feedback.givePulse(Pulse.ToggleOn); focused = true }) { Text("专注") }
+                        TextButton(onClick = { feedback.givePulse(Pulse.ToggleOn); onFocusChanged(true) }) { Text("专注") }
                     }
                     positionNote?.let {
                         Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 5.dp))
-                    }
-                    HorizontalDivider(color = colors.outlineVariant)
-                }
-            }
-
-            if (blocks == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                GlassWaitingMark()
-            } else {
-                val reading = remember(preferences.size, preferences.spacing) {
-                    ArticleReadingTypography(preferences.size, preferences.lineMultiplier)
-                }
-                LazyColumn(
-                    state = list, modifier = Modifier.widthIn(max = 690.dp).fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
-                ) {
-                    item(key = "chapter-heading") {
-                        Column(Modifier.fillMaxWidth().then(if (resume == null) Modifier.contentWave(headingWave, 0) else Modifier)
-                            .padding(bottom = 12.dp)) {
-                            if (page.book.kind == "long") {
-                                Text("第 " + page.chapter.number + " 章", style = MaterialTheme.typography.labelMedium, color = colors.primary)
-                                Spacer(Modifier.height(6.dp))
-                            }
-                            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                        }
-                    }
-                    itemsIndexed(blocks, key = { index, _ -> "prose:$index" }, contentType = { _, block -> block.content::class }) { _, block ->
-                        ArticleBlockView(block, reading = reading) { preview = it }
-                    }
-                    if (blocks.isEmpty()) item(key = "empty-content") {
-                        Text("暂无正文。", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 14.dp))
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 5.dp),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            if (focused) {
-                TextButton(onClick = { feedback.givePulse(Pulse.ToggleOff); focused = false }) { Text("显示阅读工具") }
-            } else {
-                HorizontalDivider(color = colors.outlineVariant)
-                Row(
-                    Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+        }
+        AnimatedVisibility(!focused, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = if (motion) slideInVertically(tween(195, easing = DeepMotion.glide)) { it / 2 } + fadeIn(tween(145)) else androidx.compose.animation.EnterTransition.None,
+            exit = if (motion) slideOutVertically(tween(160, easing = DeepMotion.glide)) { it / 2 } + fadeOut(tween(120)) else androidx.compose.animation.ExitTransition.None) {
+            Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                shape = DeepCorners.Control, color = colors.surface.copy(alpha = .97f)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(enabled = page.previous != null, onClick = {
                         page.previous?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
                     }) { Text("上一章") }
@@ -522,6 +525,13 @@ private fun NovelReaderChapter(
                         page.next?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
                     }) { Text("下一章") }
                 }
+            }
+        }
+        AnimatedVisibility(focused, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            enter = if (motion) fadeIn(tween(155)) else androidx.compose.animation.EnterTransition.None,
+            exit = if (motion) fadeOut(tween(110)) else androidx.compose.animation.ExitTransition.None) {
+            Surface(shape = DeepCorners.Control, color = colors.surface.copy(alpha = .97f)) {
+                TextButton(onClick = { feedback.givePulse(Pulse.ToggleOff); onFocusChanged(false) }) { Text("显示阅读工具") }
             }
         }
     }

@@ -52,6 +52,8 @@ data class PostDetailUiState(
     val poll: PollDetailDto? = null,
     val selectedOptionIds: Set<Int> = emptySet(),
     val isVoting: Boolean = false,
+    val collectPending: Boolean = false,
+    val collectReceipt: Long = 0,
     val isLoading: Boolean = false,
     val isSendingComment: Boolean = false,
     val isUploadingCommentImage: Boolean = false,
@@ -393,34 +395,27 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun toggleCollect() {
-        val currentPost = _uiState.value.post ?: return
-        val newIsCollected = !currentPost.isCollected
-
-        _uiState.update { it.copy(post = currentPost.copy(isCollected = newIsCollected)) }
-
+        val current = _uiState.value
+        val previous = current.post?.isCollected ?: return
+        if (current.collectPending) return
+        _uiState.update { it.copy(collectPending = true) }
         viewModelScope.launch {
-            postRepository.toggleCollect(postId).collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        val collectResp = result.data
-                        if (collectResp != null) {
-                            _uiState.update {
-                                it.copy(
-                                    post = _uiState.value.post?.copy(
-                                        isCollected = collectResp.isCollected
-                                    )
-                                )
-                            }
+            try {
+                postRepository.toggleCollect(postId).collect { result ->
+                    when (result) {
+                        is Resource.Success -> {
+                            val confirmed = result.data?.isCollected ?: previous
+                            _uiState.update { state -> state.copy(
+                                post = state.post?.copy(isCollected = confirmed),
+                                collectReceipt = state.collectReceipt + (if (confirmed != previous) 1 else 0)
+                            ) }
                         }
+                        is Resource.Error -> _eventFlow.emit(PostDetailEvent.ShowToast("收藏失败: ${result.message}"))
+                        else -> Unit
                     }
-                    is Resource.Error -> {
-                        _uiState.update { state ->
-                            state.copy(post = state.post?.copy(isCollected = currentPost.isCollected))
-                        }
-                        _eventFlow.emit(PostDetailEvent.ShowToast("收藏失败: ${result.message}"))
-                    }
-                    else -> {}
                 }
+            } finally {
+                _uiState.update { it.copy(collectPending = false) }
             }
         }
     }

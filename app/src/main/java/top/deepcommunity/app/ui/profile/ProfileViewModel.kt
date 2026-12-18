@@ -35,6 +35,7 @@ data class ProfileUiState(
     val user: UserDto? = null,
     val myPosts: List<PostItemDto> = emptyList(),
     val isCheckedIn: Boolean = false,
+    val checkinReceipt: Long = 0,
     val checkinKnown: Boolean = false,
     val checkinError: Boolean = false,
     val isLoadingList: Boolean = false,
@@ -189,7 +190,10 @@ class ProfileViewModel @Inject constructor(
             if (receipt is Resource.Success || alreadyChecked) {
                 // Use a server day when known. Don't guess when the request
                 // straddled midnight; wait for the new status instead.
-                if (clockDay == siteCheckinDay()) renderConfirmedCheckin(id, serverDay ?: clockDay, true)
+                if (clockDay == siteCheckinDay()) {
+                    renderConfirmedCheckin(id, serverDay ?: clockDay, true)
+                    if (receipt is Resource.Success) _uiState.update { it.copy(checkinReceipt = revision) }
+                }
                 refreshProfile()
             }
             _uiState.update { it.copy(isCheckingIn = false) }
@@ -197,12 +201,11 @@ class ProfileViewModel @Inject constructor(
             // before leaving the current card in an invented state.
             loadCheckinStatus()
             val message = when {
-                receipt is Resource.Success -> receipt.data
-                alreadyChecked -> "今日已签到"
+                receipt is Resource.Success || alreadyChecked -> null
                 receipt is Resource.Error -> receipt.message
                 else -> "签到结果未确认，请重试"
             }
-            _eventFlow.emit(ProfileEvent.ShowToast(message))
+            if (message != null) _eventFlow.emit(ProfileEvent.ShowToast(message))
         }
     }
 

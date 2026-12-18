@@ -2,9 +2,8 @@ package top.deepcommunity.app.ui.home
 
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.snapshotFlow
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -15,8 +14,6 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Animatable
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassFab
@@ -149,41 +146,21 @@ fun HomeScreen(
     val listState = rememberLazyGridState()
     var compactFeed by rememberSaveable { mutableStateOf(false) }
     var allowPaging by remember { mutableStateOf(true) }
-    var layoutMorph by remember { mutableStateOf<HomeLayoutMorph?>(null) }
-    val currentMorph = layoutMorph
-    val wave = remember(currentMorph) { Animatable(0f) }
+    val allowFeedMotion = rememberThemeMotionAllowed()
     val density = LocalDensity.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    LaunchedEffect(currentMorph) {
-        if (currentMorph != null) {
-            wave.animateTo(FeedReflow.TOTAL_MS.toFloat(), tween(FeedReflow.TOTAL_MS, easing = LinearEasing))
-            if (layoutMorph === currentMorph) layoutMorph = null
-        }
-    }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { if (it) allowPaging = true }
     }
     fun toggleFeedLayout() {
-        if (layoutMorph != null) return
         val next = !compactFeed
-        val visible = listState.layoutInfo.visibleItemsInfo
-            .filter { it.index in uiState.posts.indices && uiState.posts[it.index].id == it.key }
-            .sortedBy { it.index }.take(10)
-        val from = visible.mapIndexed { rank, item ->
-            uiState.posts[item.index].id to VisibleFeedCard(
-                FeedFrame(item.offset.x.toFloat(), item.offset.y.toFloat(),
-                    item.size.width.toFloat(), item.size.height.toFloat()), rank
-            )
-        }.toMap()
-        if (from.isNotEmpty()) {
-            val anchor = listState.firstVisibleItemIndex.coerceIn(0, uiState.posts.lastIndex)
-            val offset = FeedReflow.anchorOffset(listState.firstVisibleItemScrollOffset,
-                with(density) { 46.dp.roundToPx() }, next)
-            listState.requestScrollToItem(anchor, offset)
-            layoutMorph = HomeLayoutMorph(next, from)
+        val first = listState.firstVisibleItemIndex
+        val currentOffset = listState.firstVisibleItemScrollOffset
+        val anchoredOffset = FeedReflow.anchorOffset(currentOffset,
+            with(density) { 46.dp.roundToPx() }, next)
+        // Stable keys let the grid carry the visible post through a column change.
+        if (first in uiState.posts.indices && currentOffset != anchoredOffset) {
+            listState.requestScrollToItem(first, anchoredOffset)
         }
-        // A view preference never restarts the request or triggers pagination.
-        // Resume prefetch only after scrolling again.
         allowPaging = false
         compactFeed = next
     }
@@ -214,8 +191,8 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(shouldLoadMore, uiState.posts.size, uiState.isRefreshing, allowPaging, currentMorph) {
-        if (allowPaging && currentMorph == null && shouldLoadMore && uiState.posts.isNotEmpty() && uiState.errorMessage == null) {
+    LaunchedEffect(shouldLoadMore, uiState.posts.size, uiState.isRefreshing, allowPaging) {
+        if (allowPaging && shouldLoadMore && uiState.posts.isNotEmpty() && uiState.errorMessage == null) {
             viewModel.loadNextPage()
         }
     }
@@ -254,7 +231,7 @@ fun HomeScreen(
                 )
 
                 Spacer(Modifier.weight(1f))
-                GlassIconButton(onClick = { toggleFeedLayout() }, enabled = currentMorph == null) {
+                GlassIconButton(onClick = { toggleFeedLayout() }) {
                     Icon(
                         if (compactFeed) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
                         if (compactFeed) "切换到列表布局" else "切换到两列卡片布局",
@@ -471,11 +448,13 @@ fun HomeScreen(
                                             selectedAuthorUsername = uName
                                             selectedAuthorId = uId
                                         },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = if (currentMorph == null) tween(145) else null,
-                                            fadeOutSpec = null, placementSpec = null
-                                        ).feedReflow(post.id, currentMorph, listState, wave.asState()),
-                                        imageMotion = Modifier.feedReflow(post.id, currentMorph, listState, wave.asState(), photo = true, rtl = rtl)
+                                        modifier = if (allowFeedMotion) Modifier.animateItem(
+                                            fadeInSpec = tween(145), fadeOutSpec = null,
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        ) else Modifier
                                     )
                                 }
                             }
@@ -730,15 +709,19 @@ fun PostCard(
     onLikeClick: (() -> Unit)?,
     onImageClick: (String) -> Unit = {},
     onAuthorClick: ((username: String?, authorId: String?) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enablePeek: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
+    val peek = LocalPostPeek.current
+    fun canTap() = !enablePeek || peek?.controller?.selection == null
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (enablePeek) Modifier.postPeekSource(post, home = false) else Modifier)
             .communityRow()
-            .clickable(onClick = onClick)
+            .clickable { if (canTap()) onClick() }
             .padding(16.dp)
     ) {
         Column {
@@ -748,7 +731,7 @@ fun PostCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = onAuthorClick != null) {
-                        onAuthorClick?.invoke(post.effectiveAuthorUsername, post.effectiveAuthorId)
+                        if (canTap()) onAuthorClick?.invoke(post.effectiveAuthorUsername, post.effectiveAuthorId)
                     }
             ) {
                 val authorName = post.authorNickname ?: post.authorUsername ?: post.author?.nickname ?: "居民"
@@ -888,7 +871,7 @@ fun PostCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 PostImageGrid(
                     images = post.imageUrls!!,
-                    onImageClick = onImageClick
+                    onImageClick = { if (canTap()) onImageClick(it) }
                 )
             } else if (singleImg != null) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -900,7 +883,7 @@ fun PostCard(
                         .fillMaxWidth()
                         .height(160.dp)
                         .clip(DeepCorners.Control)
-                        .clickable { onImageClick(fullUrl) },
+                        .clickable { if (canTap()) onImageClick(fullUrl) },
                     contentScale = ContentScale.Crop
                 )
             }
@@ -930,7 +913,7 @@ fun PostCard(
                         indication = null,
                         onClick = {
                             ThemeManager.hapticIfEnabled(haptic)
-                            onLikeClick?.invoke()
+                            if (canTap()) onLikeClick?.invoke()
                         }
                     )
                 ) {
