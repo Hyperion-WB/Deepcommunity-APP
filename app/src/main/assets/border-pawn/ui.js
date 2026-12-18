@@ -1,3 +1,7 @@
+import {SHOP_CATALOG} from "./shop-content.js";
+import {SHOP_JOBS,SHOP_EVENTS} from "./shop-contracts.js";
+import {mountShop} from "./shop-ui.js";
+const websitePawnCloud=()=>null;
 import {drawNight} from "./night-ui.js";
 import {stallPanel} from "./stall.js";
 import {ARCS, CASES, GUEST_ARCS, GUEST_CASES} from "./content.js";
@@ -5,6 +9,7 @@ import {createGame,restoreGame,currentCase,inspectClue,negotiate,acquire,passCas
   acceptRecovery,summary,offerEstimate,buyerOffer,caseAvailability,advanceCase,stash,reservePromise,canRecover,MAX_BARGAINS,MAX_INSPECTIONS,STOCK_LIMIT} from "./engine.js";
 
 const KEY="deepcommunity:android:border-pawn:v1";
+const activeShopCatalog={...SHOP_CATALOG,jobs:SHOP_JOBS,events:SHOP_EVENTS};
 const ART={watch:0,radio:1,beacon:2,logbook:3,lens:4,battery:5,key:6,tin:7,map:8,token:9,musicbox:10,compass:11,
   lamp:2,relay:5,ticket:3,glass:4,sensor:11,badge:9};
 const REPS={locals:"街坊",guild:"商会",outpost:"哨站"};
@@ -40,6 +45,11 @@ function mount() {
   const E=(id,text)=>{$(id).textContent=text;};
   const dialog=$("drawer"), drawerContent=$("drawer-content");
   const SLOT_PREF=KEY+":active-slot";
+  const cloud=websitePawnCloud(KEY,updateCloudStatus,reloadCloudSlot);
+  const gameStorage={
+    getItem:key=>cloud?cloud.read(key):localStorage.getItem(key),
+    setItem:(key,value)=>cloud?cloud.write(key,value):localStorage.setItem(key,value)
+  };
   let guestCounter=false;
   const caseList=()=>guestCounter?GUEST_CASES:CASES;
   const arcs=()=>guestCounter?GUEST_ARCS:ARCS;
@@ -52,7 +62,7 @@ function mount() {
   let mode="";
   function loadSlot(i){
     try {
-      const raw=localStorage.getItem(slotKey(i));
+      const raw=gameStorage.getItem(slotKey(i));
       if(!raw)return {state:createGame(caseList()),empty:true,warning:""};
       const value=local(restoreGame(raw,caseList()));
       if(value&&typeof value.phase==="string")return {state:value,empty:false,warning:value.restoreWarning??""};
@@ -66,6 +76,28 @@ function mount() {
   let openDrawerFor=null;
   let stallView={};
   let nightView={};
+  let shopOpen=false,disposeShop=null;
+  function showShop(hot=false){
+    const container=$("shop-room");
+    disposeShop?.();
+    shopOpen=true;
+    container.hidden=false;
+    document.body.classList.add("shop-living-open");
+    $("open-shop").setAttribute("aria-expanded","true");
+    disposeShop=mountShop({root:container,key:KEY,slot,storage:gameStorage,catalog:activeShopCatalog,onClose:hideShop});
+    if(!hot)container.querySelector("h1,h2,[tabindex],button")?.focus({preventScroll:true});
+    if(!hot)try{window.scrollTo({top:0,behavior:"instant"});}catch{}
+  }
+  function hideShop(){
+    disposeShop?.();disposeShop=null;shopOpen=false;$("shop-room").hidden=true;
+    document.body.classList.remove("shop-living-open");
+    $("open-shop").setAttribute("aria-expanded","false");
+    $("open-shop").focus({preventScroll:true});
+  }
+  $("open-shop").onclick=()=>showShop();
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&shopOpen&&!dialog.open&&!$("night-handbook").open&&!(event.target instanceof HTMLInputElement)&&!(event.target instanceof HTMLTextAreaElement))hideShop();
+  });
   const titleOf=c=>c?.object??c?.title??"封存物件";
   const caseNow=()=>currentCase(state,caseList());
   const hasClue=clue=>state.inspected?.includes?.(clue.id)||state.inspected?.includes?.(clue)||state.inspected?.[clue.id]===true;
@@ -86,9 +118,43 @@ function mount() {
   function say(msg,kind="") {
     E("feedback",msg||"");$("feedback").dataset.kind=kind;
   }
-  function persist() {
-    try{localStorage.setItem(slotKey(slot),JSON.stringify(state));E("save-state","进度保存在当前设备");}
-    catch{E("save-state","当前设备无法保存，离开可能丢进度");}
+  function persist(value) {
+    try{gameStorage.setItem(slotKey(slot),JSON.stringify(value));if(!cloud)E("save-state","进度保存在本机浏览器");return true;}
+    catch(e){const msg=e?.name==="QuotaExceededError"?"设备存储空间不足，这笔操作没有记账。":(e?.message??"当前设备无法保存，这笔操作没有记账。");E("save-state",msg);say(msg,"warn");return false;}
+  }
+  function updateCloudStatus(status){
+    E("save-state",status.text);
+    if(dialog.open&&openDrawerFor==="cloud")draw("cloud");
+  }
+  function reloadCloudSlot(index){
+    if(index!==slot)return;
+    const loaded=loadSlot(slot);
+    state=loaded.state;restoreNote=loaded.warning;activeQuote="";stallView={};nightView={};
+    render();
+    if(shopOpen)showShop(true);
+    if(dialog.open&&openDrawerFor)draw(openDrawerFor);
+  }
+  function drawCloud(){
+    if(!cloud)return;
+    const s=cloud.status;
+    drawerRow("账簿 "+(slot+1),s.text);
+    drawerRow("哪些会同步","主线、街坊寄卖、杂货摊、夜值和开店经营进度。助手聊天、外观和安卓离线档不上传。");
+    const append=(title,act)=>drawerContent.append(button(title,act));
+    if(s.kind==="import")append("导入这份本机旧档",()=>void cloud.open(slot,{choice:"import"}));
+    if(s.kind==="choose")append("打开账号存档（保留本机旧档）",()=>void cloud.open(slot,{choice:"cloud"}));
+    if(s.kind==="conflict")append("备份本机进度并加载云端版本",()=>cloud.chooseRemote(slot));
+    if(s.kind==="pending")append("立即同步",()=>void cloud.flush(slot));
+    if(!["loading","pending","conflict"].includes(s.kind))append("重新核对账号存档",()=>void cloud.open(slot));
+    if(s.kind==="local")drawerRow("未登录","从社区首页正常登录，再进入当铺。未登录时仍可离线玩。");
+    append("下载本机备份",()=>{
+      try{
+        const content=cloud.backup();
+        if(!content)return drawerFeedback("没有可下载的当前账号账簿。");
+        const url=URL.createObjectURL(new Blob([content],{type:"application/json"}));
+        const a=mk("a");a.href=url;a.download="边境当铺-账簿"+(slot+1)+".json";a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),2000);
+      }catch{drawerFeedback("备份暂时不能下载。原记录仍保留。");}
+    });
   }
   function act(fn,...args) {
     const next=fn(state,caseList(),...args);
@@ -97,7 +163,8 @@ function mount() {
       if(dialog.open)drawerFeedback(line(next?.message)||"这一步暂时办不了。");
       return false;
     }
-    state=next.state;persist();render();
+    if(!persist(next.state))return false;
+    state=next.state;render();
     const message=line(next.message)||line(state.result?.story)||"账已记下。";
     say(message,state.phase==="result"?"good":"");
     if(dialog.open){draw(openDrawerFor);drawerFeedback(message);}
@@ -280,12 +347,13 @@ function mount() {
   }
   function draw(kind,stallFocus){
     drawerContent.replaceChildren();
-    const names={ledger:"流水簿",vault:"库房",people:"街坊",chronicle:"边境纪事",intro:"开柜之前",advisor:"柜台助手",stall:"老鲲杂货摊",night:"夜值新章"};
+    const names={ledger:"流水簿",vault:"库房",people:"街坊",chronicle:"边境纪事",intro:"开柜之前",advisor:"柜台助手",stall:"老鲲杂货摊",night:"夜值新章",cloud:"账号存档"};
     E("drawer-title",names[kind]??"柜台抽屉");
-    if(kind==="night"){
-      drawNight({root:drawerContent,key:KEY,slot,view:nightView,focus:stallFocus,repaint:focus=>draw("night",focus)});
+    if(kind==="cloud"){drawCloud();}
+    else if(kind==="night"){
+      drawNight({root:drawerContent,key:KEY,storage:gameStorage,slot,view:nightView,focus:stallFocus,repaint:focus=>draw("night",focus)});
     }else if(kind==="stall"){
-      stallPanel({root:drawerContent,slot,key:KEY,previous:stallFocus,current:stallView,
+      stallPanel({root:drawerContent,slot,key:KEY,storage:gameStorage,previous:stallFocus,current:stallView,
         repaint:focus=>draw("stall",focus),offline:location.hostname==="appassets.androidplatform.net"});
     }else if(kind==="advisor"){renderAdvisor();}
     else if(kind==="intro"){
@@ -316,7 +384,7 @@ function mount() {
       drawerRow(guestCounter?"街坊寄卖账簿":"承接账簿","三份账簿分开记。切换不会清除、合并或覆盖另一份进度。寄卖与主线的银钱也分开。");
       const list=mk("div",null,"slot-picker");
       for(let i=0;i<3;i++){
-        const exists=(()=>{try{return Boolean(localStorage.getItem(slotKey(i)));}catch{return false;}})();
+        const exists=(()=>{try{return Boolean(gameStorage.getItem(slotKey(i)));}catch{return false;}})();
         const label="账簿 "+(i+1)+(i===slot?" · 当前":exists?" · 继续":" · 新开");
         const b=button(label,()=>switchSlot(i),{secondary:i!==slot,disabled:i===slot});
         if(i===slot)b.setAttribute("aria-current","true");
@@ -341,7 +409,7 @@ function mount() {
     state=loaded.state;
     try{localStorage.setItem(SLOT_PREF,String(i));}catch{}
     activeQuote="";
-    if(loaded.empty)persist();
+    if(cloud)void cloud.open(slot);
     render();draw("chronicle");
     const note=loaded.warning||"正在使用账簿 "+(slot+1)+(loaded.empty?"。这是新的一页。":"。其他进度没有变化。");
     say(note,loaded.warning?"warn":"");
@@ -366,6 +434,8 @@ function mount() {
     const b=e.target.closest("[data-panel]");
     if(b)openDrawer(b.dataset.panel);
   };
+  $("open-cloud").hidden=!cloud;
+  $("open-cloud").onclick=()=>openDrawer("cloud");
   $("open-night").onclick=()=>openDrawer("night");
   const gameExit=$("game-exit");
   const native=location.hostname==="appassets.androidplatform.net";
@@ -381,7 +451,7 @@ function mount() {
   $("advisor").onclick=()=>openDrawer("advisor");
   $("close-drawer").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>{
-    const b=mode==="intro"?$("open-handbook"):mode==="advisor"?$("advisor"):mode==="stall"?$("open-stall"):mode==="night"?$("open-night"):document.querySelector('[data-panel="'+mode+'"]');
+    const b=mode==="intro"?$("open-handbook"):mode==="advisor"?$("advisor"):mode==="stall"?$("open-stall"):mode==="night"?$("open-night"):mode==="cloud"?$("open-cloud"):document.querySelector('[data-panel="'+mode+'"]');
     b?.focus({preventScroll:true});mode="";openDrawerFor=null;breachPrompt=null;
   });
   const bump=delta=>{
@@ -490,6 +560,13 @@ function mount() {
     }
   }
   render();
+  if(new URLSearchParams(location.search).get("mode")==="shop")showShop();
+  if(cloud){
+    void cloud.open(slot);
+    window.addEventListener("online",()=>void cloud.open(slot));
+    window.addEventListener("focus",()=>cloud.refreshAuth());
+    window.addEventListener("storage",e=>{if(e.key===null)cloud.refreshAuth();});
+  }
   if(restoreNote)say(restoreNote,"warn");
   else if(state.phase==="result")say(resultStory(),"good");
   else say("点物件下方的鉴定操作，看看这笔接不接。");

@@ -9,6 +9,7 @@
 <title>边境当铺</title>
 <link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="./handbook.css">
+<link rel="stylesheet" href="./shop-style.css">
 </head>
 <body data-mode="text">
 <header class="mast">
@@ -19,9 +20,10 @@
 </header>
 <main>
   <section class="harbor" aria-label="边境港口的当铺">
-    <div class="harbor-text"><p class="micro">港务第七街 · 旧货入口</p><h2>钟响之后，<br>还有东西要典。</h2><button type="button" id="open-stall" aria-haspopup="dialog"><span aria-hidden="true">▧</span> 老鲲杂货摊</button> <button type="button" id="open-guest" aria-pressed="false">◫ 街坊寄卖</button> <button type="button" id="open-night" aria-haspopup="dialog">◈ 夜值新章</button></div>
+    <div class="harbor-text"><p class="micro">港务第七街 · 旧货入口</p><h2>钟响之后，<br>还有东西要典。</h2><button type="button" id="open-shop" aria-expanded="false" aria-controls="shop-room">▦ 开店经营</button> <button type="button" id="open-stall" aria-haspopup="dialog"><span aria-hidden="true">▧</span> 老鲲杂货摊</button> <button type="button" id="open-guest" aria-pressed="false">◫ 街坊寄卖</button> <button type="button" id="open-night" aria-haspopup="dialog">◈ 夜值新章</button></div>
     <div class="harbor-slip" id="balance"><div><small>店里现银</small><strong id="cash">—</strong></div><div><small>库位占用</small><strong id="capacity">—</strong></div></div>
   </section>
+  <section id="shop-room" aria-label="连续经营" hidden></section>
   <div class="shop" aria-label="当前柜台">
     <section class="customer paper" aria-labelledby="client-name">
       <p class="micro docket" id="ticket">来客 · 柜台一号</p>
@@ -51,7 +53,7 @@
     <button type="button" data-panel="people"><span aria-hidden="true">◇</span><span>街坊</span></button>
     <button type="button" data-panel="chronicle"><span aria-hidden="true">⌑</span><span>边境纪事</span></button>
   </nav></div>
-  <footer><span>第七街柜台</span><span id="save-state">进度保存在当前设备</span></footer>
+  <footer><span>第七街柜台</span><span class="save-tools"><span id="save-state" role="status">进度保存在本机浏览器</span><button type="button" id="open-cloud" hidden aria-haspopup="dialog">账号存档</button></span></footer>
 </main>
 <dialog id="drawer" aria-labelledby="drawer-title"><div class="drawer-shell"><header><div><p class="micro">柜台抽屉</p><h2 id="drawer-title">流水簿</h2></div><button type="button" id="close-drawer">关闭 ×</button></header><div id="drawer-content"></div></div></dialog>
 <dialog id="night-handbook" aria-labelledby="handbook-title">

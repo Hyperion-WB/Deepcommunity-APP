@@ -1,0 +1,53 @@
+.bp-living{--bp-navy:#172d39;--bp-ink:#2e2921;--bp-paper:#f7eed9;--bp-line:#9d714533;--bp-gold:#f2c281;--bp-card:#fff8e9;font-size:1rem;color:var(--bp-ink);max-width:1150px;margin:auto;padding:0 1rem 2rem;isolation:isolate;scroll-margin-top:5rem}
+.bp-living[hidden]{display:none}
+.bp-living :is(h2,h3,h4,p){margin:0}
+.bp-living button{font:inherit;cursor:pointer;white-space:normal;text-align:start;line-height:1.4}
+.bp-living button:focus-visible{outline:3px solid #f98143;outline-offset:3px}
+.bp-living button:disabled{opacity:.62;cursor:default}
+.bp-living .bp-top{position:relative;overflow:hidden;display:grid;gap:.85rem;padding:clamp(1rem,4vw,2.7rem);border-radius:18px 18px 0 0;background:#203847;color:#fff1d9}
+body[data-mode=pixel] .bp-living .bp-top{background:linear-gradient(90deg,#132b38 0%,#132b38e8 35%,#132b3840 100%),url("./assets/shop.webp") 50% 58%/cover;background-color:#203847}
+.bp-living .bp-kicker{color:#9d592d;font-size:.78em;font-weight:800;letter-spacing:.14em}
+.bp-living .bp-top .bp-kicker{color:#f5c98e}
+.bp-living .bp-top h2{font-family:Georgia,"Source Han Serif SC",serif;color:#fff1d9;font-size:clamp(1.8rem,4vw,3.2rem);letter-spacing:.06em;line-height:1.15}
+.bp-living .bp-top p{max-width:36rem;color:#fff1d9;line-height:1.55}
+.bp-living .bp-close{justify-self:end;background:#162d39;border:1px solid #ffffff60;color:#fff1d9;min-height:44px;padding:.45rem .8rem;border-radius:8px}
+.bp-living .bp-topline,.bp-living .bp-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.bp-living .bp-topline{justify-content:space-between}
+.bp-living .bp-status{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--bp-navy);padding:.7rem;gap:.35rem}
+.bp-living .bp-stat{padding:.6rem .78rem;border:1px solid #ffffff2a;color:#fff1d9;border-radius:7px;display:grid;gap:.15rem;min-width:0;overflow-wrap:anywhere}
+.bp-living .bp-stat small{color:#d8c9b3}
+.bp-living .bp-tabbar{display:flex;flex-wrap:wrap;gap:.35rem;padding:.65rem .7rem;background:#eadaaf;border:1px solid #563c2530;position:sticky;top:var(--bp-sticky,0);z-index:2}
+.bp-living .bp-tabbar button,.bp-living .bp-btn{min-height:44px;background:#fff8e9;color:var(--bp-ink);border:1px solid #94693e67;border-radius:8px;padding:.5rem .72rem}
+.bp-living .bp-tabbar button[aria-pressed=true],.bp-living .bp-btn.is-primary{background:#644020;color:#fff5e3;border-color:#644020}
+.bp-living .bp-tabbar button:hover,.bp-living .bp-btn:hover:not(:disabled){box-shadow:inset 0 0 0 1px currentColor}
+.bp-living .bp-live{display:block;min-height:2.65rem;margin:0;padding:.55rem .9rem;background:#fff1d5;border-bottom:1px solid var(--bp-line);line-height:1.45;overflow-wrap:anywhere}
+.bp-living .bp-area{padding:clamp(.65rem,3vw,1.35rem);background:var(--bp-paper);border:1px solid var(--bp-line);border-radius:0 0 12px 12px}
+.bp-living .bp-panels{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:.8rem;align-items:start}
+.bp-living .bp-stack{display:grid;gap:.75rem;min-width:0}
+.bp-living .bp-panel{display:grid;gap:.66rem;background:var(--bp-card);padding:clamp(.78rem,2vw,1.12rem);border:1px solid var(--bp-line);border-radius:9px;min-width:0;overflow-wrap:anywhere}
+.bp-living .bp-panel h3{font-size:1.34em;color:var(--bp-ink)}
+.bp-living .bp-panel h4{font-size:1.08em;color:var(--bp-ink)}
+.bp-living .bp-panel p{line-height:1.6}
+.bp-living .bp-line{padding:.64rem 0;border-top:1px solid var(--bp-line);display:grid;gap:.35rem}
+.bp-living .bp-muted{color:#6d5340;font-size:.91em}
+.bp-living .bp-chip{background:#efe1c5;color:#56351d;border-radius:4px;padding:.22rem .45rem;font-size:.82em;font-weight:700}
+.bp-living .bp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.75rem}
+.bp-living .bp-choices{display:grid;gap:.48rem}
+.bp-living .bp-choices .bp-btn{width:100%}
+.bp-living .bp-log{padding-inline-start:1.28rem;margin:0;display:grid;gap:.45rem}
+@media(max-width:620px){.bp-living{padding:0 .45rem 1rem}.bp-living .bp-top{gap:.45rem;border-radius:11px 11px 0 0}.bp-living .bp-status{padding:.4rem;grid-template-columns:repeat(2,minmax(0,1fr))}.bp-living .bp-stat{padding:.35rem .5rem}.bp-living .bp-panels{grid-template-columns:1fr}.bp-living .bp-tabbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:.43rem .38rem;gap:.25rem}.bp-living .bp-tabbar button{padding:.35rem .24rem;text-align:center;font-size:.86em}.bp-living .bp-area{padding:.54rem}.bp-living .bp-close{min-height:44px}}
+.bp-living .bp-price{display:flex;align-items:end;gap:.45rem;flex-wrap:wrap}
+.bp-living .bp-price label{display:grid;gap:.25rem;color:#6d5340;font-size:.85em}
+.bp-living .bp-price input{width:9rem;max-width:100%;font:inherit;color:var(--bp-ink);background:#fffaf0;border:1px solid #94693e99;border-radius:7px;padding:.55rem;min-height:44px}
+.bp-living .bp-price .bp-btn{width:auto}
+.bp-living .bp-item-title{display:flex;gap:.66rem;align-items:center}
+.bp-living .bp-item-art{width:3.2rem;flex:0 0 auto;aspect-ratio:1;background-size:400% 300%;border:1px solid #a16f3c69;border-radius:5px;image-rendering:pixelated;display:none}
+body[data-mode=pixel] .bp-living .bp-item-art{display:inline-block;background-image:url("./assets/artifacts.webp")}
+@media (prefers-reduced-motion:no-preference){body[data-mode=pixel] .bp-living .bp-top{animation:bp-room-in .22s ease-out both}@keyframes bp-room-in{from{opacity:.7;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}}
+body[data-mode=pixel] .bp-living .bp-prop-art{background-image:url("./assets/stall-props.webp")}
+body[data-mode=pixel] .bp-living .bp-ball-art{background-image:url("./assets/basketball-toy.webp");background-size:cover;background-position:center}
+.bp-living .bp-option{display:grid;gap:.22rem;min-width:0}
+.bp-living .bp-compact{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bp-living .bp-compact .bp-purchase{grid-column:1/-1}
+.bp-living .bp-compact .bp-option button{min-height:44px}
+@media(max-width:420px){.bp-living .bp-topline{gap:.34rem}.bp-living .bp-topline .bp-kicker{font-size:.7em;letter-spacing:.07em}.bp-living .bp-close{font-size:.83em;padding:.35rem .5rem}.bp-living .bp-compact .bp-btn{font-size:.9em;padding:.34rem .46rem}}

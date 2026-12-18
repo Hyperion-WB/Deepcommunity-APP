@@ -136,3 +136,27 @@ body[data-mode=pixel] .night-art[data-atlas="3"]{background-image:url("./assets/
 body[data-mode=pixel] .night-art[data-atlas="4"]{background-image:url("./assets/roam-props-4.webp")}
 body[data-mode=pixel] .night-art[data-atlas="5"]{background-image:url("./assets/roam-props-5.webp")}
 body[data-mode=pixel] .night-art[data-atlas="6"]{background-image:url("./assets/roam-props-6.webp")}
+.save-tools{display:inline-flex;align-items:center;justify-content:flex-end;gap:.5rem;flex-wrap:wrap;text-align:right}
+#open-cloud{color:inherit;background:none;padding:.3rem .55rem;border:1px solid currentColor;border-radius:.35rem;font:inherit;cursor:pointer}
+#open-cloud[hidden]{display:none}
+/* Continuous management is a separate workspace, not a replacement for old ledgers. */
+#open-shop{padding:.5rem .77rem;margin:.25rem .2rem .15rem 0;border:1px solid #d4ae67;border-radius:.46rem;background:#eaca89;color:#28362d;font:inherit;font-weight:750;min-height:44px;cursor:pointer}
+#open-shop:hover{background:#f5dcaa}
+#shop-room[hidden]{display:none}
+body.shop-living-open main > :not(#shop-room):not(footer){display:none}
+body.shop-living-open #shop-room{display:block;margin-top:1rem}
+body[data-mode=text] #open-shop{background:#e8d6a9;color:#3a392b}
+body[data-mode=pixel] #shop-room .bp-living .bp-top{
+  background-image:linear-gradient(90deg,#182835 0%,rgba(24,40,53,.96) 30%,rgba(24,40,53,.52) 55%,rgba(24,40,53,.06) 83%),url("./assets/shop-room.webp");
+  background-size:cover;
+  background-position:center,right center;
+  background-repeat:no-repeat;
+  min-height:175px;
+}
+body[data-mode=pixel] #shop-room .bp-living .bp-top h2,body[data-mode=pixel] #shop-room .bp-living .bp-top p{max-width:55ch}
+@media(max-width:620px){
+ body[data-mode=pixel] #shop-room .bp-living .bp-top{
+   background-image:linear-gradient(90deg,#182835 0%,rgba(24,40,53,.94) 53%,rgba(24,40,53,.48) 100%),url("./assets/shop-room.webp");
+   min-height:145px;
+ }
+}
