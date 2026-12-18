@@ -13,13 +13,13 @@
 <body data-mode="text">
 <header class="mast">
   <div class="mast-inner">
-    <div class="identity"><span class="seal-ico" aria-hidden="true">◈</span><div><h1>边境当铺</h1><small>BORDER PAWN</small></div></div>
+    <a id="game-exit" class="game-exit" href="./native-exit" aria-label="返回主页">‹ 返回主页</a><div class="identity"><span class="seal-ico" aria-hidden="true">◈</span><div><h1>边境当铺</h1><small>BORDER PAWN</small></div></div>
     <div class="mast-right"><span class="shift"><i></i><span id="shift">整理账柜</span></span><div class="skin-choice" role="group" aria-label="游戏界面"><button type="button" id="pixel-mode" aria-pressed="false">像素</button><button type="button" id="text-mode" aria-pressed="true">简洁</button></div><button type="button" id="open-handbook" aria-haspopup="dialog">当铺手册</button></div>
   </div>
 </header>
 <main>
   <section class="harbor" aria-label="边境港口的当铺">
-    <div class="harbor-text"><p class="micro">港务第七街 · 旧货入口</p><h2>钟响之后，<br>还有东西要典。</h2><button type="button" id="open-stall" aria-haspopup="dialog"><span aria-hidden="true">▧</span> 老鲲杂货摊</button> <button type="button" id="open-guest" aria-pressed="false">◫ 街坊寄卖</button></div>
+    <div class="harbor-text"><p class="micro">港务第七街 · 旧货入口</p><h2>钟响之后，<br>还有东西要典。</h2><button type="button" id="open-stall" aria-haspopup="dialog"><span aria-hidden="true">▧</span> 老鲲杂货摊</button> <button type="button" id="open-guest" aria-pressed="false">◫ 街坊寄卖</button> <button type="button" id="open-night" aria-haspopup="dialog">◈ 夜值新章</button></div>
     <div class="harbor-slip" id="balance"><div><small>店里现银</small><strong id="cash">—</strong></div><div><small>库位占用</small><strong id="capacity">—</strong></div></div>
   </section>
   <div class="shop" aria-label="当前柜台">

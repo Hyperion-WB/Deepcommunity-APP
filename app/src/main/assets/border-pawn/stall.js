@@ -62,7 +62,9 @@ function drawMark(head,w,add){
   }[w.id]||[".oooooo.",".oppbbo.","ooobbooo","obwbbpbo","obbbpwbo","obpbbbbo","obbwbbbo","oooooooo"];
   const palette={o:"#283538",b:w.id==="overalls-ball"?"#bd6a42":"#c89858",g:"#58977d",w:"#fff0cb",p:"#7a6472"};
   const host=add(head,"span",null,"stall-mark");
-  host.setAttribute("aria-hidden","true");const ns="http:"+"//www.w3.org/2000/svg";
+  host.setAttribute("aria-hidden","true");
+  if(w.id==="overalls-ball"){host.classList.add("stall-basketball");return;}
+  const ns="http:"+"//www.w3.org/2000/svg";
   const svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 8 8");svg.setAttribute("shape-rendering","crispEdges");host.append(svg);
   sprite.forEach((row,y)=>Array.from(row,(ink,x)=>{if(!palette[ink])return;const dot=document.createElementNS(ns,"rect");for(const [key,value] of Object.entries({x,y,width:1,height:1,fill:palette[ink]}))dot.setAttribute(key,value);svg.append(dot);}));
 }

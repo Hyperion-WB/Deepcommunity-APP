@@ -1,6 +1,8 @@
 package top.deepcommunity.app.ui.farm
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -19,6 +21,19 @@ class BorderPawnAssetPolicyTest {
             assertNull(BorderPawnAssetPolicy.resolve(root + script, "GET", true))
         }
         assertNull(BorderPawnAssetPolicy.resolve(root + "example-mod.json", "GET", false))
+    }
+
+    @Test fun onlyTrustedGestureMayRequestNativeExitAndItIsNeverServed() {
+        val exit = root + "native-exit"
+        val localDocument = root + "index.html"
+        assertTrue(BorderPawnAssetPolicy.isNativeExit(exit, "GET", true, true, localDocument))
+        assertFalse(BorderPawnAssetPolicy.isNativeExit(exit, "GET", true, false, localDocument))
+        assertFalse(BorderPawnAssetPolicy.isNativeExit(exit, "GET", false, true, localDocument))
+        assertFalse(BorderPawnAssetPolicy.isNativeExit(exit, "POST", true, true, localDocument))
+        assertFalse(BorderPawnAssetPolicy.isNativeExit(exit + "?target=farm", "GET", true, true, localDocument))
+        assertFalse(BorderPawnAssetPolicy.isNativeExit(exit + "#exit", "GET", true, true, localDocument))
+        assertFalse(BorderPawnAssetPolicy.isNativeExit(exit, "GET", true, true, "https://deepcommunity.top/"))
+        assertNull(BorderPawnAssetPolicy.resolve(exit, "GET", false))
     }
 
     @Test fun blocksNonCanonicalRequests() {

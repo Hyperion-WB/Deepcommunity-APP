@@ -1,3 +1,4 @@
+import {drawNight} from "./night-ui.js";
 import {stallPanel} from "./stall.js";
 import {ARCS, CASES, GUEST_ARCS, GUEST_CASES} from "./content.js";
 import {createGame,restoreGame,currentCase,inspectClue,negotiate,acquire,passCase,dispose,
@@ -25,6 +26,7 @@ function mount() {
     $("text-mode").setAttribute("aria-pressed",String(skin==="text"));
     if(persist)try{localStorage.setItem(SKIN_KEY,skin);}catch{}
   }
+  if(location.hash==="#text")skin="text";
   applySkin(skin);
   $("pixel-mode").onclick=()=>applySkin("pixel",true);
   $("text-mode").onclick=()=>applySkin("text",true);
@@ -62,6 +64,7 @@ function mount() {
   let activeQuote="";
   let openDrawerFor=null;
   let stallView={};
+  let nightView={};
   const titleOf=c=>c?.object??c?.title??"封存物件";
   const caseNow=()=>currentCase(state,caseList());
   const hasClue=clue=>state.inspected?.includes?.(clue.id)||state.inspected?.includes?.(clue)||state.inspected?.[clue.id]===true;
@@ -273,9 +276,11 @@ function mount() {
   }
   function draw(kind,stallFocus){
     drawerContent.replaceChildren();
-    const names={ledger:"流水簿",vault:"库房",people:"街坊",chronicle:"边境纪事",intro:"开柜之前",advisor:"柜台助手",stall:"老鲲杂货摊"};
+    const names={ledger:"流水簿",vault:"库房",people:"街坊",chronicle:"边境纪事",intro:"开柜之前",advisor:"柜台助手",stall:"老鲲杂货摊",night:"夜值新章"};
     E("drawer-title",names[kind]??"柜台抽屉");
-    if(kind==="stall"){
+    if(kind==="night"){
+      drawNight({root:drawerContent,key:KEY,slot,view:nightView,focus:stallFocus,repaint:focus=>draw("night",focus)});
+    }else if(kind==="stall"){
       stallPanel({root:drawerContent,slot,key:KEY,previous:stallFocus,current:stallView,
         repaint:focus=>draw("stall",focus),offline:location.hostname==="appassets.androidplatform.net"});
     }else if(kind==="advisor"){renderAdvisor();}
@@ -328,6 +333,7 @@ function mount() {
     const loaded=loadSlot(i);
     slot=i;
     stallView={};
+    nightView={};
     state=loaded.state;
     try{localStorage.setItem(SLOT_PREF,String(i));}catch{}
     activeQuote="";
@@ -356,11 +362,22 @@ function mount() {
     const b=e.target.closest("[data-panel]");
     if(b)openDrawer(b.dataset.panel);
   };
+  $("open-night").onclick=()=>openDrawer("night");
+  const gameExit=$("game-exit");
+  const native=location.hostname==="appassets.androidplatform.net";
+  const fromFarm=new URLSearchParams(location.search).get("from")==="farm";
+  const exitLabel=native||fromFarm?"返回菜园":"返回主页";
+  gameExit.textContent="‹ "+exitLabel;gameExit.setAttribute("aria-label",exitLabel);
+  if(location.protocol==="file:"){
+    gameExit.setAttribute("href","#counter");
+    gameExit.textContent="‹ 返回柜台";gameExit.setAttribute("aria-label","返回柜台");
+    gameExit.onclick=e=>{e.preventDefault();dialog.close();if(guestCounter)switchCounter();window.scrollTo(0,0);};
+  }else if(!native)gameExit.setAttribute("href",fromFarm?"/?tab=farm":"/");
   $("open-stall").onclick=()=>openDrawer("stall");
   $("advisor").onclick=()=>openDrawer("advisor");
   $("close-drawer").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>{
-    const b=mode==="intro"?$("open-handbook"):mode==="advisor"?$("advisor"):mode==="stall"?$("open-stall"):document.querySelector('[data-panel="'+mode+'"]');
+    const b=mode==="intro"?$("open-handbook"):mode==="advisor"?$("advisor"):mode==="stall"?$("open-stall"):mode==="night"?$("open-night"):document.querySelector('[data-panel="'+mode+'"]');
     b?.focus({preventScroll:true});mode="";openDrawerFor=null;breachPrompt=null;
   });
   const bump=delta=>{

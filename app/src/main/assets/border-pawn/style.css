@@ -97,3 +97,35 @@ body[data-mode="text"] .stall-banner{background:transparent;color:inherit}
 body[data-mode="text"] #open-stall,body[data-mode="text"] #open-guest{background:#f3ebdc;color:#493523;border-color:#a79276}
 body[data-mode="text"] #open-guest[aria-pressed="true"]{background:#5f4935;color:#fff2dc}
 #open-guest[aria-pressed="true"]{border-color:#f2d39b}
+/* 夜值账簿与明确的上级返回 */
+.game-exit{display:inline-flex;align-items:center;min-height:40px;padding:.3rem .6rem;color:#f6dfb3;text-decoration:none;border:1px solid #e2c89b75;border-radius:.38rem;white-space:nowrap}
+.game-exit:focus-visible,#open-night:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.mast-inner>.identity{margin-right:auto}
+#open-night{border:1px solid #cd9d547f;border-radius:.38rem;background:#9b5d38;color:#fff8e6;font:inherit;padding:.45rem .7rem;min-height:42px;margin-top:.72rem}
+.night-panel{display:grid;gap:.7rem;min-width:0}
+.night-banner,.night-card{padding:.8rem 1rem;border-radius:.55rem;border:1px solid #9d7d5465;background:#fbf0d9;color:#31251f;overflow-wrap:anywhere}
+.night-banner{background:#24363b;color:#f9e7c0}
+.night-banner h3,.night-card h4{margin:.28rem 0;font-size:1.18rem}
+.night-banner p,.night-card p{margin:.3rem 0}
+.night-nav,.night-options{display:flex;align-items:start;gap:.45rem;flex-wrap:wrap}
+.night-nav button{min-height:42px}
+.night-nav button[aria-pressed=true],.night-option button.night-primary{background:#394e48;color:#fff4da}
+.night-encounter{display:grid;grid-template-columns:minmax(0,1fr) clamp(84px,26%,160px);gap:.65rem}
+.night-art{aspect-ratio:1;background-color:#122335;border-radius:.45rem;align-self:start}
+body[data-mode=pixel] .night-art{background-image:url("./assets/night-props.webp");background-size:400% 300%;background-position:var(--nx) var(--ny)}
+body[data-mode=pixel] .night-ball,body[data-mode=pixel] .stall-mark.stall-basketball{background-image:url("./assets/basketball-toy.webp");background-size:cover;background-position:center;image-rendering:pixelated}
+body[data-mode=pixel] .stall-mark.stall-basketball{width:3.25rem;height:3.25rem}
+.stall-basketball svg{display:none}
+.night-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr))}
+.night-options button{white-space:normal;min-height:44px;width:100%;overflow-wrap:anywhere}
+.night-options form{display:flex;gap:.35rem;align-items:end}
+.night-options form button{width:auto}
+.night-options input{display:block;width:100%;max-width:8rem;font:inherit;color:#332419;background:#fff9ed;border:1px solid #987f61;border-radius:.3rem;padding:.5rem}
+.night-note{color:#5d4d3e;font-size:.87rem}
+.night-stats{font-weight:700;color:#3d4636}
+.night-live{margin:0;color:#573726;font-weight:650}.night-live:empty{position:absolute}
+.night-evidence{padding-inline-start:1.17rem;color:#4f3f29}
+body[data-mode=text] .game-exit{color:#4c3727;background:#f3ebdc;border-color:#a79276}
+body[data-mode=text] .night-encounter{grid-template-columns:minmax(0,1fr)}
+body[data-mode=text] .night-art{display:none}
+@media(max-width:590px){.mast-inner{flex-wrap:wrap}.game-exit{min-height:39px;font-size:.78rem;padding-inline:.42rem}.mast-inner>.identity{margin-right:auto}.mast-right{margin-left:auto}.night-nav button{flex:1;white-space:normal}.night-card{padding:.65rem}}

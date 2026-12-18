@@ -22,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,8 @@ private fun denied() = WebResourceResponse(
 internal fun BorderPawnScreen(active: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val routeActive by rememberUpdatedState(active)
+    val routeBack by rememberUpdatedState(onBack)
     var failed by remember { mutableStateOf(false) }
     val web = remember(context) {
         WebView(context).apply {
@@ -81,10 +84,19 @@ internal fun BorderPawnScreen(active: Boolean, onBack: () -> Unit) {
                 setSupportMultipleWindows(false)
             }
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                    !request.isForMainFrame || BorderPawnAssetPolicy.resolve(
-                        request.url.toString(), request.method, document = true,
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val url = request.url.toString()
+                    if (BorderPawnAssetPolicy.isNativeExit(
+                            url, request.method, request.isForMainFrame, request.hasGesture(), view.url,
+                        )
+                    ) {
+                        if (routeActive) routeBack()
+                        return true
+                    }
+                    return !request.isForMainFrame || BorderPawnAssetPolicy.resolve(
+                        url, request.method, document = true,
                     ) == null
+                }
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                     val asset = BorderPawnAssetPolicy.resolve(

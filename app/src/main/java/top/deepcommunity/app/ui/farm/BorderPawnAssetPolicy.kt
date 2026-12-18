@@ -6,6 +6,7 @@ internal object BorderPawnAssetPolicy {
     private const val host = "appassets.androidplatform.net"
     private const val prefix = "/assets/border-pawn/"
     const val entry = "https://$host${prefix}index.html"
+    private const val nativeExit = "https://$host${prefix}native-exit"
 
     private val files = mapOf(
         "index.html" to "text/html",
@@ -22,15 +23,28 @@ internal object BorderPawnAssetPolicy {
         "stall.js" to "text/javascript",
         "stall-stock.js" to "text/javascript",
         "guest-goods.js" to "text/javascript",
+        "night-ui.js" to "text/javascript",
+        "night-catalog.js" to "text/javascript",
+        "night-season.js" to "text/javascript",
+        "night-chapters-a.js" to "text/javascript",
+        "night-chapters-b.js" to "text/javascript",
+        "night-wares.js" to "text/javascript",
         "handbook.css" to "text/css",
         "mod-example.js" to "text/javascript",
         "assets/shop.webp" to "image/webp",
         "assets/artifacts.webp" to "image/webp",
         "assets/portraits.webp" to "image/webp",
         "assets/districts.webp" to "image/webp",
+        "assets/night-props.webp" to "image/webp",
+        "assets/basketball-toy.webp" to "image/webp",
     )
 
     data class Asset(val path: String, val mime: String)
+
+    // Control URL is never a resource: only a real gesture from a trusted local document can leave.
+    fun isNativeExit(url: String, method: String, mainFrame: Boolean, gesture: Boolean, source: String?): Boolean =
+        url == nativeExit && method == "GET" && mainFrame && gesture &&
+            source?.let { resolve(it, "GET", document = true) } != null
 
     fun resolve(url: String, method: String, document: Boolean): Asset? {
         if (method != "GET") return null
