@@ -286,6 +286,7 @@ internal fun Modifier.glassSelection(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val accent = MaterialTheme.colorScheme.primary
+    val accentGlow = DeepTheme.extended.interactionGlow
     val lift by animateFloatAsState(
         if (scrub.held) 1f else 0f,
         if (visibility != null) spring(dampingRatio = .65f, stiffness = if (scrub.held) 1190f else 695f)
@@ -321,6 +322,14 @@ internal fun Modifier.glassSelection(
             listOf(Color.White.copy(alpha = .34f), Color.Transparent),
             center = Offset(w * .32f, h * .16f), radius = h * .25f
         )
+        val haloReach = minOf(4.5.dp.toPx(), h * .18f)
+        val halo = accentGlow?.let { tint ->
+            Brush.radialGradient(
+                0f to tint, .35f to tint.copy(alpha = .70f), .72f to tint.copy(alpha = .17f),
+                1f to Color.Transparent, center = Offset(w * .59f, h - 1.dp.toPx()),
+                radius = minOf(w * .44f, 40.dp.toPx()).coerceAtLeast(1f),
+            )
+        }
         val shadow = if (dark) .19f else .08f
         onDrawBehind {
             // As the active lens meets the outer ball, blend its edge
@@ -340,8 +349,20 @@ internal fun Modifier.glassSelection(
                     }
                     drawRoundRect(Color.Black, Offset(0f, 1.dp.toPx() * (1f + raised)), pill, radius,
                         alpha = shadow * opacity)
+                    if (halo != null) {
+                        val span = minOf(w * .44f, 40.dp.toPx()).coerceAtLeast(1f)
+                        val centre = Offset(w * .59f, h - 1.dp.toPx())
+                        scale(1f, haloReach * 1.32f / span, pivot = centre) {
+                            drawRect(halo, topLeft = centre - Offset(span, span),
+                                size = Size(span * 2f, span * 2f),
+                                alpha = (if (dark) .31f + .08f * raised else .27f + .08f * raised) * opacity)
+                        }
+                    }
                     drawRoundRect(surface, size = pill, cornerRadius = radius, alpha = opacity)
-                    drawRoundRect(accent, size = pill, cornerRadius = radius, alpha = (.035f + .02f * raised) * opacity)
+                    if (accentGlow != null) drawRoundRect(accentGlow, size = pill, cornerRadius = radius,
+                        alpha = (.12f + .035f * raised) * opacity)
+                    else drawRoundRect(accent, size = pill, cornerRadius = radius,
+                        alpha = (.035f + .02f * raised) * opacity)
                     drawRoundRect(key, size = pill, cornerRadius = radius, alpha = (.55f + .45f * raised) * opacity)
                     drawRoundRect(bounce, size = pill, cornerRadius = radius, alpha = (.65f + .35f * raised) * opacity)
                     if (visibility != null && raised > .01f) {

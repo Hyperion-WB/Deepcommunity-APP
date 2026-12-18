@@ -1,6 +1,5 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -64,7 +63,6 @@ fun DeepButton(
     val contact = rememberGlassContact(interactionSource)
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val glyphMotion = LocalGlyphMotionEnabled.current
     val interactive = enabled && !isLoading
     val glyphPress = if (leadingIcon != null) rememberMicroIconPress(interactionSource, interactive) else IdleGlyphSignal
     val down = interactive && isPressed
@@ -106,14 +104,11 @@ fun DeepButton(
             )
             // Keep semantics and the hit rectangle outside the moving face.
             .graphicsLayer {
-                val lift = if (glyphMotion) 0f else pressure.coerceIn(-.085f, 1f)
                 this.shape = shape
                 clip = false
-                scaleX = 1f + 0.018f * lift
-                scaleY = 1f + 0.085f * lift
-                translationY = -3.5.dp.toPx() * lift
-                shadowElevation = 8.dp.toPx() * lift.coerceAtLeast(0f)
+                shadowElevation = 4.dp.toPx() * pressure.coerceIn(0f, 1f)
             }
+            .glassAccentSpill(dark, { if (isPrimary) maxOf(.70f, pressure) else pressure }, enabled)
             .clip(shape)
             .then(if (isPrimary && enabled) Modifier.background(accentFill,
                 alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)

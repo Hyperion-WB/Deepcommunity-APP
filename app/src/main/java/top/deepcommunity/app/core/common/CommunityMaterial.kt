@@ -14,9 +14,8 @@ internal data class CommunityMaterial(
 
 internal fun communityMaterial(preset: AppThemePreset, dark: Boolean): CommunityMaterial {
     val tones = preset.tones(dark)
-    val neutral = preset == AppThemePreset.CLASSIC
-    val key = if (neutral && dark) 0xFF242424 else tones.glow
-    val bounce = if (neutral && dark) 0xFF1B1B1B else tones.ambient
+    val key = tones.glow
+    val bounce = tones.ambient
     return CommunityMaterial(
         base = tones.background,
         keyLight = key,

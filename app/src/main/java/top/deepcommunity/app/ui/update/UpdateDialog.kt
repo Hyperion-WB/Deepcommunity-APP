@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.withResumed
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
+import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.LiquidDialog
 import top.deepcommunity.app.core.designsystem.component.LiquidDialogButton
@@ -110,7 +111,9 @@ internal fun UpdateDialog(activity: ComponentActivity, vm: UpdateViewModel) {
                 .background(glassNeutralBody(GlassPlane.Tool, dark))
                 .glassFaceLighting(GlassPlane.Tool, dark),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.SystemUpdate, contentDescription = null,
+                if (current == UpdateState.Checking) {
+                    QuietActivityDots(true, color = MaterialTheme.colorScheme.primary, animate = motion)
+                } else Icon(Icons.Outlined.SystemUpdate, contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(23.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -133,7 +136,7 @@ internal fun UpdateDialog(activity: ComponentActivity, vm: UpdateViewModel) {
                 },
                 label = "update-phase-blend"
             ) { panel ->
-                UpdateMessage(panel)
+                UpdateMessage(panel, motion)
             }
         }
 
@@ -177,7 +180,7 @@ internal fun UpdateDialog(activity: ComponentActivity, vm: UpdateViewModel) {
 }
 
 @Composable
-private fun UpdateMessage(panel: UpdateState) {
+private fun UpdateMessage(panel: UpdateState, motion: Boolean) {
     val title = when (updateVisualPhase(panel)) {
         UpdateVisualPhase.Available -> "发现新版本 v" + (panel as UpdateState.Available).release.version
         UpdateVisualPhase.Downloading -> "正在下载更新"
@@ -208,8 +211,8 @@ private fun UpdateMessage(panel: UpdateState) {
             color = DeepTheme.extended.textSecondary)
         if (panel is UpdateState.Downloading && panel.progress < 100) {
             GlassProgress(progress = panel.progress / 100f, color = DeepTheme.extended.textSecondary)
-        } else if (panel == UpdateState.Checking || panel is UpdateState.Downloading) {
-            GlassProgress(color = DeepTheme.extended.textSecondary)
+        } else if (panel is UpdateState.Downloading) {
+            GlassProgress(color = DeepTheme.extended.textSecondary, animate = motion)
         }
     }
 }

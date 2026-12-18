@@ -21,8 +21,8 @@ import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import top.deepcommunity.app.core.designsystem.component.GlassPillAction
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Refresh
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
-import top.deepcommunity.app.core.designsystem.component.GlassTabs
 import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -91,7 +91,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
@@ -111,6 +110,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -163,7 +164,6 @@ fun HomeScreen(
         compactFeed = next
     }
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var showLeaderboards by remember { mutableStateOf(false) }
@@ -213,58 +213,19 @@ fun HomeScreen(
                 leaderboards = { showLeaderboards = true }
             )
 
-            // 次级功能栏：“推荐 / 关注” 专属动态流双 Tab 与刷新状态
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassTabs(
-                    tabs = listOf("推荐", "关注"),
-                    selectedIndex = if (uiState.feedType == "recommend") 0 else 1,
-                    onSelect = { viewModel.selectFeedType(if (it == 0) "recommend" else "following") },
-                    modifier = Modifier.width(146.dp)
-                )
-
-                Spacer(Modifier.weight(1f))
-                GlassIconButton(onClick = { toggleFeedLayout() }) {
-                    Icon(
-                        if (compactFeed) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
-                        if (compactFeed) "切换到列表布局" else "切换到两列卡片布局",
-                        Modifier.size(19.dp)
-                    )
-                }
-                // 刷新指示器 / 点击刷新
-                Row(
-                    modifier = Modifier
-                        .clip(DeepCorners.Control)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            coroutineScope.launch {
-                                listState.animateScrollToItem(0)
-                                viewModel.loadPosts(isRefresh = true)
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (uiState.isRefreshing) {
-                        GlassWaitingMark(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(13.dp),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
+            HomeFeedControls(
+                following = uiState.feedType != "recommend",
+                compactFeed = compactFeed,
+                refreshing = uiState.isRefreshing,
+                onFeedSelect = { viewModel.selectFeedType(if (it) "following" else "recommend") },
+                onLayoutChange = { toggleFeedLayout() },
+                onRefresh = {
+                    coroutineScope.launch {
+                        listState.animateScrollToItem(0)
+                        viewModel.loadPosts(isRefresh = true)
                     }
-                    Text(
-                        text = if (uiState.isRefreshing) "刷新中…" else "刷新",
-                        fontSize = 11.sp,
-                        color = DeepTheme.extended.textTertiary
-                    )
-                }
-            }
+                },
+            )
 
             // 展开实时搜索输入条与历史/推荐
             AnimatedVisibility(
@@ -546,6 +507,58 @@ private fun HomeReturnFab(visible: Boolean, modifier: Modifier, onClick: () -> U
         exit = androidx.compose.animation.scaleOut(tween(140), targetScale = .91f) + fadeOut(tween(115))
     ) {
         GlassFab(onClick = onClick) { Icon(Icons.Outlined.ArrowUpward, "回到首页顶部") }
+    }
+}
+
+/** All three view controls share one compact optical height and a 48 dp hit row. */
+@Composable
+private fun HomeFeedControls(
+    following: Boolean,
+    compactFeed: Boolean,
+    refreshing: Boolean,
+    onFeedSelect: (Boolean) -> Unit,
+    onLayoutChange: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (isFollowing in listOf(false, true)) {
+                val active = following == isFollowing
+                GlassChoicePill(
+                    selected = active, emphasized = active, compact = true,
+                    modifier = Modifier.widthIn(min = 48.dp),
+                    onClick = { onFeedSelect(isFollowing) },
+                ) {
+                    Text(if (isFollowing) "关注" else "推荐", maxLines = 1,
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (active) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            GlassChoicePill(
+                selected = null, emphasized = compactFeed, compact = true,
+                modifier = Modifier.widthIn(min = 48.dp).semantics {
+                    stateDescription = if (compactFeed) "当前两列卡片" else "当前列表"
+                },
+                onClick = onLayoutChange,
+            ) {
+                Icon(
+                    if (compactFeed) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
+                    if (compactFeed) "切换到列表布局" else "切换到两列卡片布局",
+                    Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        GlassIconButton(onClick = onRefresh, enabled = !refreshing) {
+            if (refreshing) GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(15.dp),
+                color = MaterialTheme.colorScheme.primary)
+            else Icon(Icons.Outlined.Refresh, "刷新动态", Modifier.size(18.dp))
+        }
     }
 }
 

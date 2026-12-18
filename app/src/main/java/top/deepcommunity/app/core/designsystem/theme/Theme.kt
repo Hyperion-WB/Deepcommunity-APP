@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemePreset
-import top.deepcommunity.app.core.common.PresetOutgoingInk
 import top.deepcommunity.app.core.common.effectiveAccent
 import top.deepcommunity.app.core.common.communityMaterial
 import top.deepcommunity.app.core.common.ThemeManager
@@ -46,8 +45,7 @@ data class ExtendedColors(
     val preset: AppThemePreset = AppThemePreset.CLASSIC,
     val canvasGlow: Color = Color.Unspecified,
     val canvasAmbient: Color = Color.Unspecified,
-    val outgoingBubble: Color? = null,
-    val outgoingBubbleInk: Color? = null
+    val interactionGlow: Color? = null
 ) {
     val accentStart: Color get() = Color(accent.argb(dark))
     val accentEnd: Color get() = Color(accent.endArgb(dark))
@@ -166,25 +164,17 @@ fun DeepCommunityTheme(
     }
     val extendedColors = remember(appearance) {
         val base = if (displayedDark) DarkExtended else LightExtended
-        val canvas = if (displayedPreset == AppThemePreset.CLASSIC) base else {
-            val tones = displayedPreset.tones(displayedDark)
-            val tintedEdge = colorScheme.onSurface.copy(alpha = if (displayedDark) .19f else .14f)
-            base.copy(preset = displayedPreset,
-                canvasGlow = Color(tones.glow),
-                canvasAmbient = Color(tones.ambient),
-                outgoingBubble = tones.outgoingBubble?.let { Color(it) },
-                outgoingBubbleInk = if (tones.outgoingBubble != null) Color(PresetOutgoingInk) else null,
-                surfaceElevated = Color(tones.elevated),
-                border = tintedEdge,
-                glassBackground = Color(tones.surface).copy(alpha = base.glassBackground.alpha),
-                glassBorder = tintedEdge)
-        }
-        if (accent == AppAccent.INK) canvas else canvas.copy(
-            accent = accent,
-            glassBackground = lerp(canvas.glassBackground,
-                colorScheme.primary.copy(alpha = canvas.glassBackground.alpha), 0.035f),
-            glassBorder = lerp(canvas.glassBorder,
-                colorScheme.secondary.copy(alpha = canvas.glassBorder.alpha), 0.20f)
+        val tones = displayedPreset.tones(displayedDark)
+        val edge = colorScheme.onSurface.copy(alpha = if (displayedDark) .19f else .14f)
+        base.copy(
+            preset = displayedPreset, accent = accent,
+            canvasGlow = Color(tones.glow),
+            canvasAmbient = Color(tones.ambient),
+            interactionGlow = displayedPreset.interactionGlow(displayedDark, accent)?.let { Color(it) },
+            surfaceElevated = Color(tones.elevated),
+            border = edge,
+            glassBackground = Color(tones.surface).copy(alpha = base.glassBackground.alpha),
+            glassBorder = edge
         )
     }
 

@@ -38,9 +38,19 @@ internal fun GlyphIcon(
     Box(modifier, propagateMinConstraints = true) {
         MaterialIcon(imageVector, contentDescription,
             Modifier.graphicsLayer {
-                alpha = .23f + .77f * actionStrokeFraction(touch.value, selection?.value ?: 0f, true)
+                val touchInk = glyphTouchBloom(touch.value)
+                val stateInk = glyphAccent(selection?.value ?: 0f)
+                // Ink bends on a stable button, instead of the whole control springing.
+                val energy = maxOf(touchInk, stateInk)
+                rotationZ = -3.25f * touchInk
+                translationY = -size.height * .065f * energy
+                alpha = .56f + .44f * actionStrokeFraction(touch.value, selection?.value ?: 0f, true)
             }, tint)
-        MaterialIcon(imageVector, null, Modifier.matchParentSize().drawWithContent {
+        MaterialIcon(imageVector, null, Modifier.matchParentSize().graphicsLayer {
+            val touchInk = glyphTouchBloom(touch.value)
+            rotationZ = -3.25f * touchInk
+            translationY = -size.height * .065f * maxOf(touchInk, glyphAccent(selection?.value ?: 0f))
+        }.drawWithContent {
             val selected = selection?.value ?: 0f
             val fraction = actionStrokeFraction(touch.value, selected, true)
             if (fraction >= 1f) return@drawWithContent

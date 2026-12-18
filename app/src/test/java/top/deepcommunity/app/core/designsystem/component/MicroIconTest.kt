@@ -59,4 +59,22 @@ class MicroIconTest {
         assertTrue(dockGlyphEnergy(0f, .6f, true) > .78f)
         assertEquals(0f, dockGlyphEnergy(1f, 1.6f, true), 0f)
     }
+
+    @Test fun sendFoldsThenTravelsWithTrailingInkBeforeFading() {
+        assertEquals(SendGlyphFrame(0f, 0f, 0f, 0f), sendGlyphFrame(0f))
+        val prepare = sendGlyphFrame(.25f)
+        assertTrue(prepare.fold >= .99f && prepare.flight < .1f && prepare.fade == 0f)
+        val departing = sendGlyphFrame(.54f)
+        assertTrue(departing.flight > .5f && departing.trail > .85f && departing.fade == 0f)
+        assertEquals(SendGlyphFrame(0f, 1f, 1f, 0f), sendGlyphFrame(1f))
+    }
+
+    @Test fun activityWaveIsContinuousAtLoopWithStaggeredPeaks() {
+        for (dot in 0..2) {
+            assertEquals(activityDotWave(0f, dot), activityDotWave(1f, dot), .0001f)
+            assertEquals(1f, activityDotWave(dot * .19f, dot), .0001f)
+        }
+        assertTrue(activityDotWave(0f, 0) > activityDotWave(0f, 1))
+        assertTrue(activityDotWave(.19f, 1) > activityDotWave(.19f, 2))
+    }
 }

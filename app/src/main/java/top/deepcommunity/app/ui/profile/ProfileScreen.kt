@@ -53,6 +53,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.outlined.Security
@@ -136,7 +142,9 @@ fun ProfileScreen(
     val accountId = uiState.user?.id
     val shelfViewModel = if (accountId != null) hiltViewModel<OwnShelfViewModel>(key = "profile-shelf:$accountId") else null
     val shelfState = shelfViewModel?.state?.collectAsState()?.value
-    val postsPosition = rememberLazyListState()
+    // A successful page change gets a fresh inner viewport; loading/error
+    // never advances the page and therefore never moves the current scroll.
+    val postsPosition = androidx.compose.runtime.key(accountId, uiState.postsPage) { rememberLazyListState() }
     val collectionsPosition = rememberLazyListState()
     var followListTab by remember { mutableStateOf<Int?>(null) }
     var showPrivacyDndSheet by remember { mutableStateOf(false) }
@@ -144,7 +152,7 @@ fun ProfileScreen(
     var selectedOtherUsername by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState, viewModel, shelfViewModel) {
+    LaunchedEffect(pagerState, viewModel, shelfViewModel, accountId) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
             when (page) {
                 0 -> viewModel.refreshMyPosts()
@@ -222,36 +230,63 @@ fun ProfileScreen(
                         }
                         return@HorizontalPager
                     }
-                    val list = uiState.myPosts
-                    if (uiState.isLoadingList && list.isEmpty()) {
+                    if (accountId == null || uiState.postsAccount != accountId ||
+                        (!uiState.postsLoaded && uiState.postsFailedPage == null)
+                    ) {
                         ListSkeleton(feed = true)
-                    } else if (list.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
+                        return@HorizontalPager
+                    }
+                    val list = uiState.myPosts
+                    Column(Modifier.fillMaxSize()) {
+                        if (uiState.postsLoaded && (uiState.postsHasNext || uiState.postsPage > 1 ||
+                            uiState.postsPendingPage != null || uiState.postsFailedPage != null)
                         ) {
-                            Text(
-                                text = "暂未发布任何动态",
-                                fontSize = 13.sp,
-                                color = DeepTheme.extended.textTertiary
+                            OwnPostsPagerRow(
+                                page = uiState.postsPage,
+                                pageCount = uiState.postsPageCount,
+                                hasNext = uiState.postsHasNext,
+                                pending = uiState.postsPendingPage,
+                                onPrevious = viewModel::previousMyPostsPage,
+                                onNext = viewModel::nextMyPostsPage,
                             )
                         }
-                    } else {
-                        LazyColumn(
-                            state = postsPosition,
-                            modifier = Modifier.fillMaxSize().viewportTopFeather { postsPosition.canScrollBackward },
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 60.dp)
-                        ) {
-                            items(list, key = { it.id }, contentType = { "profile-post" }) { post ->
-                                PostCard(
-                                    post = post,
-                                    onClick = { onPostClick(post.id) },
-                                    onLikeClick = null,
-                                    onImageClick = { onPostClick(post.id) },
-                                    modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
-                                        placementSpec = tween(205))
-                                )
+                        if (uiState.postsFailedPage != null) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("动态加载失败", modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                TextButton(onClick = viewModel::retryMyPostsPage) { Text("重试") }
+                            }
+                        }
+                        if (list.isEmpty()) {
+                            if (uiState.postsLoaded && uiState.postsFailedPage == null) {
+                                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        if (uiState.postsPage == 1) "暂未发布任何动态" else "这页没有动态",
+                                        fontSize = 13.sp, color = DeepTheme.extended.textSecondary,
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                state = postsPosition,
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                                    .viewportTopFeather { postsPosition.canScrollBackward },
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 18.dp, top = 4.dp)
+                            ) {
+                                items(list, key = { it.id }, contentType = { "profile-post" }) { post ->
+                                    PostCard(
+                                        post = post,
+                                        onClick = { onPostClick(post.id) },
+                                        onLikeClick = null,
+                                        onImageClick = { onPostClick(post.id) },
+                                        modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
+                                            placementSpec = tween(205))
+                                    )
+                                }
                             }
                         }
                     }
@@ -377,6 +412,37 @@ fun ProfileScreen(
                     selectedOtherUsername = null
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun OwnPostsPagerRow(
+    page: Int,
+    pageCount: Int?,
+    hasNext: Boolean,
+    pending: Int?,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp, start = 4.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassIconButton(onClick = onPrevious, enabled = page > 1 && pending == null) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一页", Modifier.size(18.dp))
+        }
+        val label = when {
+            pending != null && pending != page -> "正在加载第 " + pending + " 页"
+            pageCount != null && pageCount >= page -> "第 " + page + " / " + pageCount + " 页"
+            else -> "第 " + page + " 页"
+        }
+        Text(label, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        GlassIconButton(onClick = onNext, enabled = hasNext && pending == null) {
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, "下一页", Modifier.size(18.dp))
         }
     }
 }

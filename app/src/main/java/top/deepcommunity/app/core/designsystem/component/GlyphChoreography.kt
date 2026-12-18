@@ -49,3 +49,24 @@ internal fun dockGlyphEnergy(selection: Float, touch: Float, enabled: Boolean): 
     if (!enabled) return 0f
     return maxOf(glyphAccent(selection), glyphTouchBloom(touch)).coerceIn(0f, 1f)
 }
+
+/** One finite, confirmed send. The glyph folds, travels, then passes into
+ * the pending/idle mark; a fast result cannot truncate that sequence. */
+internal data class SendGlyphFrame(val fold: Float, val flight: Float, val fade: Float, val trail: Float)
+
+internal fun sendGlyphFrame(progress: Float): SendGlyphFrame {
+    val phase = progress.coerceIn(0f, 1f)
+    return SendGlyphFrame(
+        fold = glyphPulse(phase, 0f, .25f, .72f),
+        flight = glyphStage(phase, .20f, .86f),
+        fade = glyphStage(phase, .60f, .94f),
+        trail = glyphPulse(phase, .24f, .53f, .92f),
+    )
+}
+
+/** Cyclic with matching values and slopes at the loop boundary. */
+internal fun activityDotWave(clock: Float, index: Int): Float {
+    val angle = (clock - index * .19f) * (2.0 * kotlin.math.PI)
+    val wave = (.5 + .5 * kotlin.math.cos(angle)).toFloat()
+    return wave * wave * wave
+}

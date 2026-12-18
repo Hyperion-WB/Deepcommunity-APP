@@ -71,13 +71,17 @@ internal fun GlassChoicePill(
     val verticalInset = if (compact) 7.dp else 2.dp
     val insetPx = with(LocalDensity.current) { verticalInset.toPx() }
     val selectedEdge = MaterialTheme.colorScheme.primary
+    val accentGlow = DeepTheme.extended.interactionGlow
     Box(modifier.then(input).padding(vertical = verticalInset), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
                 .heightIn(min = if (compact) 34.dp else 44.dp)
+                .glassAccentSpill(dark, { maxOf(selection * .88f, contact) })
                 .clip(DeepCorners.Pill)
                 .background(themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (dark) .77f else .72f))
-                .background(DeepTheme.accentBrush, alpha = selection * if (dark) .37f else .24f)
+                .then(if (accentGlow != null) Modifier.background(accentGlow.copy(
+                    alpha = selection * if (dark) .20f else .23f))
+                    else Modifier.background(DeepTheme.accentBrush, alpha = selection * if (dark) .37f else .24f))
                 .border(1.dp, selectedEdge.copy(alpha = selection * if (dark) .64f else .53f), DeepCorners.Pill)
                 .glassFaceLighting(GlassPlane.Tool, dark, tension = { maxOf(selection * .43f, contact) })
                 .glassContactLight(dark, { point.value }, { contact }, hitInsetPx = { _, _ -> Offset(0f, insetPx) })

@@ -38,7 +38,13 @@ data class ProfileUiState(
     val checkinReceipt: Long = 0,
     val checkinKnown: Boolean = false,
     val checkinError: Boolean = false,
-    val isLoadingList: Boolean = false,
+    val postsAccount: String? = null,
+    val postsPage: Int = 1,
+    val postsPageCount: Int? = null,
+    val postsHasNext: Boolean = false,
+    val postsLoaded: Boolean = false,
+    val postsPendingPage: Int? = null,
+    val postsFailedPage: Int? = null,
     val isCheckingIn: Boolean = false,
     val isUploadingAvatar: Boolean = false,
     val isUpdatingProfile: Boolean = false,
@@ -70,6 +76,7 @@ class ProfileViewModel @Inject constructor(
     private var clockDay = siteCheckinDay()
     private var serverDay: String? = null
     private var statusJob: Job? = null
+    private var postsJob: Job? = null
     private var checkinWorkRevision = 0L
     private val initialUser = authRepository.getSavedUser()
     private val initialChecked = initialUser?.id?.let { prefs.getString(it, null) == clockDay } ?: false
@@ -86,6 +93,18 @@ class ProfileViewModel @Inject constructor(
         refreshProfile()
         loadCheckinStatus()
         loadAchievements()
+        viewModelScope.launch {
+            tokens.chatSessionGeneration.collect { generation ->
+                if (generation != sessionAtOpen) {
+                    postsJob?.cancel()
+                    _uiState.update {
+                        it.copy(myPosts = emptyList(), postsAccount = null, postsPage = 1,
+                            postsPageCount = null, postsHasNext = false, postsLoaded = false,
+                            postsPendingPage = null, postsFailedPage = null)
+                    }
+                }
+            }
+        }
     }
 
     private fun sameCheckinAccount(id: String): Boolean =
@@ -104,14 +123,64 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun refreshMyPosts() {
-        if (_uiState.value.isLoadingList) return
-        _uiState.update { it.copy(isLoadingList = true) }
-        viewModelScope.launch {
-            userRepository.getMyPosts().collect { result ->
+        val state = _uiState.value
+        loadMyPostsPage(if (state.postsAccount == state.user?.id) state.postsPage else 1)
+    }
+
+    fun previousMyPostsPage() {
+        val state = _uiState.value
+        if (state.postsLoaded && state.postsPage > 1) loadMyPostsPage(state.postsPage - 1)
+    }
+
+    fun nextMyPostsPage() {
+        val state = _uiState.value
+        if (state.postsLoaded && state.postsHasNext) loadMyPostsPage(state.postsPage + 1)
+    }
+
+    fun retryMyPostsPage() {
+        loadMyPostsPage(_uiState.value.postsFailedPage ?: return)
+    }
+
+    private fun loadMyPostsPage(page: Int) {
+        val state = _uiState.value
+        val account = state.user?.id ?: return
+        if (page !in 1..10_000_000 || !sameCheckinAccount(account) ||
+            (state.postsAccount == account && state.postsPendingPage != null)
+        ) return
+        postsJob?.cancel()
+        _uiState.update { old ->
+            if (old.postsAccount == account) old.copy(postsPendingPage = page, postsFailedPage = null)
+            else old.copy(myPosts = emptyList(), postsAccount = account, postsPage = 1,
+                postsPageCount = null, postsHasNext = false, postsLoaded = false,
+                postsPendingPage = page, postsFailedPage = null)
+        }
+        postsJob = viewModelScope.launch {
+            val result = userRepository.getOwnPostsPage(page)
+            if (!sameCheckinAccount(account) || _uiState.value.user?.id != account) return@launch
+            _uiState.update { old ->
+                if (old.postsAccount != account || old.postsPendingPage != page) return@update old
                 when (result) {
-                    is Resource.Loading -> Unit
-                    is Resource.Success -> _uiState.update { it.copy(myPosts = result.data, isLoadingList = false) }
-                    is Resource.Error -> _uiState.update { it.copy(isLoadingList = false) }
+                    is Resource.Success -> {
+                        val response = result.data
+                        if (response.items.any { it.authorId != null && it.authorId != account }) {
+                            return@update old.copy(postsPendingPage = null, postsFailedPage = page)
+                        }
+                        val isNext = old.postsLoaded && page == old.postsPage + 1
+                        val repeatedPage = response.pageCount == null && response.items.isNotEmpty() &&
+                            response.items.map { it.id } == old.myPosts.map { it.id }
+                        // Legacy servers with no total may return an empty or repeated
+                        // last page. Keep the posts already on screen and mark the end.
+                        if (isNext && ((!response.hasNext && response.items.isEmpty()) || repeatedPage)) {
+                            old.copy(postsHasNext = false, postsPendingPage = null,
+                                postsPageCount = response.pageCount ?: old.postsPageCount)
+                        } else {
+                            old.copy(myPosts = response.items, postsPage = page,
+                                postsPageCount = response.pageCount, postsHasNext = response.hasNext,
+                                postsLoaded = true, postsPendingPage = null)
+                        }
+                    }
+                    is Resource.Error -> old.copy(postsPendingPage = null, postsFailedPage = page)
+                    is Resource.Loading -> old.copy(postsPendingPage = null)
                 }
             }
         }

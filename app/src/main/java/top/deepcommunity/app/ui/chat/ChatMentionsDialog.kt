@@ -1,6 +1,8 @@
 package top.deepcommunity.app.ui.chat
 
-import top.deepcommunity.app.core.designsystem.component.glyphClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import top.deepcommunity.app.core.designsystem.component.MicroIconSlot
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import android.os.SystemClock
@@ -230,13 +232,16 @@ private fun InboxStatus(message: String, loading: Boolean = false) {
 private fun InboxMentionRow(item: ChatMention, enabled: Boolean, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val glyph = rememberMicroIconPress(interaction, enabled)
     val snippet = remember(item) { mentionPreview(item) }
     val time = remember(item.createdAt) { mentionTime(item.createdAt) }
     Row(
         Modifier.fillMaxWidth().clip(DeepCorners.Control)
             .background(colors.onSurface.copy(alpha = 0.035f))
             .heightIn(min = 64.dp)
-            .glyphClickable(enabled = enabled, onClickLabel = "定位到这条群消息") {
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled,
+                role = Role.Button, onClickLabel = "定位到这条群消息") {
                 haptics.givePulse(Pulse.Selection)
                 onOpen()
             }.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -254,8 +259,10 @@ private fun InboxMentionRow(item: ChatMention, enabled: Boolean, onOpen: () -> U
         }
         if (time.isNotEmpty()) Text(time, color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.labelSmall, maxLines = 1)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null,
-            tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        MicroIconSlot(glyph) {
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null,
+                tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        }
     }
 }
 

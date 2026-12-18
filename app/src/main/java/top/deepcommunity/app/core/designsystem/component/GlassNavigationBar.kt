@@ -356,7 +356,8 @@ private fun DockAction(
     val composeFace = if (compose) {
         val face = DeepTheme.accentBrush
         val dark = DeepTheme.extended.dark
-        Modifier.clip(CircleShape).background(face)
+        Modifier.glassAccentSpill(dark, { maxOf(.64f, glyphTouchBloom(glyphPress.value)) }, enabled)
+            .clip(CircleShape).background(face)
             .glassFaceLighting(GlassPlane.Action, dark, tension = { glyphTouchBloom(glyphPress.value) })
             .padding(2.dp)
     } else Modifier

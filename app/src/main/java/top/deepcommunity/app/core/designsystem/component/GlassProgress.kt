@@ -27,11 +27,12 @@ internal fun GlassProgress(
     modifier: Modifier = Modifier,
     progress: Float? = null,
     color: Color = MaterialTheme.colorScheme.onSurface,
+    animate: Boolean = true,
 ) {
     val fraction = networkFraction(progress)
     val alignment = if (fraction == null) Modifier else Modifier.progressSemantics(fraction)
     Box(modifier.then(alignment), contentAlignment = Alignment.Center) {
-        if (fraction == null) QuietActivityDots(true, color = color)
+        if (fraction == null) QuietActivityDots(true, color = color, animate = animate)
         else Text("${(fraction * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = color)
     }
 }

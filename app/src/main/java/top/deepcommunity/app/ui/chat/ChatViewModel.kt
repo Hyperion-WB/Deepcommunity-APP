@@ -643,26 +643,59 @@ class ChatViewModel @Inject constructor(
 
     // 摇骰子
     fun rollDice() {
-        if (!_uiState.value.isGroupChat || _uiState.value.isRollingDice) return
+        val state = _uiState.value
+        if (state.isRollingDice) return
+        if (!state.isGroupChat || !groupMembership) return messageToast("加入群聊后才能掷骰子。")
+        val account = workKey?.account ?: return messageToast("请先登录。")
+        val bearer = currentBearer() ?: return messageToast("登录已失效，请重新登录。")
+        val epoch = historyEpoch
         _uiState.update { it.copy(isRollingDice = true) }
         viewModelScope.launch {
-            chatRepository.rollDice(convId).collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isRollingDice = true) }
-                    is Resource.Success -> {
-                        _uiState.update { state ->
-                            state.copy(
-                                messages = if (state.messages.any { it.id == result.data.id }) state.messages else state.messages + result.data,
-                                isRollingDice = false
-                            )
+            fun stillHere() = epoch == historyEpoch && sameSession() && groupMembership && _uiState.value.isGroupChat
+            try {
+                when (val outcome = submitGroupDice(
+                    roomId = convId,
+                    accountId = account,
+                    stillCurrent = ::stillHere,
+                    postOnce = { chatRepository.rollDiceOnce(convId, bearer) },
+                    existing = { _uiState.value.messages },
+                    readLatest = {
+                        withTimeoutOrNull(3_500) {
+                            chatRepository.chatHistoryPage(convId, group = true, bearer = bearer, cursor = null, size = 50)
+                                ?.ascending?.takeIf { pageMatchesConversation(true, it) }
                         }
+                    }
+                )) {
+                    is GroupDiceOutcome.Visible -> {
+                        if (!stillHere()) return@launch
+                        if (_uiState.value.viewingMentionHistory) {
+                            messageToast("骰子已发送，返回最新消息可查看。")
+                            return@launch
+                        }
+                        _uiState.update { current ->
+                            val (messages, _) = mergeConversationMessages(current.messages, listOf(outcome.row), group = true)
+                            current.copy(messages = messages)
+                        }
+                        // Usual coalesced read fills any intervening messages; exact dice is already visible.
+                        scheduleChatCatchup()
                         _eventFlow.emit(ChatEvent.ScrollToBottom)
                     }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isRollingDice = false) }
-                        _eventFlow.emit(ChatEvent.ShowToast(result.message))
+                    is GroupDiceOutcome.AwaitingHistory -> {
+                        if (!stillHere()) return@launch
+                        if (!_uiState.value.viewingMentionHistory) scheduleChatCatchup(resume = true)
+                        messageToast(if (outcome.accepted) {
+                            "骰子已发送，正在同步聊天记录。"
+                        } else {
+                            "暂未确认骰子结果，请先查看最新消息，不会自动重掷。"
+                        })
                     }
+                    is GroupDiceOutcome.Rejected -> if (stillHere()) {
+                        messageToast(outcome.reason.ifBlank { "当前无法掷骰子。" })
+                    }
+                    GroupDiceOutcome.StaleSession -> Unit
                 }
+            } finally {
+                _uiState.update { it.copy(isRollingDice = false) }
             }
         }
     }

@@ -26,6 +26,10 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FileDownload
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,24 +71,27 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.deepcommunity.app.core.common.Constants
+import top.deepcommunity.app.data.model.commentImagePath
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
-import java.io.OutputStream
+import java.io.IOException
 import kotlin.math.roundToInt
 import kotlin.math.abs
 
 /**
  * 行业顶级沉浸式图片浏览器组件
- * 支持双指捏合缩放、双击 2.5x 放大、单指下拉拖拽阻尼退出、长按/一键保存到本地系统相册
+ * 支持双指缩放、双击放大、下拉退出；长按或点顶部操作只打开菜单。
  */
 @Composable
 fun ImageViewerDialog(
     imageUrl: String?,
     motionAnchor: (() -> Rect?)? = null,
+    onAddToMyStickers: ((String) -> Unit)? = null,
     onDismissRequest: () -> Unit
 ) {
     if (imageUrl.isNullOrBlank()) return
@@ -98,7 +106,9 @@ fun ImageViewerDialog(
     var viewport by remember(fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
     var source by remember(fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
     var motionJob by remember(fullUrl) { mutableStateOf<Job?>(null) }
-    var isSaving by remember(fullUrl) { mutableStateOf(false) }
+    var actions by remember(fullUrl) { mutableStateOf(MediaViewerActions()) }
+    val addToStickers by rememberUpdatedState(onAddToMyStickers)
+    val stickerAllowed = addToStickers != null && fullUrl.commentImagePath() != null
     var closing by remember(fullUrl) { mutableStateOf(false) }
     val dismiss by rememberUpdatedState(onDismissRequest)
     val motion by rememberUpdatedState(rememberThemeMotionAllowed())
@@ -119,6 +129,22 @@ fun ImageViewerDialog(
                 transitionAnchor = null
                 transfer.animateTo(1f, tween(125))
             }
+        }
+    }
+    fun openActions() {
+        if (!closing) actions = actions.open()
+    }
+    fun chooseAction(choice: MediaViewerChoice) {
+        if (closing) return
+        val picked = actions.select(choice, stickerAllowed)
+        actions = picked.state
+        when (picked.effect) {
+            MediaViewerChoice.SaveToGallery -> coroutineScope.launch {
+                try { saveImageToGallery(context, fullUrl) }
+                finally { actions = actions.copy(saving = false) }
+            }
+            MediaViewerChoice.AddToMyStickers -> addToStickers?.invoke(fullUrl)
+            MediaViewerChoice.Cancel, null -> Unit
         }
     }
     fun closeViewer() {
@@ -184,7 +210,7 @@ fun ImageViewerDialog(
                 .pointerInput(fullUrl) {
                     detectTapGestures(
                         onDoubleTap = { tap ->
-                            if (!closing && dragY == 0f) {
+                            if (!closing && !actions.showMenu && dragY == 0f) {
                                 motionJob?.cancel()
                                 val target = if (scale > 1.05f) 1f else 2.5f
                                 val origin = ViewerPoint(offset.x, offset.y)
@@ -201,16 +227,17 @@ fun ImageViewerDialog(
                                 } else applyZoom(target)
                             }
                         },
-                        onLongPress = {
-                            if (!isSaving && !closing) coroutineScope.launch {
-                                saveImageToGallery(context, fullUrl) { isSaving = it }
-                            }
+                        onLongPress = { press ->
+                            if (dragY == 0f && isOnViewerMedia(
+                                    ViewerPoint(press.x, press.y), viewport, source,
+                                    ViewerPoint(offset.x, offset.y), scale,
+                                )) openActions()
                         },
                         onTap = { tap ->
                             val fitted = fitViewerImage(viewport, source)
                             val outside = abs(tap.x - viewport.width / 2f) > fitted.width / 2f ||
                                 abs(tap.y - viewport.height / 2f) > fitted.height / 2f
-                            if (outside && scale <= 1.01f && dragY == 0f && !closing) closeViewer()
+                            if (outside && scale <= 1.01f && dragY == 0f && !closing && !actions.showMenu) closeViewer()
                         }
                     )
                 }
@@ -227,7 +254,7 @@ fun ImageViewerDialog(
                                 if (mode == 2 && !closing) settleDrag(dragY >= (viewport.height * .18f).coerceAtLeast(112.dp.toPx()))
                                 break
                             }
-                            if (closing) continue
+                            if (closing || actions.showMenu) continue
                             val movement = event.calculatePan()
                             if (pointers > 1) {
                                 hadPinch = true
@@ -329,7 +356,7 @@ fun ImageViewerDialog(
                     }
                 }
 
-                // 保存到本地相册按钮
+                // 顶部操作与长按共用菜单，不直接写入相册。
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -337,19 +364,13 @@ fun ImageViewerDialog(
                         .background(Color.White.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isSaving) {
+                    if (actions.saving) {
                         GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = Color.White)
                     } else {
-                        GlassIconButton(
-                            onClick = {
-                                coroutineScope.launch {
-                                    saveImageToGallery(context, fullUrl) { isSaving = it }
-                                }
-                            }
-                        ) {
+                        GlassIconButton(onClick = ::openActions) {
                             Icon(
-                                imageVector = Icons.Outlined.FileDownload,
-                                contentDescription = "保存到本地相册",
+                                imageVector = Icons.Outlined.MoreHoriz,
+                                contentDescription = "保存与收藏选项",
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -359,64 +380,79 @@ fun ImageViewerDialog(
             }
         }
     }
+
+    if (actions.showMenu && !closing) {
+        LiquidDialog(
+            onDismissRequest = { actions = actions.dismiss() },
+            emphasis = ModalGlassEmphasis.Reading,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("图片操作", style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                LiquidDialogButton("保存到相册", primary = true, onClick = {
+                    chooseAction(MediaViewerChoice.SaveToGallery)
+                })
+                if (stickerAllowed) LiquidDialogButton("添加到我的表情", primary = false, onClick = {
+                    chooseAction(MediaViewerChoice.AddToMyStickers)
+                })
+                LiquidDialogButton("取消", primary = false, onClick = {
+                    chooseAction(MediaViewerChoice.Cancel)
+                })
+            }
+        }
+    }
 }
 
 /**
  * 将网络图片保存至 Android 手机系统相册
  */
-private suspend fun saveImageToGallery(
-    context: Context,
-    imageUrl: String,
-    onProgress: (Boolean) -> Unit
-) {
-    onProgress(true)
-    try {
+
+private suspend fun saveImageToGallery(context: Context, imageUrl: String) {
+    val status = try {
         withContext(Dispatchers.IO) {
             val loader = ImageLoader(context)
-            val request = ImageRequest.Builder(context)
-                .data(imageUrl)
-                .allowHardware(false)
-                .build()
+            val request = ImageRequest.Builder(context).data(imageUrl).allowHardware(false).build()
             val result = (loader.execute(request) as? SuccessResult)?.drawable
             val bitmap = (result as? BitmapDrawable)?.bitmap
-
-            if (bitmap != null) {
-                val filename = "Deep_${System.currentTimeMillis()}.jpg"
-                var fos: OutputStream? = null
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val contentValues = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                        put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DeepCommunity")
-                    }
-                    val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                    if (uri != null) {
-                        fos = context.contentResolver.openOutputStream(uri)
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    MediaStore.Images.Media.insertImage(context.contentResolver, bitmap, filename, "深度社区保存图片")
+                ?: return@withContext "保存失败：无法解析图片"
+            val png = bitmap.hasAlpha()
+            val format = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            val filename = "Deep_${System.currentTimeMillis()}.${if (png) "png" else "jpg"}"
+            val resolver = context.contentResolver
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                    put(MediaStore.MediaColumns.MIME_TYPE, if (png) "image/png" else "image/jpeg")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DeepCommunity")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-
-                fos?.use {
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)
-                }
-
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "✓ 图片已成功保存至手机相册", Toast.LENGTH_SHORT).show()
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("album insert failed")
+                try {
+                    val output = resolver.openOutputStream(uri) ?: throw IOException("album stream unavailable")
+                    output.use {
+                        if (!bitmap.compress(format, 95, it)) throw IOException("album encode failed")
+                    }
+                    val finished = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    if (resolver.update(uri, finished, null, null) != 1) throw IOException("album publish failed")
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw e
                 }
             } else {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "保存失败：无法解析图片", Toast.LENGTH_SHORT).show()
-                }
+                @Suppress("DEPRECATION")
+                val written = MediaStore.Images.Media.insertImage(resolver, bitmap, filename, "深度社区保存图片")
+                if (written.isNullOrBlank()) throw IOException("album insert failed")
             }
+            "图片已保存到相册"
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (_: Exception) {
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, "保存失败：写入异常", Toast.LENGTH_SHORT).show()
-        }
-    } finally {
-        onProgress(false)
+        "保存失败：无法写入相册"
     }
+    Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
 }

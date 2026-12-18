@@ -1,17 +1,17 @@
 package top.deepcommunity.app.ui.toolbox
 
-import top.deepcommunity.app.core.designsystem.component.glyphClickable
 import android.os.Build
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import top.deepcommunity.app.core.designsystem.component.GlassSettingsRow
+import top.deepcommunity.app.core.designsystem.component.GlassSettingsRowContent
+import top.deepcommunity.app.core.designsystem.component.GlassSettingsSurface
+import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
-import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,19 +27,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.ThemeManager
-import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
-import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.ui.navigation.BackMotionPreference
 
 @Composable
@@ -86,22 +80,11 @@ internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: 
                     checked = glyphMotion,
                     onCheckedChange = { ThemeManager.setGlyphMotionEnabled(context, it) }
                 )
-                GlassBox(
-                    Modifier.fillMaxWidth().clip(DeepCorners.Card).glyphClickable(onClick = onDesktopIcons),
-                    shape = DeepCorners.Card,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text("桌面图标", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("手动换样式、每周轮换或随节日切换", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                GlassSettingsSurface {
+                    GlassSettingsRow(
+                        title = "桌面图标", icon = Icons.Outlined.Apps,
+                        explanation = "手动换样式、每周轮换或随节日切换", onClick = onDesktopIcons,
+                    )
                 }
             }
         }
@@ -117,28 +100,13 @@ private fun InteractionSwitchCard(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true
 ) {
-    val colors = MaterialTheme.colorScheme
-    GlassBox(modifier = Modifier.fillMaxWidth(), shape = DeepCorners.Card, borderWidth = .8.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassBox(
-                    Modifier.size(34.dp),
-                    shape = DeepCorners.Media,
-                    backgroundColor = colors.primaryContainer.copy(alpha = .88f)
-                ) {
-                    Icon(icon, null, Modifier.align(Alignment.Center).size(18.dp), tint = colors.onPrimaryContainer)
-                }
-                Text(title, Modifier.weight(1f).clearAndSetSemantics { }, style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurface)
-                GlassSwitch(checked, onCheckedChange, enabled = enabled,
-                    modifier = Modifier.semantics { contentDescription = title })
-            }
-            Text(explanation, Modifier.padding(start = 4.dp, top = 2.dp, end = 4.dp, bottom = 6.dp),
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+    val source = remember { MutableInteractionSource() }
+    val glyph = rememberMicroIconPress(source, enabled)
+    GlassSettingsSurface {
+        GlassSettingsRowContent(title, icon, explanation = explanation,
+            enabled = enabled, selected = checked, glyph = glyph, switchOwnsLabel = true) {
+            GlassSwitch(checked, onCheckedChange, enabled = enabled, interactionSource = source,
+                modifier = Modifier.semantics { contentDescription = title })
         }
     }
 }

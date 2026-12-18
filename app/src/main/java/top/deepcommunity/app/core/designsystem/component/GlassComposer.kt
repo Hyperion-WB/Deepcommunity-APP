@@ -31,10 +31,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -118,10 +120,13 @@ internal fun GlassComposer(
     var editing by remember { mutableStateOf(false) }
     val bottomAir = 10.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var sendSequence by remember { mutableIntStateOf(0) }
+    val sendFlight = rememberSendGlyphFlight(sendSequence)
     fun tap() = haptic.givePulse(Pulse.Click)
     fun send() {
         if (ready) {
             tap()
+            sendSequence++
             onSend()
         }
     }
@@ -241,16 +246,15 @@ internal fun GlassComposer(
                 val sendAvailability by animateFloatAsState(
                     if (ready) 1f else 0f, tween(145), label = "composer-fill"
                 )
-                val lift by animateFloatAsState(if (ready) 1f else .92f, DeepMotion.snappy(), label = "composer-send")
-                ComposerAction(onClick = { send() }, allowMotion = allowMotion, enabled = ready) {
-                    // Only the artwork scales. The hit target is a stable 48dp.
-                    Box(Modifier.size(38.dp).graphicsLayer { scaleX = lift; scaleY = lift }.background(colors.onSurface.copy(alpha = .08f), CircleShape)
-                        .background(sendTint, CircleShape, alpha = sendAvailability.coerceIn(0f, 1f)),
+                ComposerAction(onClick = { send() }, allowMotion = allowMotion, enabled = ready,
+                    showPressFace = false) {
+                    val flightActive = remember(sendFlight) { derivedStateOf { sendFlight.value > 0f } }
+                    val retainsInk = ready || sending || flightActive.value
+                    Box(Modifier.size(38.dp).background(colors.onSurface.copy(alpha = .08f), CircleShape)
+                        .background(sendTint, CircleShape, alpha = if (retainsInk) 1f else sendAvailability.coerceIn(0f, 1f)),
                         contentAlignment = Alignment.Center) {
-                        if (sending) GlassWaitingMark(
-                            Modifier.size(18.dp).semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp
-                        ) else ComposerToolGlyph(ComposerGlyph.Send, "发送", Modifier.size(19.dp),
-                            tint = if (ready) colors.onPrimary else DeepTheme.extended.textTertiary)
+                        ComposerSendFeedback(sending, sendFlight,
+                            if (retainsInk) colors.onPrimary else DeepTheme.extended.textTertiary, Modifier.size(21.dp))
                     }
                 }
             }
@@ -376,6 +380,7 @@ private fun ComposerAction(
     allowMotion: () -> Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    showPressFace: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val interactions = remember { MutableInteractionSource() }
@@ -395,11 +400,12 @@ private fun ComposerAction(
         role = Role.Button, onClick = onClick
     ), contentAlignment = Alignment.Center) {
         Box(Modifier.size(38.dp).graphicsLayer {
-            shadowElevation = 5.dp.toPx() * lift.coerceAtLeast(0f)
+            shadowElevation = if (showPressFace) 5.dp.toPx() * lift.coerceAtLeast(0f) else 0f
             shape = CircleShape
             clip = false
-        }, contentAlignment = Alignment.Center) {
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = lift.coerceIn(0f, 1f) }
+        }.glassAccentSpill(dark, { if (showPressFace) lift else maxOf(.76f, lift) }, enabled),
+            contentAlignment = Alignment.Center) {
+            if (showPressFace) Box(Modifier.matchParentSize().graphicsLayer { alpha = lift.coerceIn(0f, 1f) }
                 .clip(CircleShape).background(body)
                 .glassFaceLighting(GlassPlane.Tool, dark, tension = { lift })
                 .glassContactLight(dark, { contactPoint.value }, { lift }, { _, _ -> Offset(inset, inset) }))

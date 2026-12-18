@@ -42,6 +42,22 @@ class UserRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    internal suspend fun getOwnPostsPage(page: Int): Resource<OwnPostsPage<PostItemDto>> = try {
+        val response = userApi.getMyPosts(page, OWN_POSTS_PAGE_SIZE)
+        val rows = response.body()
+        if (response.isSuccessful && rows != null) {
+            Resource.Success(resolveOwnPostsPage(
+                rows, page, OWN_POSTS_PAGE_SIZE,
+                response.headers()["X-Total-Count"], response.headers()["X-Page"],
+                response.headers()["X-Page-Size"],
+            ))
+        } else Resource.Error("动态加载失败，请重试", response.code())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        Resource.Error("动态加载失败，请重试")
+    }
+
     fun getMyCollections(page: Int = 1, size: Int = 20): Flow<Resource<List<PostItemDto>>> = flow {
         emit(Resource.Loading)
         try {

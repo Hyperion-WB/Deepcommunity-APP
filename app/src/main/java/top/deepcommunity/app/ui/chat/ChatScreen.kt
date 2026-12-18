@@ -3,6 +3,7 @@ package top.deepcommunity.app.ui.chat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableLongStateOf
 import top.deepcommunity.app.core.designsystem.component.CheckmarkTrace
 import androidx.compose.material.icons.filled.AlternateEmail
@@ -28,7 +29,6 @@ import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.viewportEdgeFeather
 import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
-import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.common.messageIndex
 import top.deepcommunity.app.core.notification.initialMessageIndex
 import kotlinx.coroutines.flow.first
@@ -39,9 +39,13 @@ import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import top.deepcommunity.app.core.navigation.LocalExternalLinks
-import java.util.regex.Pattern
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -60,7 +64,6 @@ import top.deepcommunity.app.core.designsystem.component.glassNeutralBody
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
-import androidx.compose.material3.LocalTextStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1137,10 +1140,10 @@ fun ChatScreen(
                                 replyOrigin = sourceBounds
                                 replyDestination = null
                                 replyFocusId = msg.id
-                                if (uiState.showStickerPanel) viewModel.toggleStickerPanel(false)
-                                replyFocusRequest++
                             }
+                            if (uiState.showStickerPanel) viewModel.toggleStickerPanel(false)
                             viewModel.setReplyMessage(msg)
+                            replyFocusRequest++
                         },
                         onRecallClick = { viewModel.recallMessage(msg) },
                         onCopyClick = { copyText ->
@@ -1365,10 +1368,11 @@ fun ChatScreen(
 
         liftedMessage?.let { LiftedChatMessageOverlay(it, onDismiss = { liftedMessage = null }) }
 
-        // 沉浸式专业看图弹层（双指缩放/双击放大/下拉退出/一键保存相册）
+        // 图片与表情共用看图层，保存/收藏仅由用户在操作菜单中选中。
         ImageViewerDialog(
             imageUrl = previewChatImageUrl,
             motionAnchor = previewChatAnchor,
+            onAddToMyStickers = uiState.currentUserId?.let { viewModel::collectSticker },
             onDismissRequest = { previewChatImageUrl = null; previewChatAnchor = null }
         )
 
@@ -1756,8 +1760,8 @@ private fun ChatMessageBubble(
             if (isMe && isGroup && groupBadge != null) {
                 ChatGroupBadge(groupBadge, Modifier.padding(end = 2.dp, bottom = 4.dp))
             }
-            // 气泡本体 + 长按弹出操作条
-            Box {
+            // 气泡本体：滑动回复，长按打开操作
+            SwipeReplySurface(message.id, isMe, onReplyClick) { slide ->
                 var liftBounds by remember(message.id) { mutableStateOf<Rect?>(null) }
                 var capturing by remember(message.id) { mutableStateOf(false) }
                 val liftLayer = rememberGraphicsLayer()
@@ -1809,11 +1813,10 @@ private fun ChatMessageBubble(
                     }
                 }
 
-                val bubbleInteractionSource = remember { MutableInteractionSource() }
+                val longPressAction by rememberUpdatedState(::openLongPress)
                 Column(
-                    modifier = Modifier
+                    modifier = slide
                         .widthIn(max = 280.dp)
-                        .surfacePress(bubbleInteractionSource)
                         // Capture the finished bubble, including its fill and original clipping.
                         .then(if (onLiftedMenu != null) Modifier.drawWithContent {
                             if (capturing) {
@@ -1832,14 +1835,15 @@ private fun ChatMessageBubble(
                             liftBounds = rect
                             onReplyBounds?.invoke(rect)
                         } else Modifier)
-                        .combinedClickable(
-                            interactionSource = bubbleInteractionSource,
-                            indication = null,
-                            onClickLabel = "消息操作",
-                            onClick = { showMenu = true },
-                            onLongClickLabel = "消息操作",
-                            onLongClick = ::openLongPress
-                        )
+                        .pointerInput(message.id) {
+                            detectTapGestures(onLongPress = { longPressAction() })
+                        }
+                        .semantics {
+                            onLongClick(label = "消息操作") {
+                                longPressAction()
+                                true
+                            }
+                        }
                         .padding(horizontal = if (standaloneMedia) 0.dp else 12.dp,
                             vertical = if (standaloneMedia) 2.dp else 8.dp)
                 ) {
@@ -2151,61 +2155,40 @@ private fun ChatMessageBubble(
                         // 若有文本部分：
                         if (parsed.pureText.isNotBlank()) {
                             val content = parsed.pureText
-                            val urlPattern = remember { Pattern.compile("(https?://[a-zA-Z0-9][-a-zA-Z0-9+&@#/%?=~_|!:,.;]*[a-zA-Z0-9+&@#/%=~_|]|www\\.[a-zA-Z0-9][-a-zA-Z0-9+&@#/%?=~_|!:,.;]*[a-zA-Z0-9+&@#/%=~_|])") }
-                            val hasUrl = remember(content) { urlPattern.matcher(content).find() }
-                            val linkColor = if (isMe) themedOwn?.ink ?: Color.White else MaterialTheme.colorScheme.primary
-
-                            if (hasUrl) {
-                                val annotatedString = remember(content, linkColor) {
-                                    buildAnnotatedString {
-                                        val m = urlPattern.matcher(content)
-                                        var lastIndex = 0
-                                        while (m.find()) {
-                                            val start = m.start()
-                                            val end = m.end()
-                                            append(content.substring(lastIndex, start))
-                                            val url = m.group()
-                                            pushStringAnnotation(tag = "URL", annotation = url)
-                                            withStyle(
-                                                style = SpanStyle(
-                                                    color = linkColor,
-                                                    textDecoration = TextDecoration.Underline,
-                                                    fontWeight = FontWeight.Medium
+                            val textColor = if (isMe) themedOwn?.ink ?: MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface
+                            val mentionColor = if (DeepTheme.extended.dark) Color(0xFFADD4FF) else Color(0xFF1D5285)
+                            val openExternal by rememberUpdatedState(externalLink)
+                            val styled = remember(content, isGroup, mentionColor, textColor) {
+                                buildAnnotatedString {
+                                    var cursor = 0
+                                    for (span in chatInlineSpans(content, group = isGroup)) {
+                                        append(content.substring(cursor, span.start))
+                                        val token = content.substring(span.start, span.end)
+                                        when (span.kind) {
+                                            ChatInlineKind.Mention -> withStyle(
+                                                SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold)
+                                            ) { append(token) }
+                                            ChatInlineKind.Link -> withLink(
+                                                LinkAnnotation.Url(
+                                                    url = token,
+                                                    styles = TextLinkStyles(
+                                                        style = SpanStyle(
+                                                            color = textColor,
+                                                            textDecoration = TextDecoration.Underline,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    ),
+                                                    linkInteractionListener = { openExternal(token, true) }
                                                 )
-                                            ) {
-                                                append(url)
-                                            }
-                                            pop()
-                                            lastIndex = end
+                                            ) { append(token) }
                                         }
-                                        if (lastIndex < content.length) {
-                                            append(content.substring(lastIndex))
-                                        }
+                                        cursor = span.end
                                     }
+                                    append(content.substring(cursor))
                                 }
-
-                                ClickableText(
-                                    text = annotatedString,
-                                    style = LocalTextStyle.current.copy(
-                                        fontSize = 14.sp,
-                                        lineHeight = 20.sp,
-                                        color = if (isMe) themedOwn?.ink ?: MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    onClick = { offset ->
-                                        annotatedString.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                            .firstOrNull()?.let { annotation ->
-                                                externalLink(annotation.item, true)
-                                            }
-                                    }
-                                )
-                            } else {
-                                Text(
-                                    text = content,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    color = if (isMe) themedOwn?.ink ?: MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                )
                             }
+                            Text(text = styled, fontSize = 14.sp, lineHeight = 20.sp, color = textColor)
                         }
 
                         // 若包含图片：分离渲染为缩略图卡片（绝不在文字中裸露 URL）

@@ -33,6 +33,7 @@ import top.deepcommunity.app.data.model.FortuneResultDto
 import top.deepcommunity.app.data.model.FortuneStatusDto
 import top.deepcommunity.app.data.model.GroupApplyRequestDto
 import top.deepcommunity.app.data.model.GroupCheckinStatusDto
+import top.deepcommunity.app.data.model.GroupDiceReceipt
 import top.deepcommunity.app.data.model.GroupMemberDto
 import top.deepcommunity.app.data.model.GroupPollCreateRequest
 import top.deepcommunity.app.data.model.GroupPollDto
@@ -60,6 +61,9 @@ import top.deepcommunity.app.data.model.UpdateGroupRoomRequest
 import top.deepcommunity.app.data.model.UpdateMemberRoleRequest
 import okhttp3.Authenticator
 import okhttp3.CookieJar
+import okhttp3.RequestBody
+import okio.BufferedSink
+import java.util.concurrent.TimeUnit
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import retrofit2.Response
@@ -98,6 +102,18 @@ class ChatRepository @Inject constructor(
                 .followSslRedirects(false)
                 .build()
         ).build().create(SignedChatApi::class.java)
+    }
+
+    private val signedDice by lazy {
+        retrofit.newBuilder().client(client.newBuilder()
+            .apply { interceptors().clear(); networkInterceptors().clear() }
+            .authenticator(Authenticator.NONE)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .callTimeout(8, TimeUnit.SECONDS)
+            .build()).build().create(SignedGroupDiceApi::class.java)
     }
 
     internal suspend fun sendQueued(convId: String, bearer: String, queued: ChatQueuedMessage): Resource<ChatMessageDto> =
@@ -425,19 +441,18 @@ class ChatRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // 群内摇骰子
-    fun rollDice(roomId: String): Flow<Resource<ChatMessageDto>> = flow {
-        emit(Resource.Loading)
+    // The endpoint has no idempotency key. Never replay a POST after an ambiguous network outcome.
+    internal suspend fun rollDiceOnce(roomId: String, bearer: String): Resource<GroupDiceReceipt> =
         try {
-            val response = chatApi.rollDice(roomId)
-            if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
-            } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "掷骰子失败"))
-            }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+            val response = signedDice.roll(bearer, roomId, DiceOneShotBody)
+            val receipt = response.body()
+            if (response.isSuccessful && receipt != null) Resource.Success(receipt)
+            else Resource.Error(parseError(response.errorBody()?.string()), response.code())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Resource.Error("骰子发送结果未确认")
         }
-    }.flowOn(Dispatchers.IO)
 
     // Personalized preflight is bound to the same bearer as the check-in send.
     internal suspend fun groupCheckinStatus(roomId: String, bearer: String): Resource<GroupCheckinStatusDto> =
@@ -970,6 +985,19 @@ class ChatRepository @Inject constructor(
     }
 }
 
+
+private object DiceOneShotBody : RequestBody() {
+    override fun contentType(): okhttp3.MediaType? = null
+    override fun contentLength(): Long = 0
+    override fun isOneShot(): Boolean = true
+    override fun writeTo(sink: BufferedSink) = Unit
+}
+
+internal interface SignedGroupDiceApi {
+    @POST("api/chat/groups/{room_id}/dice")
+    suspend fun roll(@Header("Authorization") bearer: String, @Path("room_id") roomId: String,
+                     @Body body: RequestBody): Response<GroupDiceReceipt>
+}
 
 internal interface SignedChatApi {
     @GET("api/chat/conversations")

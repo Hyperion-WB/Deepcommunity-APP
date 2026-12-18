@@ -33,7 +33,8 @@ internal fun GlassSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
 ) {
     val scrub = remember { GlassScrub() }
     val feedback = LocalHapticFeedback.current
@@ -45,7 +46,7 @@ internal fun GlassSwitch(
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val off = themedGlassBody(GlassPlane.Tool, dark)
     val on = MaterialTheme.colorScheme.primary
-    val source = remember { MutableInteractionSource() }
+    val source = interactionSource ?: remember { MutableInteractionSource() }
     val toggle: (Boolean) -> Unit = { next ->
         // The haptics preference itself must take effect before the pulse.
         onCheckedChange(next)

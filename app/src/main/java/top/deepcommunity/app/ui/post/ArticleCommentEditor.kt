@@ -45,6 +45,10 @@ import top.deepcommunity.app.ui.stickers.StickerPicker
 import top.deepcommunity.app.core.common.composerCanSend
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.ComposerGlyph
+import top.deepcommunity.app.core.designsystem.component.ComposerSendFeedback
+import top.deepcommunity.app.core.designsystem.component.rememberSendGlyphFlight
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.mutableIntStateOf
 import top.deepcommunity.app.core.designsystem.component.ComposerToolGlyph
 import top.deepcommunity.app.core.designsystem.component.GlassChassis
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
@@ -242,22 +246,21 @@ internal fun ArticleCommentEditor(
                                     tools()
                                     Spacer(Modifier.weight(1f))
                                 }
+                                var sendSequence by remember { mutableIntStateOf(0) }
+                                val sendFlight = rememberSendGlyphFlight(sendSequence)
                                 Button(
-                                    onClick = { send() }, enabled = ready,
+                                    onClick = { sendSequence++; send() }, enabled = ready,
                                     shape = DeepCorners.Pill,
                                     modifier = if (fit.showSendLabel) Modifier.padding(end = 4.dp).heightIn(min = 48.dp)
                                         else Modifier.size(48.dp).semantics { contentDescription = "发送" },
                                     contentPadding = if (fit.showSendLabel) PaddingValues(horizontal = 15.dp, vertical = 8.dp)
                                         else PaddingValues(0.dp)
                                 ) {
-                                    if (sending) GlassWaitingMark(Modifier.size(18.dp)
-                                        .semantics { contentDescription = "正在发送" }, strokeWidth = 2.dp)
-                                    else {
-                                        ComposerToolGlyph(ComposerGlyph.Send, null, Modifier.size(17.dp))
-                                        if (fit.showSendLabel) {
-                                            Spacer(Modifier.width(5.dp))
-                                            Text("发送", maxLines = 1)
-                                        }
+                                    ComposerSendFeedback(sending, sendFlight, LocalContentColor.current,
+                                        Modifier.size(21.dp), label = null)
+                                    if (fit.showSendLabel) {
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("发送", maxLines = 1)
                                     }
                                 }
                             }

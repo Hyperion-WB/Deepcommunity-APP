@@ -1,12 +1,19 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -19,6 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 
 internal enum class ComposerGlyph { InputMode, Photo, Collapse, Close, Send }
@@ -31,7 +39,8 @@ internal fun ComposerToolGlyph(
     label: String?,
     modifier: Modifier,
     keyboard: Boolean = false,
-    tint: Color = LocalContentColor.current
+    tint: Color = LocalContentColor.current,
+    sendFlight: State<Float>? = null,
 ) {
     val motion = LocalGlyphMotionEnabled.current
     val gesture = LocalGlyphSignal.current
@@ -50,13 +59,17 @@ internal fun ComposerToolGlyph(
         if (unit <= 0f) return@Canvas
         val touch = if (motion) gesture.value else 0f
         val p = if (motion) mode.value else if (keyboard && kind == ComposerGlyph.InputMode) 1f else 0f
+        val send = sendGlyphFrame(sendFlight?.value ?: 0f)
+        val flight = if (kind == ComposerGlyph.Send && motion) send.flight else 0f
+        val driftX = 5.4f * flight
+        val driftY = -4.4f * flight
         val bloom = glyphTouchBloom(touch)
         val unfold = glyphStage(p, .09f, .87f)
         val trace = actionStrokeFraction(touch, p, motion)
-        fun x(v: Float) = center.x + ((if (mirror) 12f - v else v - 12f) * unit)
-        fun y(v: Float) = center.y + (v - 12f) * unit
+        fun x(v: Float) = center.x + ((if (mirror) 12f - v - driftX else v - 12f + driftX) * unit)
+        fun y(v: Float) = center.y + (v - 12f + driftY) * unit
         fun point(x: Float, y: Float) = Offset(
-            center.x + ((if (mirror) 12f - x else x - 12f) * unit), center.y + (y - 12f) * unit
+            center.x + ((if (mirror) 12f - x - driftX else x - 12f + driftX) * unit), center.y + (y - 12f + driftY) * unit
         )
         val pen = Stroke(unit * 1.72f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         fun segment(ax: Float, ay: Float, bx: Float, by: Float, alpha: Float = 1f) =
@@ -155,18 +168,76 @@ internal fun ComposerToolGlyph(
                 }
             }
             ComposerGlyph.Send -> {
-                val reach = 1.55f * bloom
-                contour.moveTo(x(4.05f - .7f * bloom), y(10.0f))
-                contour.lineTo(x(20.1f + .55f * bloom), y(3.85f - reach))
-                contour.quadraticTo(x(21.0f), y(3.55f - reach), x(20.8f), y(4.6f - reach))
-                contour.lineTo(x(15.8f), y(20.8f))
-                contour.quadraticTo(x(15.55f), y(21.8f), x(14.8f), y(20.9f))
-                contour.lineTo(x(10.15f), y(14.65f))
-                contour.close()
-                if (bloom > 0f) drawPath(contour, tint, alpha = .20f * bloom)
-                traced(contour)
-                segment(10.15f, 14.65f, 16.5f + bloom, 8.4f - reach)
+                val fold = maxOf(.72f * bloom, send.fold)
+                val tipX = 20.1f + 1.25f * fold
+                val tipY = 4.45f - 1.65f * fold
+                val tailX = 9.8f + 1.9f * fold
+                val tailY = 14.0f - 1.6f * fold
+                val alpha = 1f - send.fade
+                // Bend the wings and crease instead of filling an angular plate.
+                contour.moveTo(x(tailX), y(tailY))
+                contour.cubicTo(x(7.5f), y(13.45f - fold), x(5.15f), y(12.75f - fold), x(4.5f), y(11.25f))
+                contour.quadraticTo(x(4.02f), y(10.04f - fold), x(5.76f), y(9.40f - fold))
+                contour.quadraticTo(x(12.4f), y(7.55f - fold), x(tipX), y(tipY))
+                contour.quadraticTo(x(tipX + .94f), y(tipY - .30f), x(tipX + .65f), y(tipY + .79f))
+                contour.quadraticTo(x(18.55f + fold), y(13.2f - fold), x(16f + fold), y(19.35f - 1.8f * fold))
+                contour.quadraticTo(x(15.4f + fold), y(20.55f - 2.4f * fold), x(14.15f + fold), y(19.25f - 2.1f * fold))
+                contour.quadraticTo(x(12.0f), y(16.4f - fold), x(tailX), y(tailY))
+                ink(contour, alpha)
+                detail.moveTo(x(tailX), y(tailY))
+                detail.quadraticTo(x(13.2f + fold), y(11.3f), x(17.4f + fold), y(7.85f - fold))
+                ink(detail, alpha)
+                if (send.trail > 0f) {
+                    // Dots stay at the launch point; the wings leave them behind.
+                    for (i in 0..2) {
+                        val origin = 5.1f + i * 2.15f
+                        val dx = (origin - 12f) * unit * if (mirror) -1f else 1f
+                        drawCircle(tint, unit * (.62f + .24f * i) * send.trail,
+                            Offset(center.x + dx, center.y + (7.1f - i * 2.08f + flight) * unit),
+                            alpha = send.trail * (.54f + .10f * i))
+                    }
+                }
             }
+        }
+    }
+}
+
+/** The click/IME action counts as a single committed launch. Waiting and
+ * button enabled changes do not replace the artwork during its exit. */
+@Composable
+internal fun rememberSendGlyphFlight(sequence: Int): State<Float> {
+    if (!LocalGlyphMotionEnabled.current) return IdleGlyphSignal
+    val first = remember { sequence }
+    val animation = remember(sequence) { Animatable(if (sequence == first) 0f else .0001f) }
+    LaunchedEffect(sequence) {
+        if (sequence != first) {
+            animation.animateTo(1f, tween(420))
+            animation.snapTo(0f)
+        }
+    }
+    return animation.asState()
+}
+
+@Composable
+internal fun ComposerSendFeedback(
+    sending: Boolean,
+    flight: State<Float>,
+    tint: Color,
+    modifier: Modifier,
+    label: String? = "发送",
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val showFlight = remember(flight) {
+            derivedStateOf { flight.value > 0f && flight.value < .94f }
+        }
+        if (sending && !showFlight.value) {
+            GlassWaitingMark(
+                Modifier.size(18.dp).semantics { contentDescription = "正在发送" },
+                color = tint, strokeWidth = 2.dp,
+            )
+        } else {
+            ComposerToolGlyph(ComposerGlyph.Send, label, Modifier.matchParentSize(),
+                tint = tint, sendFlight = flight)
         }
     }
 }

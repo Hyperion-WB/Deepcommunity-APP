@@ -162,10 +162,6 @@ interface ChatApi {
     @POST("api/chat/groups/{room_id}/leave")
     suspend fun leaveGroup(@Path("room_id") roomId: String): Response<MessageResponse>
 
-    // 群内摇骰子
-    @POST("api/chat/groups/{room_id}/dice")
-    suspend fun rollDice(@Path("room_id") roomId: String): Response<ChatMessageDto>
-
     // 群签到状态
     @GET("api/chat/groups/{room_id}/checkin-status")
     suspend fun getGroupCheckinStatus(@Path("room_id") roomId: String): Response<GroupCheckinStatusDto>

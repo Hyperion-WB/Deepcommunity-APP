@@ -22,6 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -77,8 +80,10 @@ internal fun QuietActivityDots(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     weight: Dp = 2.dp,
+    animate: Boolean = true,
 ) {
-    val beat = if (active) {
+    val expressive = LocalGlyphMotionEnabled.current
+    val beat = if (active && animate) {
         rememberInfiniteTransition(label = "quiet activity").animateFloat(
             initialValue = 0f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(960, easing = LinearEasing)),
@@ -87,12 +92,36 @@ internal fun QuietActivityDots(
     } else null
     val role = if (active) Modifier.progressSemantics() else Modifier
     Canvas(modifier.width(24.dp).height(16.dp).then(role)) {
-        if (active) repeat(3) { i ->
-            val phase = ((beat?.value ?: 0f) + 1f - i * 0.17f) % 1f
-            val intensity = 1f - kotlin.math.abs(phase * 2f - 1f)
-            drawCircle(color.copy(alpha = 0.28f + 0.44f * intensity),
-                radius = minOf((.64f * weight.value.coerceIn(1.5f, 3f) + .48f * intensity).dp.toPx(), size.width / 10f),
-                center = Offset(size.width * (i + 1) / 4f, size.height / 2f))
+        if (!active) return@Canvas
+        val phase = beat?.value
+        val base = minOf((.78f * weight.value.coerceIn(1.5f, 3f)).dp.toPx(), size.width / 11f)
+        var previous: Offset? = null
+        repeat(3) { i ->
+            val pulse = if (phase == null) 0f else activityDotWave(phase, i)
+            val point = Offset(size.width * (i + 1) / 4f,
+                size.height * (.56f - (if (expressive) .22f else .10f) * pulse))
+            if (expressive && pulse > .13f) previous?.let {
+                drawLine(color, it, point, base * .94f, StrokeCap.Round, alpha = .23f * pulse)
+            }
+            drawCircle(color, base * (1f + (if (expressive) .37f else .20f) * pulse),
+                point, alpha = .57f + .41f * pulse)
+            previous = point
+        }
+    }
+}
+
+/** Three recognizable dots, with the ink rippling under a touch. */
+@Composable
+internal fun MoreDotsGlyph(label: String, modifier: Modifier = Modifier) {
+    val signal = LocalGlyphSignal.current
+    val color = androidx.compose.material3.LocalContentColor.current
+    Canvas(modifier.semantics { contentDescription = label }) {
+        val unit = size.minDimension / 20f
+        repeat(3) { i ->
+            val kick = glyphPulse(signal.value, i * .13f, .31f + i * .18f, .85f + i * .20f)
+            drawCircle(color, unit * (1.58f + .50f * kick),
+                Offset(center.x + (i - 1) * 5.05f * unit, center.y - (3.1f * unit * kick)),
+                alpha = .76f + .24f * kick)
         }
     }
 }

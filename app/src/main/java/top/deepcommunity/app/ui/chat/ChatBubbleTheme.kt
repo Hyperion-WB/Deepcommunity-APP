@@ -3,7 +3,7 @@ package top.deepcommunity.app.ui.chat
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import top.deepcommunity.app.core.common.ParsedChatContent
-import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import androidx.compose.material3.MaterialTheme
 
 internal data class ChatBubbleTheme(val fill: Color, val ink: Color)
 
@@ -14,8 +14,6 @@ internal fun themedOutgoingChat(parsed: ParsedChatContent, own: Boolean = true):
     if (!own || parsed.pureText.isBlank() || parsed.drawStandaloneMedia || parsed.envelope != null ||
         parsed.articleShare != null || parsed.fishShare != null || parsed.isDice || parsed.isCheckin ||
         parsed.isChain || parsed.isFortune || parsed.isFeihua || parsed.isPoll) return null
-    val palette = DeepTheme.extended
-    val fill = palette.outgoingBubble ?: return null
-    val ink = palette.outgoingBubbleInk ?: return null
-    return ChatBubbleTheme(fill, ink)
+    val colors = MaterialTheme.colorScheme
+    return ChatBubbleTheme(colors.surfaceVariant, colors.onSurface)
 }

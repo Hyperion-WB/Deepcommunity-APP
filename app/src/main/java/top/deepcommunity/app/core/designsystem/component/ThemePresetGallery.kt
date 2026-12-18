@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.AppAccent
 import top.deepcommunity.app.core.common.AppThemePreset
 import top.deepcommunity.app.core.common.ThemePresetFamily
-import top.deepcommunity.app.core.common.PresetOutgoingInk
+import top.deepcommunity.app.core.common.PresetGlowInk
 import top.deepcommunity.app.core.common.themePresets
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.effectiveAccent
@@ -67,7 +67,7 @@ internal fun ThemePresetGallery(selected: AppThemePreset, classicAccent: AppAcce
     }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("主题预设", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        Text("按当前深浅模式预览页面、玻璃和聊天配色。", style = MaterialTheme.typography.bodySmall, color = text)
+        Text("页面底色随深浅模式，主题色点亮按键和玻璃反光。", style = MaterialTheme.typography.bodySmall, color = text)
         GlassTabs(tabs = families.map { it.title },
             selectedIndex = familyIndex.coerceIn(families.indices), onSelect = { familyIndex = it })
         BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
@@ -105,9 +105,9 @@ private fun ThemePreviewCard(
     val line = if (active) colors.primary.copy(alpha = .68f) else DeepTheme.extended.border
     val material = remember(preset, dark) { communityMaterial(preset, dark) }
     val ink = Color(effectiveAccent(preset, classicAccent).argb(dark))
-    val bubble = preset.tones(dark).outgoingBubble
-    val swatch = bubble?.let { Color(it) } ?: ink
-    val swatchInk = if (bubble != null) Color(PresetOutgoingInk) else Color(if (dark) material.base else material.face)
+    val glow = preset.interactionGlow(dark, effectiveAccent(preset, classicAccent))
+    val swatch = glow?.let { Color(it) } ?: ink
+    val swatchInk = if (glow != null) Color(PresetGlowInk) else Color(if (dark) material.base else material.face)
     val surface = Color(material.face)
     val wash = rememberCommunityWash(material)
     Column(modifier.clip(DeepCorners.Control).background(colors.surface)

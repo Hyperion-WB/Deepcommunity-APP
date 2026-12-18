@@ -17,9 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,25 +44,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Eco
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.FactCheck
-import androidx.compose.material.icons.outlined.Feedback
-import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.HorizontalDivider
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
@@ -84,7 +70,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -259,7 +244,7 @@ private fun SettingsHeader(
             SettingsMoreMenu(adminProof, onCheckUpdates, onOpenWorkbench)
         }
         GlassIconButton(onClick = onClose) {
-            Icon(Icons.Outlined.Close, contentDescription = "关闭设置", modifier = Modifier.size(20.dp))
+            ComposerToolGlyph(ComposerGlyph.Close, "关闭设置", Modifier.size(21.dp))
         }
     }
 }
@@ -281,7 +266,7 @@ private fun SettingsMoreMenu(
             openedWith = verifiedNow
             menuOpen = true
         }) {
-            Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多设置", modifier = Modifier.size(20.dp))
+            MoreDotsGlyph("更多设置", Modifier.size(21.dp))
         }
         GlassContextMenu(expanded = menuVisible, title = "更多设置", onDismissRequest = { menuOpen = false }) {
             GlassContextAction(text = "检查更新", icon = { Icon(Icons.Outlined.Info, null) }, onClick = {
@@ -352,7 +337,7 @@ private fun SettingsList(
 
         } }
         item("interaction") {
-            GlassBox(modifier = Modifier.fillMaxWidth(), shape = DeepCorners.Control) {
+            GlassSettingsSurface {
                 DrawerActionItem(
                     icon = Icons.Outlined.Vibration,
                     title = "交互与体验",
@@ -362,9 +347,7 @@ private fun SettingsList(
             Spacer(modifier = Modifier.height(24.dp))
         }
         item("cache") { Column {
-            val cacheContact = remember { MutableInteractionSource() }
             val cacheEnabled = cacheSizeText != null && !cacheClearing
-            val cacheGlyph = rememberMicroIconPress(cacheContact, cacheEnabled)
             // 缓存管理
             Text(
                 text = "存储与清理",
@@ -375,148 +358,56 @@ private fun SettingsList(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(DeepCorners.Control)
-                    .background(DeepTheme.extended.surfaceElevated)
-                    .clickable(interactionSource = cacheContact, indication = null, enabled = cacheEnabled, role = Role.Button) {
-                        if (cacheClearing) return@clickable
-                        cacheClearing = true
-                        cacheClearedToast = false
-                        cacheClearFailed = false
-                        scope.launch {
-                            try {
-                                val (cleared, currentSize) = withContext(Dispatchers.IO) {
-                                    clearImageCache(context) to getCacheSize(context)
-                                }
-                                cacheSizeText = currentSize
-                                cacheClearedToast = cleared
-                                cacheClearFailed = !cleared
-                            } finally {
-                                cacheClearing = false
-                            }
-                        }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MicroIcon(Icons.Outlined.CleaningServices, null, Modifier.size(20.dp),
-                        MaterialTheme.colorScheme.primary, cacheGlyph)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "清理图片与离线缓存",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = cacheSizeText?.let { "已占用 $it" } ?: "正在统计…",
-                            fontSize = 11.sp,
-                            color = DeepTheme.extended.textTertiary
-                        )
-                    }
-                }
-                Text(
-                    text = when {
+            GlassSettingsSurface {
+                GlassSettingsRow(
+                    title = "清理图片与离线缓存", icon = Icons.Outlined.CleaningServices,
+                    explanation = cacheSizeText?.let { "已占用 $it" } ?: "正在统计…",
+                    value = when {
                         cacheClearing -> "正在清理"
                         cacheClearedToast -> "已清空"
                         cacheClearFailed -> "清理未完成 · 重试"
                         else -> "立即清理"
                     },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
+                    enabled = cacheEnabled, showChevron = false,
+                    onClick = {
+                        if (!cacheClearing) {
+                            cacheClearing = true
+                            cacheClearedToast = false
+                            cacheClearFailed = false
+                            scope.launch {
+                                try {
+                                    val (cleared, currentSize) = withContext(Dispatchers.IO) {
+                                        clearImageCache(context) to getCacheSize(context)
+                                    }
+                                    cacheSizeText = currentSize
+                                    cacheClearedToast = cleared
+                                    cacheClearFailed = !cleared
+                                } finally {
+                                    cacheClearing = false
+                                }
+                            }
+                        }
+                    },
                 )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
         } }
-        item("community") { Column {
-            // 社区功能百宝箱
-            Text(
-                text = "社区百宝箱",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = DeepTheme.extended.textSecondary
+        item("community") {
+            CommunityToolboxSection(
+                onNavigateRoute = onNavigateRoute,
+                onOpenDiscover = onOpenDiscover,
+                onRestoreExternalLinkAlerts = {
+                    clearRememberedExternalOrigins(context)
+                    Toast.makeText(context, "已恢复站外链接提醒", Toast.LENGTH_SHORT).show()
+                },
+                onCheckUpdates = onCheckUpdates,
+                drawListRow = { icon, title, action ->
+                    DrawerActionItem(icon = icon, title = title, onClick = action)
+                },
             )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(DeepCorners.Control)
-                    .background(DeepTheme.extended.surfaceElevated)
-            ) {
-                DrawerActionItem(icon = Icons.Outlined.NotificationsNone, title = "通知偏好", onClick = { onNavigateRoute(Screen.NoticePreferences.route) })
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(icon = Icons.Outlined.Flag, title = "我的举报", onClick = { onNavigateRoute(Screen.OwnReports.route) })
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.Explore,
-                    title = "发现与全站百宝箱",
-                    onClick = onOpenDiscover
-                )
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.FactCheck,
-                    title = "习惯打卡",
-                    onClick = { onNavigateRoute(Screen.HabitCheckin.route) }
-                )
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.AutoStories,
-                    title = "社区书架",
-                    onClick = { onNavigateRoute(Screen.Bookshelf.route) }
-                )
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.Feedback,
-                    title = "反馈与建议",
-                    onClick = { onNavigateRoute(Screen.Feedback.route) }
-                )
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.HelpOutline,
-                    title = "帮助中心",
-                    onClick = { onNavigateRoute(Screen.HelpCenter.route) }
-                )
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.NotificationsNone,
-                    title = "恢复站外链接提醒",
-                    onClick = {
-                        clearRememberedExternalOrigins(context)
-                        Toast.makeText(context, "已恢复站外链接提醒", Toast.LENGTH_SHORT).show()
-                    }
-                )
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.Gavel,
-                    title = "社区规范与免责声明",
-                    onClick = { onNavigateRoute(Screen.Rules.route) }
-                )
-                HorizontalDivider(color = DeepTheme.extended.border, thickness = 0.5.dp)
-                DrawerActionItem(
-                    icon = Icons.Outlined.Eco,
-                    title = "社区菜园",
-                    onClick = { onNavigateRoute(Screen.NativeFarm.route) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            DrawerActionItem(
-                icon = Icons.Outlined.Info,
-                title = "检查更新",
-                onClick = onCheckUpdates
-            )
-
-        } }
+        }
         item("about") {
             // 底部关于
             Row(
@@ -550,25 +441,15 @@ private fun SettingsList(
 @Composable
 private fun AccentPicker(onOpen: () -> Unit) {
     val palette = DeepTheme.extended
-    val haptic = LocalHapticFeedback.current
-    val source = remember { MutableInteractionSource() }
-    val pressure = rememberMicroIconPress(source)
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(DeepCorners.Control)
-            .background(palette.surfaceElevated)
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClickLabel = "选择全局主题") {
-                haptic.givePulse(Pulse.Click)
-                onOpen()
-            }
-            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(Modifier.size(22.dp).background(DeepTheme.accentBrush, CircleShape))
-        Text("主题与强调色", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface)
-        Text(if (palette.preset == AppThemePreset.CLASSIC) palette.accent.title else palette.preset.title, color = palette.accentStart, style = MaterialTheme.typography.labelLarge)
-        MicroIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), palette.textTertiary, pressure)
+    GlassSettingsSurface {
+        GlassSettingsRow(
+            title = "主题与强调色", icon = null,
+            value = if (palette.preset == AppThemePreset.CLASSIC) palette.accent.title else palette.preset.title,
+            onClickLabel = "选择全局主题", onClick = onOpen,
+            leading = { glyph ->
+                AccentPreviewLens(brush = DeepTheme.accentBrush, glyph = glyph, modifier = Modifier.size(20.dp))
+            },
+        )
     }
 }
 
@@ -648,40 +529,8 @@ private fun AccentSwatch(accent: AppAccent, selected: Boolean, onSelect: () -> U
 }
 
 @Composable
-private fun DrawerActionItem(
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit
-) {
-    val source = remember { MutableInteractionSource() }
-    val glyph = rememberMicroIconPress(source)
-    val feedback = LocalHapticFeedback.current
-    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(interactionSource = source, indication = null, role = Role.Button) {
-                feedback.givePulse(Pulse.Click)
-                onClick()
-            }
-            .surfacePress(source)
-            .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .25f)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MicroIcon(icon, null, Modifier.size(19.dp), MaterialTheme.colorScheme.primary, glyph)
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = title,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        MicroIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), DeepTheme.extended.textTertiary, glyph)
-    }
+private fun DrawerActionItem(icon: ImageVector, title: String, onClick: () -> Unit) {
+    GlassSettingsRow(title = title, icon = icon, onClick = onClick)
 }
 
 private fun getCacheSize(context: Context): String {
