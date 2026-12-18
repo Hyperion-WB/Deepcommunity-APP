@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>边境当铺｜Mod 制作指南</title><link rel="stylesheet" href="./mod-guide.css"></head>
+<body><main><header><a href="./index.html">← 回到柜台</a><div class="folio">BORDER PAWN · 01</div><h1>写一个自己的当铺委托</h1><p>制作规范 v1。现在可以载入示例和在本机检查，上传与发布暂未开放。</p></header>
+<section><h2>一、先改示例</h2><p><button id="load-example" type="button">载入《停运前的最后一封》示例</button>。你可以直接在下方编辑 JSON，保留 <code>format</code> 和 <code>schemaVersion</code>，换掉标题、署名与案件。</p>
+<h2>二、先写物件，再写它能改变什么</h2><ol><li>写明客人为什么拿它来，及物件可看到的材质、标记或磨损。画面可以选示例中的物件编号，不贴外链。</li><li>每个委托写 1～4 条能帮玩家判断的线索。不要让线索只是另一个同义词。</li><li>写 2～4 个有不同后果的去向。如果某个做法需要线索，把它的 ID 填在 <code>requires</code>，并保留至少一个不鉴定也能选的结果。</li></ol>
+<h2>三、在这里检查</h2><p>此检查不会上传。每包最多 12 个委托，最大 96 KiB，不允许脚本、HTML、外链或改正式资金的字段。</p>
+<label for="pack">粘贴 JSON 内容包：</label><textarea id="pack" rows="12" maxlength="98304" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="status"></textarea><button id="validate-pack" type="button">在本机检查</button><p id="status" role="status" aria-live="polite">还没有粘贴内容。</p>
+<h2>之后怎么发布</h2><p>上传开放后，每个修订版本先进入待审。管理员或超级管理员可在独立沙盒试玩、通过或退回，并留下理由；改动后重新审核。玩家包不能改变站内金币、正式进度、AI 规则或公开榜单。</p></section></main><script type="module" src="./mod-guide.js"></script></body></html>

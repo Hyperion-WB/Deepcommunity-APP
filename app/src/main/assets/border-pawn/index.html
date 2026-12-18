@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'">
+
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#182835">
+<title>边境当铺</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./handbook.css">
+</head>
+<body data-mode="text">
+<header class="mast">
+  <div class="mast-inner">
+    <div class="identity"><span class="seal-ico" aria-hidden="true">◈</span><div><h1>边境当铺</h1><small>BORDER PAWN</small></div></div>
+    <div class="mast-right"><span class="shift"><i></i><span id="shift">整理账柜</span></span><div class="skin-choice" role="group" aria-label="游戏界面"><button type="button" id="pixel-mode" aria-pressed="false">像素</button><button type="button" id="text-mode" aria-pressed="true">简洁</button></div><button type="button" id="open-handbook" aria-haspopup="dialog">当铺手册</button></div>
+  </div>
+</header>
+<main>
+  <section class="harbor" aria-label="边境港口的当铺">
+    <div class="harbor-text"><p class="micro">港务第七街 · 旧货入口</p><h2>钟响之后，<br>还有东西要典。</h2></div>
+    <div class="harbor-slip" id="balance"><div><small>店里现银</small><strong id="cash">—</strong></div><div><small>库位占用</small><strong id="capacity">—</strong></div></div>
+  </section>
+  <div class="shop" aria-label="当前柜台">
+    <section class="customer paper" aria-labelledby="client-name">
+      <p class="micro docket" id="ticket">来客 · 柜台一号</p>
+      <div class="customer-badge"><span id="client-monogram">客</span><span class="badge-ring"></span></div>
+      <h2 id="client-name">店客</h2><p class="role" id="client-role"></p>
+      <blockquote id="pitch">门边传来一阵铃声。</blockquote>
+      <p id="need" class="muted"></p><div id="customer-facts"></div><button type="button" id="advisor" class="flavor" aria-haspopup="dialog">问问柜台助手</button><p class="advisor-compact muted" id="advisor-compact"></p>
+    </section>
+    <section class="artifact" aria-labelledby="item-name">
+      <div class="artifact-label"><p class="micro" id="object-tag">待查之物</p><span id="inspection-count"></span></div>
+      <div id="item-art" class="item-art placeholder" role="img" aria-label="物件像素画"><span></span></div>
+      <div class="artifact-name"><h2 id="item-name">柜台上的物件</h2><p id="item-summary"></p></div>
+      <div class="exam" id="exam"><div id="tools" class="tools" role="group" aria-label="鉴定手段"></div><ol id="clues" class="clues" aria-label="检视所得"></ol></div>
+    </section>
+    <section class="receipt paper" aria-labelledby="receipt-head">
+      <div class="receipt-top"><div><p class="micro">估价单 / VALUATION</p><h2 id="receipt-head">这笔怎么算？</h2></div><div class="stamp-mini" aria-hidden="true">七街<br>柜台</div></div>
+      <div class="facts"><div><small id="ask-label">对方要价</small><strong id="ask">—</strong></div><div><small id="estimate-label">鉴定估值</small><strong id="estimate">未查明</strong></div></div>
+      <div id="case-note" class="case-note"></div>
+      <div id="offer-panel" class="offer-panel" hidden><label for="offer">我方报价</label><div class="offer-input"><button type="button" id="offer-minus" aria-label="减少报价">−</button><input id="offer" type="number" inputmode="numeric" min="1" step="1"><button type="button" id="offer-plus" aria-label="增加报价">+</button></div></div>
+      <div id="actions" class="actions"></div>
+    </section>
+  </div>
+  <section id="feedback" class="feedback" role="status" aria-live="polite">等待下一位来客。</section>
+  <div class="dock"><div id="compact-actions" class="compact-actions" aria-label="柜台快捷操作"></div><nav class="tabs" aria-label="柜台抽屉">
+    <button type="button" data-panel="ledger"><span aria-hidden="true">▥</span><span>流水簿</span></button>
+    <button type="button" data-panel="vault"><span aria-hidden="true">▤</span><span>库房</span></button>
+    <button type="button" data-panel="people"><span aria-hidden="true">◇</span><span>街坊</span></button>
+    <button type="button" data-panel="chronicle"><span aria-hidden="true">⌑</span><span>边境纪事</span></button>
+  </nav></div>
+  <footer><span>第七街柜台</span><span id="save-state">进度保存在当前设备</span></footer>
+</main>
+<dialog id="drawer" aria-labelledby="drawer-title"><div class="drawer-shell"><header><div><p class="micro">柜台抽屉</p><h2 id="drawer-title">流水簿</h2></div><button type="button" id="close-drawer">关闭 ×</button></header><div id="drawer-content"></div></div></dialog>
+<dialog id="night-handbook" aria-labelledby="handbook-title">
+  <div class="handbook-shell">
+    <header class="handbook-head">
+      <div><span class="handbook-issue">第七街 · 活页柜藏</span><h2 id="handbook-title">当铺手册</h2></div>
+      <button type="button" id="handbook-close" class="plain">关闭<span aria-hidden="true">　×</span></button>
+    </header>
+    <div id="handbook-stage" class="handbook-stage" aria-label="翻页阅读">
+      <div id="handbook-spread" class="handbook-spread"></div>
+    </div>
+    <p id="handbook-live" class="handbook-hidden" role="status" aria-live="polite"></p>
+    <nav class="handbook-nav" aria-label="手册翻页">
+      <button type="button" id="handbook-prev" aria-label="上一页">‹ <span>上一页</span></button>
+      <div class="handbook-mid"><button type="button" id="handbook-index" class="plain">目录</button><span id="handbook-count"></span></div>
+      <button type="button" id="handbook-next" aria-label="下一页"><span>下一页</span> ›</button>
+    </nav>
+    <p class="handbook-keyhelp">左右箭头或横滑翻页 · Esc 关闭</p>
+  </div>
+</dialog>
+<script type="module" src="./ui.js"></script>
+<script type="module" src="./handbook.js"></script>
+</body>
+</html>

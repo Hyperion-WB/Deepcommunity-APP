@@ -56,7 +56,7 @@ import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
-import top.deepcommunity.app.ui.farm.RecyclingNightScreen
+import top.deepcommunity.app.ui.farm.BorderPawnScreen
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.main.MainScreen
@@ -408,18 +408,32 @@ private fun CommunityGraph(
         destination(Screen.NativeFarm.route) { entry ->
             NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
                 navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
-            }, onRecyclingNight = {
+            }, onBorderPawn = {
                 if (navController.currentBackStackEntry == entry) {
-                    navController.navigate(Screen.RecyclingNight.route) { launchSingleTop = true }
+                    navController.navigate(Screen.BorderPawn.route) { launchSingleTop = true }
                 }
             })
         }
-        destination(Screen.RecyclingNight.route) { entry ->
+        destination(Screen.BorderPawn.route) { entry ->
             val top by navController.currentBackStackEntryAsState()
-            RecyclingNightScreen(
+            BorderPawnScreen(
                 active = top == entry,
                 onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
             )
+        }
+
+        // Older saved navigation state may still reference these retired routes.
+        listOf("recycling_night", "native_expedition").forEach { retiredRoute ->
+            destination(retiredRoute) { entry ->
+                LaunchedEffect(entry) {
+                    if (navController.currentBackStackEntry == entry && !navController.popBackStack()) {
+                        navController.navigate(Screen.NativeFarm.route) {
+                            popUpTo(retiredRoute) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                }
+            }
         }
 
         // 原生社区百宝箱页面

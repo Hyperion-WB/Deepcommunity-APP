@@ -26,7 +26,7 @@ sealed class Screen(val route: String) {
     data object SuperAdminMembers : Screen("super_admin_members")
     data object Discover : Screen("discover")
     data object NativeFarm : Screen("native_farm")
-    data object RecyclingNight : Screen("recycling_night")
+    data object BorderPawn : Screen("border_pawn")
     data object HabitCheckin : Screen("habit_checkin")
     data object Bookshelf : Screen("bookshelf")
     data object Feedback : Screen("feedback")

@@ -1,0 +1,173 @@
+const pages=[
+  {type:"cover",title:"当铺手册",kicker:"边境当铺 · 柜中所藏",text:"把手伸向旧物以前，先想清楚你在替谁看它。",stamp:"港务第七街"},
+  {type:"toc",title:"目录",kicker:"COUNTER INDEX",text:"普通委托不是单选题。按页翻阅，也可以先找眼前的问题。"},
+  {title:"先听来客，再看物件",kicker:"01 / 看货",text:"来客纸条上写是谁来的、要交什么。物件区列出状况、材料和可用的鉴定手段；港口横幅显示现银与库位，估价单上是交易选择。",scene:"shop",steps:["每件通常最多查两处。查损耗有助于估价，查来路有时能让另一位买家愿意接手。","点物件下的鉴定按钮看证据。没查到的内容不会替你揭晓，已经查过的可回看。"],tip:"没有一条线索能代替另一条。先看你更在意价格，还是去处。"},
+  {title:"议价不等于必须成交",kicker:"02 / 报价",text:"决定收前先看自己付不付得起，再按当前价格收下，或尝试报价。这里的银钱是游戏里的柜台资金，不与现实货币或菜园金币互通。",steps:["每单通常最多报两次。输入低于要价、付得起的整数，点「按此报价」。","有些折价需要已查证据；压价太狠还会伤到与卖家的关系。拒绝报价不代表这单不能按原价接。","想留现金和库位就「谢绝这笔」。不会为了拒绝一单把游戏锁住。"],tip:"助手也不会替你定价。能承担最坏情况，再考虑要不要买。"},
+  {title:"决定给谁，或先放一夜",kicker:"03 / 去处与库房",text:"收下后，再将物件出售给合适的买家、留下珍藏，或放到库房等以后。一旦确定去处，就会写入流水簿。",scene:"docks",list:["买家可能在意信誉，也可能只收能证明来路的物件。没满足的条件会明示。","库房暂存会占库位；「留下珍藏」不继续占临时库位。到柜台空闲时打开库房再处理。","处理旧货也可以影响后续来客，不只有银钱在变。"],tip:"先存不是失败，但柜台还有新货来，记得留一点周转空间。"},
+  {title:"留件是一份要兑现的承诺",kicker:"04 / 预约归还",text:"部分案件可答应留件。答应前看清交接条件：会暂占垫资和一个库位，到了约定来客环节，按约交接会收回垫资，再另领固定代管费。",list:["预约不靠现实等待。推进到指定案件即可看到交接回执。","想提前卖掉或收藏已预约物件，库房会再问一次是否违约。只点进选项、再取消，不会违约。","凭约归还和违约会改变关系、后续故事和记在流水里的结果。"],tip:"准备周转时，别把还没收回的垫资算成现银。"},
+  {title:"柜台助手只帮你捋思路",kicker:"05 / 助手",text:"每笔委托、每份账簿本地和站内 AI 共最多五条建议。刷新不会重置次数，问完也不影响游戏。",list:["点快捷问题可直接看本地建议，离线也可以。助手不定价、不替你决定，也不会告诉你未鉴定的线索。","站内 AI 能用且你同意时，才发送这一条自填问题；站方校验本单，模型不会收到账簿、线索原文或过往对话。收不到回复不扣本地次数。"],tip:"不用问满五条。你能把想保住的东西讲清楚，就已经够做决定了。"},
+  {title:"三份账簿，三个选择",kicker:"06 / 续玩换装",text:"「边境纪事」里可以打开另一份账簿，分别探索不同交易路线。切换不会清除上一份，之后还能继续。",scene:"hall",list:["「像素」和「简洁」共用当前账簿。简洁模式移除插画和动效，保留全部故事、按钮、存档与线索。","当前版本只保存在本设备，换浏览器或清除应用数据会丢失本机进度；不会自动同步到云端。"],tip:"旧账本可按原路线继续，新一卷不是重置旧进度。"},
+  {title:"把好故事写进自己的委托",kicker:"07 / 内容制作",text:"想自制案件，从本地 Mod 示例改起，可以先检查格式与分支。当前仅有制作说明和本机校验，尚未开放公开上传。",list:["自制内容不能运行任意脚本、访问私人数据、改正式存档或游戏资金。","后续开放后，作品的具体修订版本应先由管理员或超级管理员审核，再公开。"],link:true,tip:"清楚写出不同选择后的后果，比把一个买家写得永远最好更耐玩。"},
+  {title:"开柜前最后看一眼",kicker:"08 / 小抄",steps:["读来客、点两处鉴定，决定要价是否值得。","收下后选择出售、珍藏、暂存，或按约留件。","记得看库位和现银，把留件的垫资与利润分开。","完成后去下一位来客，随时回看流水簿。"],tip:"在边境，不是每件旧东西都要卖到最高价。",back:true},
+];
+
+const id=x=>document.getElementById(x);
+const dialog=id("night-handbook");
+if(dialog){
+  const stage=id("handbook-stage"), spread=id("handbook-spread");
+  const previous=id("handbook-prev"), next=id("handbook-next");
+  const narrow=window.matchMedia("(max-width: 660px)");
+  const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
+  const el=(tag,text,cls)=>{
+    const node=document.createElement(tag);
+    if(text)node.textContent=text;
+    if(cls)node.className=cls;
+    return node;
+  };
+  function machine(type){
+    if(document.body.dataset.mode==="text")return document.createDocumentFragment();
+    const glyph={repair:"◈",source:"◧",belt:"↔",test:"◇",sink:"◫"}[type]??"◈";
+    const symbol=el("span",glyph,"pawn-book-seal");
+    symbol.setAttribute("aria-hidden","true");
+    return symbol;
+  }
+  let page=0;
+  let timer, turning=false, gesture=null, suppressClickUntil=0;
+  const folio=i=>String(i+1).padStart(2,"0");
+  const pageWidth=()=>narrow.matches?1:2;
+  function drawPage(i,left){
+    const data=pages[i];
+    const leaf=el("article",null,"handbook-page "+(left?"is-left":"is-right")+(data.type==="cover"?" handbook-cover":""));
+    leaf.dataset.page=String(i+1);
+    leaf.setAttribute("aria-label","第 "+(i+1)+" 页："+data.title);
+    leaf.append(el("p",data.kicker,"handbook-kicker"));
+    if(data.type==="cover"){
+      const emblem=el("div",null,"handbook-emblem");emblem.append(machine("repair"));leaf.append(emblem);
+    }
+    leaf.append(el("h3",data.title));
+    if(data.text)leaf.append(el("p",data.text));
+    if(data.stamp)leaf.append(el("div",data.stamp,"handbook-stamp"));
+    if(data.scene)leaf.append(el("div",null,"handbook-scene handbook-scene-"+data.scene));
+    if(data.diagram){
+      const diagram=el("div",null,"handbook-diagram");
+      for(const [index,[kind,name]] of data.diagram.entries()){
+        if(index){const arrow=el("i","→");arrow.setAttribute("aria-hidden","true");diagram.append(arrow);}
+        const cell=el("span");cell.append(machine(kind),document.createTextNode(name));diagram.append(cell);
+      }
+      leaf.append(diagram);
+    }
+    if(data.steps||data.list){
+      const list=el(data.steps?"ol":"ul");
+      for(const text of data.steps??data.list)list.append(el("li",text));
+      leaf.append(list);
+    }
+    if(data.type==="toc"){
+      const toc=el("div",null,"handbook-toc");
+      for(let p=2;p<pages.length;p++){
+        const option=el("button");
+        option.type="button";
+        option.append(el("span",pages[p].title),el("span",folio(p)));
+        option.onclick=()=>move(p);
+        toc.append(option);
+      }
+      leaf.append(toc);
+    }
+    if(data.link){
+      const a=el("a","打开 Mod 制作指南","handbook-guide");
+      a.href="./mod-guide.html";
+      leaf.append(a);
+    }
+    if(data.tip)leaf.append(el("p",data.tip,"handbook-tip"));
+    if(data.back){
+      const b=el("button","合上手册，回柜台","handbook-guide");
+      b.type="button";b.onclick=()=>dialog.close();leaf.append(b);
+    }
+    leaf.append(el("span",folio(i),"handbook-no"));
+    return leaf;
+  }
+  let activeAnim=[];
+  const clearAnimation=()=>{
+    clearTimeout(timer);timer=undefined;
+    for(const node of activeAnim)node.remove();
+    activeAnim=[];turning=false;
+  };
+  function draw(){
+    const n=pageWidth(), start=n===1?page:Math.floor(page/n)*n;
+    const indices=Array.from({length:n},(_,i)=>start+i).filter(i=>i<pages.length);
+    spread.replaceChildren(...indices.map((i,j)=>drawPage(i,j===0)));
+    id("handbook-count").textContent=indices.map(folio).join("–")+" / "+folio(pages.length-1);
+    previous.disabled=start===0;
+    next.disabled=start+n>=pages.length;
+    id("handbook-live").textContent="第 "+indices.map(i=>i+1).join("、")+" 页。"+pages[page].title;
+  }
+  function move(target,animate=true){
+    if(turning||target<0||target>=pages.length)return;
+    const n=pageWidth(), current=page;
+    const same=Math.floor(current/n)===Math.floor(target/n);
+    if(same){page=target;id("handbook-live").textContent=pages[page].title;return;}
+    const old=[...spread.children];
+    const active=document.activeElement;
+    const shift=target>current?"is-forward":"is-back";
+    page=target;draw();
+    if(active && old.some(node=>node.contains(active)))id("handbook-index").focus();
+    if(!animate||reduced.matches||document.body.dataset.mode==="text"||!old.length)return;
+    const sheet=el("div",null,"handbook-turn "+shift);
+    sheet.inert=true;sheet.setAttribute("aria-hidden","true");
+    const prior=shift==="is-forward"?old.at(-1):old[0];
+    const now=shift==="is-forward"?spread.children[0]:spread.children[1]??spread.children[0];
+    const top=el("div",null,"handbook-face");
+    const back=el("div",null,"handbook-face reverse");
+    top.append(prior.cloneNode(true));back.append(now.cloneNode(true));sheet.append(top,back);
+    if(n>1){
+      const under=el("div",null,"handbook-ghost "+shift);
+      under.inert=true;under.setAttribute("aria-hidden","true");
+      under.append((shift==="is-forward"?old[0]:old.at(-1)).cloneNode(true));spread.append(under);activeAnim.push(under);
+    }
+    turning=true;
+    spread.append(sheet);activeAnim.push(sheet);
+    sheet.addEventListener("animationend",clearAnimation,{once:true});
+    timer=setTimeout(clearAnimation,690);
+  }
+  function turn(delta){
+    const n=pageWidth(), target=Math.floor(page/n)*n+delta*n;
+    move(target);
+  }
+  id("open-handbook").onclick=()=>{
+    if(dialog.open)return;
+    draw();dialog.showModal();
+    id("handbook-close").focus({preventScroll:true});
+  };
+  const close=id("handbook-close");
+  close.onclick=()=>dialog.close();
+  // A touch close immediately after a page swipe must not wait for a synthesized click.
+  close.addEventListener("touchend",event=>{
+    if(!dialog.open)return;
+    event.preventDefault();dialog.close();
+  },{passive:false});
+  dialog.addEventListener("close",()=>{
+    clearAnimation();
+    id("open-handbook").focus({preventScroll:true});
+  });
+  previous.onclick=()=>turn(-1);
+  next.onclick=()=>turn(1);
+  id("handbook-index").onclick=()=>move(1);
+  dialog.addEventListener("keydown",event=>{
+    if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    const target={ArrowRight:()=>turn(1),ArrowLeft:()=>turn(-1),Home:()=>move(0),End:()=>move(pages.length-1)}[event.key];
+    if(target){event.preventDefault();target();}
+  });
+  narrow.addEventListener("change",()=>{clearAnimation();if(dialog.open)draw();});
+  reduced.addEventListener("change",clearAnimation);
+  stage.addEventListener("pointerdown",e=>{if(e.pointerType==="touch"&&e.isPrimary)gesture={id:e.pointerId,x:e.clientX,y:e.clientY};});
+  stage.addEventListener("pointercancel",()=>{gesture=null;});
+  stage.addEventListener("pointerup",e=>{
+    if(!gesture||gesture.id!==e.pointerId)return;
+    const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+    gesture=null;
+    if(Math.abs(dx)>=45&&Math.abs(dx)>Math.abs(dy)*1.35){
+      suppressClickUntil=performance.now()+500;
+      turn(dx<0?1:-1);
+    }
+  });
+  stage.addEventListener("click",e=>{if(suppressClickUntil>performance.now()){e.preventDefault();e.stopPropagation();}},true);
+}
