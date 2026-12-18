@@ -37,6 +37,9 @@ import top.deepcommunity.app.data.model.OfficialStickerSeries
 import top.deepcommunity.app.data.model.GroupAnnouncement
 import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.ChatRepository
+import top.deepcommunity.app.data.repository.ChatMentionsRepository
+import top.deepcommunity.app.data.repository.MentionLoad
+import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.data.repository.PersonalStickerRepository
 import top.deepcommunity.app.ui.stickers.StickerShelf
 import top.deepcommunity.app.core.network.TokenManager
@@ -90,7 +93,10 @@ data class ChatUiState(
     val currentPage: Int = 1,
     val hasMoreHistory: Boolean = true,
     val isLoadingOlder: Boolean = false,
-    val isJumpingToUnread: Boolean = false
+    val isJumpingToUnread: Boolean = false,
+    val mentionToPosition: String? = null,
+    val viewingMentionHistory: Boolean = false,
+    val mentionUnavailable: Boolean = false
 )
 
 sealed interface ChatEvent {
@@ -104,6 +110,7 @@ sealed interface ChatEvent {
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
+    private val mentionRepository: ChatMentionsRepository,
     stickerRepository: PersonalStickerRepository,
     private val tokens: TokenManager,
     private val chatWork: ChatWorkStore,
@@ -120,11 +127,13 @@ class ChatViewModel @Inject constructor(
     val userRepo: UserRepository get() = userRepository
     val convId: String = checkNotNull(savedStateHandle["convId"])
 
+    private var requestedMention = savedStateHandle.get<String>("mentionId")
+
     private val badgePrefs = context.getSharedPreferences("chat_display", Context.MODE_PRIVATE)
     private val accountAtOpen = authRepository.getSavedUser()
     private val sessionGeneration = tokens.chatSessionGeneration.value
     private val workKey = accountAtOpen?.id?.takeIf { it.isNotBlank() }?.let { ChatWorkKey(it, convId) }
-    private var knownGroup: Boolean? = null
+    private var knownGroup: Boolean? = if (requestedMention != null) true else null
     private var groupMembership = false
     private var verifyGroupAfterResume = false
     private var historyEpoch = 0L
@@ -166,7 +175,8 @@ class ChatViewModel @Inject constructor(
                             messages = if (it.isGroupChat) emptyList() else it.messages,
                             isGroupChat = false,
                             groupAccessNotice = if (knownGroup == true) "登录状态已变化，请返回会话列表。" else it.groupAccessNotice,
-                            isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null)
+                            isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null,
+                            mentionToPosition = null, viewingMentionHistory = false)
                     }
                 }
             }
@@ -812,11 +822,16 @@ class ChatViewModel @Inject constructor(
         val state = _uiState.value
         val last = state.messages.lastOrNull() ?: return
         if (!sameSession() || last.id != id || confirmedTail == id || state.isLoading ||
+            state.viewingMentionHistory || state.mentionToPosition != null ||
             state.realtimeSync != ChatRealtimeSync.Idle || confirmedServerTail != id) return
         val epoch = historyEpoch
         if (chatRepository.acknowledgeVisible(convId, state.isGroupChat, last) && epoch == historyEpoch && sameSession()) {
             confirmedTail = id
         }
+    }
+
+    internal fun mentionPositioned(id: String) {
+        _uiState.update { if (it.mentionToPosition == id) it.copy(mentionToPosition = null) else it }
     }
 
     private fun loadHistory() {
@@ -870,17 +885,52 @@ class ChatViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoading = false, realtimeSync = ChatRealtimeSync.Reload) }
                 return@launch
             }
+            val mention = requestedMention
+            requestedMention = null
+            val recent = mention?.takeIf { exactMentionInPage(page.ascending, convId, it, recallTombstones) }
+            val historical = if (mention != null && recent == null &&
+                page.ascending.none { it.id == mention }) withTimeoutOrNull(8_000) {
+                findOlderMention(mention, bearer, epoch)
+            } else null
+            if (epoch != historyEpoch || !sameSession()) return@launch
+
+            val shown = historical ?: page
+            // Re-check after the fetch: a websocket recall can invalidate the anchor.
+            val position = mention?.takeIf { exactMentionInPage(shown.ascending, convId, it, recallTombstones) }
+            val anchorIsHistorical = historical != null && position != null
+            val display = if (anchorIsHistorical) shown else page
             rememberConversationKind(true)
             _uiState.update {
-                it.copy(messages = page.ascending.map { item -> rememberRecall(true, item) },
+                it.copy(messages = display.ascending.map { item -> rememberRecall(true, item) },
                     realtimeSync = ChatRealtimeSync.Idle, isGroupChat = true, chatTitle = room.name,
-                    groupAccessNotice = null, isLoading = false, currentPage = 1, hasMoreHistory = page.hasMore)
+                    groupAccessNotice = null, isLoading = false, currentPage = 1, hasMoreHistory = display.hasMore,
+                    mentionToPosition = position, viewingMentionHistory = anchorIsHistorical,
+                    mentionUnavailable = mention != null && position == null)
             }
             loadGroupCheckinStatus()
             if (_uiState.value.showGroupBadges) ensureGroupMembers()
-            initialServerPage(page.ascending)
-            _eventFlow.emit(ChatEvent.InitialScrollToBottom)
+            if (!anchorIsHistorical) initialServerPage(page.ascending)
+            if (position == null) _eventFlow.emit(ChatEvent.InitialScrollToBottom)
         }
+    }
+
+    private suspend fun findOlderMention(
+        id: String, bearer: String, epoch: Long,
+    ): ChatHistoryPage<ChatMessageDto>? {
+        val context = (mentionRepository.getContext(convId, id) as? MentionLoad.Success)?.value ?: return null
+        if (epoch != historyEpoch || !sameSession() || !groupMembership) return null
+        val anchor = context.rows[context.anchorIndex]
+        // Start after a few real newer messages to leave room to center the target.
+        // Fall back to the inclusive anchor if a dense set of recalls filled that page.
+        val candidates = listOf(context.rows.last(), anchor).distinctBy { it.id }
+        for (row in candidates) {
+            val cursor = inclusiveMentionCursor(row.id, row.createdAt) ?: continue
+            val page = chatRepository.chatHistoryPage(convId, true, bearer, cursor, size = 50) ?: continue
+            if (epoch != historyEpoch || !sameSession() || !groupMembership) return null
+            if (pageMatchesConversation(true, page.ascending) &&
+                exactMentionInPage(page.ascending, convId, id, recallTombstones)) return page
+        }
+        return null
     }
 
     private suspend fun verifyGroupAccess(epoch: Long, bearer: String): top.deepcommunity.app.data.model.GroupRoomDto? {
@@ -907,7 +957,8 @@ class ChatViewModel @Inject constructor(
         _uiState.update { it.copy(chatTitle = "群聊", groupAccessNotice = message, isGroupChat = false,
             messages = emptyList(), isLoading = false, hasMoreHistory = false, unreadAtEntry = 0,
             groupAnnouncement = "", announcements = emptyList(), groupMembers = emptyList(), groupMembersReady = false,
-            groupCheckinStatus = null, myRole = null, realtimeSync = ChatRealtimeSync.Reload) }
+            groupCheckinStatus = null, myRole = null, realtimeSync = ChatRealtimeSync.Reload,
+            mentionToPosition = null, viewingMentionHistory = false) }
     }
 
     private fun checkUnreadForConversation() {
@@ -1057,7 +1108,16 @@ class ChatViewModel @Inject constructor(
     fun resumeChatCatchup() = scheduleChatCatchup(resume = true)
 
     internal fun recheckGroupAfterForeground() {
-        if (knownGroup == true && historyReady) scheduleChatCatchup(resume = true)
+        if (knownGroup != true) return
+        if (_uiState.value.viewingMentionHistory) {
+            val bearer = currentBearer() ?: return
+            val epoch = historyEpoch
+            viewModelScope.launch { verifyGroupAccess(epoch, bearer) }
+        } else if (historyReady) scheduleChatCatchup(resume = true)
+    }
+
+    fun showLatestFromMention() {
+        if (_uiState.value.viewingMentionHistory) reloadChatHistory()
     }
 
     fun reloadChatHistory() {
@@ -1071,6 +1131,7 @@ class ChatViewModel @Inject constructor(
         _uiState.update {
             it.copy(messages = emptyList(), isLoading = true, isLoadingOlder = false,
                 isJumpingToUnread = false, hasMoreHistory = true, currentPage = 1,
+                mentionToPosition = null, viewingMentionHistory = false, mentionUnavailable = false,
                 realtimeSync = ChatRealtimeSync.Syncing)
         }
         if (knownGroup == true) groupMembership = false

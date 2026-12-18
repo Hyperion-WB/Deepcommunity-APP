@@ -34,13 +34,13 @@ class ChatMentionsRepository @Inject constructor(retrofit: Retrofit, private val
             } else result
         }
 
-    internal suspend fun getContext(mention: ChatMention): MentionLoad<AnchoredMentionContext> {
+    internal suspend fun getContext(roomId: String, messageId: String): MentionLoad<AnchoredMentionContext> {
         val unavailable = "这条消息已撤回或不可见"
         return when (val result = request("暂时无法定位消息", notFound = unavailable) {
-            api.context(mention.roomId, mention.id)
+            api.context(roomId, messageId)
         }) {
             is MentionLoad.Failure -> result
-            is MentionLoad.Success -> exactMentionContext(mention.roomId, mention.id, result.value)
+            is MentionLoad.Success -> exactMentionContext(roomId, messageId, result.value)
                 ?.let { MentionLoad.Success(it) } ?: MentionLoad.Failure(unavailable, retryable = false)
         }
     }

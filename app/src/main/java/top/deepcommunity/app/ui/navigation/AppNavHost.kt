@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -48,6 +49,7 @@ import top.deepcommunity.app.ui.admin.AdminReportsScreen
 import top.deepcommunity.app.ui.admin.MobileModerationScreen
 import top.deepcommunity.app.ui.admin.SuperAdminToolsScreen
 import top.deepcommunity.app.ui.chat.ChatScreen
+import top.deepcommunity.app.ui.chat.LocalMentionNavigation
 import top.deepcommunity.app.ui.chat.ConversationListScreen
 import top.deepcommunity.app.ui.chat.ConversationListViewModel
 import top.deepcommunity.app.ui.chat.HistorySearchScreen
@@ -77,12 +79,13 @@ import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 internal fun AppNavHost(
     navController: NavHostController,
     startDestination: String,
+    appLifecycle: Lifecycle,
     composerShare: LaunchRequest?,
     resolveComposerShare: (Long, (String) -> Boolean) -> Unit,
 ) {
     InteractionFrames(navController) {
         SharedTransitionLayout(Modifier.fillMaxSize()) {
-            CommunityGraph(navController, startDestination, this, composerShare, resolveComposerShare)
+            CommunityGraph(navController, startDestination, this, appLifecycle, composerShare, resolveComposerShare)
         }
     }
 }
@@ -93,6 +96,7 @@ private fun CommunityGraph(
     navController: NavHostController,
     startDestination: String,
     sharedScope: SharedTransitionScope,
+    appLifecycle: Lifecycle,
     composerShare: LaunchRequest?,
     resolveComposerShare: (Long, (String) -> Boolean) -> Unit,
 ) {
@@ -121,6 +125,11 @@ private fun CommunityGraph(
             post.arguments?.getString("commentId").isNullOrBlank()
     }
     val allowPageMotion by rememberUpdatedState(rememberThemeMotionAllowed())
+    fun openMention(entry: NavBackStackEntry, roomId: String, messageId: String) {
+        if (navController.currentBackStackEntry == entry) {
+            navController.navigate(Screen.ChatDetail.createRoute(roomId, messageId)) { launchSingleTop = true }
+        }
+    }
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -166,8 +175,12 @@ private fun CommunityGraph(
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
             val chats by entry.savedStateHandle.getStateFlow(REQUEST_CHAT_TAB, false).collectAsState()
             val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) { hero.value = it } else null
-            CompositionLocalProvider(LocalPostCardMotion provides postMotion) {
+            CompositionLocalProvider(
+                LocalPostCardMotion provides postMotion,
+                LocalMentionNavigation provides { room, message -> openMention(entry, room, message) }
+            ) {
                 MainScreen(
+                    appLifecycle = appLifecycle,
                     openChats = chats,
                     chatsHandled = { entry.savedStateHandle[REQUEST_CHAT_TAB] = false },
                     openGroupChats = groupChats,
@@ -237,14 +250,16 @@ private fun CommunityGraph(
             destination(screen.route) { entry ->
                 val owner = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
                 val conversations: ConversationListViewModel = hiltViewModel(owner)
-                ConversationListScreen(
-                    viewModel = conversations,
-                    startInGroups = screen == Screen.GroupChats,
-                    onBack = { navController.popBackStack() },
-                    onConversationClick = {
-                        navController.navigate(Screen.ChatDetail.createRoute(it)) { launchSingleTop = true }
-                    }
-                )
+                CompositionLocalProvider(LocalMentionNavigation provides { room, message -> openMention(entry, room, message) }) {
+                    ConversationListScreen(
+                        viewModel = conversations,
+                        startInGroups = screen == Screen.GroupChats,
+                        onBack = { navController.popBackStack() },
+                        onConversationClick = {
+                            navController.navigate(Screen.ChatDetail.createRoute(it)) { launchSingleTop = true }
+                        }
+                    )
+                }
             }
         }
 
@@ -447,7 +462,10 @@ private fun CommunityGraph(
         // 私信会话页面
         destination(
             route = Screen.ChatDetail.route,
-            arguments = listOf(navArgument("convId") { type = NavType.StringType })
+            arguments = listOf(
+                navArgument("convId") { type = NavType.StringType },
+                navArgument("mentionId") { type = NavType.StringType; nullable = true; defaultValue = null }
+            )
         ) { entry ->
             val main = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
             val conversationList: ConversationListViewModel = hiltViewModel(main)

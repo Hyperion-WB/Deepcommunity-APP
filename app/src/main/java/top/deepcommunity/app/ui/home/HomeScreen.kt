@@ -29,6 +29,7 @@ import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -394,7 +395,7 @@ fun HomeScreen(
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(if (compactFeed) 2 else 1),
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
                             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(11.dp),
                             horizontalArrangement = Arrangement.spacedBy(9.dp)

@@ -24,6 +24,7 @@ import top.deepcommunity.app.ui.navigation.SharedImageTarget
 
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.common.messageIndex
 import top.deepcommunity.app.core.notification.initialMessageIndex
@@ -159,6 +160,7 @@ import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
@@ -255,10 +257,10 @@ fun ChatScreen(
         }
     }
 
-    val visibleQueue = remember(uiState.messages, uiState.queuedMessages, uiState.currentUserId) {
+    val visibleQueue = remember(uiState.messages, uiState.queuedMessages, uiState.currentUserId, uiState.viewingMentionHistory) {
         val confirmed = uiState.messages.asSequence()
             .filter { it.senderId == uiState.currentUserId }.mapNotNull { it.clientMsgId }.toHashSet()
-        uiState.queuedMessages.filterNot { it.clientId in confirmed }
+        if (uiState.viewingMentionHistory) emptyList() else uiState.queuedMessages.filterNot { it.clientId in confirmed }
     }
     DisposableEffect(lifecycle, viewModel) {
         var resumed = false
@@ -443,6 +445,7 @@ fun ChatScreen(
                 val layout = listState.layoutInfo
                 val edge = currentTimelineEdge
                 val stable = !uiState.isLoading && !uiState.isJumpingToUnread &&
+                    !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                     layout.totalItemsCount == edge.renderedCount
                 ChatViewportSample(
                     measuredHeight = layout.viewportSize.height,
@@ -478,6 +481,7 @@ fun ChatScreen(
                 snapshotFlow {
                     val newest = uiState.messages.lastOrNull()?.id
                     uiState.isGroupChat && !uiState.isLoading && isStrictlyAtBottom &&
+                        !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
                         (newest == null || listState.layoutInfo.visibleItemsInfo.any { it.key == chatTimelineKey(
                             uiState.messages.last(), uiState.currentUserId) })
@@ -499,6 +503,7 @@ fun ChatScreen(
                 val newest = uiState.messages.lastOrNull()?.id
                 newest?.takeIf {
                     isStrictlyAtBottom && !uiState.isLoading &&
+                        !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
                         listState.layoutInfo.visibleItemsInfo.any {
                             it.key == chatTimelineKey(uiState.messages.last(), uiState.currentUserId)
@@ -511,6 +516,35 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    LaunchedEffect(viewModel, lifecycle, uiState.mentionToPosition) {
+        val id = uiState.mentionToPosition ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val state = viewModel.uiState.value
+            if (state.mentionToPosition != id) return@repeatOnLifecycle
+            val index = state.messages.indexOfFirst { it.id == id }
+            if (index >= 0 && !state.messages[index].isRecalled) {
+                val row = messageIndex(index, state.hasMoreHistory || state.isLoadingOlder)
+                val height = snapshotFlow { listState.layoutInfo }
+                    .first { it.totalItemsCount > row && it.viewportSize.height > 0 }.viewportSize.height
+                listState.scrollToItem(row, scrollOffset = -(height * 0.40f).toInt())
+                highlightedMsgId = id
+                // Keep the positioning guard up while the new viewport is committed.
+                androidx.compose.runtime.withFrameNanos { }
+            }
+            viewModel.mentionPositioned(id)
+        }
+    }
+    LaunchedEffect(viewModel, highlightedMsgId, uiState.mentionToPosition) {
+        val id = highlightedMsgId ?: return@LaunchedEffect
+        if (uiState.mentionToPosition == null) {
+            delay(1_550)
+            if (highlightedMsgId == id) highlightedMsgId = null
+        }
+    }
+    LaunchedEffect(viewModel, uiState.mentionUnavailable) {
+        if (uiState.mentionUnavailable) snackbarHostState.showSnackbar("找不到这条 @我 消息，已打开群聊")
     }
 
     LaunchedEffect(key1 = true) {
@@ -543,7 +577,8 @@ fun ChatScreen(
                     val edge = state.timelineEdge()
                     val layout = listState.layoutInfo
                     val oldTail = layout.visibleItemsInfo.lastOrNull { it.key == event.previousTailKey }
-                    val follows = !state.isLoading && !state.isJumpingToUnread && shouldFollowChatArrival(
+                    val follows = !state.isLoading && !state.isJumpingToUnread &&
+                        !state.viewingMentionHistory && state.mentionToPosition == null && shouldFollowChatArrival(
                         scrolling = listState.isScrollInProgress,
                         atPhysicalEnd = !listState.canScrollForward,
                         oldTailKey = event.previousTailKey,
@@ -568,6 +603,10 @@ fun ChatScreen(
     }
 
     fun returnToLatest() {
+        if (uiState.viewingMentionHistory) {
+            viewModel.showLatestFromMention()
+            return
+        }
         scope.launch {
             val target = viewModel.uiState.value.timelineEdge().renderedCount - 1
             if (target < 0) return@launch
@@ -677,7 +716,17 @@ fun ChatScreen(
             }
         },
         bottomBar = {
-            Column(
+            if (uiState.viewingMentionHistory) {
+                Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("正在查看历史消息", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = viewModel::showLatestFromMention) { Text("回到最新") }
+                    }
+                }
+            } else Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
@@ -916,7 +965,7 @@ fun ChatScreen(
             status = uiState.realtimeSync,
             onResume = viewModel::resumeChatCatchup,
             onReload = viewModel::reloadChatHistory,
-            preferUnread = uiState.unreadAtEntry > 0,
+            preferUnread = !uiState.viewingMentionHistory && uiState.mentionToPosition == null && uiState.unreadAtEntry > 0,
             modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues)
                 .then(if (focusMessage != null) Modifier.blur(10.dp) else Modifier),
             unread = {
@@ -926,7 +975,7 @@ fun ChatScreen(
                 val dismissUnreadInk = rememberMicroIconPress(dismissUnreadTouch)
                 // 顶部未读定位悬浮胶囊 (对齐 Web 端 jumpToUnread)
                 AnimatedVisibility(
-                    visible = uiState.unreadAtEntry > 0,
+                    visible = !uiState.viewingMentionHistory && uiState.mentionToPosition == null && uiState.unreadAtEntry > 0,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
@@ -964,8 +1013,9 @@ fun ChatScreen(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxSize().viewportTopFeather(depth = 21.dp) { listState.canScrollBackward },
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp,
+                    bottom = if (uiState.viewingMentionHistory) 220.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // 顶部历史消息加载指示器 / 按钮 (对齐 Web 端)
@@ -1108,7 +1158,8 @@ fun ChatScreen(
             }
 
             AnimatedVisibility(
-                visible = unreadNewCount > 0 || showScrollToBottom,
+                visible = !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
+                    (unreadNewCount > 0 || showScrollToBottom),
                 enter = fadeIn(androidx.compose.animation.core.tween(135)),
                 exit = fadeOut(androidx.compose.animation.core.tween(115)),
                 modifier = Modifier

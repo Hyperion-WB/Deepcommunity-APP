@@ -1,22 +1,37 @@
 package top.deepcommunity.app.ui.chat
 
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.last
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.network.TokenManager
+import top.deepcommunity.app.core.notification.ConfirmedRead
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.repository.ChatRepository
 import javax.inject.Inject
-import top.deepcommunity.app.core.notification.ConfirmedRead
 
 data class ConversationListUiState(
     val selectedTab: Int = 0, // 0: 私聊, 1: 群聊
@@ -49,91 +64,123 @@ data class ConversationListUiState(
 
 @HiltViewModel
 class ConversationListViewModel @Inject constructor(
-    private val chatRepository: ChatRepository
+    private val chatRepository: ChatRepository,
+    private val session: TokenManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConversationListUiState())
     val uiState: StateFlow<ConversationListUiState> = _uiState.asStateFlow()
 
-    private var refreshJob: kotlinx.coroutines.Job? = null
-    private var refreshPending = false
+    private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
+    private var foregroundLifecycle: Lifecycle? = null
+    private var foregroundJob: Job? = null
     private var readGeneration = 0L
+    private var stateSession = session.chatSessionGeneration.value
+    private var loadedPrivateList = false
+    private var loadedGroupList = false
 
     init {
         viewModelScope.launch {
             chatRepository.confirmedReads.collect { read ->
-                readGeneration++
-                _uiState.update { it.afterRead(read) }
+                if (current(stateSession)) {
+                    readGeneration++
+                    _uiState.update { it.afterRead(read) }
+                }
             }
         }
-        refreshAll()
-        listenRealtime()
+    }
+
+    /** Observe the activity, not the chat tab or a navigation destination. */
+    internal fun bindForeground(lifecycle: Lifecycle) {
+        if (foregroundLifecycle === lifecycle && foregroundJob?.isActive == true) return
+        foregroundLifecycle = lifecycle
+        foregroundJob?.cancel()
+        foregroundJob = viewModelScope.launch {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                session.isLoggedIn.combine(session.chatSessionGeneration) { signedIn, generation ->
+                    signedIn to generation
+                }.collectLatest { (signedIn, generation) ->
+                    if (generation != stateSession || !signedIn) {
+                        stateSession = generation
+                        loadedPrivateList = false
+                        loadedGroupList = false
+                        _uiState.value = ConversationListUiState()
+                    }
+                    if (!signedIn) return@collectLatest
+                    // The initial fetch already covers the current connection.
+                    val knownConnection = chatRepository.openedChatConnections.value
+                    watchConversationList(
+                        changes = merge(
+                            refreshRequests.receiveAsFlow(),
+                            chatRepository.incomingRealtime.filter { parseChatRealtime(it) != null }.map { Unit },
+                            chatRepository.openedChatConnections.filterNotNull()
+                                .dropWhile { it == knownConnection }.filter { it.session == generation }.map { Unit },
+                        ),
+                        refresh = { refreshSnapshot(generation) },
+                    )
+                }
+            }
+        }
     }
 
     fun selectTab(tab: Int) {
         _uiState.update { it.copy(selectedTab = tab) }
-        // Both lists are refreshed together; changing pages only selects a list.
     }
 
     fun pullToRefresh() {
         if (_uiState.value.isRefreshing) return
         _uiState.update { it.copy(isRefreshing = true) }
-        // A running fetch also satisfies this gesture. Never wait for the realtime queue to drain.
-        if (refreshJob?.isActive != true) refreshAll()
+        refreshAll()
     }
 
     fun refreshAll() {
-        if (refreshJob?.isActive == true) {
-            refreshPending = true
-            return
-        }
-        refreshJob = viewModelScope.launch {
-            do {
-                refreshPending = false
-                try {
-                    kotlinx.coroutines.withTimeout(15_000) {
-                        val first = _uiState.value.let { it.conversations.isEmpty() && it.groups.isEmpty() }
-                        if (first) _uiState.update { it.copy(isLoading = true) }
-                        val generation = readGeneration
-                        val privateList = async { chatRepository.getConversations().last() }
-                        val groupList = async { chatRepository.getGroups().last() }
-                        val conversations = privateList.await()
-                        val groups = groupList.await()
-                        // A response started before the acknowledgement may still
-                        // contain the old red dot. Reconcile once, never display it.
-                        if (generation != readGeneration) {
-                            refreshPending = true
-                            return@withTimeout
-                        }
-                        _uiState.update { old ->
-                            old.copy(
-                                conversations = if (conversations is Resource.Success) conversations.data else old.conversations,
-                                groups = if (groups is Resource.Success) groups.data else old.groups,
-                                isLoading = false,
-                                errorMessage = (conversations as? Resource.Error)?.message ?: (groups as? Resource.Error)?.message
-                            )
-                        }
-                    }
-                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-                    _uiState.update { it.copy(errorMessage = "刷新超时") }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    _uiState.update { it.copy(errorMessage = "刷新失败") }
-                } finally {
-                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+        refreshRequests.trySend(Unit)
+    }
+
+    private fun current(generation: Long) =
+        session.isLoggedIn.value && session.chatSessionGeneration.value == generation
+
+    private suspend fun refreshSnapshot(generation: Long) {
+        if (!current(generation)) return
+        val initial = !loadedPrivateList && !loadedGroupList && _uiState.value.errorMessage == null
+        if (initial) _uiState.update { it.copy(isLoading = true) }
+        val readsAtStart = readGeneration
+        try {
+            coroutineScope {
+                val directJob = async { fetchList("私聊列表刷新超时") { chatRepository.getConversations().last() } }
+                val groupJob = async { fetchList("群聊列表刷新超时") { chatRepository.getGroups().last() } }
+                val direct = directJob.await()
+                val groups = groupJob.await()
+                if (!current(generation)) return@coroutineScope
+                // Never resurrect a badge with a request that predates a read acknowledgement.
+                if (readsAtStart != readGeneration) {
+                    refreshAll()
+                    return@coroutineScope
                 }
-            } while (refreshPending)
+                _uiState.update { old ->
+                    val reportDirect = !loadedPrivateList || old.isRefreshing
+                    val reportGroup = !loadedGroupList || old.isRefreshing
+                    old.copy(
+                        conversations = if (direct is Resource.Success) direct.data else old.conversations,
+                        groups = if (groups is Resource.Success) groups.data else old.groups,
+                        errorMessage = (direct as? Resource.Error)?.message?.takeIf { reportDirect }
+                            ?: (groups as? Resource.Error)?.message?.takeIf { reportGroup }
+                    )
+                }
+                loadedPrivateList = loadedPrivateList || direct is Resource.Success
+                loadedGroupList = loadedGroupList || groups is Resource.Success
+            }
+        } finally {
+            if (current(generation)) _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
         }
     }
 
-    private fun listenRealtime() {
-        viewModelScope.launch {
-            chatRepository.incomingRealtime.conflate().collect {
-                // Bound refresh frequency on active group streams; process the last event too.
-                kotlinx.coroutines.delay(350)
-                refreshAll()
-            }
+    private suspend fun <T> fetchList(timeout: String, load: suspend () -> Resource<T>): Resource<T> =
+        try {
+            withTimeoutOrNull(10_000) { load() } ?: Resource.Error(timeout)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Resource.Error("刷新失败")
         }
-    }
 }

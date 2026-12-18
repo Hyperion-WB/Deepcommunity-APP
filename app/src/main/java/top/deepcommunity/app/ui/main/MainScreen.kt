@@ -41,6 +41,7 @@ import top.deepcommunity.app.core.designsystem.component.DockVisibilityFrame
 import top.deepcommunity.app.core.designsystem.component.rememberDockVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ import top.deepcommunity.app.ui.profile.ProfileScreen
 
 @Composable
 fun MainScreen(
+    appLifecycle: Lifecycle,
     onNavigateToPostDetail: (String) -> Unit,
     onNavigateToCreatePost: () -> Unit,
     onNavigateToChatDetail: (String) -> Unit,
@@ -91,15 +93,20 @@ fun MainScreen(
 
     val notificationViewModel: NotificationViewModel = hiltViewModel()
     val conversationViewModel: ConversationListViewModel = hiltViewModel()
+    LaunchedEffect(conversationViewModel, appLifecycle) {
+        conversationViewModel.bindForeground(appLifecycle)
+    }
     val tabState = rememberSaveableStateHolder()
-    // One incoming tree. Translate its drawing, never its list constraints
-    // or the dock. The monotone curve has no overshoot or zoom.
+    // Animate one incoming page once per destination, not whenever its data
+    // refreshes. The canvas and glass dock are outside that animation.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var entryDirection by remember { mutableStateOf(0f) }
     val allowTabMotion = rememberThemeMotionAllowed()
-    val tabEntry = remember(currentTab) { Animatable(if (allowTabMotion) entryDirection else 0f) }
+    val tabEntry = remember(currentTab) {
+        // On a route pop, the host is already revealing this entire screen.
+        Animatable(if (allowTabMotion && entryDirection != 0f) 0f else 1f)
+    }
     val frames = LocalFrameVotes.current
-    val lastChat = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val lastInbox = rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(openChats, openGroupChats) {
         if (openChats || openGroupChats) {
@@ -124,10 +131,10 @@ fun MainScreen(
         }
     }
     LaunchedEffect(tabEntry, allowTabMotion) {
-        if (!allowTabMotion) tabEntry.snapTo(0f)
-        else if (tabEntry.value != 0f) {
+        if (!allowTabMotion) tabEntry.snapTo(1f)
+        else if (tabEntry.value != 1f) {
             frames.duringMotion {
-                tabEntry.animateTo(0f, tween(DeepMotion.tabTravelMillis, easing = DeepMotion.glide))
+                tabEntry.animateTo(1f, tween(DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -140,13 +147,6 @@ fun MainScreen(
                 if (entryRefreshDue(now, lastInbox.longValue, busy)) {
                     lastInbox.longValue = now
                     notificationViewModel.loadNotifications(isRefresh = true)
-                }
-            }
-            MainTab.CHAT -> {
-                val chat = conversationViewModel.uiState.value
-                if (entryRefreshDue(now, lastChat.longValue, chat.isLoading || chat.isRefreshing)) {
-                    lastChat.longValue = now
-                    conversationViewModel.refreshAll()
                 }
             }
             else -> Unit
@@ -196,15 +196,12 @@ fun MainScreen(
             Modifier.fillMaxSize().then(previewBehind).nestedScroll(dock).dockSource(backdrop)
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer {
-                val shift = minOf(18.dp.toPx(), size.width * 0.046f)
-                val phase = if (allowTabMotion) tabEntry.value else 0f
-                val distance = kotlin.math.abs(phase).coerceAtMost(1f)
-                translationX = (if (rtl) -shift else shift) * phase
-                translationY = 2.dp.toPx() * distance
-                // A small lift on the retained layer keeps scroll position and the
-                // background recording stable; the dock itself never shrinks.
-                scaleX = 1f - 0.004f * distance
-                scaleY = scaleX
+                val incoming = if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f
+                val remaining = 1f - incoming
+                alpha = DeepMotion.tabArrivalAlpha + (1f - DeepMotion.tabArrivalAlpha) * incoming
+                val shift = minOf(10.dp.toPx(), size.width * .028f)
+                translationX = (if (rtl) -shift else shift) * entryDirection * remaining
+                translationY = 2.dp.toPx() * remaining
             }) {
                 CompositionLocalProvider(LocalPostPeek provides peekHost) {
                     tabState.SaveableStateProvider(currentTab.name) {

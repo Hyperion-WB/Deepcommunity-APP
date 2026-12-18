@@ -28,8 +28,9 @@ class ControlGlyphCoverageTest {
     @Test fun screenAndDrawerMotionRespectSystemPolicy() {
         val shell = text("ui/main/MainScreen.kt")
         val drawer = text("core/designsystem/component/CommunitySettingsDrawer.kt")
-        assertTrue(shell.contains("if (!allowTabMotion) tabEntry.snapTo(0f)"))
-        assertTrue(shell.contains("if (allowTabMotion) tabEntry.value else 0f"))
+        // Progress 1 now means fully visible and at rest (no alpha or offset animation).
+        assertTrue(shell.contains("if (!allowTabMotion) tabEntry.snapTo(1f)"))
+        assertTrue(shell.contains("if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f"))
         assertTrue(drawer.contains("if (!motion) EnterTransition.None togetherWith ExitTransition.None"))
     }
 }

@@ -282,6 +282,7 @@ class MainActivity : ComponentActivity() {
                 AppNavHost(
                     navController = navController,
                     startDestination = startDestination,
+                    appLifecycle = lifecycle,
                     composerShare = eligible?.takeIf { route == Screen.CreatePost.route && it.launch is ExternalLaunch.Share },
                     resolveComposerShare = { id, accept ->
                         complete(id) { launch -> launch is ExternalLaunch.Share && accept(launch.text) }

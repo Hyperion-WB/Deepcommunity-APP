@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,12 +50,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import top.deepcommunity.app.ui.profile.FollowListBottomSheet
@@ -62,6 +63,8 @@ import top.deepcommunity.app.ui.profile.PrivacyDndBottomSheet
 import top.deepcommunity.app.ui.profile.UserProfileBottomSheet
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
@@ -91,15 +94,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.theme.AccentOnline
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.home.PostCard
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,8 +136,6 @@ fun ProfileScreen(
     val accountId = uiState.user?.id
     val shelfViewModel = if (accountId != null) hiltViewModel<OwnShelfViewModel>(key = "profile-shelf:$accountId") else null
     val shelfState = shelfViewModel?.state?.collectAsState()?.value
-    val postsPosition = rememberLazyListState()
-    val collectionsPosition = rememberLazyListState()
     var followListTab by remember { mutableStateOf<Int?>(null) }
     var showPrivacyDndSheet by remember { mutableStateOf(false) }
     var selectedOtherUserId by remember { mutableStateOf<String?>(null) }
@@ -157,215 +162,28 @@ fun ProfileScreen(
         }
     }
 
-    val profileListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f)
-        .coerceIn(280f, 640f).dp
+    val profilePadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp)
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .communityCanvas()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 顶部名片卡片
+        val header: LazyListScope.() -> Unit = {
             item(key = "identity", contentType = "identity") {
-                val user = uiState.user
-                GlassBox(
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = 0.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 16.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            // 个人头像纯净展示（仅支持网页端修改，点击轻提示）
-                            val avatarInteractionSource = remember { MutableInteractionSource() }
-                            val isAvatarPressed by avatarInteractionSource.collectIsPressedAsState()
-                            val avatarScale by animateFloatAsState(
-                                targetValue = if (isAvatarPressed) 0.94f else 1f,
-                                animationSpec = DeepMotion.bouncy(),
-                                label = "avatar_press_scale"
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .scale(avatarScale)
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = avatarInteractionSource,
-                                        indication = null
-                                    ) {
-                                        coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("个人头像需前往社区网页端更换 (deepcommunity.top)")
-                                        }
-                                    }
-                            ) {
-                                UserAvatar(
-                                    avatarUrl = user?.avatarUrl,
-                                    displayName = user?.nickname ?: user?.username ?: "D",
-                                    size = 64.dp
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(14.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user?.nickname ?: user?.username ?: "社区居民",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                                Spacer(modifier = Modifier.height(4.dp))
-
-                                // 等级放在用户名和唯一ID中间，独立一行避免被横向挤压变形
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                        .border(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "Lv.${user?.level ?: 1}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(4.dp))
-
-                                Text(
-                                    text = "@${user?.username ?: "user"}",
-                                    fontSize = 12.sp,
-                                    color = DeepTheme.extended.textTertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                                Spacer(modifier = Modifier.height(4.dp))
-
-                                // 编辑资料入口
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { viewModel.setShowEditDialog(true) }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "编辑资料",
-                                        tint = DeepTheme.extended.textSecondary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "修改资料",
-                                        fontSize = 11.sp,
-                                        color = DeepTheme.extended.textSecondary
-                                    )
-                                }
-                            }
-
-                            if (user != null) ProfileCheckinAction(uiState, viewModel::checkIn, viewModel::loadCheckinStatus)
+                CompactProfileCard(
+                    state = uiState,
+                    onAvatarClick = {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("个人头像需前往社区网页端更换 (deepcommunity.top)")
                         }
-
-                        // 个人简介 (Bio)
-                        val bio = user?.bio?.takeIf { it.isNotBlank() } ?: "还没有填写个人简介"
-                        Spacer(modifier = Modifier.height(14.dp))
-                        var expandedBio by rememberSaveable(user?.id, bio) { mutableStateOf(false) }
-                        var longBio by remember(user?.id, bio) { mutableStateOf(false) }
-                        Text(
-                            text = bio,
-                            modifier = Modifier.fillMaxWidth().animateContentSize(tween(175)),
-                            fontSize = 13.sp,
-                            color = DeepTheme.extended.textSecondary,
-                            lineHeight = 18.sp,
-                            maxLines = if (expandedBio) Int.MAX_VALUE else 3,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { if (!expandedBio) longBio = it.hasVisualOverflow }
-                        )
-                        if (expandedBio || longBio) {
-                            TextButton(onClick = { expandedBio = !expandedBio }) {
-                                Text(if (expandedBio) "收起简介" else "展开完整简介")
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        ProfileActionRail(
-                            following = user?.followingCount?.toString(),
-                            followers = user?.followersCount?.toString(),
-                            onFollowing = { followListTab = 0 },
-                            onFollowers = { followListTab = 1 },
-                            onPrivacy = { showPrivacyDndSheet = true }
-                        )
-
-                        // 连续打卡与补签战绩横条
-                        val checkin = uiState.checkinStatus
-                        if (checkin != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CalendarMonth,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "连续打卡 ${checkin.streak} 天 (最高 ${checkin.bestStreak} 天)",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "剩余补签机会: ${checkin.makeupLeft} 次",
-                                            fontSize = 10.sp,
-                                            color = DeepTheme.extended.textTertiary
-                                        )
-                                    }
-                                }
-                                if (checkin.makeupLeft > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                            .clickable { viewModel.makeupCheckin() }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(text = "一键补签", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                    },
+                    onEdit = { viewModel.setShowEditDialog(true) },
+                    onFollowing = { followListTab = 0 },
+                    onFollowers = { followListTab = 1 },
+                    onPrivacy = { showPrivacyDndSheet = true },
+                    onCheckIn = viewModel::checkIn,
+                    onRetryCheckin = viewModel::loadCheckinStatus,
+                    onMakeup = viewModel::makeupCheckin,
+                )
             }
 
             item(key = "profile-segments") {
@@ -375,61 +193,8 @@ fun ProfileScreen(
                 )
             }
 
-            // 动态、收藏和专栏支持左右滑动切换
-            item(key = "profile-content", contentType = "profile-content") {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(profileListHeight)
-                ) { page ->
-                    if (page != 0) {
-                        if (shelfState != null && shelfViewModel != null && accountId != null) {
-                            androidx.compose.runtime.key(accountId) {
-                                if (page == 1) OwnCollectionPane(shelfState, shelfViewModel, collectionsPosition, onPostClick)
-                                else OwnSeriesPane(shelfState, shelfViewModel, onPostClick)
-                            }
-                        } else {
-                            ListSkeleton()
-                        }
-                        return@HorizontalPager
-                    }
-                    val list = uiState.myPosts
-                    if (uiState.isLoadingList && list.isEmpty()) {
-                        ListSkeleton(feed = true)
-                    } else if (list.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "暂未发布任何动态",
-                                fontSize = 13.sp,
-                                color = DeepTheme.extended.textTertiary
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            state = postsPosition,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 60.dp)
-                        ) {
-                            items(list, key = { it.id }, contentType = { "profile-post" }) { post ->
-                                PostCard(
-                                    post = post,
-                                    onClick = { onPostClick(post.id) },
-                                    onLikeClick = null,
-                                    onImageClick = { onPostClick(post.id) },
-                                    modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
-                                        placementSpec = tween(205))
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
+        }
+        val footer: LazyListScope.() -> Unit = {
             item(key = "profile-blocked-users", contentType = "profile-setting") {
                 ShelfRow(
                     "黑名单与消息屏蔽",
@@ -470,6 +235,58 @@ fun ProfileScreen(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.error
                     )
+                }
+            }
+        }
+
+        // One vertical list owns the full page, including the profile and settings.
+        // Key the three independent scroll anchors to the active account.
+        androidx.compose.runtime.key(accountId) {
+            val postsPosition = rememberLazyListState()
+            val collectionsPosition = rememberLazyListState()
+            val seriesPosition = rememberLazyListState()
+            val reduceMotion = !rememberThemeMotionAllowed()
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues),
+            ) { page ->
+                when {
+                    page == 1 && shelfState != null && shelfViewModel != null ->
+                        OwnCollectionPane(
+                            shelfState, shelfViewModel, collectionsPosition, onPostClick,
+                            profilePadding, header, footer,
+                        )
+                    page == 2 && shelfState != null && shelfViewModel != null ->
+                        OwnSeriesPane(
+                            shelfState, shelfViewModel, onPostClick, seriesPosition, profilePadding,
+                            header, footer, isPageActive = pagerState.settledPage == page,
+                        )
+                    else -> LazyColumn(
+                        state = if (page == 0) postsPosition else if (page == 1) collectionsPosition else seriesPosition,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = profilePadding,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        header()
+                        when {
+                            page != 0 || (uiState.isLoadingList && uiState.myPosts.isEmpty()) ->
+                                item("posts-loading") { ListSkeleton() }
+                            uiState.myPosts.isEmpty() ->
+                                item("posts-empty") { ShelfHint("暂未发布任何动态。") }
+                            else -> items(uiState.myPosts, key = { "profile-post:${it.id}" }, contentType = { "profile-post" }) { post ->
+                                PostCard(
+                                    post = post,
+                                    onClick = { onPostClick(post.id) },
+                                    onLikeClick = null,
+                                    onImageClick = { onPostClick(post.id) },
+                                    modifier = if (reduceMotion) Modifier else Modifier.animateItem(
+                                        fadeInSpec = tween(140), fadeOutSpec = null, placementSpec = tween(205),
+                                    )
+                                )
+                            }
+                        }
+                        footer()
+                    }
                 }
             }
         }
@@ -549,6 +366,195 @@ fun ProfileScreen(
                     selectedOtherUsername = null
                 }
             )
+        }
+    }
+}
+
+/** A two-line identity, an optional bio and flat shortcuts; no stacked banners. */
+@Composable
+private fun CompactProfileCard(
+    state: ProfileUiState,
+    onAvatarClick: () -> Unit,
+    onEdit: () -> Unit,
+    onFollowing: () -> Unit,
+    onFollowers: () -> Unit,
+    onPrivacy: () -> Unit,
+    onCheckIn: () -> Unit,
+    onRetryCheckin: () -> Unit,
+    onMakeup: () -> Unit,
+) {
+    val user = state.user
+    val colors = MaterialTheme.colorScheme
+    val motion = rememberThemeMotionAllowed()
+    val avatarTouch = remember { MutableInteractionSource() }
+    val avatarPressed by avatarTouch.collectIsPressedAsState()
+    val avatarScale by animateFloatAsState(
+        targetValue = if (motion && avatarPressed) 0.97f else 1f,
+        animationSpec = DeepMotion.press(avatarPressed),
+        label = "profile-avatar-press"
+    )
+    GlassBox(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth(), elevation = 0.dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).clickable(
+                        interactionSource = avatarTouch,
+                        indication = null,
+                        enabled = user != null,
+                        onClickLabel = "了解如何更换头像",
+                        onClick = onAvatarClick,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.scale(if (motion) avatarScale else 1f)) {
+                        UserAvatar(
+                            avatarUrl = user?.avatarUrl,
+                            displayName = user?.nickname?.takeIf { it.isNotBlank() } ?: user?.username ?: "D",
+                            size = 46.dp,
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        user?.nickname?.takeIf { it.isNotBlank() } ?: user?.username ?: "我的账户",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (user != null) {
+                        Text(
+                            text = "Lv.${user.level}  ·  @${user.username}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DeepTheme.extended.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (user != null) {
+                    GlassIconButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, "编辑资料", Modifier.size(16.dp))
+                    }
+                } else {
+                    Spacer(Modifier.size(48.dp))
+                }
+            }
+
+            user?.bio?.trim()?.takeIf { it.isNotEmpty() }?.let { bio ->
+                var expanded by rememberSaveable(user?.id, bio) { mutableStateOf(false) }
+                var truncated by remember(user?.id, bio) { mutableStateOf(false) }
+                val expandable = expanded || truncated
+                val bioAction = if (expanded) "收起简介" else "展开完整简介"
+                Row(
+                    Modifier.fillMaxWidth()
+                        .then(if (motion) Modifier.animateContentSize(tween(175, easing = DeepMotion.glide)) else Modifier)
+                        .then(
+                            if (expandable) Modifier.clip(RoundedCornerShape(10.dp)).clickable(
+                                role = Role.Button,
+                                onClickLabel = bioAction,
+                                onClick = { expanded = !expanded },
+                            ).heightIn(min = 48.dp)
+                            else Modifier
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = bio,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DeepTheme.extended.textSecondary,
+                        maxLines = if (expanded) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow },
+                    )
+                    if (expandable) {
+                        Icon(
+                            if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.padding(start = 6.dp).size(17.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            ProfileActionRail(
+                following = user?.followingCount?.toString(),
+                followers = user?.followersCount?.toString(),
+                onFollowing = onFollowing,
+                onFollowers = onFollowers,
+                onPrivacy = onPrivacy,
+            )
+
+            if (user != null) {
+                CompactProfileCheckin(state, onCheckIn, onRetryCheckin, onMakeup)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactProfileCheckin(
+    state: ProfileUiState,
+    onCheckIn: () -> Unit,
+    onRetry: () -> Unit,
+    onMakeup: () -> Unit,
+) {
+    val history = state.checkinStatus
+    val colors = MaterialTheme.colorScheme
+    val metadata: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (history != null) {
+                Text(
+                    "连续 ${history.streak} 天 · 最高 ${history.bestStreak} 天",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurface,
+                )
+                if (history.makeupLeft > 0) {
+                    Box(
+                        modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button, onClickLabel = "一键补签", onClick = onMakeup),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            "一键补签 · 剩 ${history.makeupLeft} 次",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary,
+                        )
+                    }
+                } else {
+                    Text(
+                        "补签机会 0 次",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DeepTheme.extended.textSecondary,
+                    )
+                }
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale
+        val stack = maxWidth.value < 236f * fontScale.coerceAtLeast(1f)
+        val action: @Composable () -> Unit = { ProfileCheckinAction(state, onCheckIn, onRetry) }
+        if (stack) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { action() }
+                if (history != null) metadata(Modifier.padding(vertical = 3.dp))
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                metadata(Modifier.weight(1f))
+                action()
+            }
         }
     }
 }

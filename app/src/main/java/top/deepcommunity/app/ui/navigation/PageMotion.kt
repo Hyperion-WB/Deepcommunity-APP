@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -16,7 +15,6 @@ import kotlin.math.roundToInt
 
 // Same clock for both pages. The underlying page stays opaque; there is no
 // double crossfade or screen blur. NavHost owns predictive and interrupted Back.
-private val opacityEase = CubicBezierEasing(.37f, .08f, .38f, 1f)
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.foregroundStyle(back: Boolean): PageMotionStyle {
     if (initialState.destination.route == Screen.Login.route || targetState.destination.route == Screen.Login.route) {
@@ -38,7 +36,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(
     val travel = pageTravel(style, back)
     if (travel.fadeOnly) {
         // The new session layer fades in on top of an opaque old layer.
-        return if (back) EnterTransition.None else fadeIn(tween(travel.durationMillis, easing = opacityEase))
+        return if (back) EnterTransition.None else fadeIn(tween(travel.durationMillis, easing = DeepMotion.sceneReveal))
     }
     if (back && travel.backFraction == 0f) return EnterTransition.None
     val direction = when {
@@ -52,7 +50,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(
     }
     if (back && travel.underlyingScale < 1f) return slide + scaleIn(clock, initialScale = travel.underlyingScale)
     return if (!back && travel.arrivalAlpha < 1f) slide + fadeIn(
-        animationSpec = tween(travel.durationMillis, easing = opacityEase),
+        animationSpec = tween(travel.durationMillis, easing = DeepMotion.sceneReveal),
         initialAlpha = travel.arrivalAlpha
     ) else slide
 }
@@ -63,7 +61,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(
     val style = foregroundStyle(back)
     val travel = pageTravel(style, back)
     if (travel.fadeOnly) {
-        return if (back) fadeOut(tween(travel.durationMillis, easing = opacityEase)) else ExitTransition.None
+        return if (back) fadeOut(tween(travel.durationMillis, easing = DeepMotion.sceneReveal)) else ExitTransition.None
     }
     if (!back && travel.backFraction == 0f) return ExitTransition.None
     val direction = when {
@@ -78,7 +76,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(
         tween(travel.durationMillis, easing = DeepMotion.glide), targetScale = travel.underlyingScale
     )
     return if (back && travel.dissolveOnPop) slide + fadeOut(
-        animationSpec = tween(travel.durationMillis, easing = opacityEase),
+        animationSpec = tween(travel.durationMillis, easing = DeepMotion.sceneReveal),
         targetAlpha = 0f
     ) else slide
 }

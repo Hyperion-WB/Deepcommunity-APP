@@ -2,12 +2,16 @@ package top.deepcommunity.app.ui.chat
 
 import top.deepcommunity.app.core.designsystem.component.glyphClickable
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Refresh
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -79,8 +85,7 @@ internal fun ChatMentionsButton(onClick: () -> Unit, modifier: Modifier = Modifi
 }
 
 /** Kept only while the same signed-in user is browsing this inbox. */
-internal class ChatMentionsInboxState(val sessionKey: Long?) {
-    val list = LazyListState()
+internal class ChatMentionsInboxState(val sessionKey: Long?, val list: LazyListState) {
     var rows by mutableStateOf<List<ChatMention>?>(null)
     var loading by mutableStateOf(true)
     var failure by mutableStateOf<MentionLoad.Failure?>(null)
@@ -88,41 +93,56 @@ internal class ChatMentionsInboxState(val sessionKey: Long?) {
     var completedRequest = -1
     var requestedExtended by mutableStateOf(false)
     var loadedExtended by mutableStateOf(false)
+    var lastSuccessMs: Long? = null
 }
 
 @Composable
 internal fun rememberChatMentionsInboxState(sessionKey: Long?): ChatMentionsInboxState =
-    remember(sessionKey) { ChatMentionsInboxState(sessionKey) }
+    androidx.compose.runtime.key(sessionKey) {
+        val list = rememberLazyListState()
+        remember(sessionKey, list) { ChatMentionsInboxState(sessionKey, list) }
+    }
 
-/** An account-bound inbox, not a message search nor a new live subscription. */
+/** The conversation filter uses only the account's real mention inbox, not
+ * string matching and not a read acknowledgement. */
 @Composable
-internal fun ChatMentionsDialog(
-    onDismiss: () -> Unit,
+internal fun ChatMentionsPanel(
+    state: ChatMentionsInboxState,
     onOpenMessage: (ChatMention) -> Unit,
     load: suspend () -> MentionLoad<List<ChatMention>>,
-    loadMore: (suspend () -> MentionLoad<List<ChatMention>>)? = null,
-    sessionKey: Long? = null,
-    inboxState: ChatMentionsInboxState? = null
+    loadMore: suspend () -> MentionLoad<List<ChatMention>>,
+    modifier: Modifier = Modifier,
 ) {
     val latestLoad by rememberUpdatedState(load)
     val latestLoadMore by rememberUpdatedState(loadMore)
-    val fallback = rememberChatMentionsInboxState(sessionKey)
-    val state = inboxState?.takeIf { it.sessionKey == sessionKey } ?: fallback
-    var opening by remember(state) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    fun refresh(extended: Boolean = state.requestedExtended) {
+        if (state.loading) return
+        state.requestedExtended = extended
+        state.loading = true
+        state.requestId++
+    }
 
+    LaunchedEffect(state) {
+        // Keep the existing rows while refreshing on a later visit.
+        val last = state.lastSuccessMs
+        if (last != null && SystemClock.elapsedRealtime() - last >= 15_000L) refresh()
+    }
     LaunchedEffect(state, state.requestId) {
         val request = state.requestId
         if (state.completedRequest == request) return@LaunchedEffect
+        val extended = state.requestedExtended
         state.loading = true
         state.failure = null
-        val extendedLoad = latestLoadMore?.takeIf { state.requestedExtended }
-        val result = if (extendedLoad != null) extendedLoad() else latestLoad()
+        val result = withTimeoutOrNull(12_000) {
+            if (extended) latestLoadMore() else latestLoad()
+        } ?: MentionLoad.Failure("@我 的消息加载超时")
         if (state.requestId != request) return@LaunchedEffect
         when (result) {
             is MentionLoad.Success -> {
                 state.rows = result.value
-                state.loadedExtended = extendedLoad != null
+                state.loadedExtended = extended
+                state.lastSuccessMs = SystemClock.elapsedRealtime()
             }
             is MentionLoad.Failure -> state.failure = result
         }
@@ -130,84 +150,60 @@ internal fun ChatMentionsDialog(
         state.loading = false
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        GlassBox(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
-                .widthIn(max = 520.dp).fillMaxWidth(),
-            shape = DeepCorners.Panel,
-            elevation = 16.dp
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 9.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("@我 的消息", style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                        Text(
-                            if (state.loadedExtended) "近 180 天 · 最多 100 条" else "近 30 天 · 最多 30 条",
-                            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant
-                        )
-                    }
-                    GlassIconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, contentDescription = "关闭 @我 收件箱",
-                            modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f)) {
+                Text("群聊提及", style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+                Text(
+                    if (state.loadedExtended) "近 180 天 · 最多 100 条" else "近 30 天 · 最多 30 条",
+                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant
+                )
+            }
+            GlassIconButton(enabled = !state.loading, onClick = { refresh() }) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "刷新 @我 的消息",
+                    modifier = Modifier.size(20.dp))
+            }
+        }
+        LazyColumn(
+            state = state.list,
+            modifier = Modifier.weight(1f).fillMaxWidth().viewportTopFeather { state.list.canScrollBackward },
+            contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (state.rows?.isEmpty() == true && !state.loading && state.failure == null) {
+                item(key = "empty") {
+                    InboxStatus(if (state.loadedExtended) "近 180 天没有收到单独提及"
+                    else "近 30 天没有收到单独提及")
+                }
+            }
+            items(state.rows.orEmpty(), key = { it.roomId + ":" + it.id }, contentType = { "message" }) { mention ->
+                InboxMentionRow(mention, enabled = true) { onOpenMessage(mention) }
+            }
+            when {
+                state.loading -> item(key = "loading") {
+                    InboxStatus(if (state.rows == null) "正在加载…" else "正在更新提及…", loading = true)
+                }
+                state.failure != null -> item(key = "error") {
+                    state.failure?.let { error ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(error.message, modifier = Modifier.weight(1f), color = colors.error,
+                                style = MaterialTheme.typography.bodyMedium)
+                            if (error.retryable) TextButton(onClick = { refresh() }) { Text("重试") }
+                        }
                     }
                 }
-                LazyColumn(
-                    state = state.list,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 465.dp).padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (state.rows?.isEmpty() == true) {
-                        item(key = "empty") {
-                            InboxStatus(if (state.loadedExtended) "近 180 天没有收到单独提及"
-                            else "近 30 天没有收到单独提及")
-                        }
-                    }
-                    items(state.rows.orEmpty(), key = { it.roomId + ":" + it.id }, contentType = { "message" }) { mention ->
-                        InboxMentionRow(mention, enabled = !opening) {
-                            if (!opening) {
-                                opening = true
-                                onOpenMessage(mention)
-                            }
-                        }
-                    }
-                    when {
-                        state.loading -> item(key = "loading") {
-                            InboxStatus(if (state.rows == null) "正在加载…" else "正在读取更早的消息…", loading = true)
-                        }
-                        state.failure != null -> item(key = "error") {
-                            state.failure?.let { error ->
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 8.dp)
-                                        .semantics { liveRegion = LiveRegionMode.Polite },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(error.message, modifier = Modifier.weight(1f), color = colors.error,
-                                        style = MaterialTheme.typography.bodyMedium)
-                                    if (error.retryable) TextButton(onClick = {
-                                        if (!state.loading) {
-                                            state.loading = true
-                                            state.requestId++
-                                        }
-                                    }) { Text("重试") }
-                                }
-                            }
-                        }
-                        !state.loadedExtended && loadMore != null -> item(key = "load_older") {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                TextButton(onClick = {
-                                    if (!state.loading) {
-                                        state.loading = true
-                                        state.requestedExtended = true
-                                        state.requestId++
-                                    }
-                                }) { Text("查看近 180 天") }
-                            }
-                        }
+                !state.loadedExtended -> item(key = "load_older") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = { refresh(extended = true) }) { Text("查看近 180 天") }
                     }
                 }
             }

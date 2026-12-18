@@ -40,8 +40,11 @@ sealed class Screen(val route: String) {
     data object ChatHistory : Screen("chat_history/{conversation}/{group}") {
         fun createRoute(conversation: String, group: Boolean) = "chat_history/"+android.net.Uri.encode(conversation)+"/"+group
     }
-    data object ChatDetail : Screen("chat_detail/{convId}") {
-        fun createRoute(convId: String) = "chat_detail/$convId"
+    data object ChatDetail : Screen("chat_detail/{convId}?mentionId={mentionId}") {
+        fun createRoute(convId: String, mentionId: String? = null): String {
+            val chat = "chat_detail/${android.net.Uri.encode(convId)}"
+            return mentionId?.let { "$chat?mentionId=${android.net.Uri.encode(it)}" } ?: chat
+        }
     }
     data object WebView : Screen("web_view?url={url}&title={title}") {
         fun createRoute(url: String, title: String = "社区网页"): String {

@@ -1,7 +1,9 @@
 package top.deepcommunity.app.ui.chat
 
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +25,9 @@ import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.component.GlassPagerTabs
+import top.deepcommunity.app.core.designsystem.component.GlassTabs
+import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.communityRow
@@ -66,6 +71,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassPullRefresh
 import androidx.compose.material3.Text
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -88,10 +94,11 @@ import top.deepcommunity.app.core.designsystem.component.UnreadCountBadge
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.GroupRoomDto
-import top.deepcommunity.app.data.model.ChatMention
 import top.deepcommunity.app.ui.admin.AdminGroupDirectorySheet
 import top.deepcommunity.app.ui.admin.MobileAdminScope
 import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdminScope
+
+internal val LocalMentionNavigation = staticCompositionLocalOf<(String, String) -> Unit> { { _, _ -> } }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,17 +124,35 @@ fun ConversationListScreen(
     var showDiscovery by remember(generation, signedIn) { mutableStateOf(false) }
     val adminScope = rememberVerifiedMobileAdminScope(enabled = signedIn, surface = "group-list")
     var showAllGroups by remember(generation, adminScope) { mutableStateOf(false) }
-    var showMentions by remember(generation, signedIn) { mutableStateOf(false) }
-    var focusedMention by remember(generation, signedIn) { mutableStateOf<ChatMention?>(null) }
+    var filter by rememberSaveable(generation, signedIn) { mutableStateOf(ConversationFilter.All) }
+    val showMentions = filter == ConversationFilter.Mentions && signedIn
+    val allowMotion = rememberThemeMotionAllowed()
+    val filterReveal = remember { Animatable(1f) }
+    var shownFilter by remember { mutableStateOf(filter) }
+    LaunchedEffect(filter, allowMotion) {
+        val changed = shownFilter != filter
+        shownFilter = filter
+        if (!allowMotion) filterReveal.snapTo(1f)
+        else if (changed) {
+            filterReveal.snapTo(0.68f)
+            filterReveal.animateTo(1f, tween(210, easing = DeepMotion.glide))
+        } else if (filterReveal.value < 1f) filterReveal.snapTo(1f)
+    }
+    val inboxState = rememberChatMentionsInboxState(generation)
+    val openMention = LocalMentionNavigation.current
     val mentionRepository = rememberChatMentionsRepository()
     LaunchedEffect(generation, signedIn) { settings.refresh() }
     // Retain independent anchors across pager recompositions, loading and
     // returning from a conversation, even if a branch is temporarily empty.
     val privateList = rememberLazyListState()
     val groupList = rememberLazyListState()
+    val unreadPrivateList = rememberLazyListState()
+    val unreadGroupList = rememberLazyListState()
+    val unreadOnly = filter == ConversationFilter.Unread
     val pagerState = rememberPagerState(initialPage = if (startInGroups) 1 else uiState.selectedTab) { 2 }
     LaunchedEffect(openGroupChats) {
         if (openGroupChats) {
+            filter = ConversationFilter.All
             pagerState.scrollToPage(1)
             groupChatsHandled()
         }
@@ -142,11 +167,19 @@ fun ConversationListScreen(
         snapshotFlow { pagerState.isScrollInProgress }.collect { if (it) menu = null }
     }
 
-    val conversations = remember(uiState.conversations, prefs.privatePins) {
-        pinConversations(uiState.conversations, prefs.privatePins, ConversationDto::id)
+    val conversations = remember(uiState.conversations, prefs.privatePins, unreadOnly) {
+        pinConversations(filterUnreadConversations(uiState.conversations, unreadOnly, ConversationDto::unreadCount),
+            prefs.privatePins, ConversationDto::id)
     }
-    val groups = remember(uiState.groups, prefs.groupPins) {
-        pinConversations(uiState.groups.filter { it.isMember }, prefs.groupPins, GroupRoomDto::id)
+    val groups = remember(uiState.groups, prefs.groupPins, unreadOnly) {
+        pinConversations(filterUnreadConversations(uiState.groups.filter { it.isMember }, unreadOnly, GroupRoomDto::unreadCount),
+            prefs.groupPins, GroupRoomDto::id)
+    }
+    val selectFilter: (ConversationFilter) -> Unit = {
+        if (it != filter) {
+            menu = null
+            filter = it
+        }
     }
     val openMenu: (ConversationKey) -> Unit = { key ->
         if (!pagerState.isScrollInProgress) {
@@ -165,76 +198,96 @@ fun ConversationListScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         ConversationHeader(
-            groupActionsVisible = pagerState.settledPage == 1 && signedIn,
+            groupActionsVisible = !showMentions && pagerState.settledPage == 1 && signedIn,
             onBack = onBack,
-            onMentions = { showMentions = true },
+            onMentions = { selectFilter(ConversationFilter.Mentions) },
             onDiscovery = { showDiscovery = true }
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        GlassPagerTabs(
-            tabs = listOf("私聊会话", "社区群聊"),
-            pagerState = pagerState,
-            badges = remember(uiState.conversations, uiState.groups) {
-                listOf(uiState.privateUnreadCount, uiState.groupUnreadCount)
-            },
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-
         Spacer(modifier = Modifier.height(10.dp))
-
-        uiState.errorMessage?.let { message ->
-            TextButton(onClick = viewModel::refreshAll, modifier = Modifier.fillMaxWidth()) {
-                Text("$message · 重试")
-            }
+        if (signedIn) {
+            GlassTabs(
+                tabs = ConversationFilter.entries.map { it.label },
+                selectedIndex = filter.ordinal,
+                onSelect = { selectFilter(ConversationFilter.entries[it]) },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
         }
+        if (showMentions) {
+            ChatMentionsPanel(
+                state = inboxState,
+                onOpenMessage = { openMention(it.roomId, it.id) },
+                load = { mentionRepository.getMentions() },
+                loadMore = { mentionRepository.getMentions(extended = true) },
+                modifier = Modifier.weight(1f).graphicsLayer { alpha = filterReveal.value }
+            )
+        } else {
+            GlassPagerTabs(
+                tabs = listOf("私聊会话", "社区群聊"),
+                pagerState = pagerState,
+                badges = remember(uiState.conversations, uiState.groups) {
+                    listOf(uiState.privateUnreadCount, uiState.groupUnreadCount)
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
 
-        // 集成现代下拉手势刷新，双向支持手势滑动切换私聊/群聊
-        GlassPullRefresh(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = {
-                viewModel.pullToRefresh()
-                settings.refresh(force = true)
-            },
-            modifier = Modifier.fillMaxSize()
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                // Exactly two pages: retain the neighboring viewport, not all
-                // rows. Pager translation is the only tab-switch animation.
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                val active = pagerState.settledPage == page
-                val pageModifier = Modifier.fillMaxSize().then(
-                    if (active) Modifier else Modifier.semantics { hideFromAccessibility() }
-                )
-                val pageMenu = menu.takeIf { active }
-                Box(pageModifier) {
-                    when (page) {
-                        0 -> PrivateChatList(
-                            conversations = conversations,
-                            listState = privateList,
-                            isLoading = uiState.isLoading,
-                            prefs = prefs,
-                            settings = settings,
-                            menu = pageMenu,
-                            openMenu = openMenu,
-                            dismissMenu = dismissMenu,
-                            onConversationClick = onConversationClick
-                        )
-                        1 -> GroupChatList(
-                            groups = groups,
-                            listState = groupList,
-                            isLoading = uiState.isLoading,
-                            prefs = prefs,
-                            settings = settings,
-                            menu = pageMenu,
-                            openMenu = openMenu,
-                            dismissMenu = dismissMenu,
-                            onGroupClick = onConversationClick
-                        )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            uiState.errorMessage?.let { message ->
+                TextButton(onClick = viewModel::pullToRefresh, modifier = Modifier.fillMaxWidth()) {
+                    Text("$message · 重试")
+                }
+            }
+
+            // 集成现代下拉手势刷新，双向支持手势滑动切换私聊/群聊
+            GlassPullRefresh(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = {
+                    viewModel.pullToRefresh()
+                    settings.refresh(force = true)
+                },
+                modifier = Modifier.weight(1f).graphicsLayer { alpha = filterReveal.value }
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    // Exactly two pages: retain the neighboring viewport, not all
+                    // rows. Pager translation is the only tab-switch animation.
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    val active = pagerState.settledPage == page
+                    val pageModifier = Modifier.fillMaxSize().then(
+                        if (active) Modifier else Modifier.semantics { hideFromAccessibility() }
+                    )
+                    val pageMenu = menu.takeIf { active }
+                    Box(pageModifier) {
+                        when (page) {
+                            0 -> PrivateChatList(
+                                conversations = conversations,
+                                listState = if (unreadOnly) unreadPrivateList else privateList,
+                                unreadOnly = unreadOnly,
+                                isLoading = uiState.isLoading,
+                                prefs = prefs,
+                                settings = settings,
+                                menu = pageMenu,
+                                openMenu = openMenu,
+                                dismissMenu = dismissMenu,
+                                onConversationClick = onConversationClick
+                            )
+                            1 -> GroupChatList(
+                                groups = groups,
+                                listState = if (unreadOnly) unreadGroupList else groupList,
+                                unreadOnly = unreadOnly,
+                                isLoading = uiState.isLoading,
+                                prefs = prefs,
+                                settings = settings,
+                                menu = pageMenu,
+                                openMenu = openMenu,
+                                dismissMenu = dismissMenu,
+                                onGroupClick = onConversationClick
+                            )
+                        }
                     }
                 }
             }
@@ -253,31 +306,6 @@ fun ConversationListScreen(
                 showDiscovery = false
                 showAllGroups = true
             }) else null,
-        )
-    }
-    val mention = focusedMention
-    val inboxState = if (showMentions) rememberChatMentionsInboxState(generation) else null
-    if (showMentions && mention == null) {
-        ChatMentionsDialog(
-            onDismiss = { showMentions = false },
-            onOpenMessage = { focusedMention = it },
-            load = { mentionRepository.getMentions() },
-            loadMore = { mentionRepository.getMentions(extended = true) },
-            sessionKey = generation,
-            inboxState = requireNotNull(inboxState)
-        )
-    }
-    if (showMentions && mention != null) {
-        ChatMentionContextDialog(
-            mention = mention,
-            onDismiss = { focusedMention = null },
-            onOpenGroup = { groupId ->
-                focusedMention = null
-                showMentions = false
-                onConversationClick(groupId)
-            },
-            load = { mentionRepository.getContext(mention) },
-            sessionKey = generation
         )
     }
 }
@@ -423,6 +451,7 @@ private fun ConversationHeader(
 private fun PrivateChatList(
     conversations: List<ConversationDto>,
     listState: LazyListState,
+    unreadOnly: Boolean,
     isLoading: Boolean,
     prefs: ConversationListPreferences,
     settings: ConversationListSettings,
@@ -436,7 +465,7 @@ private fun PrivateChatList(
     } else if (conversations.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "暂无私聊会话",
+                text = if (unreadOnly) "没有未读私聊" else "暂无私聊会话",
                 style = MaterialTheme.typography.bodyMedium,
                 color = DeepTheme.extended.textTertiary
             )
@@ -444,7 +473,7 @@ private fun PrivateChatList(
     } else {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -485,6 +514,7 @@ private fun PrivateChatList(
 private fun GroupChatList(
     groups: List<GroupRoomDto>,
     listState: LazyListState,
+    unreadOnly: Boolean,
     isLoading: Boolean,
     prefs: ConversationListPreferences,
     settings: ConversationListSettings,
@@ -498,7 +528,7 @@ private fun GroupChatList(
     } else if (groups.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "暂无群聊",
+                text = if (unreadOnly) "没有未读群聊" else "暂无群聊",
                 style = MaterialTheme.typography.bodyMedium,
                 color = DeepTheme.extended.textTertiary
             )
@@ -506,7 +536,7 @@ private fun GroupChatList(
     } else {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {

@@ -11,7 +11,9 @@ import androidx.compose.animation.core.spring
  */
 object DeepMotion {
     internal val glide = CubicBezierEasing(0.22f, 0.72f, 0.26f, 1f)
-    internal const val tabTravelMillis = 182
+    internal val sceneReveal = CubicBezierEasing(.29f, .12f, .26f, 1f)
+    internal const val tabTravelMillis = 232
+    internal const val tabArrivalAlpha = .62f
 
     // A tight press and a softer release. Use graphicsLayer so touch bounds stay fixed.
     fun press(pressed: Boolean): SpringSpec<Float> = spring(
