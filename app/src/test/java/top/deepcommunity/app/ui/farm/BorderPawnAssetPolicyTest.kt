@@ -14,6 +14,10 @@ class BorderPawnAssetPolicyTest {
         assertEquals("text/javascript", BorderPawnAssetPolicy.resolve(root + "engine.js", "GET", false)?.mime)
         assertNull(BorderPawnAssetPolicy.resolve(root + "engine.js", "GET", true))
         assertEquals("text/javascript", BorderPawnAssetPolicy.resolve(root + "mod-example.js", "GET", false)?.mime)
+        for (script in listOf("stall.js", "stall-stock.js", "guest-goods.js")) {
+            assertEquals("text/javascript", BorderPawnAssetPolicy.resolve(root + script, "GET", false)?.mime)
+            assertNull(BorderPawnAssetPolicy.resolve(root + script, "GET", true))
+        }
         assertNull(BorderPawnAssetPolicy.resolve(root + "example-mod.json", "GET", false))
     }
 

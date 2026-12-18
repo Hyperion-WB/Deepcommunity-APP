@@ -1,6 +1,8 @@
 // Hand-authored campaign. IDs are save keys; never recycle an ID for a different item.
 // Authenticated virtual goods only: prices and clue impacts are game integers.
 import { EXPANSION_ARCS, EXPANSION_ROWS, EXPANSION_PROMISES } from './expansion.js';
+import { GUEST_ROWS } from './guest-goods.js';
+export const GUEST_ARCS=Object.freeze([{id:9,title:'七街寄卖夜',brief:'街坊轮班把压箱底的怪家伙带进柜台。这是独立值班簿，随时回主线。',ending:'布告牌底下还有一张没落款的便条：「这条街的怪东西，多是认真过日子的人捣鼓出来的。」'}]);
 export const ARCS = Object.freeze([
   {id:1,title:'一盏灯的赎期',brief:'航线刚改。老街最早亮的是当铺的营业灯，最晚亮的，是气闸里那盏撤离灯。',ending:'有人还清了欠款，有人没有。但他们开始知道，谁在档案里还留着自己的名字。'},
   {id:2,title:'第七码头的回执',brief:'一次停航把人、货和船拆成了三张名单。可这一晚，每张名单都有同一个笔迹。',ending:'坞口的牌子换了新的，写字那人没有换港。'},
@@ -202,6 +204,7 @@ const SECOND_SEASON = EXPANSION_ROWS.flatMap(({arc,rows})=>rows.map(({row,option
   return promise ? Object.freeze({...opening,promise}) : opening;
 }));
 export const CASES = Object.freeze([...FIRST_SEASON,...SECOND_SEASON]);
+export const GUEST_CASES=Object.freeze(GUEST_ROWS.map(row=>create(row,9,true)));
 export const ART_KEYS = Object.freeze(['lamp','relay','radio','ticket','glass','sensor','key','badge']);
 
 export function contentSummary() {

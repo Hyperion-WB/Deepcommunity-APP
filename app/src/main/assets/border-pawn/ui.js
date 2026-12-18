@@ -1,4 +1,5 @@
-import {ARCS, CASES} from "./content.js";
+import {stallPanel} from "./stall.js";
+import {ARCS, CASES, GUEST_ARCS, GUEST_CASES} from "./content.js";
 import {createGame,restoreGame,currentCase,inspectClue,negotiate,acquire,passCase,dispose,
   acceptRecovery,summary,offerEstimate,buyerOffer,caseAvailability,advanceCase,stash,reservePromise,canRecover,MAX_BARGAINS,MAX_INSPECTIONS,STOCK_LIMIT} from "./engine.js";
 
@@ -6,7 +7,7 @@ const KEY="deepcommunity:android:border-pawn:v1";
 const ART={watch:0,radio:1,beacon:2,logbook:3,lens:4,battery:5,key:6,tin:7,map:8,token:9,musicbox:10,compass:11,
   lamp:2,relay:5,ticket:3,glass:4,sensor:11,badge:9};
 const REPS={locals:"街坊",guild:"商会",outpost:"哨站"};
-const byId=new Map(CASES.map(c=>[c.id,c]));
+const byId=new Map([...CASES,...GUEST_CASES].map(c=>[c.id,c]));
 const bank=(x)=>Number.isFinite(Number(x))?Number(x).toLocaleString("zh-CN"):"—";
 const line=(value)=>typeof value==="string"?value:(value?.message??value?.text??"");
 const local=(data)=>data && typeof data==="object" && typeof data.state==="object" ? data.state : data;
@@ -36,7 +37,10 @@ function mount() {
   const E=(id,text)=>{$(id).textContent=text;};
   const dialog=$("drawer"), drawerContent=$("drawer-content");
   const SLOT_PREF=KEY+":active-slot";
-  const slotKey=i=>i===0?KEY:KEY+":slot-"+(i+1);
+  let guestCounter=false;
+  const caseList=()=>guestCounter?GUEST_CASES:CASES;
+  const arcs=()=>guestCounter?GUEST_ARCS:ARCS;
+  const slotKey=i=>guestCounter?KEY+":guest:"+(i+1):(i===0?KEY:KEY+":slot-"+(i+1));
   let slot=0;
   try {
     const candidate=Number(localStorage.getItem(SLOT_PREF));
@@ -46,19 +50,20 @@ function mount() {
   function loadSlot(i){
     try {
       const raw=localStorage.getItem(slotKey(i));
-      if(!raw)return {state:createGame(CASES),empty:true,warning:""};
-      const value=local(restoreGame(raw,CASES));
+      if(!raw)return {state:createGame(caseList()),empty:true,warning:""};
+      const value=local(restoreGame(raw,caseList()));
       if(value&&typeof value.phase==="string")return {state:value,empty:false,warning:value.restoreWarning??""};
     }catch{}
-    return {state:createGame(CASES),empty:false,warning:"无法读取这份账簿；仅打开不会覆盖旧记录。"};
+    return {state:createGame(caseList()),empty:false,warning:"无法读取这份账簿；仅打开不会覆盖旧记录。"};
   }
   const opened=loadSlot(slot);
   let state=opened.state;
   let restoreNote=opened.warning;
   let activeQuote="";
   let openDrawerFor=null;
+  let stallView={};
   const titleOf=c=>c?.object??c?.title??"封存物件";
-  const caseNow=()=>currentCase(state,CASES);
+  const caseNow=()=>currentCase(state,caseList());
   const hasClue=clue=>state.inspected?.includes?.(clue.id)||state.inspected?.includes?.(clue)||state.inspected?.[clue.id]===true;
   const portraitIndex=c=>{
     if(Number.isInteger(c?.portrait)&&c.portrait>=0&&c.portrait<6)return c.portrait;
@@ -67,7 +72,7 @@ function mount() {
     if(/测|星|研究/.test(c?.npc??""))return 2;
     if(/酒|茶|店|掌柜/.test(c?.npc??""))return 3;
     if(/哨|署|官|海关/.test(c?.npc??""))return 4;
-    return c?CASES.indexOf(c)%6:0;
+    return c?caseList().indexOf(c)%6:0;
   };
   const setAtlas=(el,index,cols,rows)=>{
     el.style.setProperty("--px",(index%cols)/(cols-1)*100+"%");
@@ -82,7 +87,7 @@ function mount() {
     catch{E("save-state","当前设备无法保存，离开可能丢进度");}
   }
   function act(fn,...args) {
-    const next=fn(state,CASES,...args);
+    const next=fn(state,caseList(),...args);
     if(!next?.ok){
       say(line(next?.message)||"这一步暂时办不了。","warn");
       if(dialog.open)drawerFeedback(line(next?.message)||"这一步暂时办不了。");
@@ -114,12 +119,12 @@ function mount() {
   function render() {
     const c=caseNow(), phase=state.phase;
     document.body.dataset.phase=phase;
-    const arc=ARCS.find(x=>String(x.id)===String(c?.arc))??ARCS.at(-1);
+    const arc=arcs().find(x=>String(x.id)===String(c?.arc))??arcs().at(-1);
     document.body.dataset.arc=String(arc?.id??1);
-    const order=c?CASES.indexOf(c)+1:CASES.length;
+    const order=c?caseList().indexOf(c)+1:caseList().length;
     E("shift",phase==="end"?"已打烊":arc?.title??"柜台营业");
     E("cash",bank(state.cash));E("capacity",(state.inventory?.length??0)+" / "+STOCK_LIMIT);
-    E("ticket",c?"来客 "+String(order).padStart(2,"0")+" / "+String(CASES.length).padStart(2,"0"):"最后一页");
+    E("ticket",c?"来客 "+String(order).padStart(2,"0")+" / "+String(caseList().length).padStart(2,"0"):"最后一页");
     E("client-name",c?.npc??"卷帘门已落下");
     E("client-role",c?.role??(c?"第七街来客":"今晚的账本"));
     E("pitch",c?.brief??state.ending?.story??"潮声从门缝里漫进来。该把账本收好了。");
@@ -200,7 +205,7 @@ function mount() {
       },{secondary:true});
       append("收下 · "+bank(state.price??c.ask)+" 银",()=>act(acquire),{mobile:"收下 "+bank(state.price??c.ask)+" 银",disabled:state.cash<(state.price??c.ask)||state.inventory.length>=STOCK_LIMIT});
       append("谢绝这笔",()=>act(passCase),{secondary:true,mobile:"谢绝"});
-      if(canRecover(state,CASES))append("启用备用周转金",()=>act(acceptRecovery),{secondary:true});
+      if(canRecover(state,caseList()))append("启用备用周转金",()=>act(acceptRecovery),{secondary:true});
     }else if(phase==="held"&&c){
       for(const buyer of c.buyers??[]){
         const allowed=caseAvailability(state,c,buyer);
@@ -266,11 +271,14 @@ function mount() {
       }
     }
   }
-  function draw(kind){
+  function draw(kind,stallFocus){
     drawerContent.replaceChildren();
-    const names={ledger:"流水簿",vault:"库房",people:"街坊",chronicle:"边境纪事",intro:"开柜之前",advisor:"柜台助手"};
+    const names={ledger:"流水簿",vault:"库房",people:"街坊",chronicle:"边境纪事",intro:"开柜之前",advisor:"柜台助手",stall:"老鲲杂货摊"};
     E("drawer-title",names[kind]??"柜台抽屉");
-    if(kind==="advisor"){renderAdvisor();}
+    if(kind==="stall"){
+      stallPanel({root:drawerContent,slot,key:KEY,previous:stallFocus,current:stallView,
+        repaint:focus=>draw("stall",focus),offline:location.hostname==="appassets.androidplatform.net"});
+    }else if(kind==="advisor"){renderAdvisor();}
     else if(kind==="intro"){
       for(const [t,b] of [
         ["先看，不急着收","点物件下的鉴定操作，查来路、瑕疵和可能的价值。每件只有两个鉴定位。挑最重要的地方，证据也会影响买家是否收货。"],
@@ -296,7 +304,7 @@ function mount() {
       }
       drawerRow("店里现银",bank(state.cash)+" 银。只用于本机当铺，不与菜园金币互通。");
     }else if(kind==="chronicle"){
-      drawerRow("承接账簿","三份账簿分开记。切换不会清除、合并或覆盖另一份进度。");
+      drawerRow(guestCounter?"街坊寄卖账簿":"承接账簿","三份账簿分开记。切换不会清除、合并或覆盖另一份进度。寄卖与主线的银钱也分开。");
       const list=mk("div",null,"slot-picker");
       for(let i=0;i<3;i++){
         const exists=(()=>{try{return Boolean(localStorage.getItem(slotKey(i)));}catch{return false;}})();
@@ -307,9 +315,9 @@ function mount() {
       }
       drawerContent.append(list);
       const c=caseNow(), current=c?.arc??Infinity;
-      const progress=summary(state,CASES);
+      const progress=summary(state,caseList());
       if(progress?.finished||state.phase==="end")drawerRow(state.ending?.title??"卷帘已落",[state.ending?.story,"还可以回看流水簿、查看未处理的库中物件。"].filter(Boolean).join("\n"));
-      for(const a of ARCS){
+      for(const a of arcs()){
         const visible=Number(a.id)<=Number(current) || a.id===current;
         drawerRow(a.title,visible ? a.brief+(Number(a.id)<Number(current)&&a.ending?"\n"+a.ending:"") : "尚未翻到这一页。");
       }
@@ -319,6 +327,7 @@ function mount() {
     if(!Number.isInteger(i)||i<0||i>2||i===slot)return;
     const loaded=loadSlot(i);
     slot=i;
+    stallView={};
     state=loaded.state;
     try{localStorage.setItem(SLOT_PREF,String(i));}catch{}
     activeQuote="";
@@ -329,6 +338,16 @@ function mount() {
     drawerFeedback(note);
     $("close-drawer").focus({preventScroll:true});
   }
+  function switchCounter(){
+    guestCounter=!guestCounter;
+    const loaded=loadSlot(slot);
+    state=loaded.state;activeQuote="";
+    E("open-guest",guestCounter?"‹ 返回主线柜台":"◫ 街坊寄卖");
+    $("open-guest").setAttribute("aria-pressed",String(guestCounter));
+    render();
+    say(loaded.warning||(guestCounter?"来到街坊寄卖柜台。进度单独记账，主线未改变。":"回到刚才的主线柜台。"));
+  }
+  $("open-guest").onclick=switchCounter;
   function openDrawer(kind){
     openDrawerFor=kind;draw(kind);
     if(!dialog.open){mode=kind;dialog.showModal();}
@@ -337,10 +356,11 @@ function mount() {
     const b=e.target.closest("[data-panel]");
     if(b)openDrawer(b.dataset.panel);
   };
+  $("open-stall").onclick=()=>openDrawer("stall");
   $("advisor").onclick=()=>openDrawer("advisor");
   $("close-drawer").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>{
-    const b=mode==="intro"?$("open-handbook"):mode==="advisor"?$("advisor"):document.querySelector('[data-panel="'+mode+'"]');
+    const b=mode==="intro"?$("open-handbook"):mode==="advisor"?$("advisor"):mode==="stall"?$("open-stall"):document.querySelector('[data-panel="'+mode+'"]');
     b?.focus({preventScroll:true});mode="";openDrawerFor=null;breachPrompt=null;
   });
   const bump=delta=>{

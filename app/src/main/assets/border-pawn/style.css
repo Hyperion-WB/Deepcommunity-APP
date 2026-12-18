@@ -71,3 +71,29 @@ body[data-mode=text] .tabs button span:first-child{display:none}
 @media(max-width:610px){.mast-right{gap:4px}.mast .skin-choice button{min-width:32px;padding-inline:4px}.mast .shift{display:none}body[data-mode=text] .dock{padding-inline:2px}body[data-mode=text] .shop{display:flex;flex-direction:column}body[data-mode=text] .harbor{padding:8px 9px}}
 @media(max-width:360px){.mast #open-handbook{padding-inline:5px}.mast .seal-ico{display:none}}
 body[data-mode=text]{min-height:100vh;min-height:100dvh}
+
+/* 第七街 · 独立摊位，不改变柜台布局与主线账簿 */
+#open-stall,#open-guest{display:inline-flex;align-items:center;gap:.45rem;margin-top:.75rem;padding:.45rem .75rem;border:1px solid #dcc79780;background:#183136;color:#fff0ca;border-radius:.35rem;min-height:42px;font:inherit}
+#open-stall:hover,#open-guest:hover{background:#294447}
+.stall-panel{display:grid;gap:.8rem;min-width:0}
+.stall-banner,.stall-card{border:1px solid #926b4940;border-radius:.55rem;padding:.75rem 1rem;background:#fcf2de;color:#30241f;overflow-wrap:anywhere}
+.stall-banner{background:#21343a;color:#f8e9c8}
+.stall-banner h3,.stall-card h4{margin:.25rem 0 .4rem}
+.stall-banner p,.stall-card p{margin:.35rem 0}
+.stall-card-head,.stall-nav,.stall-actions,.stall-option{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.stall-option{padding:.3rem 0;border-top:1px solid #6e57402b}
+.stall-wallet{font-weight:700;font-variant-numeric:tabular-nums}
+.stall-clue{border-inline-start:3px solid #9a6335;padding-inline-start:.6rem}
+.stall-mark{background:#e9d4ae;padding:.45rem;border-radius:.4rem}
+.stall-panel button{min-height:44px;white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.stall-panel button[aria-pressed="true"],.stall-panel button.stall-primary{background:#344846;color:#fff3d6}
+.stall-live:empty{margin:0;height:0;position:absolute;}
+.stall-live{margin:0;font-weight:700}
+.stall-slip{color:#30241f;background:#fffaee;display:block;width:100%;min-height:5rem;margin:.55rem 0;font:inherit;padding:.55rem;resize:vertical}
+body[data-mode="text"] .stall-mark{display:none}
+body[data-mode="text"] .stall-banner{background:transparent;color:inherit}
+@media(max-width:460px){.stall-banner,.stall-card{padding:.7rem}.stall-nav button{flex:1}.stall-option button{width:100%}}
+.stall-mark svg{width:2rem;height:2rem;display:block}
+body[data-mode="text"] #open-stall,body[data-mode="text"] #open-guest{background:#f3ebdc;color:#493523;border-color:#a79276}
+body[data-mode="text"] #open-guest[aria-pressed="true"]{background:#5f4935;color:#fff2dc}
+#open-guest[aria-pressed="true"]{border-color:#f2d39b}
