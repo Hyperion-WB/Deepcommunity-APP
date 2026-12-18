@@ -369,7 +369,7 @@ fun ImageViewerDialog(
                     } else {
                         GlassIconButton(onClick = ::openActions) {
                             Icon(
-                                imageVector = Icons.Outlined.MoreHoriz,
+                                imageVector = Icons.Outlined.FileDownload,
                                 contentDescription = "保存与收藏选项",
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
