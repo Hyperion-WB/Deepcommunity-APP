@@ -119,6 +119,39 @@ internal fun Modifier.glassAccentSpill(
     }
 }
 
+internal enum class GlassPigment { Rest, Selected, Prominent }
+
+/** Avoid a white rim as the only color cue. The lens itself retains its hue. */
+internal fun glassPigmentAlpha(kind: GlassPigment, dark: Boolean, rawStrength: Float = 1f): Float {
+    val strength = if (rawStrength.isFinite()) rawStrength.coerceIn(0f, 1f) else 0f
+    val fill = when (kind) {
+        GlassPigment.Rest -> if (dark) .17f else .25f
+        GlassPigment.Selected -> if (dark) .26f else .35f
+        // Prominent surfaces already have an opaque contrasting accent undercoat.
+        GlassPigment.Prominent -> if (dark) .17f else .21f
+    }
+    return fill * strength
+}
+
+internal fun Modifier.glassPigmentedFace(
+    kind: GlassPigment, dark: Boolean, strength: () -> Float = { 1f },
+    enabled: Boolean = true, color: Color? = null,
+): Modifier = composed {
+    val tint = color ?: DeepTheme.extended.interactionGlow
+    if (!enabled || tint == null) Modifier else drawWithCache {
+        val fill = Brush.verticalGradient(
+            0f to tint.copy(alpha = .67f),
+            .44f to tint,
+            .82f to tint.copy(alpha = .85f),
+            1f to tint.copy(alpha = .62f),
+        )
+        onDrawBehind {
+            val alpha = glassPigmentAlpha(kind, dark, strength())
+            if (alpha > .002f) drawRect(fill, alpha = alpha)
+        }
+    }
+}
+
 /** Selected lens hints at transmission, not a solid opaque white tile. */
 internal fun glassLensFill(dark: Boolean, height: Float): Brush = Brush.verticalGradient(
     .0f to (if (dark) Color(0xD9626265) else Color(0xF4FFFFFF)),

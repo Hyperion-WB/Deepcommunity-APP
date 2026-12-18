@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.8", "polish/clear-liquid-glass" ]
+    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.8", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:

@@ -360,7 +360,7 @@ internal fun Modifier.glassSelection(
                     }
                     drawRoundRect(surface, size = pill, cornerRadius = radius, alpha = opacity)
                     if (accentGlow != null) drawRoundRect(accentGlow, size = pill, cornerRadius = radius,
-                        alpha = (.12f + .035f * raised) * opacity)
+                        alpha = glassPigmentAlpha(GlassPigment.Selected, dark, .89f + .11f * raised) * opacity)
                     else drawRoundRect(accent, size = pill, cornerRadius = radius,
                         alpha = (.035f + .02f * raised) * opacity)
                     drawRoundRect(key, size = pill, cornerRadius = radius, alpha = (.55f + .45f * raised) * opacity)

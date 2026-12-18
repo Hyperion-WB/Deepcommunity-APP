@@ -1666,6 +1666,7 @@ private fun ChatMessageBubble(
     }
     val standaloneMedia = parsed.drawStandaloneMedia
     val themedOwn = themedOutgoingChat(parsed, isMe)
+    val receivedFill = DeepTheme.extended.surfaceElevated
 
     val traceEnabled = LocalGlyphMotionEnabled.current && rememberThemeMotionAllowed()
     val trace = remember { Animatable(0f) }
@@ -1828,7 +1829,7 @@ private fun ChatMessageBubble(
                         .then(
                             if (standaloneMedia) Modifier
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
-                            else Modifier.background(if (isMe) themedOwn?.fill ?: MaterialTheme.colorScheme.primary else DeepTheme.extended.surfaceElevated)
+                            else Modifier.background(if (isMe) themedOwn?.fill ?: MaterialTheme.colorScheme.primary else receivedFill)
                         )
                         .then(if (onReplyBounds != null || onLiftedMenu != null) Modifier.onGloballyPositioned {
                             val rect = it.boundsInRoot()
@@ -2157,7 +2158,9 @@ private fun ChatMessageBubble(
                             val content = parsed.pureText
                             val textColor = if (isMe) themedOwn?.ink ?: MaterialTheme.colorScheme.onPrimary
                                 else MaterialTheme.colorScheme.onSurface
-                            val mentionColor = if (DeepTheme.extended.dark) Color(0xFFADD4FF) else Color(0xFF1D5285)
+                            val mentionColor = remember(themedOwn?.fill, receivedFill, textColor) {
+                                chatMentionInk(themedOwn?.fill ?: receivedFill, textColor)
+                            }
                             val openExternal by rememberUpdatedState(externalLink)
                             val styled = remember(content, isGroup, mentionColor, textColor) {
                                 buildAnnotatedString {
@@ -2167,7 +2170,8 @@ private fun ChatMessageBubble(
                                         val token = content.substring(span.start, span.end)
                                         when (span.kind) {
                                             ChatInlineKind.Mention -> withStyle(
-                                                SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold)
+                                                SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold,
+                                                    textDecoration = if (mentionColor == textColor) TextDecoration.Underline else null)
                                             ) { append(token) }
                                             ChatInlineKind.Link -> withLink(
                                                 LinkAnnotation.Url(

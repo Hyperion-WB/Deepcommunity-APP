@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121412">
+<title>深夜回收站</title>
+<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./handbook.css">
+<link rel="stylesheet" href="./android.css">
+</head>
+<body data-mode="pixel" class="android-game">
+<header class="sitebar">
+  <a class="wordmark" href="./index.html" aria-label="深夜回收站首页"><span class="brandmark" aria-hidden="true">◈</span><span>深夜回收站<small>MIDNIGHT SALVAGE</small></span></a>
+  <div class="site-actions"><button type="button" id="open-handbook" class="plain" aria-haspopup="dialog">夜班手册</button><button type="button" id="open-log" class="plain">值班簿</button></div>
+</header>
+<main>
+  <p class="app-local-status"><span aria-hidden="true">●</span> 单机工坊<span aria-hidden="true"> · </span> <span>离线可玩</span></p>
+  <section class="yard" aria-labelledby="yard-title">
+    <div class="yard-copy"><p id="chapter-tag" class="eyebrow"><span></span> 夜班工坊</p><h1 id="yard-title">灯亮着，就进来吧。</h1><p id="yard-note">拆开旧物，接好产线。修好的不只是机器。</p></div>
+    <p class="yard-aside" id="yard-aside">营业中 <i></i></p>
+  </section>
+  <section class="order-banner" aria-labelledby="order-title">
+    <div class="order-main">
+      <p id="order-kicker" class="eyebrow">值班委托</p>
+      <h2 id="order-title">读取委托…</h2>
+      <p id="order-story" class="order-story"></p>
+    </div>
+    <div class="order-goal"><p class="small-cap">当前目标</p><div id="goal"></div></div>
+  </section>
+  <section class="game-layout" aria-label="回收工坊">
+    <div class="workbench">
+      <header class="bench-header"><div><p class="eyebrow">WORKSHOP</p><h2>布置产线</h2></div><div class="bench-tools"><button type="button" class="plain" id="undo">撤销</button><button type="button" class="plain" id="exit-preview" hidden>退出方案</button><button type="button" class="plain" id="reset">重置试跑</button></div></header>
+      <div class="board-meta"><span id="board-size"></span><span id="board-power"></span><span id="board-selection"></span></div>
+      <div id="palette" class="palette" role="group" aria-label="摆放设备"></div>
+      <div class="bench-instructions"><span id="tool-help">选设备，再点工坊格子。</span><button type="button" class="plain" id="rotate" title="旋转当前工具，快捷键 R">旋转 <span id="direction-label"></span></button></div>
+      <div class="board-frame"><div id="board" class="board" aria-label="工坊格子"></div></div>
+      <div class="board-caption"><span><i class="legend-dot input"></i>来料</span><span><i class="legend-dot output"></i>交付</span><span><i class="legend-dot cargo"></i>正在运输</span><span><i class="legend-dot jam"></i>堵点</span></div>
+      <div class="mobile-trial"><div class="run-actions"><button type="button" class="primary" id="trial-compact">▶ 试跑产线</button><button type="button" id="step-compact">单步</button></div><p class="compact-report" id="compact-report"></p><button type="button" id="claim-compact" class="primary" hidden>完成委托</button></div>
+    </div>
+    <aside class="sidebar" aria-label="试跑与委托进度">
+      <section class="report"><p class="eyebrow">LIVE RUN</p><h2>试跑台</h2><p class="muted" id="run-note">试跑只使用委托样品，不消耗自己的库存。</p>
+        <div class="metrics" id="metrics"><div><small>轮次</small><strong>0</strong></div><div><small>已交付</small><strong>0</strong></div></div>
+        <div class="run-actions"><button type="button" class="primary" id="trial">▶ 试跑产线</button><button type="button" id="step">单步</button></div>
+        <p id="report-live" class="report-live" role="status" aria-live="polite"></p>
+        <button type="button" id="claim" class="primary" hidden>完成委托</button>
+        <button type="button" id="share" class="plain share">分享产线方案</button>
+      </section>
+      <section class="memo"><p class="eyebrow">值班便签</p><p id="order-hint"></p></section>
+    </aside>
+  </section>
+  <footer><span class="footer-links"><a href="./mod-guide.html">Mod 制作指南</a></span><span id="save-status">进度保存在这台设备</span></footer>
+</main>
+<dialog id="log-dialog"><div class="dialog-inner"><header><div><p class="eyebrow">NIGHT SHIFT LOG</p><h2>值班簿</h2></div><button type="button" id="close-log" class="plain">关闭</button></header><p id="log-progress" class="muted"></p><div id="log-tabs" class="mode-toggle" role="group" aria-label="委托类型"><button type="button" data-kind="main" aria-pressed="true">主线</button><button type="button" data-kind="side" aria-pressed="false">支线</button><button type="button" data-kind="community" aria-pressed="false">本机挑战</button></div><div id="local-challenges" hidden></div><div id="log-list"></div></div></dialog>
+<dialog id="outcome"><div class="dialog-inner"><header><div><p id="outcome-tag" class="eyebrow">委托交付</p><h2 id="outcome-title">做得漂亮。</h2></div><button type="button" id="close-outcome" class="plain">关闭</button></header><p id="outcome-text"></p><div class="outcome-actions"><button type="button" id="continue" class="primary">下一张委托</button><button type="button" id="outcome-log">值班簿</button></div></div></dialog>
+<dialog id="share-dialog"><div class="dialog-inner"><header><div><p class="eyebrow">BLUEPRINT</p><h2>产线方案</h2></div><button type="button" id="close-share" class="plain">关闭</button></header><p id="share-explainer" class="muted">方案码只包含这张产线的布局，不包含帐号或进度。收件人可在同一委托试跑。</p><label class="small-cap" for="blueprint-code">方案码</label><textarea id="blueprint-code" rows="5" spellcheck="false"></textarea><div class="outcome-actions"><button type="button" class="primary" id="copy-share">复制方案</button><button type="button" id="import-share">检查并试跑</button></div><p id="share-status" role="status"></p></div></dialog>
+<dialog id="night-handbook" aria-labelledby="handbook-title">
+  <div class="handbook-shell">
+    <header class="handbook-head">
+      <div><span class="handbook-issue">员工私藏 · 第 01 册</span><h2 id="handbook-title">夜班手册</h2></div>
+      <button type="button" id="handbook-close" class="plain">关闭<span aria-hidden="true">　×</span></button>
+    </header>
+    <div id="handbook-stage" class="handbook-stage" aria-label="翻页阅读">
+      <div id="handbook-spread" class="handbook-spread"></div>
+    </div>
+    <p id="handbook-live" class="handbook-hidden" role="status" aria-live="polite"></p>
+    <nav class="handbook-nav" aria-label="手册翻页">
+      <button type="button" id="handbook-prev" aria-label="上一页">‹ <span>上一页</span></button>
+      <div class="handbook-mid"><button type="button" id="handbook-index" class="plain">目录</button><span id="handbook-count"></span></div>
+      <button type="button" id="handbook-next" aria-label="下一页"><span>下一页</span> ›</button>
+    </nav>
+    <p class="handbook-keyhelp">左右滑动或点按翻页 · 关闭返回游戏</p>
+  </div>
+</dialog>
+<script type="module" src="./ui.js"></script>
+<script type="module" src="./handbook.js"></script>
+</body>
+</html>

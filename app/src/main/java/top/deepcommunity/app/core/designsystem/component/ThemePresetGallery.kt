@@ -122,6 +122,8 @@ private fun ThemePreviewCard(
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp).fillMaxWidth(.55f)
                 .height(26.dp).clip(DeepCorners.Control)
                 .background(lerp(surface, Color(material.elevated), .22f))
+                .glassPigmentedFace(GlassPigment.Selected, dark, enabled = glow != null,
+                    color = glow?.let { Color(it) })
                 .border(.5.dp, ink.copy(alpha = .22f), DeepCorners.Control)
                 .padding(6.dp), contentAlignment = Alignment.TopStart) {
                 Spacer(Modifier.fillMaxWidth(.66f).height(3.dp).background(ink.copy(alpha = .67f), DeepCorners.Pill))

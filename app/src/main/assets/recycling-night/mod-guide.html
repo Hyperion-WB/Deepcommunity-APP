@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>制作内容包 · 深夜回收站</title><link rel="stylesheet" href="./mod-guide.css"></head><body><main>
+<header><a href="./index.html">← 回到深夜回收站</a><h1>制作你的第一张工坊地图</h1><small>内容包 v1 · 现在可以本地检查，社区上传尚未开放</small></header>
+<section><h2>1. 从一个能通关的例子改起</h2>
+<p>复制下方的「夜宵摊的收音机」示例。先改标题、委托开场和结尾，再挪一下交付口，用自己的蓝图验证。保存为 UTF-8，文件最多 128 KiB。</p></section>
+<section><h2>2. 告诉游戏你的规则</h2><ul>
+<li><code>schemaVersion</code> 保持 <code>1</code>，<code>id</code> 使用小写字母、数字和连字符，每张委托的 ID 不能重复。</li>
+<li><code>level</code> 是地图，坐标从左上角 <code>0,0</code> 数。放至少一个来料台 <code>source</code> 和一个交付口 <code>sink</code>。朝向用 <code>e/s/w/n</code>，来料台按 <code>items</code> 顺序送货。</li>
+<li><code>allowed</code>、<code>budget</code>、<code>power</code> 决定可用机器、工位预算和供电。<code>goals</code> 写交付种类和数量。比如 <code>broken.radio</code> 是待修收音机，维修后变为 <code>fixed.radio</code>，质检通过后变为 <code>checked.radio</code>。</li>
+<li><code>solution</code> 写一套确实能过关的布局，供审核试跑。每个内容包最多 12 张委托，工坊最大 12×12，单次试跑最多 144 步。</li>
+</ul></section>
+<section class="panel"><h2>3. 在本机检查</h2><p>在下方粘贴 JSON 后只在本机解析并试跑，不上传、不登录、不写正式存档。</p>
+<label for="mod-text">内容包 JSON：</label><textarea id="mod-text" rows="7" spellcheck="false"></textarea><div class="actions"><button type="button" id="mod-example">填入示例</button><button type="button" id="mod-run">本机检查</button></div>
+<p id="result" role="status" aria-live="polite">还没选择文件。</p></section>
+<section><h2>以后开放时怎么审核</h2><p>玩家提交具体版本。管理员或超级管理员先看提交内容、参考蓝图，再在独立沙盒试玩；通过后才会出现在模组区。改了内容就重新审核旧版本不会被覆盖，违规版本可撤下。模组不能连外网、运行脚本、改金币、读聊天或计入正式榜单。</p></section>
+</main><script type="module" src="./mod-guide.js"></script></body></html>

@@ -88,10 +88,14 @@ internal fun GlassIconButton(
                 )
                 onDrawBehind { drawCircle(shade, radius = r * 1.23f, center = below,
                     alpha = .72f + .28f * pressure.coerceIn(0f, 1f)) }
-            }.glassAccentSpill(dark, { if (prominent) maxOf(.75f, pressure) else pressure }, enabled)
+            }.glassAccentSpill(dark, { maxOf(if (prominent) .79f else .37f, pressure) }, enabled)
                 .clip(CircleShape)
                 .then(if (prominent) Modifier.background(accent, alpha = if (floating) (if (dark) .88f else .85f) else glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
                     else Modifier.background(themedGlassBody(GlassPlane.Tool, dark)))
+                .glassPigmentedFace(
+                    if (prominent) GlassPigment.Prominent else GlassPigment.Rest,
+                    dark, enabled = enabled,
+                )
                 .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { pressure })
                 .glassContactLight(dark, { contact.value }, { pressure },

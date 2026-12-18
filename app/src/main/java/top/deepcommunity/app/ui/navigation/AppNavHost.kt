@@ -56,7 +56,7 @@ import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
-import top.deepcommunity.app.ui.expedition.ExpeditionScreen
+import top.deepcommunity.app.ui.farm.RecyclingNightScreen
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.main.MainScreen
@@ -408,15 +408,15 @@ private fun CommunityGraph(
         destination(Screen.NativeFarm.route) { entry ->
             NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
                 navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
-            }, onExpedition = {
+            }, onRecyclingNight = {
                 if (navController.currentBackStackEntry == entry) {
-                    navController.navigate(Screen.NativeExpedition.route) { launchSingleTop = true }
+                    navController.navigate(Screen.RecyclingNight.route) { launchSingleTop = true }
                 }
             })
         }
-        destination(Screen.NativeExpedition.route) { entry ->
+        destination(Screen.RecyclingNight.route) { entry ->
             val top by navController.currentBackStackEntryAsState()
-            ExpeditionScreen(
+            RecyclingNightScreen(
                 active = top == entry,
                 onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
             )

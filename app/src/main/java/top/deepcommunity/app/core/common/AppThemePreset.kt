@@ -84,7 +84,7 @@ data class ThemeTones(
 )
 
 private val NeutralDay = ThemeTones(0xFFF6F6F6, 0xFFFFFFFF, 0xFFECECEC, 0xFFFDFDFD, 0xFFF5F5F5)
-private val NeutralNight = ThemeTones(0xFF101010, 0xFF1C1C1C, 0xFF292929, 0xFF242424, 0xFF1D1D1D)
+private val NeutralNight = ThemeTones(0xFF070707, 0xFF111111, 0xFF232323, 0xFF171717, 0xFF0D0D0D)
 internal const val PresetGlowInk = 0xFF171717L
 
 internal fun themePresets(family: ThemePresetFamily): List<AppThemePreset> =

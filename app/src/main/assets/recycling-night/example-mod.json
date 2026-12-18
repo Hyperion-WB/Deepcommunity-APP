@@ -1,0 +1,32 @@
+{
+  "format": "deepcommunity.recycling-night",
+  "schemaVersion": 1,
+  "id": "night-stall-radio",
+  "title": "夜宵摊的收音机",
+  "author": "你的署名",
+  "summary": "替街口夜宵摊修两台收音机。内容包制作示例，不影响正式游戏进度。",
+  "orders": [
+    {
+      "id": "restore-radio",
+      "title": "收摊之前",
+      "brief": "老板说两台都得修好，一台放柜台，一台带给开夜班车的哥哥。",
+      "ending": "试音的时候，摊主认出了老电台的报时声。",
+      "hint": "让货物先进入维修台，再经过质检台。",
+      "level": {
+        "width": 6, "height": 3, "budget": 12, "power": 3, "ticks": 24,
+        "allowed": ["belt", "repair", "test"],
+        "goals": {"checked.radio": 2},
+        "fixtures": [
+          {"x": 0, "y": 1, "type": "source", "dir": "e", "items": ["broken.radio", "broken.radio"]},
+          {"x": 5, "y": 1, "type": "sink", "dir": "e", "accept": ["checked.radio"]}
+        ]
+      },
+      "solution": [
+        {"x": 1, "y": 1, "type": "repair", "dir": "e"},
+        {"x": 2, "y": 1, "type": "belt", "dir": "e"},
+        {"x": 3, "y": 1, "type": "test", "dir": "e"},
+        {"x": 4, "y": 1, "type": "belt", "dir": "e"}
+      ]
+    }
+  ]
+}

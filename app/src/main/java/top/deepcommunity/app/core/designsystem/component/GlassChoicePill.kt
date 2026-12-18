@@ -76,13 +76,13 @@ internal fun GlassChoicePill(
         Row(
             modifier = Modifier
                 .heightIn(min = if (compact) 34.dp else 44.dp)
-                .glassAccentSpill(dark, { maxOf(selection * .88f, contact) })
+                .glassAccentSpill(dark, { maxOf(.32f + selection * .53f, contact) })
                 .clip(DeepCorners.Pill)
                 .background(themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (dark) .77f else .72f))
-                .then(if (accentGlow != null) Modifier.background(accentGlow.copy(
-                    alpha = selection * if (dark) .20f else .23f))
+                .then(if (accentGlow != null) Modifier.glassPigmentedFace(
+                    GlassPigment.Selected, dark, { .44f + .56f * selection })
                     else Modifier.background(DeepTheme.accentBrush, alpha = selection * if (dark) .37f else .24f))
-                .border(1.dp, selectedEdge.copy(alpha = selection * if (dark) .64f else .53f), DeepCorners.Pill)
+                .border(1.dp, selectedEdge.copy(alpha = selection * if (dark) .51f else .43f), DeepCorners.Pill)
                 .glassFaceLighting(GlassPlane.Tool, dark, tension = { maxOf(selection * .43f, contact) })
                 .glassContactLight(dark, { point.value }, { contact }, hitInsetPx = { _, _ -> Offset(0f, insetPx) })
                 .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 5.dp),

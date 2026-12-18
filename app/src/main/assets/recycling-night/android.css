@@ -1,0 +1,20 @@
+
+.android-game{--tap:#f1be72;-webkit-tap-highlight-color:#dcc68f28}
+.android-game .app-local-status{margin:2px 2px 7px;color:var(--muted);font-size:.67rem;letter-spacing:.1em}
+.android-game .app-local-status span:first-child{color:var(--mint);font-size:.62em;vertical-align:middle;margin-right:.4em}
+.android-game .site-actions>button{min-height:44px;padding-inline:9px}
+.android-game .board-frame,.android-game .palette button{touch-action:manipulation}
+.android-game #local-challenges{border-bottom:1px solid var(--border);padding-bottom:8px}
+.android-game footer{padding-bottom:max(18px,env(safe-area-inset-bottom))}
+@media(max-width:680px){
+.android-game .sitebar{padding-block:7px}.android-game .brandmark{width:29px;height:29px}
+.android-game .site-actions>button{border-color:#4e4b3d;background:#272925;padding-inline:10px;margin-left:3px}
+.android-game .yard{min-height:154px}
+.android-game .palette button{min-height:42px;padding-inline:9px}
+.android-game .bench-instructions button{min-height:42px}
+.android-game .mobile-trial .run-actions button{min-height:46px}
+.android-game .handbook-nav button{min-height:44px}
+.android-game .board-frame{padding:3px}
+.android-game .board{grid-template-columns:repeat(var(--cols,8), minmax(25px,1fr))}
+}
+@media(max-width:370px){.android-game .site-actions>button{padding-inline:6px}.android-game .sitebar{padding-inline:10px}.android-game footer{gap:5px}.android-game .footer-links{gap:4px}}

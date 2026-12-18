@@ -108,11 +108,15 @@ fun DeepButton(
                 clip = false
                 shadowElevation = 4.dp.toPx() * pressure.coerceIn(0f, 1f)
             }
-            .glassAccentSpill(dark, { if (isPrimary) maxOf(.70f, pressure) else pressure }, enabled)
+            .glassAccentSpill(dark, { maxOf(if (isPrimary) .76f else .40f, pressure) }, enabled)
             .clip(shape)
             .then(if (isPrimary && enabled) Modifier.background(accentFill,
                 alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
                 else Modifier.background(fill))
+            .glassPigmentedFace(
+                if (isPrimary) GlassPigment.Prominent else GlassPigment.Rest,
+                dark, enabled = enabled,
+            )
             .glassFaceLighting(litPlane, dark, tension = { pressure },
                 opticalGain = if (enabled) 1f else .45f)
             .glassContactLight(dark, { contact.value }, { pressure })

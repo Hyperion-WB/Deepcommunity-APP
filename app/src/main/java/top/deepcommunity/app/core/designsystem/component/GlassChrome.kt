@@ -200,7 +200,6 @@ internal fun GlassPillAction(
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val feedback = LocalHapticFeedback.current
     val brush = DeepTheme.accentBrush
-    val accentGlow = DeepTheme.extended.interactionGlow
     Box(Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button) {
         if (tapFeedback) feedback.givePulse(Pulse.Click)
         onClick()
@@ -211,14 +210,16 @@ internal fun GlassPillAction(
                 scaleX = 1f + .030f * p
                 scaleY = 1f + .075f * p
                 translationY = -1.7.dp.toPx() * p
-            }.glassAccentSpill(dark, { if (tinted) maxOf(.62f, lift) else lift }, enabled)
+            }.glassAccentSpill(dark, { maxOf(if (tinted) .68f else .39f, lift) }, enabled)
                 .clip(CircleShape)
                 .then(if (tinted) Modifier.background(brush, alpha = glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
                     else Modifier.background(themedGlassBody(GlassPlane.Tool, dark)))
                 // Keep button text over its accessible ink backing; this light
                 // is capped and the vivid surface underneath is still glass.
-                .then(if (tinted && accentGlow != null)
-                    Modifier.background(accentGlow.copy(alpha = if (dark) .12f else .09f)) else Modifier)
+                .glassPigmentedFace(
+                    if (tinted) GlassPigment.Prominent else GlassPigment.Rest,
+                    dark, enabled = enabled,
+                )
                 .glassFaceLighting(if (tinted) GlassPlane.Action else GlassPlane.Tool,
                     dark, tension = { lift })
                 .glassContactLight(dark, { contact.value }, { lift })
