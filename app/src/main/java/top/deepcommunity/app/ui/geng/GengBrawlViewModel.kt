@@ -1,6 +1,7 @@
 package top.deepcommunity.app.ui.geng
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -51,6 +52,7 @@ class GengBrawlViewModel @Inject constructor(
     private var currentGeneration: Long? = null
     private var writeJob: Job? = null
     private var readJob: Job? = null
+    private var lastSnapshotAt: Long? = null
     private var extraJob: Job? = null
     private data class Session(val owner: String, val generation: Long, val bearer: String)
 
@@ -75,6 +77,7 @@ class GengBrawlViewModel @Inject constructor(
                         }
                 } catch (_: Exception) { null }
             }
+            lastSnapshotAt = null
             currentGeneration = generation
             mutable.value = GengBrawlUiState(accountId = owner, pending = pending != null,
                 error = if (pending != null) "上次招募待核对，请用原请求重连。" else null)
@@ -87,16 +90,20 @@ class GengBrawlViewModel @Inject constructor(
         tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == s.generation &&
             auth.getSavedUser()?.id == s.owner && mutable.value.accountId == s.owner
 
-    fun refresh() {
+    fun refresh(force: Boolean = true) {
         val s = session() ?: return
         val old = mutable.value
         if (old.busy || old.loading) return
+        if (!force && old.snapshot != null && old.error == null &&
+            lastSnapshotAt?.let { SystemClock.elapsedRealtime() - it < 5_000 } == true
+        ) return
         mutable.value = old.copy(loading = true, error = if (old.pending) old.error else null)
         readJob = viewModelScope.launch {
             val res = try { api.save(s.bearer) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             if (!matches(s)) return@launch
             val snapshot = res?.takeIf { it.isSuccessful }?.body()?.takeIf { it.validResponse() &&
                 it.revision >= (mutable.value.snapshot?.revision ?: 0) }
+            if (snapshot != null) lastSnapshotAt = SystemClock.elapsedRealtime()
             mutable.value = mutable.value.copy(
                 loading = false, snapshot = snapshot ?: mutable.value.snapshot,
                 error = when {
@@ -113,7 +120,7 @@ class GengBrawlViewModel @Inject constructor(
     fun dismissReceipt() { mutable.value = mutable.value.copy(receipt = null) }
 
     fun recruit(count: Int) {
-        val s = ready() ?: return
+        val s = ready(allowReceipt = true) ?: return
         val req = mutable.value.snapshot?.recruitMutation(count) ?: return
         // Commit the account-scoped intent, not game data, before the first network send.
         // A cloud commit followed by app/process death resumes the same idempotency key.
@@ -132,10 +139,10 @@ class GengBrawlViewModel @Inject constructor(
     }
     fun retry() = retryPending()
 
-    private fun ready(): Session? {
+    private fun ready(allowReceipt: Boolean = false): Session? {
         val s = session() ?: return null
         val old = mutable.value
-        return s.takeIf { old.snapshot != null && !old.busy && !old.loading && !old.pending && old.receipt == null }
+        return s.takeIf { old.snapshot != null && !old.busy && !old.loading && !old.pending && (allowReceipt || old.receipt == null) }
     }
 
     fun action(type: String, fields: JsonObject = buildJsonObject {}) {
@@ -186,6 +193,7 @@ class GengBrawlViewModel @Inject constructor(
             if (!matches(s) || pending != req) return@launch
             val result = res?.takeIf { it.isSuccessful }?.body()?.takeIf { it.validResponse(req.revision) }
             if (result != null) {
+                lastSnapshotAt = SystemClock.elapsedRealtime()
                 complete(s, req)
                 val receipt = req.ownReceipt(result)
                 mutable.value = mutable.value.copy(

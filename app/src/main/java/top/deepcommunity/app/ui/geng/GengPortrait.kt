@@ -1,7 +1,6 @@
 package top.deepcommunity.app.ui.geng
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
@@ -33,15 +32,15 @@ private fun gengSheet(id: String): Sheet? {
     }
 }
 
-private val gengAtlases = LruCache<String, Bitmap>(5)
+private val gengAtlases = LruCache<String, ImageBitmap>(5)
 private fun loadGengAtlas(context: Context, key: String): ImageBitmap? = synchronized(gengAtlases) {
-    gengAtlases.get(key)?.let { return@synchronized it.asImageBitmap() }
+    gengAtlases.get(key)?.let { return@synchronized it }
     runCatching {
         context.assets.open("geng-brawl/redraw-$key.webp").use { input ->
             BitmapFactory.decodeStream(input)
                 ?.takeIf { it.width == 448 && it.height == 448 }
-                ?.also { gengAtlases.put(key, it) }
                 ?.asImageBitmap()
+                ?.also { gengAtlases.put(key, it) }
         }
     }.getOrNull()
 }

@@ -7,12 +7,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -29,10 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +82,7 @@ internal fun GengBrawlScreen(
     var lastShake by remember(preferenceKey) { mutableStateOf<Long?>(null) }
     val view = ui.snapshot?.view
     val canAct = active && owner != null && view != null && !ui.loading && !ui.busy && !ui.pending
-    LaunchedEffect(active) { if (active) vm.refresh() }
+    LaunchedEffect(active) { if (active) vm.refresh(force = false) }
     val sensor = rememberExpeditionShake(
         active && armed && canAct && !consent && !insufficient && ui.error == null
     ) {
@@ -137,7 +141,7 @@ internal fun GengBrawlScreen(
                 ui.error?.let { error ->
                     Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
                     if (ui.pending) DeepButton("核对上次招募", vm::retryPending, enabled = !ui.busy)
-                    else DeepButton("刷新游戏账本", vm::refresh, enabled = !ui.loading && !ui.busy, isPrimary = false)
+                    else DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
                 }
                 ui.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium) }
                 val motion = rememberThemeMotionAllowed()
@@ -150,27 +154,20 @@ internal fun GengBrawlScreen(
                     GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("本次招募结果", style = MaterialTheme.typography.titleMedium)
-                            results.forEach { result ->
-                                val rare = result.rarity in setOf("SSR", "SP")
-                                val badgeColor = if (!rare) MaterialTheme.colorScheme.primary
-                                    else if (top.deepcommunity.app.core.designsystem.theme.DeepTheme.extended.dark) Color(0xFFFFA6B9)
-                                    else Color(0xFF90234A)
-                                GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Media) {
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        GengPortrait(heroId = result.id, modifier = Modifier.size(46.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(result.name ?: result.id, style = MaterialTheme.typography.titleSmall)
-                                            Text(if (result.isNew) "新伙伴" else "碎片 +${result.shards}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val columns = if (maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.18f) 2 else 1
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    results.chunked(columns).forEach { row ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            row.forEach { result ->
+                                                GengRecruitCard(result, Modifier.weight(1f))
+                                            }
+                                            if (row.size < columns) Spacer(Modifier.weight(1f))
                                         }
-                                        Text(result.rarity, color = badgeColor,
-                                            style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
+                            DeepButton("收起结果", vm::dismissReceipt, isPrimary = false)
                         }
                     }
                 }
@@ -195,5 +192,28 @@ internal fun GengBrawlScreen(
         Text("没有消耗泡泡。去完整游戏查看获取途径。")
         LiquidDialogButton("打开完整游戏", true, onClick = { insufficient = false; onWeb() })
         LiquidDialogButton("知道了", false, onClick = { insufficient = false })
+    }
+}
+
+
+@Composable
+private fun GengRecruitCard(result: GengRecruitResult, modifier: Modifier = Modifier) {
+    val rare = result.rarity == "SSR" || result.rarity == "SP"
+    val accent = if (!rare) MaterialTheme.colorScheme.primary
+        else if (top.deepcommunity.app.core.designsystem.theme.DeepTheme.extended.dark) Color(0xFFFFA6B9)
+        else Color(0xFF90234A)
+    GlassBox(modifier, shape = DeepCorners.Media) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 122.dp).padding(9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(result.rarity, color = accent, style = MaterialTheme.typography.labelMedium)
+            GengPortrait(heroId = result.id, modifier = Modifier.size(43.dp))
+            Text(result.name ?: result.id, style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (result.isNew) "新伙伴" else "碎片 +${result.shards}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
