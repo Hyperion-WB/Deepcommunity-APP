@@ -40,7 +40,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     if(pressed!=null)b.setAttribute('aria-pressed',String(pressed));
     return b;
   }
-  let notice='',pane='counter',confirm=null,disposed=false,readOnly=false,portPos=null,portExpanded=false;
+  let notice='',pane='counter',confirm=null,disposed=false,readOnly=false,portPos=null,portExpanded=false,tabMotion=null;
   const read=()=>{
     try{
       const raw=storage?.getItem(ns);
@@ -75,18 +75,61 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
   const nav=el(shell,'nav',null,'bp-tabbar');
   nav.setAttribute('aria-label','经营房间');
   const navButtons={};
-  for(const [id,name] of Object.entries(tabs)){if(id==='network'&&!catalog?.network||id==='career'&&!catalog?.careerEnabled||id==='route'&&!routeEnabled(catalog,[...arr(catalog?.items??catalog?.SHOP_ITEMS),...arr(catalog?.network?.items)])||id==='patrons'&&!catalog?.returningEnabled||id==='sequel'&&!catalog?.sequelEnabled)continue;navButtons[id]=button(nav,name,()=>{
-    confirm=null;pane=id;
-    render('pane-'+id);
-  },{nav:true,focus:'pane-'+id});}
+  for(const [id,name] of Object.entries(tabs)){if(id==='network'&&!catalog?.network||id==='career'&&!catalog?.careerEnabled||id==='route'&&!routeEnabled(catalog,[...arr(catalog?.items??catalog?.SHOP_ITEMS),...arr(catalog?.network?.items)])||id==='patrons'&&!catalog?.returningEnabled||id==='sequel'&&!catalog?.sequelEnabled)continue;navButtons[id]=button(nav,name,()=>selectPane(id),{nav:true,focus:'pane-'+id});}
   const live=el(shell,'p',null,'bp-live');
   live.role='status';
   const area=el(shell,'div',null,'bp-area');
+  const viewport=doc.defaultView;
+  const reduce=viewport?.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const narrow=viewport?.matchMedia?.('(max-width: 640px)');
+  // A scroll or interaction owns the surface immediately; the effect never consumes input.
+  shell.addEventListener('wheel',stopTabMotion,{passive:true});
+  area.addEventListener('pointerdown',stopTabMotion,{passive:true});
+  area.addEventListener('touchmove',stopTabMotion,{passive:true});
+  reduce?.addEventListener?.('change',stopTabMotion);
+  const skinWatch=viewport?.MutationObserver?new viewport.MutationObserver(()=>{
+    if(doc.body.dataset.mode!=='pixel')stopTabMotion();
+  }):null;
+  skinWatch?.observe(doc.body,{attributes:true,attributeFilter:['data-mode']});
+  function stopTabMotion(){
+    const previous=tabMotion;
+    tabMotion=null;
+    if(previous){
+      previous.onfinish=null;
+      previous.cancel();
+    }
+  }
+  function selectPane(id,focus='pane-'+id,reveal=false){
+    if(disposed||!navButtons[id])return;
+    if(pane===id&&!confirm){
+      restoreFocus(focus);
+      return;
+    }
+    const switched=pane!==id;
+    confirm=null;pane=id;
+    render(focus);
+    if(reveal)shell.querySelector('[data-bp-focus="pressure:heading"]')?.scrollIntoView({block:'start'});
+    if(switched)animateTab();
+  }
+  function animateTab(){
+    if(readOnly||doc.body.dataset.mode!=='pixel'||reduce?.matches||typeof area.animate!=='function')return;
+    // Animate the newly selected surface only. No copies of the old panel, changes to
+    // scroll position, height interpolation or tricks around action confirmations.
+    const dy=narrow?.matches?4:7;
+    const effect=area.animate([
+      {opacity:.82,transform:'translate3d(0,'+dy+'px,0)'},
+      {opacity:1,transform:'translate3d(0,0,0)'},
+    ],{duration:narrow?.matches?163:190,easing:'cubic-bezier(.2,.7,.24,1)'});
+    effect.id='border-pawn-shop-tab';
+    tabMotion=effect;
+    effect.onfinish=()=>{if(tabMotion===effect)tabMotion=null;};
+  }
   const desc=(p,v)=>{const msg=labelOf(v);if(msg)el(p,'p',msg,'bp-muted');};
   const panel=(p,k,title)=>{const node=el(p,'section',null,'bp-panel');if(k)el(node,'p',k,'bp-kicker');el(node,'h3',title);return node;};
   const dormant=(p,txt)=>el(p,'p',txt,'bp-muted');
   function perform(action, focus){
     if(disposed||readOnly)return;
+    const oldPane=pane;
     const result=applyShopAction(state,catalog,action);
     notice=typeof result.message==='string'?result.message:(result.ok?'记入账簿。':'这笔操作没有执行。');
     if(result.ok){
@@ -102,6 +145,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
       if(action.type==='close_day')pane='books';
     }
     confirm=null;render(focus);
+    if(result.ok&&oldPane!==pane&&(action.type==='close_day'||action.type==='next_day'))animateTab();
   }
   const toAction=o=>{
     const action={type:o.type};
@@ -185,6 +229,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     const box=el(p,'div',null,'bp-stat');el(box,'small',name);el(box,'strong',text);
   };
   function render(focus){
+    stopTabMotion();
     const v=getShopView(state,catalog);
     if(!v)return;
     if(v.errors?.length){readOnly=true;notice='经营目录暂不可用，此页不会写入账簿。';}
@@ -198,7 +243,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     live.textContent=notice||'营运银与菜园金币、旧柜台存档彼此独立。';
     area.replaceChildren();
     if(pane==='route'&&v.route){
-      renderShopRoute({area,route:v.route,el,panel,desc,button,options,go:id=>{confirm=null;pane=id;render('pane-'+id);}});
+      renderShopRoute({area,route:v.route,el,panel,desc,button,options,go:id=>selectPane(id)});
       restoreFocus(focus);
       return;
     }
@@ -210,7 +255,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     if(pane==='network'&&v.network){
       const safeView=readOnly?{...v,phase:'settlement'}:v;
       const map=renderPortWalk({parent:area,view:safeView.network,el,button,verify:verifyNetwork,position:portPos,onMove:pos=>{portPos=pos;},startOpen:portExpanded,onOpen:flag=>{portExpanded=flag;}});
-      renderShopNetwork({doc,parent:area,view:safeView,perform,verify:verifyNetwork,el,button,goCounter:()=>{pane='counter';render('pane-counter');}});
+      renderShopNetwork({doc,parent:area,view:safeView,perform,verify:verifyNetwork,el,button,goCounter:()=>selectPane('counter')});
       if(focus?.startsWith('network:map:')&&!map?.open&&map)map.open=true;
       restoreFocus(focus);
       return;
@@ -221,7 +266,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     if(pane==='counter'){
       const counter=panel(left,v.title??'街口营业','今日柜台');
       if(v.route&&!v.route.active){
-        button(counter,'选择经营路线',()=>{pane='route';render('pane-route');},{primary:true,focus:'route-entry'});
+        button(counter,'选择经营路线',()=>selectPane('route'),{primary:true,focus:'route-entry'});
       }else if(v.route?.active){
         el(counter,'p','正在经营 · '+v.route.active.title,'bp-chip');
       }
@@ -239,7 +284,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
       const demand=panel(right,'来客名录','谁在找货');
       if(v.returning){
         const waiting=v.returning.stories.filter(story=>story.statusKind==='invited').length;
-        button(demand,waiting?'回访簿 · '+waiting+' 位客人等答复':'打开回访簿',()=>{pane='patrons';render('pane-patrons');});
+        button(demand,waiting?'回访簿 · '+waiting+' 位客人等答复':'打开回访簿',()=>selectPane('patrons'));
       }
       if(!arr(v.customers).length)dormant(demand,'还没有新的来客。');
       for(const c of arr(v.customers)){
@@ -264,8 +309,8 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
       if(typeof story.status==='string')desc(chapter,story.status);
       options(chapter,story.choices??story.actions??arr(v.options).filter(o=>o.type?.startsWith('sequel_')));
       if(story.enabled){
-        button(chapter,'回柜台看新商单',()=>{pane='counter';render('pane-counter');});
-        button(chapter,'查看本班账目',()=>{pane='books';render('pane-books');});
+        button(chapter,'回柜台看新商单',()=>selectPane('counter'));
+        button(chapter,'查看本班账目',()=>selectPane('books'));
       }
       const journal=panel(right,'多班次 / 同一间铺子','续章记录');
       const records=arr(story.history??story.records??story.receipts);
@@ -290,7 +335,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
         if(story.expected)desc(row,'寻找「'+story.expected+'」 · '+story.expectedCondition);
         options(row,story.actions);
         if(story.statusKind==='accepted'&&v.phase==='open')
-          button(row,'去货架看看',()=>{pane='stock';render('pane-stock');});
+          button(row,'去货架看看',()=>selectPane('stock'));
       }
       const receipts=panel(right,'把每次交接留在账上','回访记录');
       if(!r.receipts.length)dormant(receipts,'这里暂时没有回执。普通交易和剧情委托仍可以照常做。');
@@ -380,15 +425,12 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
         el(dispatch,'p','第 '+staffed.day+' 班 · 已到 '+deliveries.length+' 件','bp-chip');
         const list=el(dispatch,'ul',null,'bp-log');
         for(const delivery of deliveries)if(delivery?.line)el(list,'li',delivery.line);
-        button(dispatch,'去港口经营查看',()=>{confirm=null;pane='network';render('pane-network');},{focus:'staff-ledger-network'});
+        button(dispatch,'去港口经营查看',()=>selectPane('network'),{focus:'staff-ledger-network'});
       }
       const administration=panel(right,'租约与检查','打烊和账单');
       if(v.pressure?.active)renderShopPressure({
         parent:administration,pressure:v.pressure,view:v,mode:'books',el,button,readOnly,
-        goCounter:()=>{
-          confirm=null;pane='counter';render('pressure:heading');
-          shell.querySelector('[data-bp-focus="pressure:heading"]')?.scrollIntoView({block:'start'});
-        },
+        goCounter:()=>selectPane('counter','pressure:heading',true),
       });
       for(const record of arr(v.detained)){
         const retained=el(administration,'article',null,'bp-line');el(retained,'h4','暂扣 · '+record.name);optionsIn(retained,record);
@@ -427,7 +469,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     dialog.showModal();
     cancel.focus();
   }
-  unmount=()=>{if(disposed)return;disposed=true;shell.remove();};
+  unmount=()=>{if(disposed)return;disposed=true;stopTabMotion();skinWatch?.disconnect();reduce?.removeEventListener?.('change',stopTabMotion);shell.remove();};
   render();
   heading.focus({preventScroll:true});
   return unmount;

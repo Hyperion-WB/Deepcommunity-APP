@@ -27,10 +27,35 @@ function mount() {
   if(!$("receipt-head"))return;
   const SKIN_KEY=KEY+":presentation";
   let skin="pixel";
+  const minimizedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
+  const runningMotion=new Map();
+  function quietSurface(node){
+    if(node){runningMotion.get(node)?.cancel();runningMotion.delete(node);return;}
+    for(const animation of runningMotion.values())animation.cancel();
+    runningMotion.clear();
+  }
+  const honorMotion=()=>{if(minimizedMotion.matches)quietSurface();};
+  if(minimizedMotion.addEventListener)minimizedMotion.addEventListener("change",honorMotion);
+  else minimizedMotion.addListener?.(honorMotion);
+  function revealSurface(node,{x=0,y=6,duration=185,opacity=.77}={}){
+    if(!node)return;
+    quietSurface(node);
+    if(skin!=="pixel"||minimizedMotion.matches||typeof node.animate!=="function")return;
+    const anim=node.animate([{opacity,transform:"translate("+x+"px,"+y+"px)"},{opacity:1,transform:"translate(0,0)"}],
+      {duration,easing:"cubic-bezier(.22,.68,.28,1)"});
+    runningMotion.set(node,anim);
+    const done=()=>{if(runningMotion.get(node)===anim)runningMotion.delete(node);};
+    anim.addEventListener("finish",done,{once:true});
+    anim.addEventListener("cancel",done,{once:true});
+  }
+  const counterSurface=()=>document.querySelector("main > .shop");
+  const revealCounter=direction=>revealSurface(counterSurface(),{x:direction*6,y:3,duration:195});
+
   try{if(localStorage.getItem(SKIN_KEY)==="text")skin="text";}catch{}
   function applySkin(next,persist=false){
     skin=next==="text"?"text":"pixel";
     document.body.dataset.mode=skin;
+    if(skin==="text")quietSurface();
     $("pixel-mode").setAttribute("aria-pressed",String(skin==="pixel"));
     $("text-mode").setAttribute("aria-pressed",String(skin==="text"));
     if(persist)try{localStorage.setItem(SKIN_KEY,skin);}catch{}
@@ -79,9 +104,11 @@ function mount() {
   let openDrawerFor=null;
   let stallView={};
   let nightView={};
-  let shopOpen=false,disposeShop=null;
+  let shopOpen=false,disposeShop=null,counterScroll=0;
   function showShop(hot=false){
     const container=$("shop-room");
+    if(!hot&&!shopOpen)counterScroll=window.scrollY;
+    quietSurface(counterSurface());
     disposeShop?.();
     shopOpen=true;
     container.hidden=false;
@@ -89,13 +116,19 @@ function mount() {
     $("open-shop").setAttribute("aria-expanded","true");
     disposeShop=mountShop({root:container,key:KEY,slot,storage:gameStorage,catalog:activeShopCatalog,onClose:hideShop});
     if(!hot)container.querySelector("h1,h2,[tabindex],button")?.focus({preventScroll:true});
-    if(!hot)try{window.scrollTo({top:0,behavior:"instant"});}catch{}
+    if(!hot){
+      try{window.scrollTo({top:0,behavior:"instant"});}catch{}
+      revealSurface(container,{y:8,duration:225});
+    }
   }
   function hideShop(){
+    quietSurface($("shop-room"));
     disposeShop?.();disposeShop=null;shopOpen=false;$("shop-room").hidden=true;
     document.body.classList.remove("shop-living-open");
     $("open-shop").setAttribute("aria-expanded","false");
     $("open-shop").focus({preventScroll:true});
+    try{window.scrollTo({top:counterScroll,behavior:"instant"});}catch{}
+    revealCounter(-1);
   }
   $("open-shop").onclick=()=>showShop();
   document.addEventListener("keydown",event=>{
@@ -167,7 +200,9 @@ function mount() {
       return false;
     }
     if(!persist(next.state))return false;
+    const wasCase=caseNow()?.id;
     state=next.state;render();
+    if(wasCase!==caseNow()?.id)revealCounter(1);
     const message=line(next.message)||line(state.result?.story)||"账已记下。";
     say(message,state.phase==="result"?"good":"");
     if(dialog.open){draw(openDrawerFor);drawerFeedback(message);}
@@ -348,7 +383,13 @@ function mount() {
       }
     }
   }
+  let lastDrawerSignature="";
   function draw(kind,stallFocus){
+    const signature=kind==="night"?kind+":"+(nightView.mode??"story")+":"+(nightView.week??"")
+      :kind==="stall"?kind+":"+(stallView.view??"wares")+":"+(stallView.active??""):kind;
+    const changed=signature!==lastDrawerSignature;
+    lastDrawerSignature=signature;
+    const scroll=drawerContent.scrollTop;
     drawerContent.replaceChildren();
     const names={ledger:"流水簿",vault:"库房",people:"街坊",chronicle:"边境纪事",intro:"开柜之前",advisor:"柜台助手",stall:"老鲲杂货摊",night:"夜值新章",cloud:"账号存档"};
     E("drawer-title",names[kind]??"柜台抽屉");
@@ -365,7 +406,7 @@ function mount() {
         ["出价与交割","可以还价、按柜台价收下，或者谢绝。最多还价两次。收下后再决定卖给谁、留作珍藏或先存库房。"],
         ["库位与人情","钱紧时可以不开这单。买家在乎街坊、商会和哨站信誉，不是所有人每次都愿意买。"],
         ["离线就能玩","交易用本机银钱，与现实货币和菜园金币不互通。进度存当前设备；不要求登录。柜台助手不设定成交价，也不会替你操作。"],
-        ["Mod 说明","内容包工具和示例只在本机校验。上传与公开审核尚未开放。"],
+        ["Mod 说明",cloud?"可到网页版 Mod 工坊提交内容包，审核通过后公开。制作指南也可本机校验。":"可以在制作指南里本机校验内容包。"],
       ])drawerRow(t,b);
       const a=mk("a","读 Mod 制作指南 ↗","drawer-link");a.href="./mod-guide.html";drawerContent.append(a);
     }else if(kind==="ledger"){
@@ -402,6 +443,10 @@ function mount() {
         drawerRow(a.title,visible ? a.brief+(Number(a.id)<Number(current)&&a.ending?"\n"+a.ending:"") : "尚未翻到这一页。");
       }
     }
+    if(dialog.open){
+      drawerContent.scrollTop=changed?0:scroll;
+      if(changed)revealSurface(drawerContent,{y:5,duration:175,opacity:.81});
+    }
   }
   function switchSlot(i){
     if(!Number.isInteger(i)||i<0||i>2||i===slot)return;
@@ -414,6 +459,8 @@ function mount() {
     activeQuote="";
     if(cloud)void cloud.open(slot);
     render();draw("chronicle");
+    revealCounter(1);
+    revealSurface(drawerContent,{y:5,duration:170,opacity:.84});
     const note=loaded.warning||"正在使用账簿 "+(slot+1)+(loaded.empty?"。这是新的一页。":"。其他进度没有变化。");
     say(note,loaded.warning?"warn":"");
     drawerFeedback(note);
@@ -426,12 +473,21 @@ function mount() {
     E("open-guest",guestCounter?"‹ 返回主线柜台":"◫ 街坊寄卖");
     $("open-guest").setAttribute("aria-pressed",String(guestCounter));
     render();
+    revealCounter(guestCounter?1:-1);
     say(loaded.warning||(guestCounter?"来到街坊寄卖柜台。进度单独记账，主线未改变。":"回到刚才的主线柜台。"));
   }
   $("open-guest").onclick=switchCounter;
   function openDrawer(kind){
-    openDrawerFor=kind;draw(kind);
-    if(!dialog.open){mode=kind;dialog.showModal();}
+    const opened=dialog.open;
+    openDrawerFor=kind;
+    if(kind==="stall"||kind==="night")dialog.dataset.layout="browse";
+    else delete dialog.dataset.layout;
+    draw(kind);
+    if(!opened){
+      mode=kind;dialog.showModal();
+      drawerContent.scrollTop=0;
+      revealSurface(dialog,{y:9,duration:210,opacity:.8});
+    }
   }
   document.querySelector(".tabs").onclick=e=>{
     const b=e.target.closest("[data-panel]");
@@ -454,6 +510,7 @@ function mount() {
   $("advisor").onclick=()=>openDrawer("advisor");
   $("close-drawer").onclick=()=>dialog.close();
   dialog.addEventListener("close",()=>{
+    quietSurface(dialog);quietSurface(drawerContent);lastDrawerSignature="";
     const b=mode==="intro"?$("open-handbook"):mode==="advisor"?$("advisor"):mode==="stall"?$("open-stall"):mode==="night"?$("open-night"):mode==="cloud"?$("open-cloud"):document.querySelector('[data-panel="'+mode+'"]');
     b?.focus({preventScroll:true});mode="";openDrawerFor=null;breachPrompt=null;
   });

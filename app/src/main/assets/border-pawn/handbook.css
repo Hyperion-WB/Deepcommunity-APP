@@ -23,3 +23,67 @@ body[data-mode=pixel] .handbook-scene-docks{background-image:url("./assets/distr
 body[data-mode=pixel] .handbook-scene-career-harbor{background-image:url("./assets/career-harbor.webp");background-position:center 49%;background-size:cover}
 
 body[data-mode=pixel] .handbook-scene-outer-harbor{background-image:url("./assets/outer-harbor.webp");background-position:50% 50%;background-size:cover}
+
+/* One stable book frame: the paper, not the dialog, scrolls on longer pages. */
+#night-handbook{
+  box-sizing:border-box;
+  height:min(676px,calc(100dvh - 28px));
+  max-height:none;
+  overflow:hidden;
+}
+.handbook-shell{
+  box-sizing:border-box;
+  height:100%;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.handbook-head,.handbook-nav,.handbook-keyhelp{flex:none}
+.handbook-stage{
+  flex:1 1 0;
+  min-height:0;
+  box-sizing:border-box;
+  perspective:960px;
+  overflow:clip;
+  overflow-clip-margin:5px;
+}
+.handbook-spread{
+  height:100%;
+  min-height:0;
+  grid-auto-rows:minmax(0,1fr);
+}
+.handbook-page{
+  box-sizing:border-box;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  scrollbar-color:#ac8759 #e9d7b0;
+  scrollbar-width:thin;
+  outline-offset:-4px;
+}
+.handbook-page>*{flex-shrink:0}
+.handbook-cover{justify-content:safe center}
+.handbook-face .handbook-page,.handbook-ghost .handbook-page{overflow:hidden}
+.handbook-turn{will-change:transform;backface-visibility:visible}
+.handbook-turn.is-forward,.handbook-turn.is-back{
+  animation-duration:460ms;
+  animation-timing-function:cubic-bezier(.4,.1,.19,1);
+}
+.handbook-ghost{animation:handbook-under-leaf 460ms linear both}
+@keyframes handbook-under-leaf{0%,48%{opacity:1}80%,100%{opacity:0}}
+@media(max-width:660px){
+  #night-handbook{height:min(676px,calc(100dvh - 20px));max-height:none}
+  .handbook-nav button,.handbook-head button{min-height:44px}
+}
+@media(max-height:440px){
+  #night-handbook{height:calc(100dvh - 12px);max-height:none}
+  .handbook-shell{padding-block:6px}
+  .handbook-head,.handbook-nav{margin-block:3px}
+  .handbook-keyhelp{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .handbook-turn,.handbook-ghost{display:none!important;animation:none!important}
+}

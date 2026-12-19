@@ -1,12 +1,13 @@
 const pages=[
   {type:"cover",title:"当铺手册",kicker:"边境当铺 · 柜中所藏",text:"把手伸向旧物以前，先想清楚你在替谁看它。",stamp:"港务第七街"},
   {type:"toc",title:"目录",kicker:"COUNTER INDEX",text:"普通委托不是单选题。按页翻阅，也可以先找眼前的问题。"},
+  {title:"第一班从哪儿开始",kicker:"快速入门 / 柜台与经营",text:"首页柜台是一单一单的委托；想自己定价、开店和跨班周转，从首页点「开店经营」。",list:["经营路线：在「开店经营 → 经营路线」挑一条起步，再用柜台、货架和账簿跑完第一班。","分店：在「港口经营 → 分店柜位」开柜，手动调拨现货，或按类别委派店员。代管不自动进货或出售。","云存档：登录同一账号并选同一账簿；网页看「云存档」，安卓点「云存档」手动同步。离线试玩不连云端。"]},
   {title:"先听来客，再看物件",kicker:"01 / 看货",text:"来客纸条上写是谁来的、要交什么。物件区列出状况、材料和可用的鉴定手段；港口横幅显示现银与库位，估价单上是交易选择。",scene:"shop",steps:["每件通常最多查两处。查损耗有助于估价，查来路有时能让另一位买家愿意接手。","点物件下的鉴定按钮看证据。没查到的内容不会替你揭晓，已经查过的可回看。"],tip:"没有一条线索能代替另一条。先看你更在意价格，还是去处。"},
   {title:"议价不等于必须成交",kicker:"02 / 报价",text:"决定收前先看自己付不付得起，再按当前价格收下，或尝试报价。这里的银钱是游戏里的柜台资金，不与现实货币或菜园金币互通。",steps:["每单通常最多报两次。输入低于要价、付得起的整数，点「按此报价」。","有些折价需要已查证据；压价太狠还会伤到与卖家的关系。拒绝报价不代表这单不能按原价接。","想留现金和库位就「谢绝这笔」。不会为了拒绝一单把游戏锁住。"],tip:"助手也不会替你定价。能承担最坏情况，再考虑要不要买。"},
   {title:"决定给谁，或先放一夜",kicker:"03 / 去处与库房",text:"收下后，再将物件出售给合适的买家、留下珍藏，或放到库房等以后。一旦确定去处，就会写入流水簿。",scene:"docks",list:["买家可能在意信誉，也可能只收能证明来路的物件。没满足的条件会明示。","库房暂存会占库位；「留下珍藏」不继续占临时库位。到柜台空闲时打开库房再处理。","处理旧货也可以影响后续来客，不只有银钱在变。"],tip:"先存不是失败，但柜台还有新货来，记得留一点周转空间。"},
   {title:"留件是一份要兑现的承诺",kicker:"04 / 预约归还",text:"部分案件可答应留件。答应前看清交接条件：会暂占垫资和一个库位，到了约定来客环节，按约交接会收回垫资，再另领固定代管费。",list:["预约不靠现实等待。推进到指定案件即可看到交接回执。","想提前卖掉或收藏已预约物件，库房会再问一次是否违约。只点进选项、再取消，不会违约。","凭约归还和违约会改变关系、后续故事和记在流水里的结果。"],tip:"准备周转时，别把还没收回的垫资算成现银。"},
   {title:"柜台助手只帮你捋思路",kicker:"05 / 助手",text:"每笔委托、每份账簿本地和站内 AI 共最多五条建议。刷新不会重置次数，问完也不影响游戏。",list:["点快捷问题可直接看本地建议，离线也可以。助手不定价、不替你决定，也不会告诉你未鉴定的线索。","站内 AI 能用且你同意时，才发送这一条自填问题；站方校验本单，模型不会收到账簿、线索原文或过往对话。收不到回复不扣本地次数。"],tip:"不用问满五条。你能把想保住的东西讲清楚，就已经够做决定了。"},
-  {title:"三份账簿，三个选择",kicker:"06 / 续玩换装",text:"「边境纪事」里可以打开另一份账簿，分别探索不同交易路线。切换不会清除上一份，之后还能继续。",scene:"hall",list:["「像素」和「简洁」共用当前账簿。简洁模式移除插画和动效，保留全部故事、按钮、存档与线索。","登录网页时可使用「账号存档」跨浏览器续玩；安卓默认本机存档；登录后可用安卓的「账号存档」手动比较和同步。网页离线试玩版、未登录网页仍只存本机。清除应用数据前先确认存档位置，或保留一份本机备份。"],tip:"旧账本可按原路线继续，新一卷不是重置旧进度。"},
+  {title:"三份账簿，三个选择",kicker:"06 / 续玩换装",text:"「边境纪事」里可以打开另一份账簿，分别探索不同交易路线。切换不会清除上一份，之后还能继续。",scene:"hall",list:["「像素」和「简洁」共用当前账簿。简洁模式移除插画和动效，保留全部故事、按钮、存档与线索。","登录网页时可使用「云存档」跨浏览器续玩；安卓默认本机存档；登录后可用安卓的「云存档」手动比较和同步。网页离线试玩版、未登录网页仍只存本机。清除应用数据前先确认最新进度已同步到账号。"],tip:"旧账本可按原路线继续，新一卷不是重置旧进度。"},
   {title:"去老鲲杂货摊，先问再买",kicker:"07 / 摊边新货",text:"老鲲摆的是些原创怪货。击打篮球玩偶和奶泡蛙好看归好看，值不值得买，要看证据和去处。",list:["每件只选一种鉴定：问来历能找到失主，试机关能压价。也可以按原价收，或者直接谢绝。","买下后转卖、修复寄售，或还给失主拿人情券。换批后去「回头客」看物件后来的去处。","首页另有「街坊寄卖」；普通来客每次只拿一件新货，按正常柜台规矩鉴定、还价和处置，可随时回主线。摊票、两边银钱和菜园金币互不影响。"],tip:"想拿人情券先问来历，想赚差价先验机关。"},
   {title:"每周同题，回执自己留",kicker:"08 / 摊位同题",text:"北京时间每周一换题。大家拿到同一件货、同样的 120 摊票。比的是怎么处理这件货，不是谁平时攒得多。",list:["做完可查看自己的成绩，不设公开排名，也不用上传故事结局。","想和群友交流，可以手动复制无剧透的挑战回执。分享是自愿的，结算不会替你发消息。","只想逛摊也可以；没参加同题，不影响主线正常推进。"],tip:"怕剧透时，分享挑战回执，不要连同剧情结果一起发。"},
   {title:"今天收的货，明天还在架上",kicker:"经营 / 店里的一天",text:"从首页进入「开店经营」。开店后先看街区行情和来客预算；收下的货会进入同一间店的库房，可以摆上货架并给后来的客人报价。没卖掉的货留到下一班。",list:["先查品相和来路，再决定收价和摆放。证据不足的货会占本金，也可能引来检查。","打烊才结算租金、订单和来客影响，现实时间不扣钱。亏了可以缓一班、收缩库存或补缴，不清档。","先把符合类别、来路核清的货放进展示格，再到「街区 → 经营店招」买一块店招。本班可用一块，能引来一位对应买家；撤掉最后一件符合的货，买家就会离开。"],tip:"店招打烊后失效。扩架、修理台和第二交易渠道在货架页，花的是营运银，不是菜园金币。"},
@@ -57,13 +58,15 @@ if(dialog){
     return symbol;
   }
   let page=0;
-  let timer, turning=false, gesture=null, suppressClickUntil=0;
+  let timer, gesture=null, suppressClickUntil=0;
+  const scrollPositions=new Map();
   const folio=i=>String(i+1).padStart(2,"0");
   const pageWidth=()=>narrow.matches?1:2;
   function drawPage(i,left){
     const data=pages[i];
     const leaf=el("article",null,"handbook-page "+(left?"is-left":"is-right")+(data.type==="cover"?" handbook-cover":""));
     leaf.dataset.page=String(i+1);
+    leaf.tabIndex=0;
     leaf.setAttribute("aria-label","第 "+(i+1)+" 页："+data.title);
     leaf.append(el("p",data.kicker,"handbook-kicker"));
     if(data.type==="cover"){
@@ -110,48 +113,67 @@ if(dialog){
     leaf.append(el("span",folio(i),"handbook-no"));
     return leaf;
   }
+  const visibleLeaves=()=>[...spread.querySelectorAll(':scope > .handbook-page')];
+  const rememberScroll=()=>{for(const leaf of visibleLeaves())scrollPositions.set(leaf.dataset.page,leaf.scrollTop);};
   let activeAnim=[];
   const clearAnimation=()=>{
     clearTimeout(timer);timer=undefined;
-    for(const node of activeAnim)node.remove();
-    activeAnim=[];turning=false;
+    const stale=activeAnim;
+    activeAnim=[];
+    for(const node of stale)node.remove();
+  };
+  const copyLeaf=(leaf,target)=>{
+    const copy=leaf.cloneNode(true);
+    copy.tabIndex=-1;
+    target.append(copy);
+    return ()=>{copy.scrollTop=scrollPositions.get(leaf.dataset.page)??0;};
   };
   function draw(){
     const n=pageWidth(), start=n===1?page:Math.floor(page/n)*n;
     const indices=Array.from({length:n},(_,i)=>start+i).filter(i=>i<pages.length);
     spread.replaceChildren(...indices.map((i,j)=>drawPage(i,j===0)));
+    for(const leaf of visibleLeaves())leaf.scrollTop=scrollPositions.get(leaf.dataset.page)??0;
     id("handbook-count").textContent=indices.map(folio).join("–")+" / "+folio(pages.length-1);
     previous.disabled=start===0;
     next.disabled=start+n>=pages.length;
     id("handbook-live").textContent="第 "+indices.map(i=>i+1).join("、")+" 页。"+pages[page].title;
   }
   function move(target,animate=true){
-    if(turning||target<0||target>=pages.length)return;
+    if(!dialog.open||target<0||target>=pages.length)return;
     const n=pageWidth(), current=page;
     const same=Math.floor(current/n)===Math.floor(target/n);
     if(same){page=target;id("handbook-live").textContent=pages[page].title;return;}
-    const old=[...spread.children];
+    clearAnimation();
+    rememberScroll();
+    const old=visibleLeaves();
     const active=document.activeElement;
     const shift=target>current?"is-forward":"is-back";
     page=target;draw();
-    if(active && old.some(node=>node.contains(active)))id("handbook-index").focus();
-    if(!animate||reduced.matches||document.body.dataset.mode==="text"||!old.length)return;
+    if(active && old.some(node=>node.contains(active)))id("handbook-index").focus({preventScroll:true});
+    // Only adjacent leaves turn. A jump to a distant chapter lands immediately.
+    if(!animate||Math.abs(Math.floor(current/n)-Math.floor(target/n))!==1||
+      reduced.matches||document.body.dataset.mode==="text"||!old.length)return;
     const sheet=el("div",null,"handbook-turn "+shift);
     sheet.inert=true;sheet.setAttribute("aria-hidden","true");
     const prior=shift==="is-forward"?old.at(-1):old[0];
-    const now=shift==="is-forward"?spread.children[0]:spread.children[1]??spread.children[0];
+    const fresh=visibleLeaves();
+    const now=shift==="is-forward"?fresh[0]:fresh[1]??fresh[0];
     const top=el("div",null,"handbook-face");
     const back=el("div",null,"handbook-face reverse");
-    top.append(prior.cloneNode(true));back.append(now.cloneNode(true));sheet.append(top,back);
-    if(n>1){
+    const syncCopies=[copyLeaf(prior,top),copyLeaf(now,back)];
+    sheet.append(top,back);
+    if(n>1&&old.length>1){
       const under=el("div",null,"handbook-ghost "+shift);
       under.inert=true;under.setAttribute("aria-hidden","true");
-      under.append((shift==="is-forward"?old[0]:old.at(-1)).cloneNode(true));spread.append(under);activeAnim.push(under);
+      syncCopies.push(copyLeaf(shift==="is-forward"?old[0]:old.at(-1),under));
+      spread.append(under);activeAnim.push(under);
     }
-    turning=true;
     spread.append(sheet);activeAnim.push(sheet);
-    sheet.addEventListener("animationend",clearAnimation,{once:true});
-    timer=setTimeout(clearAnimation,690);
+    syncCopies.forEach(sync=>sync());
+    const finish=e=>{if((!e||e.target===sheet)&&activeAnim.includes(sheet))clearAnimation();};
+    sheet.addEventListener("animationend",finish,{once:true});
+    sheet.addEventListener("animationcancel",finish,{once:true});
+    timer=setTimeout(finish,560);
   }
   function turn(delta){
     const n=pageWidth(), target=Math.floor(page/n)*n+delta*n;
@@ -159,18 +181,29 @@ if(dialog){
   }
   id("open-handbook").onclick=()=>{
     if(dialog.open)return;
-    draw();dialog.showModal();
+    clearAnimation();
+    dialog.showModal();draw();
     id("handbook-close").focus({preventScroll:true});
   };
   const close=id("handbook-close");
-  close.onclick=()=>dialog.close();
+  const closeBook=()=>{
+    if(!dialog.open)return;
+    rememberScroll();
+    clearAnimation();
+    gesture=null;suppressClickUntil=0;
+    dialog.close();
+    id("open-handbook").focus({preventScroll:true});
+  };
+  close.onclick=closeBook;
   // A touch close immediately after a page swipe must not wait for a synthesized click.
   close.addEventListener("touchend",event=>{
     if(!dialog.open)return;
-    event.preventDefault();dialog.close();
+    event.preventDefault();closeBook();
   },{passive:false});
+  dialog.addEventListener("cancel",event=>{event.preventDefault();closeBook();});
   dialog.addEventListener("close",()=>{
-    clearAnimation();
+    if(dialog.open)return;
+    clearAnimation();gesture=null;suppressClickUntil=0;
     id("open-handbook").focus({preventScroll:true});
   });
   previous.onclick=()=>turn(-1);
@@ -181,7 +214,10 @@ if(dialog){
     const target={ArrowRight:()=>turn(1),ArrowLeft:()=>turn(-1),Home:()=>move(0),End:()=>move(pages.length-1)}[event.key];
     if(target){event.preventDefault();target();}
   });
-  narrow.addEventListener("change",()=>{clearAnimation();if(dialog.open)draw();});
+  narrow.addEventListener("change",()=>{clearAnimation();gesture=null;if(dialog.open){rememberScroll();draw();}});
+  new MutationObserver(()=>{
+    if(document.body.dataset.mode==="text")clearAnimation();
+  }).observe(document.body,{attributes:true,attributeFilter:["data-mode"]});
   reduced.addEventListener("change",clearAnimation);
   stage.addEventListener("pointerdown",e=>{if(e.pointerType==="touch"&&e.isPrimary)gesture={id:e.pointerId,x:e.clientX,y:e.clientY};});
   stage.addEventListener("pointercancel",()=>{gesture=null;});

@@ -160,3 +160,11 @@ body[data-mode=pixel] #shop-room .bp-living .bp-top h2,body[data-mode=pixel] #sh
    min-height:145px;
  }
 }
+
+
+/* Keep the market/night shell steady when the active document is replaced.
+   Only the body scrolls in these multi-panel drawers; no animated dimensions. */
+#drawer[data-layout="browse"]{height:min(670px,calc(100dvh - 42px));max-height:88dvh;overflow:hidden}
+#drawer[data-layout="browse"] .drawer-shell{height:100%;min-height:0;box-sizing:border-box;display:grid;grid-template-rows:auto minmax(0,1fr)}
+#drawer[data-layout="browse"] #drawer-content{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-inline-end:3px}
+@media(max-width:420px){#drawer[data-layout="browse"] .drawer-shell{padding:11px 13px}}

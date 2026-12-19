@@ -43,7 +43,6 @@ body[data-mode=pixel] .bp-living .bp-top{background:linear-gradient(90deg,#132b3
 .bp-living .bp-item-title{display:flex;gap:.66rem;align-items:center}
 .bp-living .bp-item-art{width:3.2rem;flex:0 0 auto;aspect-ratio:1;background-size:400% 300%;border:1px solid #a16f3c69;border-radius:5px;image-rendering:pixelated;display:none}
 body[data-mode=pixel] .bp-living .bp-item-art{display:inline-block;background-image:url("./assets/artifacts.webp")}
-@media (prefers-reduced-motion:no-preference){body[data-mode=pixel] .bp-living .bp-top{animation:bp-room-in .22s ease-out both}@keyframes bp-room-in{from{opacity:.7;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}}
 body[data-mode=pixel] .bp-living .bp-prop-art{background-image:url("./assets/stall-props.webp")}
 body[data-mode=pixel] .bp-living .bp-ball-art{background-image:url("./assets/basketball-toy.webp");background-size:cover;background-position:center}
 .bp-living .bp-option{display:grid;gap:.22rem;min-width:0}
