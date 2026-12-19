@@ -29,6 +29,8 @@ internal object BorderPawnAssetPolicy {
         "guest-goods.js" to "text/javascript",
         "night-ui.js" to "text/javascript",
         "shop-ui.js" to "text/javascript",
+        "shop-pressure-ui.js" to "text/javascript",
+        "shop-pressure-engine.js" to "text/javascript",
         "shop-route-ui.js" to "text/javascript",
         "shop-route-engine.js" to "text/javascript",
         "shop-route-content.js" to "text/javascript",

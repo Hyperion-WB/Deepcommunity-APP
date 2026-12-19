@@ -1,5 +1,6 @@
 import {ROUTE_KEYS,routeEnabled} from './shop-route-engine.js';
 import {renderShopRoute} from './shop-route-ui.js';
+import {renderShopPressure} from './shop-pressure-ui.js';
 import {renderShelfBoard} from './shop-shelf-ui.js';
 import {renderShopCareer} from './shop-career-ui.js';
 import {renderPortWalk} from './shop-port-walk.js';
@@ -224,6 +225,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
       }else if(v.route?.active){
         el(counter,'p','正在经营 · '+v.route.active.title,'bp-chip');
       }
+      if(v.pressure)renderShopPressure({parent:counter,pressure:v.pressure,view:v,el,button,perform,verify:verifyNetwork,readOnly});
       for(const line of arr(v.followups))desc(counter,line);
       if(v.errors?.length)desc(counter,'经营目录暂不可用，请返回稍后重试。');
       if(!arr(v.offers).length)dormant(counter,v.phase==='settlement'?'店门已经关了，到账簿开下一天。':'当前没人带货来。可以先去货架或街区看看。');
@@ -372,6 +374,13 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
         if(info.length)desc(row,info.join(' · '));
       }
       const administration=panel(right,'租约与检查','打烊和账单');
+      if(v.pressure?.active)renderShopPressure({
+        parent:administration,pressure:v.pressure,view:v,mode:'books',el,button,readOnly,
+        goCounter:()=>{
+          confirm=null;pane='counter';render('pressure:heading');
+          shell.querySelector('[data-bp-focus="pressure:heading"]')?.scrollIntoView({block:'start'});
+        },
+      });
       for(const record of arr(v.detained)){
         const retained=el(administration,'article',null,'bp-line');el(retained,'h4','暂扣 · '+record.name);optionsIn(retained,record);
       }

@@ -151,6 +151,13 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
         focusKey:'network:sale:'+branch.id+':'+lot.id,disabled:!active||!lot.canSell||!Number.isFinite(lot.offer),confirm:true});
       act(actions,{label:'撤回总店',action:{type:'network_return',id:branch.id,stockId:lot.id},
         focusKey:'network:return:'+branch.id+':'+lot.id,disabled:!active||lot.canReturn===false});
+      for(const to of list(lot.relays)){
+        act(actions,{label:'直送'+to.name+' · '+showAmount(to.fee),title:'直送 '+lot.name,
+          detail:'从'+branch.name+'直送'+to.name+'，运费 '+showAmount(to.fee)+'，占一个调拨名额；下一班到店。按当前行情参考收购价 '+showAmount(to.estimate)+'，到站再决定是否卖出。',
+          action:{type:'network_relay',id:branch.id,stockId:lot.id,targetId:to.id},focusKey:'network:relay:'+branch.id+':'+lot.id+':'+to.id,
+          disabled:!active||to.disabled,confirm:true});
+        if(to.disabled)why(row,to.reason);
+      }
       if(!lot.canSell)why(row,lot.reason);
       if(lot.canReturn===false)why(row,lot.returnReason);
     });

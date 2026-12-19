@@ -75,3 +75,25 @@ body[data-mode=pixel] .bp-living .bp-ball-art{background-image:url("./assets/bas
   .bp-living .bp-tabbar button:focus-visible{outline-offset:-3px}
 }
 @media print{.bp-living .bp-tabbar{position:static}}
+
+.bp-living .bpp-panel{display:grid;gap:.55rem;min-width:0;padding:.72rem .82rem;border:1px solid #94683e66;border-radius:8px;background:#f9ebcf;color:var(--bp-ink);overflow-wrap:anywhere}
+.bp-living .bpp-disclosure summary{min-height:44px;padding:.6rem .15rem;line-height:1.5;cursor:pointer;font-weight:700}
+.bp-living .bpp-disclosure summary:focus-visible,.bp-living .bpp-panel h4:focus-visible{outline:2px solid #946338;outline-offset:3px}
+.bp-living .bpp-panel h4{scroll-margin-top:6rem}
+.bp-living .bpp-detail{display:grid;gap:.55rem;padding-bottom:.12rem}
+.bp-living .bpp-kicker{display:flex;gap:.6rem;align-items:center;justify-content:space-between;flex-wrap:wrap;color:#65492d;font-size:.81em;font-weight:750;letter-spacing:.05em}
+.bp-living .bpp-label{padding:.16rem .42rem;border-radius:4px;background:#604226;color:#fff1ca;letter-spacing:normal}
+.bp-living .bpp-state,.bp-living .bpp-receipt{padding:.25rem .48rem;border-inline-start:3px solid #866232;font-size:.87rem;color:#573a25}
+.bp-living .bpp-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12.5rem),1fr));gap:.45rem}
+.bp-living .bpp-choice{display:flex;flex-direction:column;gap:.34rem;min-width:0;padding:.52rem .57rem;border:1px solid #94683e46;border-radius:7px;background:#fff9ec}
+.bp-living .bpp-choice h4{font-size:.93em}
+.bp-living .bpp-choice .bp-btn{align-self:start;margin-top:auto;font-size:.88em;max-width:100%;overflow-wrap:anywhere}
+.bp-living .bpp-effects{margin:0;display:grid;gap:.22rem;font-size:.83em}
+.bp-living .bpp-effects div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.45rem}
+.bp-living .bpp-effects dt{color:#715437}
+.bp-living .bpp-effects dd{margin:0;font-weight:650}
+.bp-living .bpp-reason{color:#8b3c23;font-size:.83em}
+.bp-living .bpp-log{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
+.bp-living .bpp-log li{display:grid;gap:.14rem;border-top:1px solid #94683e46;padding:.28rem 0;font-size:.85em}
+.bp-living .bpp-log strong{color:#715437}
+@media(max-width:430px){.bp-living .bpp-panel{padding:.46rem .56rem}.bp-living .bpp-choices{grid-template-columns:1fr}}

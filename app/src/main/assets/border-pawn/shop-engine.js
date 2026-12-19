@@ -1,3 +1,4 @@
+import {PRESSURE_KEYS,PRESSURE_VERSION,applyPressure,closePressure,nextPressure,pressureClients,pressureOffers,pressureDemand,pressureView} from './shop-pressure-engine.js';
 import {ROUTE_KEYS,SHOP_ROUTE_VERSION,applyRoute,nextRoute,routeEnabled,routeOffers,routeView,reconcileRouteStock} from './shop-route-engine.js';
 import {SEQUEL_VERSION,SEQUEL_KEYS,sequelErrors,sequelShift,sequelView,sequelFollowups,rememberSequelSale,applySequel} from './shop-sequel-engine.js';
 import {RETURNING_KEYS,RETURNING_VERSION,applyReturning,returningOffers,returningBuyers,recordReturningSale,returningView} from './shop-returning-engine.js';
@@ -77,7 +78,7 @@ export function validateShopCatalog(raw){
 function catalog(raw){
   const legacyItems=ls(raw?.items??raw?.SHOP_ITEMS);
   const items=[...legacyItems,...ls(raw?.network?.items)];
-  return {legacyItems,items,routesEnabled:routeEnabled(raw,items),network:raw?.network,careerEnabled:raw?.careerEnabled===true,shelfEnabled:raw?.shelfEnabled===true,returningEnabled:raw?.returningEnabled===true,sequelEnabled:raw?.sequelEnabled===true,days:ls(raw?.days??raw?.SHOP_DAYS),jobs:ls(raw?.jobs??raw?.SHOP_JOBS),
+  return {legacyItems,items,routesEnabled:routeEnabled(raw,items),pressureEnabled:raw?.careerEnabled===true,network:raw?.network,careerEnabled:raw?.careerEnabled===true,shelfEnabled:raw?.shelfEnabled===true,returningEnabled:raw?.returningEnabled===true,sequelEnabled:raw?.sequelEnabled===true,days:ls(raw?.days??raw?.SHOP_DAYS),jobs:ls(raw?.jobs??raw?.SHOP_JOBS),
     events:ls(raw?.events??raw?.SHOP_EVENTS),unlocks:ls(raw?.unlocks).length?raw.unlocks:DEFAULT_UNLOCKS,
     initialCash:cap(at(raw?.initialCash??raw?.startingCash,480),40,5000),initialParts:cap(at(raw?.initialParts,2),0,12)};
 }
@@ -134,12 +135,12 @@ function demandFor(s,data){
     const authored=cap(at(shift.demand?.[k],0),-50,65);
     const previous=cap(at(counts[k],0)*4,0,30);
     const jitter=cycles?(rand(s.seed+':demand:'+s.day+':'+k,9)-4):0;
-    return [k,cap(authored-previous+jitter,-55,70)];
+    return [k,cap(authored-previous+jitter+pressureDemand(s,data,shift,k),-55,70)];
   }));
 }
 function sourceOffers(s,data){
   const day=shiftOf(data,s.day,s);
-  return [...routeOffers(s),...ls(day.offers),...extraSourceOffers(s,data.network),...(data.returningEnabled?returningOffers(s,data):[])].map(o=>{
+  return [...routeOffers(s),...pressureOffers(s,data,day),...extraSourceOffers(s,data.network),...(data.returningEnabled?returningOffers(s,data):[])].map(o=>{
     const x=dist(data.items,itemKey(o)), key=dayTag(s.day,o.id), seen=s.inspectedOffers[key]??{clues:[],known:'unverified',discount:0};
     const base=o.ask??Math.max(1,Math.round(x.base*(78+rand(s.seed+':ask:'+key,11))/100));
     const loyalty=cap(rep(s,o.faction)*2,-16,18), before=Math.max(1,Math.round(base*(100-loyalty)/100));
@@ -158,7 +159,7 @@ function signEligible(s,data,sign){
     !(sign.id==='archive'&&l.repaired)&&sign.wants.includes(dist(data.items,l.itemId)?.category));
 }
 function clients(s,data){
-  const d=shiftOf(data,s.day,s), rows=ls(d.customers).map(x=>({...x,id:dayTag(s.day,x.id),wants:ls(x.wants)}));
+  const d=shiftOf(data,s.day,s), rows=pressureClients(s,data,d).map(x=>({...x,id:dayTag(s.day,x.id),wants:ls(x.wants)}));
   if(s.unlocked.includes('channel'))rows.push({
     id:dayTag(s.day,'extra-channel'),name:'托收台 · 林迟',faction:'locals',wants:[],budget:180,
     requiresEvidence:'clear',note:'额外托收渠道，只收来路核清的旧物。本日只办一件。',
@@ -247,11 +248,11 @@ function rentOf(s,data){const d=shiftOf(data,s.day,s);return careerRent(s,cap(at
 function canUnlock(s,u){return s.phase==='open'&&!s.unlocked.includes(u.id)&&s.day>=at(u.day,1)&&s.cash>=at(u.cost,0);}
 function safeClaim(lot,evidence){return knownFrom(lot.known,evidence);}
 const SALE_ACTIONS=new Set(['inspect_offer','buy','stock_inspect','display','unlist','repair','hold','dispose','sell','pay_arrears',
-  'unlock','accept_job','fulfill_job','choose_event','close_day','next_day','side_work','start_work',...Object.keys(NETWORK_KEYS),...Object.keys(CAREER_KEYS),...Object.keys(SHELF_KEYS),...Object.keys(RETURNING_KEYS),...Object.keys(SEQUEL_KEYS),...Object.keys(ROUTE_KEYS),'trade_sign','trade_seal','trade_release','trade_shade','trade_mislabel','trade_claim']);
+  'unlock','accept_job','fulfill_job','choose_event','close_day','next_day','side_work','start_work',...Object.keys(NETWORK_KEYS),...Object.keys(CAREER_KEYS),...Object.keys(SHELF_KEYS),...Object.keys(RETURNING_KEYS),...Object.keys(SEQUEL_KEYS),...Object.keys(ROUTE_KEYS),...Object.keys(PRESSURE_KEYS),'trade_sign','trade_seal','trade_release','trade_shade','trade_mislabel','trade_claim']);
 const requiredKeys={inspect_offer:['id','clueId'],buy:['id','quoteRev'],stock_inspect:['id','clueId'],
   display:['id','price'],unlist:['id'],repair:['id'],hold:['id'],dispose:['id'],sell:['id','customerId','ask','quoteRev'],
   pay_arrears:['amount'],unlock:['id'],accept_job:['id'],fulfill_job:['id','stockId'],choose_event:['id','choiceId'],
-  close_day:[],next_day:[],side_work:[],start_work:['id'],...NETWORK_KEYS,...CAREER_KEYS,...SHELF_KEYS,...RETURNING_KEYS,...SEQUEL_KEYS,...ROUTE_KEYS,trade_sign:['id'],trade_seal:['id'],trade_release:['id'],trade_shade:['id','quoteRev'],trade_mislabel:['id','quoteRev'],trade_claim:['id']};
+  close_day:[],next_day:[],side_work:[],start_work:['id'],...NETWORK_KEYS,...CAREER_KEYS,...SHELF_KEYS,...RETURNING_KEYS,...SEQUEL_KEYS,...ROUTE_KEYS,...PRESSURE_KEYS,trade_sign:['id'],trade_seal:['id'],trade_release:['id'],trade_shade:['id','quoteRev'],trade_mislabel:['id','quoteRev'],trade_claim:['id']};
 function compactAction(x){
   if(!obj(x)||!SALE_ACTIONS.has(x.type))return null;
   const base=requiredKeys[x.type];
@@ -304,7 +305,7 @@ function closeDay(s,data,act){
     repairs:s.daily.repairs,net:s.daily.revenue-s.daily.expenses-due,expired,stockCount:patch.stock.length};
   return track(s,data,act,'当班已结：租金 '+money(rent)+(fine?'，来路核对费用 '+money(fine):'')+
     (due-paidAfter?'，未付部分记入欠款。':'。')+(detained.length?' 有一件展示架争议货暂扣，后续可在账簿办理。':''),{
-    ...patch,phase:'settlement',cash:patch.cash-paidAfter,arrears:debtAfter,rentPaid:s.rentPaid+Math.min(rent,paidAfter),
+    ...patch,...closePressure(s,data,shiftOf(data,s.day,s)),phase:'settlement',cash:patch.cash-paidAfter,arrears:debtAfter,rentPaid:s.rentPaid+Math.min(rent,paidAfter),
     result,jobs:s.jobs.filter(j=>j.due>s.day),ledger:[...s.ledger,result].slice(-LEDGER_LIMIT),
     jobOutcomes:{...s.jobOutcomes,...Object.fromEntries(expired.map(key=>[key,'expired']))},
   });
@@ -333,7 +334,7 @@ export function applyShopAction(state,raw,action){
     const message='第 '+day+' 班开门。昨天未处理的旧物仍在架上。'+(ready?' 整备完成：「'+ready.name+'」，可重新挂牌或交付。':'')+(ext.network.finished?' 工坊完工：「'+ext.network.finished.name+'」。':'');
     return track(s,data,act,message,{
       day,phase:'open',tradeSign:null,daily:baseDaily(s.cash),result:null,workUsed:false,inspectedOffers:{},bought:[],served:[],attempts:{},
-      ...ext,...route,career:nextCareer(s,day),workshop:ready?null:s.workshop,workshopFinished:ready,
+      ...ext,...route,...nextPressure(s,data,day,route.stock),career:nextCareer(s,day),workshop:ready?null:s.workshop,workshopFinished:ready,
       riskOffset:s.riskOffset>0?s.riskOffset-1:s.riskOffset<0?s.riskOffset+1:0,
       sales:recent(s).filter(x=>x.day>=day-EXPOSURE_DAYS+1),
     });
@@ -347,6 +348,7 @@ export function applyShopAction(state,raw,action){
   }
   if(s.phase!=='open')return reject(s,'本班已结算，只能翻页、查看或偿还欠款');
   if(type==='close_day')return closeDay(s,data,act);
+  if(OWN(PRESSURE_KEYS,type))return data.pressureEnabled?applyPressure({state:s,data,base:shiftOf(data,s.day,s),action,act,track,reject}):reject(s,'这版账簿尚不支持港区变局。');
   if(OWN(ROUTE_KEYS,type))return data.routesEnabled?applyRoute({state:s,data,action,act,track,reject}):reject(s,'这版账簿尚不支持经营路线。');
   if(OWN(SHELF_KEYS,type))return data.shelfEnabled?applyShelf({
     state:s,data,action,act,track,reject,displayCapacity:displayCapacity(s),
@@ -673,12 +675,12 @@ export function getShopView(s,raw){
     customers:buyers.map(x=>({...x,attempts:s.attempts[x.id]??0})),audit,demand,
     demandRows:Object.entries(demand).map(([id,percent])=>({id,name:categoryName(id),percent})),
     reputation:s.reputation,factionNames:notes,jobs,events,unlocks,ledger,receipts:s.ledger,result:s.result,options,
-    route:routeView(s,data),sequel:data.sequelEnabled?sequelView(s,data):null,followups:[...followup(s,data),...(data.sequelEnabled?sequelFollowups(s,data):[])],errors:s.errors,warning:s.restoreWarning??null,
+    pressure:pressureView(s,data,shift),route:routeView(s,data),sequel:data.sequelEnabled?sequelView(s,data):null,followups:[...followup(s,data),...(data.sequelEnabled?sequelFollowups(s,data):[])],errors:s.errors,warning:s.restoreWarning??null,
   };
 }
 
 export function serializeShop(state){
-  return JSON.stringify({version:SHOP_VERSION,seed:state.seed,signature:state.signature,...(state.actions.some(a=>OWN(NETWORK_KEYS,a[0]))?{networkSignature:state.networkSignature}:{}),...(state.actions.some(a=>(OWN(CAREER_KEYS,a[0])||(typeof a[0]==='string'&&a[0].startsWith('trade_'))))?{careerRules:1}:{}),...(state.actions.some(a=>OWN(SHELF_KEYS,a[0]))?{shelfRules:1}:{}),...(state.actions.some(a=>OWN(RETURNING_KEYS,a[0]))?{returningRules:RETURNING_VERSION}:{}),...(state.actions.some(a=>OWN(SEQUEL_KEYS,a[0]))?{sequelRules:SEQUEL_VERSION}:{}),...(state.actions.some(needsNetworkChartRules)?{networkChartRules:NETWORK_CHART_RULES}:{}),...(state.actions.some(a=>OWN(ROUTE_KEYS,a[0]))?{routeRules:SHOP_ROUTE_VERSION}:{}),actions:state.actions});
+  return JSON.stringify({version:SHOP_VERSION,seed:state.seed,signature:state.signature,...(state.actions.some(a=>OWN(NETWORK_KEYS,a[0]))?{networkSignature:state.networkSignature}:{}),...(state.actions.some(a=>(OWN(CAREER_KEYS,a[0])||(typeof a[0]==='string'&&a[0].startsWith('trade_'))))?{careerRules:1}:{}),...(state.actions.some(a=>OWN(SHELF_KEYS,a[0]))?{shelfRules:1}:{}),...(state.actions.some(a=>OWN(RETURNING_KEYS,a[0]))?{returningRules:RETURNING_VERSION}:{}),...(state.actions.some(a=>OWN(SEQUEL_KEYS,a[0]))?{sequelRules:SEQUEL_VERSION}:{}),...(state.actions.some(needsNetworkChartRules)?{networkChartRules:NETWORK_CHART_RULES}:{}),...(state.actions.some(a=>OWN(ROUTE_KEYS,a[0]))?{routeRules:SHOP_ROUTE_VERSION}:{}),...(state.actions.some(a=>OWN(PRESSURE_KEYS,a[0]))?{pressureRules:PRESSURE_VERSION}:{}),actions:state.actions});
 }
 export function restoreShop(raw,data,options={}){
   const fresh=()=>createShop(data,options);
@@ -705,6 +707,8 @@ export function restoreShop(raw,data,options={}){
     return {...s,restoreWarning:'外堤港图规则版本不同，未重算原账。'};
   if(raw.actions.some(a=>Array.isArray(a)&&OWN(ROUTE_KEYS,a[0]))&&(!catalog(data).routesEnabled||raw.routeRules!==SHOP_ROUTE_VERSION))
     return {...s,restoreWarning:'经营路线版本不同，未重算原账。'};
+  if(raw.actions.some(a=>Array.isArray(a)&&OWN(PRESSURE_KEYS,a[0]))&&(data?.careerEnabled!==true||raw.pressureRules!==PRESSURE_VERSION))
+    return {...s,restoreWarning:'港区变局版本不同，未重算原账。'};
   for(const row of raw.actions){
     const a=expandAction(row), event=a&&applyShopAction(s,data,a);
     if(!event?.ok)return {...s,restoreWarning:'账册后段无法核对，已恢复到最近有效记录。'};
