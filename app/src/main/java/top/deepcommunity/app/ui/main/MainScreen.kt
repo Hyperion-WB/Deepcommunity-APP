@@ -228,7 +228,9 @@ fun MainScreen(
                                 onNotificationClick = {
                                     it.openTarget(
                                         onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment,
-                                        onGengMail = { url -> onOpenWebPage(url, "梗斗站内信") },
+                                        onGengMail = { mailId ->
+                                            onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.GengBrawl.createRoute(mailId, openInbox = true))
+                                        },
                                     )
                                 }
                             )
@@ -284,3 +286,4 @@ fun MainScreen(
         )
     }
 }
+

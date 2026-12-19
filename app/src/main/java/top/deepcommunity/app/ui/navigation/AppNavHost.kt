@@ -209,7 +209,7 @@ private fun CommunityGraph(
                     },
                     onNavigateRoute = { route ->
                         navController.navigate(route) {
-                            if (route == Screen.InteractionSettings.route) launchSingleTop = true
+                            launchSingleTop = true
                         }
                     },
                     onOpenWebPage = { url, title ->
@@ -242,8 +242,8 @@ private fun CommunityGraph(
                         onComment = { postId, commentId ->
                             navController.navigate(Screen.PostDetail.createRoute(postId, commentId)) { launchSingleTop = true }
                         },
-                        onGengMail = { url ->
-                            navController.navigate(Screen.WebView.createRoute(url, "梗斗站内信")) { launchSingleTop = true }
+                        onGengMail = { mailId ->
+                            navController.navigate(Screen.GengBrawl.createRoute(mailId, openInbox = true)) { launchSingleTop = true }
                         },
                     )
                 }
@@ -409,29 +409,25 @@ private fun CommunityGraph(
             OwnReportsScreen(onBackClick = { navController.popBackStack() }, openPost = { navController.navigate(Screen.PostDetail.createRoute(it)) })
         }
 
-        destination(Screen.NativeFarm.route) { entry ->
+        destination(Screen.NativeFarm.route) {
             NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
                 navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))
-            }, onBorderPawn = {
-                if (navController.currentBackStackEntry == entry) {
-                    navController.navigate(Screen.BorderPawn.route) { launchSingleTop = true }
-                }
-            }, onGengBrawl = {
-                if (navController.currentBackStackEntry == entry) {
-                    navController.navigate(Screen.GengBrawl.route) { launchSingleTop = true }
-                }
             })
         }
-        destination(Screen.GengBrawl.route) { entry ->
+        destination(Screen.GengBrawl.route, listOf(navArgument("mailId") {
+            type = NavType.StringType
+            nullable = true
+            defaultValue = null
+        }, navArgument("inbox") {
+            type = NavType.BoolType
+            defaultValue = false
+        })) { entry ->
             val top by navController.currentBackStackEntryAsState()
             GengBrawlScreen(
                 active = top == entry,
+                initialMailId = entry.arguments?.getString("mailId"),
+                opensInbox = entry.arguments?.getBoolean("inbox") == true,
                 onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
-                onWeb = {
-                    if (navController.currentBackStackEntry == entry) {
-                        navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=geng", "梗梗大作战")) { launchSingleTop = true }
-                    }
-                },
             )
         }
         destination(Screen.BorderPawn.route) { entry ->
@@ -566,3 +562,4 @@ private fun CommittedDestinationBack(navController: NavHostController, entry: Na
         }
     }
 }
+

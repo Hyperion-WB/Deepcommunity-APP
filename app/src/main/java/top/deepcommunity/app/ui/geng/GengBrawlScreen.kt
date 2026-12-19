@@ -1,11 +1,10 @@
 package top.deepcommunity.app.ui.geng
 
 import android.os.SystemClock
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -26,10 +25,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,8 +59,8 @@ import top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold
 internal fun GengBrawlFarmEntry(onOpen: () -> Unit) {
     GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("梗梗大作战", style = MaterialTheme.typography.titleMedium)
-            Text("手机招募 · 手机和网页共用一个存档", style = MaterialTheme.typography.bodySmall,
+            Text("摸鱼大作战", style = MaterialTheme.typography.titleMedium)
+            Text("原生战斗、招募、排行 · 与网页共用云存档", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             DeepButton("进入游戏", onOpen)
         }
@@ -68,7 +71,8 @@ internal fun GengBrawlFarmEntry(onOpen: () -> Unit) {
 internal fun GengBrawlScreen(
     active: Boolean,
     onBack: () -> Unit,
-    onWeb: () -> Unit,
+    initialMailId: String? = null,
+    opensInbox: Boolean = false,
     vm: GengBrawlViewModel = hiltViewModel(),
 ) {
     val ui by vm.state.collectAsStateWithLifecycle()
@@ -80,104 +84,149 @@ internal fun GengBrawlScreen(
     var consent by remember(preferenceKey) { mutableStateOf(false) }
     var insufficient by remember(preferenceKey) { mutableStateOf(false) }
     var lastShake by remember(preferenceKey) { mutableStateOf<Long?>(null) }
+    var page by rememberSaveable(initialMailId, opensInbox) { mutableStateOf(if (opensInbox || initialMailId != null) "community" else "campaign") }
+    var handbook by rememberSaveable { mutableStateOf(false) }
     val view = ui.snapshot?.view
     val canAct = active && owner != null && view != null && !ui.loading && !ui.busy && !ui.pending
     LaunchedEffect(active) { if (active) vm.refresh(force = false) }
     val sensor = rememberExpeditionShake(
-        active && armed && canAct && !consent && !insufficient && ui.error == null
+        active && page == "recruit" && armed && canAct && !consent && !insufficient && !handbook && ui.error == null
     ) {
         val now = SystemClock.elapsedRealtime()
-        when (decideGengShake(armed, active, canAct, now, lastShake, view?.wallet?.tickets, view?.pity?.single == true)) {
+        when (decideGengShake(armed, active && page == "recruit", canAct, now, lastShake, view?.wallet?.tickets, view?.pity?.single == true)) {
             GengShakeResult.RecruitOnce -> { lastShake = now; vm.recruit(1) }
             GengShakeResult.NotEnoughBubbles -> { lastShake = now; insufficient = true }
             GengShakeResult.Ignore -> Unit
         }
     }
 
-    ToolboxPageScaffold(title = "梗梗大作战", onBackClick = onBack) {
-        Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(16.dp),
+    val motion = rememberThemeMotionAllowed()
+    val tabs = rememberSaveableStateHolder()
+    ToolboxPageScaffold(title = "摸鱼大作战", onBackClick = onBack) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("泡泡招募", style = MaterialTheme.typography.titleLarge)
-                        if (view != null) Text("泡泡余额 · ${view.wallet.tickets}", style = MaterialTheme.typography.titleMedium)
-                        else if (ui.loading) QuietActivityDots(true)
-                        if (view != null) Text(
-                            "已收集 ${view.owned.size} 位 · 距传奇保底 ${view.pity.remainingLegendary} 抽",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("单抽 1 泡泡，十连 10 泡泡。结果与网页同一账本。",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DeepButton("招募 1 次", { vm.recruit(1) }, Modifier.weight(1f),
-                                enabled = canAct && view?.pity?.single == true)
-                            DeepButton("招募 10 次", { vm.recruit(10) }, Modifier.weight(1f),
-                                enabled = canAct && view?.pity?.ten == true)
-                        }
-                        if (view != null && view.wallet.tickets < 1)
-                            Text("泡泡不足。可在完整游戏里查看获取途径。", style = MaterialTheme.typography.bodySmall)
-                        if (ui.busy) Row(verticalAlignment = Alignment.CenterVertically) {
-                            QuietActivityDots(true)
-                            Text("招募结果正在同步…", style = MaterialTheme.typography.bodySmall)
-                        }
+            Column(Modifier.widthIn(max = 700.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("菜园冒险", style = MaterialTheme.typography.titleMedium)
+                        if (view == null) GengSmall("使用同一账号的云存档") else GengWalletBar(view)
                     }
+                    DeepButton("手册", { handbook = true }, isPrimary = false)
                 }
-                GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("摇一摇招募", style = MaterialTheme.typography.titleSmall)
-                            Text(if (sensor) "仅在此页显示时生效，每次摇动单抽 1 泡泡。" else "此设备没有可用的摇动传感器，可手动招募。",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        GlassSwitch(armed, onCheckedChange = { on ->
-                            if (on) consent = true else {
-                                armed = false
-                                preferenceKey?.let { prefs.edit().remove(it).apply() }
+                GengChoices(linkedMapOf("campaign" to "战斗", "team" to "阵容", "recruit" to "招募",
+                    "operations" to "经营", "community" to "社区"), page) { page = it }
+            }
+            Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
+                animationSpec = tween(if (motion) 180 else 0), label = "game page") { current ->
+                tabs.SaveableStateProvider("$current:${owner ?: "guest"}") {
+                    Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.widthIn(max = 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (ui.loading || ui.busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                                QuietActivityDots(true)
+                                GengSmall(if (ui.busy) "同步操作结果…" else "读取云存档…")
                             }
-                        }, enabled = sensor && owner != null, modifier = Modifier.semantics { contentDescription = "摇一摇招募" })
-                    }
-                }
-                ui.error?.let { error ->
-                    Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
-                    if (ui.pending) DeepButton("核对上次招募", vm::retryPending, enabled = !ui.busy)
-                    else DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
-                }
-                ui.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium) }
-                val motion = rememberThemeMotionAllowed()
-                val results = ui.receipt.orEmpty()
-                val showReceipt = remember(ui.receipt) {
-                    MutableTransitionState(false).apply { targetState = results.isNotEmpty() }
-                }
-                AnimatedVisibility(visibleState = showReceipt,
-                    enter = fadeIn(tween(if (motion) 230 else 0)) + slideInVertically(tween(if (motion) 250 else 0)) { if (motion) it / 4 else 0 }) {
-                    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text("本次招募结果", style = MaterialTheme.typography.titleMedium)
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val columns = if (maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.18f) 2 else 1
-                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    results.chunked(columns).forEach { row ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            row.forEach { result ->
-                                                GengRecruitCard(result, Modifier.weight(1f))
+                            ui.error?.let { error ->
+                                Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+                                if (ui.pending) DeepButton("核对上次操作", vm::retryPending, enabled = !ui.busy && !ui.loading)
+                                else DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
+                            }
+                            if (!ui.busy) ui.message?.let {
+                                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            val edit = canAct && current == page
+                            when {
+                                view == null && owner == null -> GengCard("请登录", "登录后可同步网页和手机进度。")
+                                view == null && !ui.loading && ui.error == null -> DeepButton("读取云存档", { vm.refresh() }, enabled = !ui.busy)
+                                view == null -> Unit
+                                current == "campaign" -> GengCampaignPage(ui, view, active && current == page && !handbook, edit, vm)
+                                current == "team" -> GengTeamPage(view, edit, vm::action)
+                                current == "operations" -> GengOperationsPage(view, edit, vm::action)
+                                current == "community" -> GengCommunityPage(ui, edit, initialMailId, vm, active && current == page)
+                                current == "recruit" -> {
+                                    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
+                                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                            Text("泡泡招募", style = MaterialTheme.typography.titleLarge)
+                                            Text("泡泡余额 · ${view.wallet.tickets}", style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                "已收集 ${view.owned.size} 位 · 距传奇保底 ${view.pity.remainingLegendary} 抽",
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("单抽 1 泡泡，十连 10 泡泡。结果与网页同一账本。",
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                DeepButton("招募 1 次", { vm.recruit(1) }, Modifier.weight(1f),
+                                                    enabled = edit && view.pity.single)
+                                                DeepButton("招募 10 次", { vm.recruit(10) }, Modifier.weight(1f),
+                                                    enabled = edit && view.pity.ten)
                                             }
-                                            if (row.size < columns) Spacer(Modifier.weight(1f))
+                                            if (view.wallet.tickets < 1)
+                                                Text("泡泡不足。可完成主线、每日任务或挂机领奖补充。", style = MaterialTheme.typography.bodySmall)
+                        
                                         }
                                     }
+                                    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text("摇一摇招募", style = MaterialTheme.typography.titleSmall)
+                                                Text(if (sensor) "仅在此页显示时生效，每次摇动单抽 1 泡泡。" else "此设备没有可用的摇动传感器，可手动招募。",
+                                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            GlassSwitch(armed, onCheckedChange = { on ->
+                                                if (on) consent = true else {
+                                                    armed = false
+                                                    preferenceKey?.let { prefs.edit().remove(it).apply() }
+                                                }
+                                            }, enabled = sensor && edit, modifier = Modifier.semantics { contentDescription = "摇一摇招募" })
+                                        }
+                                    }
+                                    val results = ui.receipt.orEmpty()
+                                    var revealed by remember(ui.receipt, motion) { mutableStateOf(if (motion) 0 else results.size) }
+                                    LaunchedEffect(ui.receipt, motion, current == page) {
+                                        if (motion && current == page) while (revealed < results.size) {
+                                            delay(if (revealed == 0) 50 else 128)
+                                            revealed++
+                                        }
+                                    }
+                                    if (results.isNotEmpty()) {
+                                        GengCard("本次招募结果", "已写入云存档 · ${results.size} 张") {
+                                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                                val columns = if (maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.18f) 2 else 1
+                                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                    results.chunked(columns).forEachIndexed { rowIndex, row ->
+                                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                            row.forEachIndexed { colIndex, result ->
+                                                                GengRevealCard(result, revealed > rowIndex * columns + colIndex, motion, Modifier.weight(1f))
+                                                            }
+                                                            if (row.size < columns) Spacer(Modifier.weight(1f))
+                                                        }
                                 }
                             }
-                            DeepButton("收起结果", vm::dismissReceipt, isPrimary = false)
+                        }
+                        if (revealed < results.size) DeepButton("跳过翻牌", { revealed = results.size }, isPrimary = false)
+                        DeepButton("收起结果", vm::dismissReceipt, isPrimary = false)
+                    }
+                }
+                GengCard("当期伙伴及概率", "只用游戏内招募泡泡，不会消耗社区菜园金币。") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        view.pity.featuredId?.let { GengPortrait(it, Modifier.size(52.dp)) }
+                        GengSmall("当期伙伴：${view.pity.featuredName ?: "暂未公开"} · 还差 ${view.pity.remainingFeatured} 抽保底")
+                    }
+                    GengSmall(view.pity.probabilities.entries.joinToString(" · ") { "${it.key} ${it.value}%" })
+                }
+                                }
+                            }
+                            if (view != null && ui.error == null) DeepButton("同步云存档", { vm.refresh() },
+                                enabled = !ui.loading && !ui.busy, isPrimary = false)
+                            Spacer(Modifier.height(12.dp))
                         }
                     }
                 }
-                DeepButton("打开完整游戏", onWeb)
-                Text("剧情、组队、收集、市场及对战等在站内完整界面继续。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
+    if (handbook) GengHandbook { handbook = false }
     if (consent && active) LiquidDialog(onDismissRequest = { consent = false }) {
         Text("开启摇一摇招募？", style = MaterialTheme.typography.titleLarge)
         Text("只在这页使用。每次有效摇动直接消耗 1 泡泡并招募一次，不再逐次确认。可随时关闭。")
@@ -189,8 +238,8 @@ internal fun GengBrawlScreen(
     }
     if (insufficient && active) LiquidDialog(onDismissRequest = { insufficient = false }) {
         Text("泡泡不足", style = MaterialTheme.typography.titleLarge)
-        Text("没有消耗泡泡。去完整游戏查看获取途径。")
-        LiquidDialogButton("打开完整游戏", true, onClick = { insufficient = false; onWeb() })
+        Text("没有消耗泡泡。可以完成每日任务、签到或领取挂机收益。")
+        LiquidDialogButton("查看每日任务", true, onClick = { insufficient = false; page = "operations" })
         LiquidDialogButton("知道了", false, onClick = { insufficient = false })
     }
 }
@@ -214,6 +263,23 @@ private fun GengRecruitCard(result: GengRecruitResult, modifier: Modifier = Modi
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (result.isNew) "新伙伴" else "碎片 +${result.shards}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun GengRevealCard(result: GengRecruitResult, reveal: Boolean, motion: Boolean, modifier: Modifier = Modifier) {
+    val turn by animateFloatAsState(if (reveal) 1f else 0f, tween(if (motion) 265 else 0), label = "recruit reveal")
+    val tile = modifier.graphicsLayer {
+        rotationY = if (turn < .5f) turn * 180f else (turn - 1f) * 180f
+        cameraDistance = 12f * density
+    }
+    if (turn >= .5f) GengRecruitCard(result, tile)
+    else GlassBox(tile, shape = DeepCorners.Media) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 122.dp).padding(9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text("✦", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+            GengSmall("招募卡")
         }
     }
 }

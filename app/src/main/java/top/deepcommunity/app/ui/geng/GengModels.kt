@@ -25,8 +25,24 @@ import kotlinx.serialization.json.JsonObject
     val lastBattle: JsonObject? = null,
     val idle: JsonObject? = null,
     val daily: JsonObject? = null,
+    val presets: List<List<String?>?> = emptyList(),
+    val bossPractice: List<JsonObject> = emptyList(),
+    val weekly: JsonObject? = null,
+    val jars: List<JsonObject> = emptyList(),
+    val crispsExchange: JsonObject? = null,
+    val farm: JsonObject? = null,
+    val chests: List<JsonObject> = emptyList(),
+    val collection: JsonObject? = null,
+    val achievements: List<JsonObject> = emptyList(),
+    val fixed: List<JsonObject> = emptyList(),
+    val shop: List<JsonObject> = emptyList(),
+    val fish: JsonObject? = null,
+    val shopRefreshSeconds: Int = 0,
 )
-@Serializable data class GengWallet(val tickets: Int, val coins: Int = 0, val gems: Int = 0)
+@Serializable data class GengWallet(val tickets: Int, val coins: Int = 0, val gems: Int = 0,
+    val experience: Int = 0, val pearls: Int = 0, val fragments: Int = 0, val crisps: Int = 0,
+    val sweeps: Int = 0, val medals: Int = 0, val gear: Int = 0, val essence: Int = 0,
+)
 @Serializable data class GengPity(
     val draws: Int,
     val single: Boolean,
@@ -41,6 +57,11 @@ import kotlinx.serialization.json.JsonObject
     val id: String, val name: String, val rarity: String, val portrait: Int = 0,
     val level: Int = 1, val stars: Int = 1, val faction: String = "", val role: String = "",
     val skillName: String = "", val description: String = "",
+    val shards: Int = 0, val hp: Int = 0, val attack: Int = 0, val defense: Int = 0, val power: Int = 0,
+    val gear: Map<String, Int>? = null, val upgradeCost: JsonObject? = null,
+    val gearCosts: Map<String, JsonObject> = emptyMap(), val starCost: Int = 0,
+    val canUpgrade: Boolean = false, val canStar: Boolean = false,
+    val fishSpiritId: String? = null, val signature: JsonObject? = null,
 )
 @Serializable data class GengRecruitResult(
     val id: String, val rarity: String, val name: String? = null,
@@ -50,7 +71,7 @@ import kotlinx.serialization.json.JsonObject
 @Serializable data class GengMail(val items: List<GengMailItem> = emptyList())
 @Serializable data class GengMailItem(
     val id: String, val title: String, val body: String = "", val materials: Map<String, Int> = emptyMap(),
-    @SerialName("expires_at") val expiresAt: String, val claimed: Boolean = false,
+    @SerialName("expires_at") val expiresAt: String, val claimed: Boolean = false, val expired: Boolean = false,
 )
 @Serializable data class GengRaid(
     val week: Int, @SerialName("max_hp") val maxHp: Int,

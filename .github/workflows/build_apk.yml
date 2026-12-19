@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.11", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
+    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.12", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -44,17 +44,17 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.11'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.12'"
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Copy debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.11'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.12'"
         run: |
           mkdir -p output_apk
           cp app/build/outputs/apk/debug/app-debug.apk output_apk/DeepCommunity-debug.apk
 
       - name: Upload debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.11'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.12'"
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-APK
@@ -76,7 +76,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.11'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.12'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -91,7 +91,7 @@ jobs:
             echo "The APK version and release tag must match."
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/heads/release/android-2.3.11 && "$version" != "2.3.11" ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/android-2.3.12 && "$version" != "2.3.12" ]]; then
             echo "The APK version and one-time release branch must match."
             exit 1
           fi
@@ -127,7 +127,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.11'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.12'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -137,7 +137,7 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.11'
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.12'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -161,8 +161,8 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
-          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.11 ]]; then
-            tag=v2.3.11
+          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.12 ]]; then
+            tag=v2.3.12
           else
             echo "This ref is not authorized to publish."
             exit 1
@@ -202,11 +202,11 @@ jobs:
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### 深度社区 2.3.11 · Android
+            ### 深度社区 2.3.12 · Android
 
-            - 新增梗梗大作战手机招募入口，与网站共用云存档；摇一摇默认关闭，启用后在招募页单抽。
-            - 招募卡片等高，小屏会自动改成单列，结果可收起；优化头像加载和短时间重复刷新。
-            - 完整游戏使用同站 Web，需先部署匹配的 Web 版本；本 APK 不会迁移或清空已有存档。
+            - 边境当铺、摸鱼大作战都使用 Android 原生界面与本地美术素材，不套网页、不提供文字简洁版。
+            - 两款游戏入口移到社区百宝箱的常用工具，沿用网站账号存档；边境当铺可核对跨端版本和恢复旧档。
+            - 触屏阵容拖动、回合演播、原生招募、云账簿和弹窗均不依赖网页布局。部署配套 Web 可同步新版角色素材。
 
             使用同一正式签名。在 **Assets** 下载 **DeepCommunity.apk**，无需解压。
           draft: false

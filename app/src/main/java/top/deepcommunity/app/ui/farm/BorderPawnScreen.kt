@@ -1,77 +1,89 @@
 package top.deepcommunity.app.ui.farm
 
-import android.annotation.SuppressLint
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
+import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlyphButton
+import top.deepcommunity.app.core.designsystem.component.GlyphOutlinedButton
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold
 
+private val EmptyPawnLedger = parsePawnLedger("""{"schema":1,"entries":{}}""")
+private val pawnModes = linkedMapOf(
+    "shop" to "开店经营", "story" to "柜台主线", "guest" to "街坊寄卖",
+    "stall" to "老鲲杂货摊", "night-story" to "夜值新章", "night-roam" to "偶遇来客", "weekly" to "本周同案",
+)
+private val shopPanes = linkedMapOf(
+    "counter" to "柜台", "shelf" to "货架", "route" to "经营路线", "returning" to "回访簿",
+    "sequel" to "续章", "market" to "街区", "network" to "港口经营", "career" to "事业", "books" to "账簿",
+)
+private fun obj(x: JsonElement?) = x as? JsonObject
+private fun JsonObject.s(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it == JsonNull }?.contentOrNull.orEmpty()
+private fun JsonObject.rows(key: String) = (this[key] as? JsonArray).orEmpty().mapNotNull(::obj)
+private fun JsonObject.first(vararg keys: String) = keys.firstNotNullOfOrNull { s(it).takeIf(String::isNotBlank) }.orEmpty()
+private fun JsonObject.block(key: String) = obj(this[key])
+private fun nowWeek() = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
+private fun ledger(base: PawnLedger, key: String, value: String, seed: String? = null): PawnLedger =
+    parsePawnLedger(buildJsonObject {
+        put("schema", 1)
+        put("entries", buildJsonObject {
+            base.entries.forEach { (k, v) -> put(k, v) }
+            if (seed != null) put("night-seed", seed)
+            put(key, value)
+        })
+    }.toString())
+
 @Composable
 internal fun BorderPawnFarmEntry(onOpen: () -> Unit) {
-    GlassBox(modifier = Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("边境当铺", style = MaterialTheme.typography.titleMedium)
-                Text("像素经营 · 可离线或手动同步", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("像素经营 · 进度支持账号同步", style = MaterialTheme.typography.bodySmall)
             }
             GlyphButton(onClick = onOpen) { Text("进入") }
         }
     }
 }
 
-private const val csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; worker-src 'none'"
-
-private fun denied() = WebResourceResponse(
-    "text/plain", "UTF-8", 403, "Forbidden",
-    mapOf("Cache-Control" to "no-store"), byteArrayOf().inputStream(),
-)
-
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun BorderPawnScreen(
     active: Boolean,
@@ -79,200 +91,571 @@ internal fun BorderPawnScreen(
     cloud: BorderPawnCloudViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val routeActive by rememberUpdatedState(active)
-    val routeBack by rememberUpdatedState(onBack)
-    var checkpointAndLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var leaving by remember { mutableStateOf(false) }
-    val scope=rememberCoroutineScope()
-    var failed by remember { mutableStateOf(false) }
-    var page by remember { mutableStateOf<String?>(null) }
-    var readyIdentity by remember { mutableStateOf<PawnCloudIdentity?>(null) }
-    var bootstrapped by remember { mutableStateOf(false) }
-    var syncOpen by remember { mutableStateOf(false) }
     val loggedIn by cloud.loggedIn.collectAsState()
     val generation by cloud.generation.collectAsState()
-    val cloudIdentity = remember(loggedIn,generation) { cloud.identity() }
-    val pageCanSync = page == BorderPawnAssetPolicy.entry
-    val web = remember(context) {
-        WebView(context).apply {
-            setBackgroundColor(android.graphics.Color.rgb(15, 20, 26))
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                allowFileAccess = false
-                allowContentAccess = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                blockNetworkLoads = true
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
+    val identity = remember(loggedIn, generation) { cloud.identity() }
+    val scope = rememberCoroutineScope()
+    var engine by remember { mutableStateOf<PawnNativeRules?>(null) }
+    var startupAttempt by remember { mutableIntStateOf(0) }
+    var startupError by remember { mutableStateOf<String?>(null) }
+    var slot by remember(identity) { mutableIntStateOf(1) }
+    var mode by remember(identity) { mutableStateOf("shop") }
+    var pane by remember(identity) { mutableStateOf("counter") }
+    var week by remember(identity) { mutableStateOf(nowWeek()) }
+    var current by remember(identity, slot) { mutableStateOf<PawnLedger?>(null) }
+    var remote by remember(identity, slot) { mutableStateOf<PawnRemote?>(null) }
+    var view by remember(identity, slot, mode, week) { mutableStateOf<JsonObject?>(null) }
+    var notice by remember(identity, slot) { mutableStateOf("") }
+    var busy by remember(identity, slot) { mutableStateOf(false) }
+    var confirmation by remember(identity, slot, mode, week) { mutableStateOf<JsonObject?>(null) }
+    var storagePanel by remember { mutableStateOf(false) }
+    var choose by remember(identity, slot) { mutableStateOf("") }
+    var handbook by remember { mutableStateOf(false) }
+    var advisor by remember(identity, slot, mode) { mutableStateOf<JsonObject?>(null) }
+    var reopened by remember(identity, slot) { mutableIntStateOf(0) }
+    val saveKey = if (mode == "weekly") "weekly:$week" else mode
+    val seed = remember(identity, slot) { UUID.randomUUID().toString() }
+
+    fun explain(e: Exception) {
+        notice = (e as? PawnSyncError)?.message ?: "这步未能完成。原有账簿没有被覆盖。"
+    }
+    fun chooseMode(next: String) {
+        if (!busy && next != mode) { mode = next; pane = "counter"; if (next == "weekly") week = nowWeek() }
+    }
+    BackHandler(active && (storagePanel || handbook || confirmation != null || advisor != null)) {
+        when { confirmation != null -> confirmation = null; advisor != null -> advisor = null; handbook -> handbook = false; else -> storagePanel = false }
+    }
+
+    LaunchedEffect(active, startupAttempt) {
+        if (!active) return@LaunchedEffect
+        startupError = null
+        try {
+            val connected = PawnNativeRules.connect(context)
+            engine = connected
+            try { kotlinx.coroutines.awaitCancellation() }
+            finally { connected.close(); if (engine === connected) engine = null }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { startupError = e.message ?: "本机规则引擎暂不可用。" }
+    }
+    LaunchedEffect(active, identity, slot) {
+        if (!active || identity == null || current != null) return@LaunchedEffect
+        try {
+            val local = cloud.readBackup(identity, slot, "device")
+            val server = try { cloud.get(identity, slot) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { explain(e); null }
+            if (cloud.identity() != identity) return@LaunchedEffect
+            remote = server
+            val fromCloud = server?.ledger
+            val common = cloud.readBackup(identity, slot, "synced")
+            val phoneHasUnsentMoves = local?.hasProgress == true && local.entries != common?.entries
+            val merged = if (fromCloud != null && !phoneHasUnsentMoves) fromCloud else local ?: fromCloud ?: EmptyPawnLedger
+            if (fromCloud != null && merged.entries == fromCloud.entries) {
+                if (local?.entries != fromCloud.entries) cloud.keepBackup(identity, slot, "device", fromCloud)
+                cloud.keepBackup(identity, slot, "synced", fromCloud)
             }
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val url = request.url.toString()
-                    if (BorderPawnAssetPolicy.isNativeExit(
-                            url, request.method, request.isForMainFrame, request.hasGesture(), view.url,
-                        )
-                    ) {
-                        if (routeActive) checkpointAndLeave?.invoke() ?: routeBack()
-                        return true
-                    }
-                    return !request.isForMainFrame || BorderPawnAssetPolicy.resolve(
-                        url, request.method, document = true,
-                    ) == null
-                }
-
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                    val asset = BorderPawnAssetPolicy.resolve(
-                        request.url.toString(), request.method, request.isForMainFrame,
-                    ) ?: return denied()
-                    val stream = try { context.assets.open(asset.path) } catch (_: java.io.IOException) { return denied() }
-                    return WebResourceResponse(
-                        asset.mime, if (asset.mime.startsWith("image/") || asset.mime.startsWith("audio/") ||
-                            asset.mime.startsWith("font/")) null else "UTF-8",
-                        200, "OK", mapOf(
-                            "Content-Security-Policy" to csp,
-                            "X-Content-Type-Options" to "nosniff",
-                            "Cache-Control" to "no-store",
-                        ), stream,
-                    )
-                }
-
-                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                    page=null
-                    bootstrapped=false
-                    syncOpen=false
-                }
-
-                override fun onPageFinished(view: WebView, url: String?) {
-                    page=url
-                }
-
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) failed = true
-                }
-
-                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                    if (request.isForMainFrame) failed = true
-                }
+            current = merged
+            reopened++
+            if (phoneHasUnsentMoves && fromCloud?.hasProgress == true && merged.entries != fromCloud.entries) {
+                notice = "本机和云端账簿不同，未合并或覆盖。可在存档中查看。"
+                storagePanel = true
             }
-            loadUrl(BorderPawnAssetPolicy.entry)
-        }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { explain(e) }
+    }
+    LaunchedEffect(active, engine, identity, slot, mode, week, reopened) {
+        val rules = engine ?: return@LaunchedEffect
+        val local = current ?: return@LaunchedEffect
+        if (!active || identity == null) return@LaunchedEffect
+        try {
+            val oldSeed = (local.entries["night-seed"] as? JsonPrimitive)?.contentOrNull ?: seed
+            view = rules.open(mode, slot, (local.entries[saveKey] as? JsonPrimitive)?.contentOrNull, oldSeed,
+                week.takeIf { mode == "weekly" }).block("view")
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { explain(e) }
     }
 
-    val syncChannel = remember(web) { PawnJsChannel(web) }
-    LaunchedEffect(page,cloudIdentity,active) {
-        syncOpen=false
-        if(pageCanSync && active){
-            val bound=syncChannel.bind(cloudIdentity)
-            if(bound){
-                // An existing local snapshot wins. Only recover a missing account slot after
-                // WebView storage was cleared; never upload during recovery.
-                if(cloudIdentity!=null) {
-                    for(slot in 1..3) try {
-                        if(cloud.identity()!=cloudIdentity)break
-                        val recovered=cloud.readBackup(cloudIdentity,slot,"device") ?: continue
-                        val local=syncChannel.snapshot(cloudIdentity,slot,false)
-                        if(!local.hasProgress && recovered.hasProgress && cloud.identity()==cloudIdentity)
-                            syncChannel.apply(cloudIdentity,slot,local,recovered,false)
-                    }catch(e:CancellationException){throw e}
-                    catch(_:Exception){/* Cloud and prior device copy remain untouched. */}
-                }
-                readyIdentity=cloudIdentity
-                bootstrapped=true
-            }else if(!bootstrapped){
-                failed=true
-            }
-        }
-    }
-
-    DisposableEffect(web) {
-        onDispose {
-            web.stopLoading()
-            (web.parent as? android.view.ViewGroup)?.removeView(web)
-            web.destroy()
-        }
-    }
-    DisposableEffect(web, lifecycle, active) {
-        fun update() {
-            if (active && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) web.onResume() else web.onPause()
-        }
-        val observer = LifecycleEventObserver { _, _ -> update() }
-        lifecycle.addObserver(observer)
-        update()
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-
-    fun leaveRoute() {
-        if(leaving)return
-        if(!pageCanSync || cloudIdentity==null || readyIdentity!=cloudIdentity || !bootstrapped){
-            routeBack()
-            return
-        }
-        leaving=true
+    fun perform(action: JsonObject) {
+        val rules = engine ?: return
+        val who = identity ?: return
+        val base = current ?: return
+        if (busy || cloud.identity() != who) return
+        busy = true
         scope.launch {
             try {
-                withTimeoutOrNull(2800) {
-                    for(slot in 1..3) {
-                        if(cloud.identity()!=cloudIdentity)break
-                        val local=syncChannel.snapshot(cloudIdentity,slot,false)
-                        if(local.hasProgress)cloud.keepBackup(cloudIdentity,slot,"device",local)
+                val out = rules.propose(action)
+                val candidate = out.s("save")
+                if (candidate.isNotEmpty()) {
+                    val packed = ledger(base, saveKey, candidate,
+                        seed.takeIf { mode == "night-roam" && "night-seed" !in base.entries })
+                    // The previous state remains active unless this accepted action is durably saved.
+                    cloud.keepBackup(who, slot, "device", packed)
+                    rules.commit()
+                    current = packed
+                    view = out.block("view")
+                    if (mode == "shop" && action.s("type") == "close_day") pane = "books"
+                    if (mode == "shop" && action.s("type") == "next_day") pane = "counter"
+
+                    val known = remote
+                    // Auto-sync only when the last known cloud copy matches our pre-action baseline.
+                    // A changed revision, offline slot or unresolved divergence never overwrites cloud.
+                    if (known != null && (known.ledger?.entries ?: EmptyPawnLedger.entries) == base.entries) {
+                        try {
+                            remote = cloud.put(who, slot, known.revision, packed)
+                            cloud.keepBackup(who, slot, "synced", packed)
+                        }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { explain(e); return@launch }
                     }
                 }
-            }catch(e:CancellationException){throw e}
-            catch(_:Exception){/* Gameplay still persisted the local WebView copy. */}
-            finally { leaving=false; if(routeActive)routeBack() }
+                notice = out.s("message")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { explain(e) }
+            finally { busy = false }
         }
     }
-    SideEffect { checkpointAndLeave=::leaveRoute }
 
-    fun leave() {
-        if (web.canGoBack()) {
-            failed = false
-            web.goBack()
+    fun sync(direction: String) {
+        val who = identity ?: return
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val local = current ?: EmptyPawnLedger
+                val previous = remote
+                val r = cloud.get(who, slot)
+                remote = r
+                if (direction != "compare" && previous?.revision != r.revision) {
+                    notice = "云端进度刚刚更新。请先查看新版本，再确认要保留哪份。"
+                    return@launch
+                }
+                val server = r.ledger ?: EmptyPawnLedger
+                when (direction) {
+                    "cloud" -> {
+                        if (local.hasProgress) cloud.keepBackup(who, slot, "local", local)
+                        cloud.keepBackup(who, slot, "device", server)
+                        cloud.keepBackup(who, slot, "synced", server)
+                        current = server
+                        reopened++
+                        notice = "已打开云存档。原有本机账簿仍留有备份。"
+                    }
+                    "device" -> {
+                        check(local.hasProgress)
+                        if (server.hasProgress) cloud.keepBackup(who, slot, "cloud", server)
+                        remote = cloud.put(who, slot, r.revision, local)
+                        cloud.keepBackup(who, slot, "synced", local)
+                        notice = "已将本机进度同步到云端。"
+                    }
+                    else -> { notice = "已更新云端状态。请核对两份进度后再选择。" }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { explain(e) }
+            finally { choose = ""; busy = false }
+        }
+    }
+
+    ToolboxPageScaffold(
+        title = "边境当铺",
+        subtitle = "港务第七街 · 原生账簿",
+        onBackClick = onBack,
+        trailingAction = {
+            GlyphOutlinedButton(onClick = { handbook = true }) { Text("手册") }
+            GlyphOutlinedButton(onClick = { storagePanel = true }) { Text("存档") }
+        },
+    ) {
+        if (identity == null) {
+            Text("请登录后再打开你的当铺。", Modifier.padding(20.dp))
+        } else if (startupError != null) {
+            Text(startupError.orEmpty(), Modifier.padding(20.dp))
+            GlyphButton(onClick = { startupAttempt++ }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("重新打开") }
         } else {
-            leaveRoute()
+            PawnTabs(pawnModes, mode, busy, ::chooseMode)
+            if (view != null && mode == "shop") PawnTabs(shopPanes, pane, busy) { pane = it }
+            if (notice.isNotBlank()) Text(notice, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+            val data = view
+            if (data == null) Text(if (notice.isEmpty()) "正在打开账簿…" else "当前账簿未打开。可在存档中重试。", Modifier.padding(20.dp))
+            else key(mode, pane, slot, week) {
+                PawnView(data, mode, pane, busy, week, { week = it }, { advisor = it }) { action -> confirmation = action }
+            }
         }
+    }
+    val pending = confirmation
+    if (pending != null) PawnActionDialog(pending, { confirmation = null }) {
+        confirmation = null; perform(it)
     }
 
-    BackHandler(enabled = active) { leave() }
-    ToolboxPageScaffold(title = "边境当铺", onBackClick = { leave() }) {
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                if(pageCanSync && bootstrapped && cloudIdentity!=null && readyIdentity==cloudIdentity) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),
-                        horizontalArrangement=Arrangement.SpaceBetween,
-                        verticalAlignment=Alignment.CenterVertically,
-                    ){
-                        Text("本机进度 · 手动同步",style=MaterialTheme.typography.bodySmall)
-                        GlyphButton(onClick={syncOpen=true}){Text("云存档")}
-                    }
+    if (storagePanel && identity != null) {
+        val who = identity
+        GlassAlertDialog(
+            emphasis = ModalGlassEmphasis.Reading,
+            onDismissRequest = { if (!busy) { choose = ""; storagePanel = false } },
+            title = { Text(if (choose.isBlank()) "当铺云存档" else if (choose == "cloud") "使用云端账簿？" else "用本机账簿更新云端？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (choose.isBlank()) {
+                        PawnTabs(mapOf("1" to "档位一", "2" to "档位二", "3" to "档位三"), slot.toString(), busy) { slot = it.toInt() }
+                        Text("本机：${current?.report ?: "尚未读取"}")
+                        Text("云端：${remote?.ledger?.report ?: if (remote != null) "暂无存档" else "未读取"}")
+                        if (notice.isNotBlank()) Text(notice)
+                        GlyphOutlinedButton(onClick = { sync("compare") }, enabled = !busy) { Text("重新核对云端") }
+                        GlyphOutlinedButton(onClick = { choose = "cloud" }, enabled = !busy && remote?.ledger?.hasProgress == true) { Text("使用云端账簿") }
+                        GlyphOutlinedButton(onClick = { choose = "device" }, enabled = !busy && current?.hasProgress == true) { Text("同步本机账簿") }
+                        GlyphOutlinedButton(onClick = {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    if (current?.hasProgress == true) return@launch
+                                    val old = readLegacyPawnSlot(context, who, slot)
+                                    if (old != null && old.hasProgress && cloud.identity() == who) {
+                                        cloud.keepBackup(who, slot, "device", old)
+                                        current = old
+                                        reopened++
+                                        notice = "已恢复到本机，未上传或覆盖云存档。"
+                                    } else notice = "此档位没找到旧版进度。"
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { explain(e) }
+                                finally { busy = false }
+                            }
+                        }, enabled = !busy && current?.hasProgress != true) { Text("读取旧版进度（只恢复本机）") }
+                    } else Text("只有你确认后才会切换。被替换的账簿会先留一份本机备份；云端更新会核对版本。")
                 }
-                Box(Modifier.weight(1f)) {
-                    AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
-                    if(!failed && (page==null || pageCanSync && (!bootstrapped || readyIdentity!=cloudIdentity))) {
-                        Box(
-                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                            contentAlignment=Alignment.Center,
-                        ){Text("正在打开本机账簿…")}
-                    }
+            },
+            confirmButton = {
+                GlyphButton(onClick = { if (choose.isNotBlank()) sync(choose) else storagePanel = false }, enabled = !busy) {
+                    Text(if (choose.isNotBlank()) "确认" else "关闭")
                 }
+            },
+            dismissButton = { if (choose.isNotBlank()) GlyphOutlinedButton(onClick = { choose = "" }, enabled = !busy) { Text("取消") } },
+        )
+    }
+    val adviceCase = advisor
+    if (adviceCase != null && identity != null)
+        PawnNativeAdvisor(adviceCase, slot, identity, cloud) { advisor = null }
+    if (handbook) PawnHandbook { handbook = false }
+}
+
+@Composable
+private fun PawnTabs(tabs: Map<String, String>, selected: String, busy: Boolean, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tabs.forEach { (id, label) ->
+            if (id == selected) GlyphButton(onClick = { onSelect(id) }, enabled = !busy) { Text(label) }
+            else GlyphOutlinedButton(onClick = { onSelect(id) }, enabled = !busy) { Text(label) }
+        }
+    }
+}
+
+@Composable
+private fun PawnActionDialog(option: JsonObject, onClose: () -> Unit, execute: (JsonObject) -> Unit) {
+    val type = option.s("type")
+    val field = option.s("input").ifBlank { when (type) { "display" -> "price"; "sell" -> "ask"; "pay_arrears" -> "amount"; else -> "" } }
+    var input by remember(option) { mutableStateOf(option.s(field)) }
+    val n = input.toIntOrNull()
+    val range = (option.s("min").toIntOrNull() ?: 1)..(option.s("max").toIntOrNull() ?: 15000)
+    GlassAlertDialog(
+        emphasis = ModalGlassEmphasis.Reading,
+        onDismissRequest = onClose,
+        title = { Text(option.s("label").ifBlank { "确认这笔业务" }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf(option.s("cost").takeIf(String::isNotEmpty)?.let { "支付 $it 银" },
+                    option.s("proceeds").takeIf(String::isNotEmpty)?.let { "收入 $it 银" },
+                    option.s("costParts").takeIf(String::isNotEmpty)?.let { "耗用 $it 修理件" },
+                    option.s("detail").takeIf(String::isNotEmpty)).filterNotNull().forEach { Text(it) }
+                if (field.isNotBlank()) OutlinedTextField(
+                    value = input, onValueChange = { input = it.filter(Char::isDigit).take(8) }, singleLine = true,
+                    label = { Text("金额 · ${range.first}–${range.last}") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
             }
-            if (syncOpen && active && bootstrapped && pageCanSync && cloudIdentity!=null && readyIdentity==cloudIdentity) {
-                BorderPawnCloudPanel(cloudIdentity,syncChannel,cloud,onClose={syncOpen=false})
-            }
-            if (failed) {
-                Column(
-                    Modifier.align(Alignment.Center).padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("离线游戏未能加载")
-                    GlyphButton(onClick = { failed = false; web.loadUrl(BorderPawnAssetPolicy.entry) }) {
-                        Text("重试")
+        },
+        confirmButton = {
+            GlyphButton(enabled = field.isBlank() || n != null && n in range, onClick = {
+                execute(buildJsonObject {
+                    val fields = setOf("type", "id", "price", "ask", "amount", "sceneId", "caseId", "quoteRev",
+                        "clueId", "customerId", "choiceId", "qty", "quantity", "stockId", "branchId", "stopId",
+                        "lotId", "itemId", "recipeId", "x", "y", "rotation", "rotate", "role", "kind",
+                        "week", "asked", "barter", "provenance", "enabled", "name", "code", "from", "to",
+                        "targetId", "lotIds", "rotated", "slot", "contractId", "routeId", "method", "position", "clientId", "amount", "turn")
+                    option.forEach { (k, v) ->
+                        if (k != field && k in fields && v != JsonNull
+                            && !(k == "price" && type == "buy")) put(k, v)
                     }
+                    if (field.isNotBlank() && n != null) put(field, n)
+                })
+            }) { Text("确认") }
+        },
+        dismissButton = { GlyphOutlinedButton(onClick = onClose) { Text("取消") } },
+    )
+}
+
+private val blockLabels = mapOf(
+    "offers" to "供货单", "customers" to "今日买家", "stock" to "现有货品", "detained" to "暂扣账",
+    "jobs" to "委托单", "events" to "今日事件", "unlocks" to "店铺扩建", "signs" to "今日店招",
+    "demandRows" to "街区行情", "shelf" to "货架布局", "audit" to "港务核查", "pressure" to "港区变局",
+    "result" to "柜台回执", "followups" to "上班回访", "route" to "经营路线", "returning" to "回访簿",
+    "sequel" to "港口续章", "network" to "港口经营", "career" to "事业经营", "ledger" to "近期流水",
+    "receipt" to "同案回执", "receipts" to "近期结算", "archive" to "暂存与记录", "history" to "交易记录",
+    "scene" to "眼前这件货", "inventory" to "封存货单", "shared" to "同货不同解",
+    "stops" to "地图 · 港区站点", "branches" to "分店经营", "recipes" to "工坊整备", "choices" to "可选操作",
+    "clues" to "已查证词", "licenses" to "行业凭照", "contracts" to "经营契据", "queue" to "待完成",
+    "notes" to "账房记注", "finished" to "已完成", "listed" to "在架货品", "workshop" to "工位",
+)
+private fun rowsFor(data: JsonObject, mode: String, pane: String): List<Pair<String, JsonObject>> {
+    val keys = if (mode != "shop") listOf("scene", "offers", "shared", "result", "inventory", "archive", "history")
+    else when (pane) {
+        "counter" -> listOf("result", "followups", "offers", "customers", "audit", "pressure")
+        "shelf" -> listOf("stock", "detained", "workshop")
+        "route", "returning", "sequel", "network", "career" -> listOf(pane)
+        "market" -> listOf("demandRows", "jobs", "events", "unlocks", "signs")
+        else -> listOf("result", "receipts", "ledger")
+    }
+    return keys.flatMap { name ->
+        val group = data.block(name)?.let(::listOf) ?: data.rows(name)
+        val limited = if (name in setOf("archive", "history", "receipts", "ledger")) group.takeLast(30).asReversed() else group
+        limited.map { name to it }
+    }
+}
+
+@Composable
+private fun PawnView(
+    data: JsonObject,
+    mode: String,
+    pane: String,
+    busy: Boolean,
+    week: String,
+    onWeek: (String) -> Unit,
+    onAdvisor: (JsonObject) -> Unit,
+    select: (JsonObject) -> Unit,
+) {
+    val disabled = busy || data.s("warning").isNotBlank() || (data["errors"] as? JsonArray)?.isNotEmpty() == true
+    val rows = remember(data, mode, pane) { rowsFor(data, mode, pane) }
+    val screenTitle = data.first("title").ifBlank { data.block("chapter")?.s("title").orEmpty().ifBlank { pawnModes[mode].orEmpty() } }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item("heading") {
+            PawnTile {
+                Text(screenTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(listOfNotNull(data.s("day").takeIf(String::isNotBlank)?.let { "第 $it 班" },
+                    data.s("cash").takeIf(String::isNotBlank)?.let { "$it 银" },
+                    data.s("parts").takeIf(String::isNotBlank)?.let { "$it 修理件" },
+                    data.s("stockLimit").takeIf(String::isNotBlank)?.let { "库位 ${data.s("mainStockCount")} / $it" })
+                    .joinToString("　·　"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                val brief = data.s("brief").ifBlank { data.block("chapter")?.s("brief").orEmpty() }
+                if (brief.isNotBlank()) Text(brief)
+                if (data.s("warning").isNotBlank()) Text(data.s("warning"), color = MaterialTheme.colorScheme.error)
+                val advisorCase = data.block("advisor")
+                if (advisorCase != null) GlyphOutlinedButton(onClick = { onAdvisor(advisorCase) }, enabled = !busy) { Text("柜台助手") }
+                val scene = when {
+                    mode == "shop" && pane == "counter" -> "shop-room.webp"
+                    mode == "shop" && pane == "network" -> "outer-harbor.webp"
+                    mode == "shop" && pane == "career" -> "career-harbor.webp"
+                    mode == "story" || mode == "guest" -> "shop.webp"
+                    else -> null
+                }
+                if (scene != null) PawnArtwork(scene, null, screenTitle, wide = true)
+            }
+        }
+        if (mode == "weekly") item("weeks") {
+            PawnTabs(data.rows("weeks").associate { it.first("key", "weekKey") to it.first("key", "weekKey") }, week, busy, onWeek)
+        }
+        if (mode == "shop" && pane == "shelf" && data.block("shelf") != null) item("shelf") {
+            PawnShelf(data.block("shelf")!!, data.rows("stock"), disabled, select)
+        }
+        if (mode != "shop" || pane == "counter" || pane == "books")
+            item("actions") { PawnOptions(data.rows("options"), disabled, select) }
+
+        items(rows) { (name, group) ->
+            PawnTile {
+                val tag = blockLabels[name]
+                if (tag != null) Text(tag, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                PawnDetail(group, disabled, select, mode = mode)
+            }
+        }
+        if (data.s("receipt").isNotBlank()) item("receipt") {
+            val context = LocalContext.current
+            PawnTile {
+                Text(data.s("receipt"))
+                GlyphOutlinedButton(onClick = {
+                    val c = context.getSystemService(android.content.ClipboardManager::class.java)
+                    c?.setPrimaryClip(android.content.ClipData.newPlainText("同案回执", data.s("receipt")))
+                }) { Text("复制回执") }
+            }
+        }
+        if (rows.isEmpty() && pane !in setOf("shelf", "counter")) item("empty") {
+            Text("这一页暂未有可办理的记录。", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PawnTile(content: @Composable ColumnScope.() -> Unit) {
+    GlassBox(modifier = Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
+        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp), content = content)
+    }
+}
+private val baseArt = mapOf("watch" to 0, "radio" to 1, "beacon" to 2, "logbook" to 3, "lens" to 4, "battery" to 5,
+    "key" to 6, "tin" to 7, "map" to 8, "token" to 9, "musicbox" to 10, "compass" to 11,
+    "lamp" to 2, "relay" to 5, "ticket" to 3, "glass" to 4, "sensor" to 11, "badge" to 9)
+private val stallArt = listOf("overalls-ball", "fizz-frog", "low-volume-mokugyo", "monday-stamp", "sunny-thermometer",
+    "nap-blind", "desk-fern", "one-second-pager", "last-seat-hook", "reverse-timer", "empty-refill", "slow-chime")
+private val bespoke = mapOf("stock-fizz-frog" to 1, "stock-muted-block" to 2, "stock-short-meeting" to 9,
+    "stock-empty-refill" to 10, "stock-slow-bell" to 11, "stock-paper-fern" to 6)
+
+private val pawnArtworkCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+}
+
+@Composable
+private fun PawnArtwork(file: String, cell: Int?, title: String, wide: Boolean = false) {
+    val context = LocalContext.current
+    val texture by produceState<Bitmap?>(null, file, cell) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bitmap = pawnArtworkCache.get(file)
+                    ?: context.assets.open("border-pawn/assets/" + file).use { BitmapFactory.decodeStream(it) }
+                        ?.also { pawnArtworkCache.put(file, it) }
+                    ?: return@runCatching null
+                if (cell == null) bitmap else {
+                    val w = bitmap.width / 4
+                    val h = bitmap.height / 3
+                    Bitmap.createBitmap(bitmap, w * (cell % 4), h * (cell / 4), w, h)
+                }
+            }.getOrNull()
+        }
+    }
+    val bitmap = texture
+    if (bitmap != null) {
+        val image = remember(bitmap) { bitmap.asImageBitmap() }
+        Image(image, title, modifier = if (wide) Modifier.fillMaxWidth().heightIn(min = 126.dp, max = 212.dp).aspectRatio(2.3f).clip(DeepCorners.Card) else Modifier.size(76.dp),
+            contentScale = if (wide) ContentScale.Crop else ContentScale.Fit)
+    }
+}
+
+@Composable
+private fun PawnDetail(group: JsonObject, busy: Boolean, select: (JsonObject) -> Unit, mode: String, depth: Int = 0) {
+    val item = group.block("item")
+    val title = group.first("name", "title", "label").ifBlank { item?.s("name").orEmpty() }
+    val artId = group.first("itemId", "id")
+    val art = baseArt[group.s("art").ifBlank { item?.s("art").orEmpty() }]
+    val stallIndex = stallArt.indexOf(artId)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        when {
+            artId in setOf("overalls-ball", "stock-overalls-ball") -> PawnArtwork("basketball-toy.webp", null, title)
+            artId in bespoke -> PawnArtwork("guest-props.webp", bespoke[artId], title)
+            mode == "stall" && stallIndex >= 0 -> PawnArtwork("stall-props.webp", stallIndex, title)
+            art != null -> PawnArtwork("artifacts.webp", art, title)
+        }
+        if (title.isNotBlank()) Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+    val body = group.first("brief", "description", "opening", "story", "message", "ending", "detail", "line", "note", "reason", "text")
+    if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium)
+    val stats = listOfNotNull(
+        group.first("seller", "supplier").takeIf(String::isNotBlank),
+        group.first("provenanceLabel", "condition").takeIf(String::isNotBlank),
+        group.first("price", "ask").takeIf(String::isNotBlank)?.let { "标价 $it 银" },
+        group.s("estimate").takeIf { it.toIntOrNull() != null }?.let { "估值 $it 银" },
+        group.s("percent").takeIf(String::isNotBlank)?.let { "行情 $it%" },
+    ).joinToString("　·　")
+    if (stats.isNotBlank()) Text(stats, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PawnOptions(group.rows("options"), busy, select)
+    if (depth >= 5) return
+    if (group.s("type").isNotBlank() && group.s("label").isNotBlank()) PawnOptions(listOf(group), busy, select)
+    for ((key, child) in group) {
+        if (key in setOf("options","item","quotes","art","state","history","factionNames")) continue
+        val children = (child as? JsonObject)?.let(::listOf) ?: ((child as? JsonArray)?.mapNotNull(::obj).orEmpty())
+        if (children.isEmpty()) continue
+        if (blockLabels.containsKey(key)) Text(blockLabels.getValue(key), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+        children.take(40).forEach { node -> PawnDetail(node, busy, select, mode, depth + 1) }
+    }
+}
+
+@Composable
+private fun PawnOptions(options: List<JsonObject>, busy: Boolean, select: (JsonObject) -> Unit) {
+    if (options.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.filter { it.s("type").isNotBlank() && it.s("label").isNotBlank() }.forEach { action ->
+            val disabled = busy || action.s("disabled") == "true"
+            val text = action.s("label")
+            val note = action.first("reason", "detail")
+            if (action.s("type") in setOf("inspect", "inspect_offer", "stock_inspect", "next"))
+                GlyphOutlinedButton(onClick = { select(action) }, enabled = !disabled) { Text(text) }
+            else GlyphButton(onClick = { select(action) }, enabled = !disabled) { Text(text) }
+            if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PawnShelf(board: JsonObject, stock: List<JsonObject>, busy: Boolean, select: (JsonObject) -> Unit) {
+    val offered = board.rows("items")
+    var selected by remember { mutableStateOf<String?>(null) }
+    var rotated by remember { mutableStateOf(false) }
+    val live = offered.firstOrNull { it.s("lotId") == selected }
+    val width = (board.s("width").toIntOrNull() ?: 5).coerceIn(1, 6)
+    val height = (board.s("height").toIntOrNull() ?: 3).coerceIn(1, 3)
+    val places = board.block("placements").orEmpty()
+    PawnTile {
+        Text("展示架", style = MaterialTheme.typography.titleMedium)
+        Text("选中一件货，再轻点架位。大件占多格，可转向。")
+        PawnTabs(offered.associate { it.s("lotId") to (stock.firstOrNull { row -> row.s("id") == it.s("lotId") }?.s("name") ?: "货品") },
+            selected.orEmpty(), busy) { selected = it; rotated = false }
+        GlyphOutlinedButton(enabled = live != null && !busy, onClick = { rotated = !rotated }) { Text(if (rotated) "已旋转" else "旋转摆放") }
+        for (y in 0 until height) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (x in 0 until width) {
+                    val placed = places.entries.firstOrNull { (_, v) -> obj(v)?.s("x") == x.toString() && obj(v)?.s("y") == y.toString() }
+                    val title = if (placed == null) "·" else "货"
+                    GlyphOutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = live != null && !busy,
+                        onClick = { select(buildJsonObject {
+                            put("type","shelf_place");put("label","摆到第 ${y+1} 行第 ${x+1} 格")
+                            put("lotId", selected);put("x",x);put("y",y);put("rotated",rotated)
+                        }) },
+                        contentPadding = PaddingValues(0.dp),
+                    ) { Text(title) }
                 }
             }
         }
+        PawnOptions(listOfNotNull(
+            buildJsonObject { put("type","shelf_sort");put("label","整理展示架");put("disabled",board.s("canSort")!="true") },
+            buildJsonObject { put("type","shelf_batch_undo");put("label","撤销上次批量调整");put("disabled",board.s("canUndoBatch")!="true") },
+        ), busy, select)
     }
+}
+
+@Composable
+private fun PawnHandbook(onClose: () -> Unit) {
+    val pages = listOf(
+        "开铺" to "同一本账号账簿分三个档位。营运银只在当铺内部结算，和菜园金币互不扣减。离开页面不等于结账。",
+        "验货与议价" to "先检查编号、工单和来路，再决定买入。买家会按状况、行情及证据开价；只盯高价可能招来复核。",
+        "货架与夜班" to "展示价、库位和摆放都会跨班保留。关门前核对租金、欠款和暂扣货，再开下一班。修理与工坊不一定让所有买家的出价上升。",
+        "委托与长线" to "街区提供委托、店招和扩店路线。回访、港区经营及事业页会随班次陆续开放，先前留下的物件可能再次被认领。",
+        "夜值、街坊与周案" to "街坊寄卖、老鲲摊和夜值用不同账本。周案人人起始银相同，旧周案可补玩；回执只会复制，不会自动发到社区。",
+        "云存档" to "先核对本机与云端的档位，再决定使用哪本账。发现两个设备各有进度时不自动覆盖。旧版应用进度可在空白档位手动找回。",
+    )
+    var page by remember { mutableIntStateOf(0) }
+    GlassAlertDialog(
+        emphasis = ModalGlassEmphasis.Reading,
+        onDismissRequest = onClose,
+        title = { Text("当铺手册　${page+1} / ${pages.size}") },
+        text = {
+            AnimatedContent(page, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "pawn-book") { i ->
+                Column(Modifier.heightIn(min = 155.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(pages[i].first, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(pages[i].second, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        dismissButton = { GlyphOutlinedButton(onClick = { page-- }, enabled = page > 0) { Text("上一页") } },
+        confirmButton = {
+            GlyphButton(onClick = { if (page < pages.lastIndex) page++ else onClose() }) {
+                Text(if (page == pages.lastIndex) "合上手册" else "下一页")
+            }
+        },
+    )
 }

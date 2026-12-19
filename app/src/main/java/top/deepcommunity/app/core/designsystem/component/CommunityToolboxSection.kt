@@ -19,6 +19,8 @@ import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +49,8 @@ internal fun CommunityToolboxSection(
         ToolboxShortcut(Icons.Outlined.AutoStories, "社区书架") { onNavigateRoute(Screen.Bookshelf.route) },
         ToolboxShortcut(Icons.Outlined.Eco, "社区菜园") { onNavigateRoute(Screen.NativeFarm.route) },
         ToolboxShortcut(Icons.Outlined.FactCheck, "习惯打卡") { onNavigateRoute(Screen.HabitCheckin.route) },
+        ToolboxShortcut(Icons.Outlined.Storefront, "边境当铺") { onNavigateRoute(Screen.BorderPawn.route) },
+        ToolboxShortcut(Icons.Outlined.SportsEsports, "摸鱼大作战") { onNavigateRoute(Screen.GengBrawl.createRoute()) },
     )
     val safety = listOf(
         ToolboxShortcut(Icons.Outlined.NotificationsNone, "通知偏好") { onNavigateRoute(Screen.NoticePreferences.route) },
@@ -114,3 +118,4 @@ private fun ToolboxShortcutCard(item: ToolboxShortcut, modifier: Modifier) {
         GlassSettingsRow(item.name, item.icon, onClick = item.action, showChevron = false)
     }
 }
+

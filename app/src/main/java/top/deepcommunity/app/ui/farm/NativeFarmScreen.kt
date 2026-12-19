@@ -69,7 +69,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onBorderPawn: () -> Unit, onGengBrawl: () -> Unit, vm: NativeFarmViewModel = hiltViewModel()) {
+fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsState()
     val farm = ui.farm
     var zone by rememberSaveable { mutableStateOf(FarmZone.Outdoor) }
@@ -189,8 +189,6 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, onBorderPawn: () -> 
                 if (module == null && ui.selected == null && ui.sowing == null && ui.barnSale == null && (ui.error != null || ui.message != null)) item(key = "garden-feedback") {
                     FarmFeedback(ui.error, ui.message)
                 }
-                item(key = "border-pawn-entry") { BorderPawnFarmEntry(onOpen = onBorderPawn) }
-                item(key = "geng-brawl-entry") { top.deepcommunity.app.ui.geng.GengBrawlFarmEntry(onOpen = onGengBrawl) }
                 item(key = "workspaces") {
                     FarmWorkspaceGrid(ui.busy) { careOwner = null; module = it }
                 }
@@ -617,3 +615,4 @@ private fun HarvestCount(count: Long, animate: Boolean) {
         }
     }
 }
+

@@ -26,7 +26,12 @@ sealed class Screen(val route: String) {
     data object SuperAdminMembers : Screen("super_admin_members")
     data object Discover : Screen("discover")
     data object NativeFarm : Screen("native_farm")
-    data object GengBrawl : Screen("geng_brawl")
+    data object GengBrawl : Screen("geng_brawl?inbox={inbox}&mailId={mailId}") {
+        fun createRoute(mailId: String? = null, openInbox: Boolean = false): String {
+            if (mailId != null) return "geng_brawl?inbox=true&mailId=" + android.net.Uri.encode(mailId)
+            return if (openInbox) "geng_brawl?inbox=true" else "geng_brawl"
+        }
+    }
     data object BorderPawn : Screen("border_pawn")
     data object HabitCheckin : Screen("habit_checkin")
     data object Bookshelf : Screen("bookshelf")
@@ -55,3 +60,4 @@ sealed class Screen(val route: String) {
         }
     }
 }
+

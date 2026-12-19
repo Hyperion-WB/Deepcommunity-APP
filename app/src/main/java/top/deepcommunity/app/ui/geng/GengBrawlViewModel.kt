@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -35,6 +36,11 @@ data class GengBrawlUiState(
     val raid: GengRaid? = null,
     val leaderboard: GengLeaderboard? = null,
     val practice: JsonObject? = null,
+    val socialLoading: Boolean = false,
+    val socialError: String? = null,
+    val practiceLoading: Boolean = false,
+    val practiceError: String? = null,
+    val battle: JsonObject? = null,
 )
 
 @HiltViewModel
@@ -54,6 +60,7 @@ class GengBrawlViewModel @Inject constructor(
     private var readJob: Job? = null
     private var lastSnapshotAt: Long? = null
     private var extraJob: Job? = null
+    private var practiceJob: Job? = null
     private data class Session(val owner: String, val generation: Long, val bearer: String)
 
     init {
@@ -67,12 +74,14 @@ class GengBrawlViewModel @Inject constructor(
         val owner = auth.getSavedUser()?.id?.takeIf { tokens.isLoggedIn.value }
         val generation = tokens.chatSessionGeneration.value
         if (mutable.value.accountId != owner || currentGeneration != generation) {
-            writeJob?.cancel(); readJob?.cancel(); extraJob?.cancel()
+            writeJob?.cancel(); readJob?.cancel(); extraJob?.cancel(); practiceJob?.cancel()
             pending = owner?.let {
                 try {
                     prefs.getString(it, null)?.let { text -> json.decodeFromString(GengPendingMutation.serializer(), text) }
                         ?.takeIf { req ->
-                            req.route == "action" && req.count in setOf(1, 10) && req.beforeDraws != null &&
+                            req.route in setOf("action", "mail", "redeem", "visibility") &&
+                            (req.route != "mail" || runCatching { UUID.fromString(req.mailId) }.isSuccess) &&
+                            (req.count == null || req.route == "action" && req.count in setOf(1, 10) && req.beforeDraws != null) &&
                             req.revision in 0..999_999_999 && runCatching { UUID.fromString(req.uuid) }.isSuccess
                         }
                 } catch (_: Exception) { null }
@@ -80,7 +89,7 @@ class GengBrawlViewModel @Inject constructor(
             lastSnapshotAt = null
             currentGeneration = generation
             mutable.value = GengBrawlUiState(accountId = owner, pending = pending != null,
-                error = if (pending != null) "上次招募待核对，请用原请求重连。" else null)
+                error = if (pending != null) "上次操作待核对，请用原请求重连。" else null)
         }
         val token = tokens.getAccessToken()
         return if (owner != null && !token.isNullOrBlank()) Session(owner, generation, "Bearer $token") else null
@@ -108,7 +117,7 @@ class GengBrawlViewModel @Inject constructor(
                 loading = false, snapshot = snapshot ?: mutable.value.snapshot,
                 error = when {
                     pending != null -> "有操作待核对，请用原请求重连。"
-                    res?.code() == 404 -> "网站服务器尚未开启梗梗大作战。"
+                    res?.code() == 404 -> "网站服务器尚未开启摸鱼大作战。"
                     snapshot == null -> "云存档读取失败，稍后重试。"
                     else -> null
                 },
@@ -122,13 +131,7 @@ class GengBrawlViewModel @Inject constructor(
     fun recruit(count: Int) {
         val s = ready(allowReceipt = true) ?: return
         val req = mutable.value.snapshot?.recruitMutation(count) ?: return
-        // Commit the account-scoped intent, not game data, before the first network send.
-        // A cloud commit followed by app/process death resumes the same idempotency key.
-        if (!prefs.edit().putString(s.owner, json.encodeToString(GengPendingMutation.serializer(), req)).commit()) {
-            mutable.value = mutable.value.copy(error = "无法暂存招募请求，未消耗招募泡泡。")
-            return
-        }
-        submit(s, req)
+        persistAndSubmit(s, req)
     }
 
     fun retryPending() {
@@ -139,7 +142,7 @@ class GengBrawlViewModel @Inject constructor(
     }
     fun retry() = retryPending()
 
-    private fun ready(allowReceipt: Boolean = false): Session? {
+    private fun ready(allowReceipt: Boolean = true): Session? {
         val s = session() ?: return null
         val old = mutable.value
         return s.takeIf { old.snapshot != null && !old.busy && !old.loading && !old.pending && (allowReceipt || old.receipt == null) }
@@ -149,7 +152,7 @@ class GengBrawlViewModel @Inject constructor(
         // Recruitment always enters through its price/availability/receipt gate.
         if (type == "recruit" || type.length !in 1..36) return
         val s = ready() ?: return
-        submit(s, newRequest("action", buildJsonObject {
+        persistAndSubmit(s, newRequest("action", buildJsonObject {
             fields.filterKeys { it !in setOf("type", "request_id", "revision") }.forEach { (k, v) -> put(k,v) }
             put("type",type)
         }))
@@ -158,26 +161,34 @@ class GengBrawlViewModel @Inject constructor(
     fun claimMail(id: String) {
         if (runCatching { UUID.fromString(id) }.isFailure) return
         val s = ready() ?: return
-        submit(s, newRequest("mail", buildJsonObject {}, id))
+        persistAndSubmit(s, newRequest("mail", buildJsonObject {}, id))
     }
 
     fun redeem(code: String) {
         if (code.trim().length !in 1..24) return
         val s = ready() ?: return
-        submit(s, newRequest("redeem", buildJsonObject { put("code", code.trim()) }))
+        persistAndSubmit(s, newRequest("redeem", buildJsonObject { put("code", code.trim()) }))
     }
 
     fun setLeaderboardVisibility(enabled: Boolean) {
         val s = ready() ?: return
-        submit(s, newRequest("visibility", buildJsonObject { put("enabled",enabled) }))
+        persistAndSubmit(s, newRequest("visibility", buildJsonObject { put("enabled",enabled) }))
     }
 
     private fun newRequest(route: String, body: JsonObject, mailId: String? = null) =
         GengPendingMutation(requireNotNull(mutable.value.snapshot).revision, UUID.randomUUID().toString(), route, body, mailId = mailId)
 
+    private fun persistAndSubmit(s: Session, req: GengPendingMutation) {
+        if (!prefs.edit().putString(s.owner, json.encodeToString(GengPendingMutation.serializer(), req)).commit()) {
+            mutable.value = mutable.value.copy(error = "无法暂存请求，未向服务器发送。")
+            return
+        }
+        submit(s, req)
+    }
+
     private fun submit(s: Session, req: GengPendingMutation) {
         pending = req
-        mutable.value = mutable.value.copy(busy = true, pending = true, error = null, message = null)
+        mutable.value = mutable.value.copy(busy = true, pending = true, error = null, message = null, battle = null)
         writeJob = viewModelScope.launch {
             if (!matches(s)) return@launch
             val res = try {
@@ -198,7 +209,7 @@ class GengBrawlViewModel @Inject constructor(
                 val receipt = req.ownReceipt(result)
                 mutable.value = mutable.value.copy(
                     snapshot = result.takeIf { it.revision >= (mutable.value.snapshot?.revision ?: 0) } ?: mutable.value.snapshot,
-                    receipt = receipt, busy = false, pending = false,
+                    receipt = receipt, busy = false, pending = false, battle = result.battle,
                     mail = if (req.route == "mail") null else mutable.value.mail,
                     leaderboard = if (req.route == "visibility") null else mutable.value.leaderboard,
                     message = if (req.count != null && receipt == null)
@@ -215,7 +226,7 @@ class GengBrawlViewModel @Inject constructor(
             mutable.value = mutable.value.copy(busy = false, pending = !definitive, error = when {
                 !definitive -> "结果待核对。重连仍使用原请求，不会重复扣除。"
                 status == 409 -> "存档或请求状态已更新。先同步云存档，不会自动再执行。"
-                status == 404 && req.route == "action" -> "服务器尚未开启梗梗大作战。"
+                status == 404 && req.route == "action" -> "服务器尚未开启摸鱼大作战。"
                 else -> readError(res) ?: "服务器未接受这次操作，请检查条件。"
             })
             if (status == 409) {
@@ -227,7 +238,7 @@ class GengBrawlViewModel @Inject constructor(
 
     private fun complete(s: Session, req: GengPendingMutation) {
         pending = null
-        if (req.count != null) prefs.edit().remove(s.owner).commit()
+        prefs.edit().remove(s.owner).commit()
     }
 
     private fun readError(res: Response<*>?): String? = try {
@@ -237,25 +248,43 @@ class GengBrawlViewModel @Inject constructor(
         (value as? kotlinx.serialization.json.JsonPrimitive)?.content?.take(180)
     } catch (_: Exception) { null }
 
-    fun loadSocial(mode: String = "story") {
+    fun loadSocial(mode: String = "story", mailId: String? = null) {
         if (mode !in setOf("story", "tower", "raid")) return
         val s = session() ?: return
         extraJob?.cancel()
+        mutable.value = mutable.value.copy(socialLoading = true, socialError = null, leaderboard = null)
         extraJob = viewModelScope.launch {
-            val mail = read { api.mail(s.bearer).body() }
-            val raid = read { api.raid(s.bearer).body() }
-            val ranking = read { api.leaderboard(s.bearer,mode).body() }
-            if (matches(s)) mutable.value = mutable.value.copy(mail = mail, raid = raid, leaderboard = ranking)
+            val (mail, raid, ranking) = kotlinx.coroutines.coroutineScope {
+                val mail = async {
+                    kotlinx.coroutines.coroutineScope {
+                        val inbox = async { read { api.mail(s.bearer).body() } }
+                        val direct = mailId?.takeIf { runCatching { UUID.fromString(it) }.isSuccess }?.let { target ->
+                            async { read { api.oneMail(s.bearer, target).body() } }
+                        }
+                        val list = inbox.await()
+                        val item = direct?.await()
+                        if (item != null) GengMail(listOf(item) + list?.items.orEmpty().filter { it.id != item.id })
+                        else list
+                    }
+                }
+                val raid = async { read { api.raid(s.bearer).body() } }
+                val ranking = async { read { api.leaderboard(s.bearer,mode).body() } }
+                Triple(mail.await(), raid.await(), ranking.await())
+            }
+            if (matches(s)) mutable.value = mutable.value.copy(mail = mail, raid = raid, leaderboard = ranking,
+                socialLoading = false, socialError = if (mail == null || raid == null || ranking == null) "部分数据未能加载。" else null)
         }
     }
 
     fun practice(stage: Int, meal: String? = null) {
         if (stage !in 10..90 || meal !in setOf(null,"shield","ward","haste")) return
         val s = session() ?: return
-        extraJob?.cancel()
-        extraJob = viewModelScope.launch {
+        practiceJob?.cancel()
+        mutable.value = mutable.value.copy(practiceLoading = true, practiceError = null, practice = null)
+        practiceJob = viewModelScope.launch {
             val practice = read { api.practice(s.bearer,stage,meal).body() }
-            if (matches(s)) mutable.value = mutable.value.copy(practice = practice)
+            if (matches(s)) mutable.value = mutable.value.copy(practice = practice, practiceLoading = false,
+                practiceError = if (practice == null) "演练加载失败，请重试。" else null)
         }
     }
 
