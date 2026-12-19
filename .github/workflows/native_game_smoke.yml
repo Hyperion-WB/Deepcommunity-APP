@@ -49,11 +49,13 @@ jobs:
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/emulator/emulator" -avd native_game_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > smoke-reports/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd native_game_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 3072 -cores 2 > smoke-reports/emulator.log 2>&1 &
           emulator_pid=$!
           collect() {
             timeout 12 "$adb" logcat -d -t 1000 -s AndroidRuntime > smoke-reports/android-runtime.log 2>&1 || true
-            tail -n 80 smoke-reports/emulator.log || true
+            tail -n 80 smoke-reports/guest.log 2>/dev/null || true
+            tail -n 20 smoke-reports/emulator.log | grep -v -E "(public key|pubkey)" || true
+            if [[ -n "${guest_pid:-}" ]]; then kill "$guest_pid" 2>/dev/null || true; fi
             kill "$emulator_pid" 2>/dev/null || true
           }
           trap collect EXIT
@@ -67,11 +69,13 @@ jobs:
           done
           [[ "$boot" == 1 ]]
           timeout 20 "$adb" shell input keyevent 82
-          timeout 20 "$adb" shell wm size 720x1280
-          timeout 20 "$adb" shell wm density 360
+          timeout 20 "$adb" shell wm size 320x640
+          timeout 20 "$adb" shell wm density 160
           timeout 20 "$adb" shell settings put system font_scale 1.20
           timeout 90 "$adb" install -t app/build/outputs/apk/debug/app-debug.apk
           timeout 90 "$adb" install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          timeout 200 "$adb" logcat -v brief -s AndroidRuntime ActivityManager TestRunner hwui lmkd > smoke-reports/guest.log 2>&1 &
+          guest_pid=$!
           for pass in $(seq 1 ${{ matrix.repeats }}); do
             log="smoke-reports/instrumentation-${pass}.log"
             timeout 15 "$adb" shell am force-stop top.deepcommunity.app
