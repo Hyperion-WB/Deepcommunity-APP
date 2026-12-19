@@ -24,9 +24,14 @@ jobs:
           avd="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
           system_image="system-images;android-35;google_apis;x86_64"
           "$sdk" "platforms;android-36" "platform-tools" "emulator" "$system_image"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo no | "$avd" create avd --force -n native_game_smoke -k "$system_image"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx native_game_smoke
           "$ANDROID_HOME/emulator/emulator" -avd native_game_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/native-game-emulator.log 2>&1 &
-          adb wait-for-device
+          timeout 180 adb wait-for-device
           for i in {1..150}; do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]; then break; fi
             sleep 2
@@ -42,7 +47,7 @@ jobs:
         if: failure()
         run: |
           tail -100 /tmp/native-game-emulator.log || true
-          adb logcat -d -t 1000 -s AndroidRuntime || true
+          "$ANDROID_HOME/platform-tools/adb" logcat -d -t 1000 -s AndroidRuntime || true
       - name: Upload emulator test reports
         if: always()
         uses: actions/upload-artifact@v4
