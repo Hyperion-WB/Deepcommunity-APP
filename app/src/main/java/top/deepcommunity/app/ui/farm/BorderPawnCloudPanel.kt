@@ -3,13 +3,12 @@ package top.deepcommunity.app.ui.farm
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
+import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
+import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
+import top.deepcommunity.app.core.designsystem.component.GlyphOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -150,7 +148,8 @@ internal fun BorderPawnCloudPanel(
         null -> ""
     }
     if(selected!=null && comparison!=null){
-        AlertDialog(
+        GlassAlertDialog(
+            emphasis=ModalGlassEmphasis.Reading,
             onDismissRequest={if(!busy)direction=null},
             title={Text(selected.title)},
             text={Text("账簿 $slot\n$content")},
@@ -192,11 +191,12 @@ internal fun BorderPawnCloudPanel(
         )
         return
     }
-    AlertDialog(
+    GlassAlertDialog(
+        emphasis=ModalGlassEmphasis.Reading,
         onDismissRequest={if(!busy)onClose()},
         title={Text("账号存档 · 账簿 $slot")},
         text={
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(7.dp)){
+            Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
                 Text("仅手动同步当前账簿。另一台设备续玩前请先上传，再到那台设备下载。")
                 (1..3).forEach { number ->
                     if(number!=slot)TextButton(enabled=!busy,onClick={slot=number}){Text("切换到账簿 $number")}
