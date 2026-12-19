@@ -1,5 +1,8 @@
 // Explicitly opted-in fictional store disruptions. Dates are shifts, never wall-clock time.
 export const PRESSURE_VERSION=1;
+export const PRESSURE_CHAIN_VERSION=1;
+export const hasChainAction=row=>Array.isArray(row)&&row[0]==='pressure_resolve'&&
+  typeof row[1]==='string'&&row[1].startsWith('port-chain-');
 export const PRESSURE_KEYS={pressure_start:['id'],pressure_resolve:['id','choiceId']};
 const LANES=Object.freeze({
   2:{type:'supply',title:'到货单少了一行',pay:13,alternate:5},
@@ -93,19 +96,134 @@ function choices(s,e){
   ];
 }
 
+const bounded=(date)=>date<=96;
+const appendNote=(notices,day,line)=>[...notices,{day,line}].slice(-14);
+const dayKey=(day,key)=>'d'+day+'-'+key;
+function chainEvent(s,baseEvent){
+  const p=s.pressure;
+  if(!p||baseEvent)return null;
+  const c=p.chain;
+  if(!c){
+    const offset=(s.day-p.start)%shifts;
+    if(s.day>92||![1,7,15].includes(offset))return null;
+    return {id:'port-chain-enroll-d'+s.day,kind:'enroll',title:'开一本街坊往来簿',
+      detail:'另行开启跨班回访：你今天实际收货、交货或保留的票据，会让下一班出现不同的人。没做的货不扣款，支线可忽略。',day:s.day};
+  }
+  if(c.resolved?.day===s.day)return {...c.resolved,choice:'resolved'};
+  const t=c.ticket;
+  if(!t||s.day<t.due||s.day>t.until)return null;
+  const id='port-chain-'+t.kind+'-d'+t.origin;
+  const ev={id,kind:t.kind,t,title:'',detail:'',day:t.until};
+  if(t.kind==='supply-verified')return {...ev,title:'闻禾再来补一张长期供货单',
+    detail:'第 '+t.origin+' 班，你确实收下并核清了替代货。闻禾愿以更低的过桥批价留同类原单；不预扣货款。'};
+  if(t.kind==='supply-fallback')return {...ev,title:'旧收货单到了自提柜',
+    detail:'上一班没有交回核清的替代收据。现有一张平价原货自提单，只开放本班；照常逐件验货，不强买。'};
+  if(t.kind==='buyer-delivered')return {...ev,title:'街坊把交货联带给了邻铺',
+    detail:'只有真正完成第 '+t.origin+' 班那笔街坊交货，才收到这张介绍。新买手预算更高，两班内只向你的柜台看核清货。'};
+  if(t.kind==='buyer-missed')return {...ev,title:'街坊留了最后一张采购便条',
+    detail:'上次开了门路，却没有实际交货。对方没罚钱，只愿按较低预算再来本班一次。'};
+  return {...ev,title:'中转行回寄了缺页的担保联',
+    detail:'你已把真实货件交中转行，不能第二次卖。可付少量档费补录复核；也可留下原风险，照常经营。'};
+}
+
+function chainChoices(s,e){
+  const blocked=fee=>s.phase!=='open'?'本班已结账。':e.choice?'这一笔已经处理。':s.cash<fee?'现银不足；也可以免费略过。':null;
+  const option=(choiceId,label,detail,{fee=0,confirm=true,effects=[]}={})=>optional('pressure_resolve',e.id,label,blocked(fee),detail,
+    {choiceId,cost:fee||undefined,confirm,effects});
+  if(e.kind==='enroll')return [option('enroll','登记街坊往来簿','只影响登记之后的实际交易，不改先前的班次或存档。')];
+  const skip=option('skip','不接这张回执','不扣钱、不动库存；该单不会继续追你。',{confirm:false});
+  if(e.kind==='supply-verified')return [
+    option('open','接两班供应联','接下来两班，柜台多一张同类原单，八折于通常的替代供货底价；每班一件，选货时才按见到的价格付。',{effects:[{label:'供货',value:'本班与下班 · 各一件'}]}),skip];
+  if(e.kind==='supply-fallback')return [
+    option('open','开一班原货自提单','只开放本班的一件原货；价格高于拿着核清回执时的供应联。不扣开单费。',{effects:[{label:'供货',value:'仅本班 · 一件'}]}),skip];
+  if(e.kind==='buyer-delivered'||e.kind==='buyer-missed'){
+    const good=e.kind==='buyer-delivered';
+    return [option('open',good?'接下邻铺采购介绍':'请原买手再看一班',
+      (good?'两班，每班':'仅本班，')+'一位专买核清同类货的客人，'+(good?'上限 132 银，按品相还价。':'上限 84 银，按品相还价。')+'不自动出货。',
+      {effects:[{label:'采购',value:good?'两班 · 预算上限 132 银':'一班 · 预算上限 84 银'}]}),skip];
+  }
+  const risk=Math.min(2,Math.max(0,s.riskOffset));
+  if(!risk)return [
+    {...option('settle','补录担保联','档簿未余风险扣分，不收档费。'),disabled:true,reason:'这条额外风险已经消退。'},
+    skip];
+  return [option('settle','付档费补录担保联','交档后本店当前复核风险降低 '+risk+'；原来的交付和账目都保留。',
+    {fee:9,effects:[{label:'稽查',value:'复核风险 −'+risk}]}),skip];
+}
+
+function scheduleChain(s,e,choiceId){
+  const c=s.pressure.chain;
+  if(!c||!bounded(s.day+1))return c;
+  const due=s.day+1, plan={origin:s.day,due,until:due+1};
+  if(e.type==='supply')return {...c,ticket:{...plan,kind:'supply-open',itemId:e.item.id,faction:e.faction,
+    wantsVerification:choiceId==='substitute'}};
+  if(e.type==='buyer'&&choiceId==='reroute')return {...c,ticket:{...plan,kind:'buyer-open',category:labels[e.category]?e.category:'utility'}};
+  if(e.type==='claims'&&choiceId==='bonded')return {...c,ticket:{...plan,kind:'claim-review',until:due}};
+  return c;
+}
+
+function finishChain(s,p){
+  const c=p.chain,t=c?.ticket;
+  if(!t||t.origin!==s.day)return p;
+  if(t.kind==='supply-open'){
+    const verified=t.wantsVerification&&s.stock.some(l=>l.id==='lot-'+dayKey(s.day,'pressure-temp-stock')&&l.known==='clear');
+    return {...p,chain:{...c,ticket:{...t,kind:verified?'supply-verified':'supply-fallback'}}};
+  }
+  if(t.kind==='buyer-open'){
+    const filled=s.served.includes(dayKey(s.day,'pressure-local-buyer'));
+    return {...p,chain:{...c,ticket:{...t,kind:filled?'buyer-delivered':'buyer-missed'}}};
+  }
+  return p;
+}
+
+function applyChain({state:s,data,action:a,act,track,reject},e){
+  const old=s.pressure, chain=old.chain;
+  if(!e||a.id!==e.id||e.choice)return reject(s,'这条回执不是当班未处理来信。');
+  const c=chainChoices(s,e).find(x=>x.choiceId===a.choiceId);
+  if(!c||c.disabled)return reject(s,c?.reason??'这个做法不属于这张回执。');
+  const fee=c.cost??0, line=c.label+'：'+c.detail,
+    resolved={id:e.id,kind:e.kind,title:e.title,detail:e.detail,day:s.day};
+  if(e.kind==='enroll')return track(s,data,act,line,{pressure:{...old,chain:{started:s.day,ticket:null,window:null,resolved},
+    notices:appendNote(old.notices,s.day,line)}});
+  let window=chain.window;
+  if(c.choiceId==='open'){
+    const good=e.kind==='supply-verified'||e.kind==='buyer-delivered';
+    window={origin:e.t.origin,kind:e.kind.startsWith('supply-')?'supplier':'buyer',from:s.day,until:s.day+(good?1:0),good,
+      itemId:e.t.itemId,category:e.t.category,faction:e.t.faction};
+  }
+  return track(s,data,act,line,{cash:s.cash-fee,
+    ...(c.choiceId==='settle'?{riskOffset:Math.max(0,s.riskOffset-2)}:{}),
+    pressure:{...old,chain:{...chain,ticket:null,window,resolved},notices:appendNote(old.notices,s.day,line)},
+  },{expenses:fee});
+}
+
+function liveWindow(s,kind){
+  const w=s.pressure?.chain?.window;
+  return w?.kind===kind&&w.from<=s.day&&s.day<=w.until?w:null;
+}
+function appendSupply(s,data,rows){
+  const w=liveWindow(s,'supplier'),item=w&&by(data.items,w.itemId);
+  return item?[...rows,{id:'pressure-chain-supply',itemId:item.id,supplier:w.good?'闻禾 · 回执批供':'外堤 · 原货自提',
+    ask:Math.max(1,Math.round(item.base*(w.good ? .62 : .88))),faction:w.faction}]:rows;
+}
+function appendBuyer(s,rows){
+  const w=liveWindow(s,'buyer');
+  return w?[...rows,{id:'pressure-chain-buyer-'+w.origin,name:w.good?'邻铺采购 · 伍宁':'街坊最后一单 · 简隼',
+    faction:'locals',wants:[w.category],budget:w.good?132:84,requiresEvidence:'clear',note:'先验来路，照常在货架报价。'}]:rows;
+}
+
 export function pressureOffers(s,data,base){
   const rows=norm(base.offers),e=eventFor(s,data,base);
-  if(!e||e.type!=='supply'||e.choice==='recover')return rows;
+  if(!e||e.type!=='supply'||e.choice==='recover')return appendSupply(s,data,rows);
   const next=rows.filter(o=>o.id!==e.target.id);
   if(e.choice==='substitute')next.unshift({id:'pressure-temp-stock',itemId:e.alternateItem.id,
     supplier:'临时过桥单 · 闻禾',faction:e.faction,ask:Math.max(1,Math.round(e.alternateItem.base*.78)),
     note:'短缺替代货；过桥费已经支付，货价另外计算。'});
-  return next;
+  return appendSupply(s,data,next);
 }
 
 export function pressureClients(s,data,base){
   const rows=norm(base.customers),e=eventFor(s,data,base);
-  if(!e||e.type==='supply'||e.type==='claims')return rows;
+  if(!e||e.type==='supply'||e.type==='claims')return appendBuyer(s,rows);
   const next=e.type==='buyer'?rows.filter(x=>x.id!==e.target.id):[...rows];
   if(e.type==='buyer'&&e.choice==='reconnect'){
     const budget=Math.max(1,Math.round((e.target.budget??120)*.65));
@@ -116,7 +234,7 @@ export function pressureClients(s,data,base){
     next.unshift({id:'pressure-local-buyer',name:fallbackNames[category],faction:'locals',wants:[category],budget:e.type==='demand'?108:92,
       requiresEvidence:'clear',clearance:e.type==='buyer',note:e.type==='demand'?'定向收一件本类货，要求核清来路。':'帮忙消一件货，价低，但无需垫加签钱。'});
   }
-  return next;
+  return appendBuyer(s,next);
 }
 
 export function pressureDemand(s,data,base,category){
@@ -131,19 +249,28 @@ export function pressureView(s,data,base){
     optional('pressure_start','hardline','开启港区变局',s.phase!=='open'?'打烊后请开下一班。':s.day>94?'本册余量不足两班。':null,
       '本账簿选定后持续生效；从两班后开始，前面的交易不重算。',{confirm:true}),
   ]};
-  const e=eventFor(s,data,base);
-  const next=Array.from({length:shifts},(_,i)=>s.day+i+1).find(day=>LANES[(day-s.pressure.start)%shifts]);
+  const e=eventFor(s,data,base), follow=chainEvent(s,e);
+  const nextBase=Array.from({length:shifts},(_,i)=>s.day+i+1).find(day=>LANES[(day-s.pressure.start)%shifts]);
+  const scheduled=s.pressure.chain?.ticket?.due;
+  const next=scheduled>s.day?Math.min(nextBase,scheduled):nextBase;
   const forecast=next<=96?'下一次观察：第 '+next+' 班。':'本册之后没有预报。';
   return {active:true,intro,forecast,actions:[],notices:s.pressure.notices,
     event:e?{id:e.id,type:e.type,title:e.title,detail:e.detail,description:e.detail,due:s.day,resolved:!!e.choice,
-      options:!e.choice&&s.phase==='open'?choices(s,e):[]}:null};
+      options:!e.choice&&s.phase==='open'?choices(s,e):[]}:follow?
+      {id:follow.id,type:'follow-up',title:follow.title,detail:follow.detail,description:follow.detail,due:follow.day,
+        resolved:!!follow.choice,options:!follow.choice&&s.phase==='open'?chainChoices(s,follow):[]}:null};
 }
 
 export function closePressure(s,data,base){
   const e=eventFor(s,data,base);
-  if(!e||e.choice)return {};
-  return {pressure:{...s.pressure,notices:[...s.pressure.notices,{day:s.day,line:'「'+e.title+
-    '」随打烊结束；没有支付变局费用，余货继续留店。'}].slice(-14)}};
+  if(!s.pressure)return {};
+  let p=finishChain(s,s.pressure);
+  const follow=chainEvent(s,e);
+  if(follow&&!follow.choice&&p.chain?.ticket&&s.day>=p.chain.ticket.until){
+    p={...p,chain:{...p.chain,ticket:null},notices:appendNote(p.notices,s.day,'「'+follow.title+'」已经过期，未扣款、未移走存货。')};
+  }
+  if(e&&!e.choice)p={...p,notices:appendNote(p.notices,s.day,'「'+e.title+'」随打烊结束；没有支付变局费用，余货继续留店。')};
+  return p===s.pressure?{}:{pressure:p};
 }
 
 export function applyPressure({state:s,data,base,action:a,act,track,reject}){
@@ -154,9 +281,11 @@ export function applyPressure({state:s,data,base,action:a,act,track,reject}){
     return track(s,data,act,'已开始留意港区变局。两班后会出现首条快讯；本班及旧交易不变。',{pressure:{start:s.day,day:0,choice:null,notices:[]}});
   }
   const e=eventFor(s,data,base);
+  if(a.id.startsWith('port-chain-'))return applyChain({state:s,data,action:a,act,track,reject},chainEvent(s,e));
   if(!e||e.id!==a.id||e.choice)return reject(s,'这条快讯不是当班未处理事件。');
   const c=choices(s,e).find(x=>x.choiceId===a.choiceId);
   if(!c||c.disabled)return reject(s,c?.reason??'这个做法不属于本班快讯。');
+  const chain=scheduleChain(s,e,c.choiceId), chainPatch=chain?{chain}:{};
   if(e.type==='claims'){
     const lot=e.target, take=['return-owner','bonded'].includes(c.choiceId), clean=c.choiceId==='return-owner';
     const reward=take?(clean?e.ownerPay:e.agencyPay):0;
@@ -166,7 +295,7 @@ export function applyPressure({state:s,data,base,action:a,act,track,reject}){
         reputation:{...s.reputation,[clean?'outpost':'locals']:Math.min(30,rank(s,clean?'outpost':'locals')+(clean?2:1))},
         riskOffset:clean?s.riskOffset:Math.min(20,s.riskOffset+3),
         history:[...s.history,{day:s.day,itemId:lot.itemId,stockId:lot.id,outcome:clean?'returned':'sold',amount:reward}].slice(-144)}:{}),
-      pressure:{...pressure,day:s.day,choice:c.choiceId,claim:{day:s.day,detail:e.detail},
+      pressure:{...pressure,...chainPatch,day:s.day,choice:c.choiceId,claim:{day:s.day,detail:e.detail},
         notices:[...pressure.notices,{day:s.day,line}].slice(-14)},
     },{revenue:reward,trades:+take});
   }
@@ -176,6 +305,6 @@ export function applyPressure({state:s,data,base,action:a,act,track,reject}){
   const line=c.label+'：'+c.detail+(gained?' 关系 +1（'+(faction==='guild'?'商会':faction==='outpost'?'档案站':'街坊')+'）。':'');
   return track(s,data,act,line,{cash:s.cash-cost,
     ...(delta?{reputation:{...s.reputation,[faction]:Math.min(30,rank(s,faction)+1)}}:{}),
-    pressure:{...pressure,day:s.day,choice:c.choiceId,notices:[...pressure.notices,{day:s.day,line}].slice(-14)},
+    pressure:{...pressure,...chainPatch,day:s.day,choice:c.choiceId,notices:[...pressure.notices,{day:s.day,line}].slice(-14)},
   },{expenses:cost});
 }

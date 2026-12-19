@@ -60,6 +60,58 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
     const ul=el(container,'ul',null,'bpn-rows');
     for(const item of items)format(el(ul,'li'),item);
   }
+  function restockPanel(box,b){
+    const r=b.replenishment;
+    if(!r)return;
+    const key='network:restock:'+b.id;
+    if(r.receipt){
+      const receipt=el(box,'p','第 '+r.receipt.day+' 班 · '+r.receipt.line,'bpn-restock-receipt');
+      receipt.setAttribute('role','status');
+    }
+    if(r.plan){
+      const plan=el(box,'div',null,'bpn-chart-note bpn-restock-active');
+      el(plan,'strong','已登记跨班补货');
+      el(plan,'p','「'+r.plan.name+'」 · 少于 '+r.plan.target+' 件时调入','bpn-meta');
+      el(plan,'p',r.condition,'bp-muted');
+      el(plan,'p','总店仍可手动处理这件货；如货品已变动，开柜时取消计划。','bp-muted');
+      act(plan,{label:'取消补货计划',action:{type:'network_restock_cancel',id:b.id},focusKey:key,disabled:!active});
+      return;
+    }
+    const block=el(box,'details',null,'bpn-chart-note bpn-restock');
+    const trigger=el(block,'summary','安排跨班补货');
+    trigger.dataset.bpFocus=key;
+    const content=el(block,'div',null,'bpn-restock-content');
+    el(content,'p','只从总店选一件现货；开柜时柜位不足才搬过去。不买货、不卖货、不扣银。','bp-muted');
+    if(r.other){el(content,'p','已有一份发往'+r.other+'的计划；办完或取消后即可再安排。','bp-muted');return;}
+    const candidates=list(r.candidates);
+    if(!active||r.reason){why(content,r.reason||'开柜后可修改计划');return;}
+    if(!candidates.length){why(content,'没有符合条件的货：先验清来路、退到总店后架。');return;}
+    const choose=(label,items)=>{
+      const field=el(content,'label',label,'bpn-restock-picker');
+      const select=el(field,'select');
+      for(const [value,title] of items)el(select,'option',title).value=value;
+      return select;
+    };
+    const lot=choose('要搬的货',[['','请选择一件'],...candidates.map(x=>[x.id,x.name])]);
+    const target=choose('分店少于几件时补货',Array.from({length:b.capacity},(_,i)=>['target-'+(i+1),(i+1)+' 件']));
+    const preview=el(content,'p','选好货后可预览，不会立刻移动。','bp-muted');
+    preview.setAttribute('role','status');
+    const description=chosen=>'「'+chosen.name+'」会在之后第一个低于 '+target.selectedOptions[0].textContent+'的开柜时到'+b.name+'。占用当天一次调拨，不自动出售，不扣营运银。';
+    let send;
+    send=button(content,'登记补货计划',()=>{
+      const chosen=candidates.find(x=>x.id===lot.value);
+      if(!chosen||!active)return;
+      verify?.({action:{type:'network_restock_set',id:b.id,stockId:chosen.id,targetId:target.value},
+        title:'登记发往'+b.name+'的补货计划',detail:description(chosen),focusKey:key,anchor:send});
+    },{disabled:true,primary:true});
+    function refresh(){
+      const chosen=candidates.find(x=>x.id===lot.value);
+      send.disabled=!chosen;
+      preview.textContent=chosen?description(chosen):'选好货后可预览，不会立刻移动。';
+    }
+    lot.addEventListener('change',refresh);
+    target.addEventListener('change',refresh);
+  }
   const routePanel=panel('routes','01 · 出门找货','每个地点每日只到访一次。路费只解锁现场商单，不会自动买货；回柜台验货、议价，再决定收不收。');
   const chart=graph.chart;
   if(chart){
@@ -139,6 +191,7 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
       if(disabled)why(box,branch.reason||(!active?'打烊中':'第 '+branch.day+' 班开放'));
       continue;
     }
+    restockPanel(box,branch);
     el(box,'strong','分店现货','bpn-subhead');
     if(!listed.length)el(box,'p','货架暂空','bp-muted');
     else rows(box,listed,(row,lot)=>{
@@ -173,7 +226,7 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
     });
     if(branch.canPause===true){
       act(box,{label:'暂停营业',title:'暂停 '+branch.name,
-        detail:'本班租金仍会结算，开柜费不退。之后复开不再收开柜费。',
+        detail:'本班租金仍会结算，开柜费不退。之后复开不再收开柜费。'+(branch.replenishment?.plan?'该分店的补货计划会同时取消。':''),
         action:{type:'network_pause',id:branch.id},focusKey:'network:pause:'+branch.id,disabled:!active,confirm:true});
     }
 

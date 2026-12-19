@@ -77,6 +77,12 @@ body[data-mode=text] .bp-port-walk{display:none}
 .bp-living .bpn-local-choice{padding:.42rem;background:#fff7e7;border:1px solid #b7966061;border-radius:5px}
 .bp-living .bpn-local-choice .bp-btn{width:100%}
 body[data-mode=text] .bp-living .bpn-pixel-only{display:none}
+.bp-living .bpn-restock summary{cursor:pointer;min-height:44px;line-height:1.45;padding:.6rem .15rem;color:#594022;font-weight:750}
+.bp-living .bpn-restock-content{display:grid;gap:.44rem;min-width:0}
+.bp-living .bpn-restock-picker{display:grid;gap:.25rem;min-width:0;color:#63492f;font-size:.88em}
+.bp-living .bpn-restock-picker select{min-width:0;width:100%;min-height:44px;padding:.35rem .48rem;border:1px solid #94693e83;border-radius:7px;background:#fff8e9;color:#382717;font:inherit}
+.bp-living .bpn-restock :is(select,summary):focus-visible,.bp-living .bpn-restock-active:focus-visible{outline:2px solid #995027;outline-offset:2px}
+.bp-living .bpn-restock-receipt{padding:.33rem .45rem;border-inline-start:3px solid #607b5a;background:#edf0db;color:#364e42;font-size:.85em}
 .bp-port-walk{margin-bottom:.75rem}
 .bp-port-walk summary{list-style-type:none;display:flex;justify-content:space-between;align-items:center;gap:.55rem}
 .bp-port-walk summary::after{content:'打开';font-size:.8em;font-weight:600}

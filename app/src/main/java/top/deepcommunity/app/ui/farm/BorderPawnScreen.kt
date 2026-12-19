@@ -246,7 +246,7 @@ internal fun BorderPawnScreen(
                         verticalAlignment=Alignment.CenterVertically,
                     ){
                         Text("本机进度 · 手动同步",style=MaterialTheme.typography.bodySmall)
-                        GlyphButton(onClick={syncOpen=true}){Text("账号存档")}
+                        GlyphButton(onClick={syncOpen=true}){Text("云存档")}
                     }
                 }
                 Box(Modifier.weight(1f)) {

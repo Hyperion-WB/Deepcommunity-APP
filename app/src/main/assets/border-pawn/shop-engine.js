@@ -1,4 +1,4 @@
-import {PRESSURE_KEYS,PRESSURE_VERSION,applyPressure,closePressure,nextPressure,pressureClients,pressureOffers,pressureDemand,pressureView} from './shop-pressure-engine.js';
+import {PRESSURE_KEYS,PRESSURE_VERSION,PRESSURE_CHAIN_VERSION,hasChainAction,applyPressure,closePressure,nextPressure,pressureClients,pressureOffers,pressureDemand,pressureView} from './shop-pressure-engine.js';
 import {ROUTE_KEYS,SHOP_ROUTE_VERSION,applyRoute,nextRoute,routeEnabled,routeOffers,routeView,reconcileRouteStock} from './shop-route-engine.js';
 import {SEQUEL_VERSION,SEQUEL_KEYS,sequelErrors,sequelShift,sequelView,sequelFollowups,rememberSequelSale,applySequel} from './shop-sequel-engine.js';
 import {RETURNING_KEYS,RETURNING_VERSION,applyReturning,returningOffers,returningBuyers,recordReturningSale,returningView} from './shop-returning-engine.js';
@@ -329,7 +329,7 @@ export function applyShopAction(state,raw,action){
       ...(product.id!==x.itemId?{originalClues:x.clues,clues:[]}:{}),
       repaired:true,workshopDelta:work.delta,finishedDay:day,
     }:x):s.stock;
-    const ext=afterNetworkDay(s,data.items,day,stock);
+    const ext=afterNetworkDay(s,data.items,day,stock,data.network);
     const route=nextRoute(s,ext.stock,day);
     const message='第 '+day+' 班开门。昨天未处理的旧物仍在架上。'+(ready?' 整备完成：「'+ready.name+'」，可重新挂牌或交付。':'')+(ext.network.finished?' 工坊完工：「'+ext.network.finished.name+'」。':'');
     return track(s,data,act,message,{
@@ -680,7 +680,7 @@ export function getShopView(s,raw){
 }
 
 export function serializeShop(state){
-  return JSON.stringify({version:SHOP_VERSION,seed:state.seed,signature:state.signature,...(state.actions.some(a=>OWN(NETWORK_KEYS,a[0]))?{networkSignature:state.networkSignature}:{}),...(state.actions.some(a=>(OWN(CAREER_KEYS,a[0])||(typeof a[0]==='string'&&a[0].startsWith('trade_'))))?{careerRules:1}:{}),...(state.actions.some(a=>OWN(SHELF_KEYS,a[0]))?{shelfRules:1}:{}),...(state.actions.some(a=>OWN(RETURNING_KEYS,a[0]))?{returningRules:RETURNING_VERSION}:{}),...(state.actions.some(a=>OWN(SEQUEL_KEYS,a[0]))?{sequelRules:SEQUEL_VERSION}:{}),...(state.actions.some(needsNetworkChartRules)?{networkChartRules:NETWORK_CHART_RULES}:{}),...(state.actions.some(a=>OWN(ROUTE_KEYS,a[0]))?{routeRules:SHOP_ROUTE_VERSION}:{}),...(state.actions.some(a=>OWN(PRESSURE_KEYS,a[0]))?{pressureRules:PRESSURE_VERSION}:{}),actions:state.actions});
+  return JSON.stringify({version:SHOP_VERSION,seed:state.seed,signature:state.signature,...(state.actions.some(a=>OWN(NETWORK_KEYS,a[0]))?{networkSignature:state.networkSignature}:{}),...(state.actions.some(a=>(OWN(CAREER_KEYS,a[0])||(typeof a[0]==='string'&&a[0].startsWith('trade_'))))?{careerRules:1}:{}),...(state.actions.some(a=>OWN(SHELF_KEYS,a[0]))?{shelfRules:1}:{}),...(state.actions.some(a=>OWN(RETURNING_KEYS,a[0]))?{returningRules:RETURNING_VERSION}:{}),...(state.actions.some(a=>OWN(SEQUEL_KEYS,a[0]))?{sequelRules:SEQUEL_VERSION}:{}),...(state.actions.some(needsNetworkChartRules)?{networkChartRules:NETWORK_CHART_RULES}:{}),...(state.actions.some(a=>OWN(ROUTE_KEYS,a[0]))?{routeRules:SHOP_ROUTE_VERSION}:{}),...(state.actions.some(a=>OWN(PRESSURE_KEYS,a[0]))?{pressureRules:PRESSURE_VERSION}:{}),...(state.actions.some(hasChainAction)?{pressureChainRules:PRESSURE_CHAIN_VERSION}:{}),actions:state.actions});
 }
 export function restoreShop(raw,data,options={}){
   const fresh=()=>createShop(data,options);
@@ -709,6 +709,8 @@ export function restoreShop(raw,data,options={}){
     return {...s,restoreWarning:'经营路线版本不同，未重算原账。'};
   if(raw.actions.some(a=>Array.isArray(a)&&OWN(PRESSURE_KEYS,a[0]))&&(data?.careerEnabled!==true||raw.pressureRules!==PRESSURE_VERSION))
     return {...s,restoreWarning:'港区变局版本不同，未重算原账。'};
+  if(raw.actions.some(hasChainAction)&&raw.pressureChainRules!==PRESSURE_CHAIN_VERSION)
+    return {...s,restoreWarning:'街坊往来簿的规则版本不同，未重算原账。'};
   for(const row of raw.actions){
     const a=expandAction(row), event=a&&applyShopAction(s,data,a);
     if(!event?.ok)return {...s,restoreWarning:'账册后段无法核对，已恢复到最近有效记录。'};

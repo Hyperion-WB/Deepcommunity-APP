@@ -91,15 +91,12 @@ internal class PawnJsChannel(private val web: WebView) {
 }
 
 private enum class PawnDirection(val title:String){
-    Upload("上传本机档到云端"), Download("下载云端档到本机"), Legacy("导入旧离线档"),
-    LocalBackup("恢复上次本机备份"), CloudBackup("取回上次云端备份"),
+    UseDevice("以此设备进度更新云端"), UseCloud("用云端进度继续"), Existing("将旧进度同步到云端"),
 }
 private data class PawnComparison(
     val local: PawnLedger,
     val legacy: PawnLedger?,
     val remote: PawnRemote?,
-    val backedLocal: PawnLedger?,
-    val backedCloud: PawnLedger?,
 )
 
 @Composable
@@ -119,17 +116,15 @@ internal fun BorderPawnCloudPanel(
         current=null; direction=null; busy=true; note=""
         try {
             val local=channel.snapshot(identity,target,false)
-            if(local.hasProgress)vm.keepBackup(identity,target,"device",local)
-            val legacy=try { channel.snapshot(identity,target,true) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { null }
-            val savedLocal=vm.readBackup(identity,target,"local")
-            val savedCloud=vm.readBackup(identity,target,"cloud")
             val remote=try { vm.get(identity,target) }
             catch (e: CancellationException){ throw e }
-            catch (e: Exception){ note=(e as? PawnSyncError)?.message?:"网络暂不可用，本机进度仍保留。"; null }
+            catch (e: Exception){ note=(e as? PawnSyncError)?.message?:"网络暂不可用，当前设备进度仍保留。"; null }
             if(vm.identity()!=identity)throw PawnSyncError("登录账号已变化，请重新打开。")
-            current=PawnComparison(local,legacy,remote,savedLocal,savedCloud)
+            val existing=if(!local.hasProgress && remote?.revision==0) try { channel.snapshot(identity,target,true) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
+            else null
+            current=PawnComparison(local,existing,remote)
         } catch(e:CancellationException){throw e}
         catch(e:Exception){note=(e as? PawnSyncError)?.message?:"暂时无法核对账簿。"}
         finally { busy=false }
@@ -139,12 +134,11 @@ internal fun BorderPawnCloudPanel(
     val comparison=current
     val selected=direction
     val content=when(selected){
-        PawnDirection.Upload -> if((comparison?.remote?.revision?:0)>0)
+        PawnDirection.UseDevice -> if((comparison?.remote?.revision?:0)>0)
             "将用本机进度替换这份云端账簿。先把原云端档保存在此设备的私有备份里；如果网页先存了更新版本，这次上传会被拒绝。"
             else "为当前账号建立一份云端副本。本机档保留，不会修改其他账簿。"
-        PawnDirection.Download -> "只替换这个账号在此设备的这份账簿。当前本机档会先备份，网页档不变。"
-        PawnDirection.Legacy -> "复制这台设备的旧离线档到当前账号的本机账簿。不会上传，也不会删除旧离线档。"
-        PawnDirection.LocalBackup,PawnDirection.CloudBackup -> "把所选备份用作当前账号的本机档；当前本机档先另存，网页档不变。"
+        PawnDirection.UseCloud -> "只替换这个账号在此设备的这份账簿。当前本机档会先备份，网页档不变。"
+        PawnDirection.Existing -> "仅在此设备与云端都还没有账号进度时，把旧进度同步到当前账号。不会删除旧进度或覆盖现有云存档。"
         null -> ""
     }
     if(selected!=null && comparison!=null){
@@ -161,25 +155,33 @@ internal fun BorderPawnCloudPanel(
                         if(vm.identity()!=identity)throw PawnSyncError("登录账号已变化，请重新打开。")
                         val local=channel.snapshot(identity,target,false)
                         if(local.entries!=comparison.local.entries)throw PawnSyncError("本机已更新，未覆盖；请重新核对。")
-                        if(selected==PawnDirection.Upload){
-                            val remote=comparison.remote ?: throw PawnSyncError("先核对云端，再上传。")
-                            if(!local.hasProgress)throw PawnSyncError("本机没有可上传的进度。")
-                            remote.ledger?.let { vm.keepBackup(identity,target,"cloud",it) }
-                            vm.put(identity,target,remote.revision,local)
-                        }else{
-                            val replacement=when(selected){
-                                PawnDirection.Download->comparison.remote?.ledger
-                                PawnDirection.Legacy->comparison.legacy
-                                PawnDirection.LocalBackup->comparison.backedLocal
-                                PawnDirection.CloudBackup->comparison.backedCloud
-                                else->null
-                            } ?: throw PawnSyncError("没有找到可载入的档。")
-                            if(local.hasProgress)vm.keepBackup(identity,target,"local",local)
-                            if(vm.identity()!=identity)throw PawnSyncError("登录账号已变化，请重新打开。")
-                            channel.apply(identity,target,local,replacement,selected==PawnDirection.Legacy)
+                        val remote=comparison.remote ?: throw PawnSyncError("需先核对云端。")
+                        when(selected){
+                            PawnDirection.UseDevice -> {
+                                if(!local.hasProgress)throw PawnSyncError("这台设备没有可同步的进度。")
+                                remote.ledger?.let { vm.keepBackup(identity,target,"cloud",it) }
+                                vm.put(identity,target,remote.revision,local)
+                            }
+                            PawnDirection.UseCloud -> {
+                                val replacement=remote.ledger ?: throw PawnSyncError("这份云存档为空。")
+                                if(local.hasProgress)vm.keepBackup(identity,target,"local",local)
+                                if(vm.identity()!=identity)throw PawnSyncError("登录账号已变化，请重新打开。")
+                                channel.apply(identity,target,local,replacement,false)
+                            }
+                            PawnDirection.Existing -> {
+                                if(local.hasProgress || remote.revision!=0)throw PawnSyncError("当前账簿已有进度，没有覆盖。")
+                                val existing=channel.snapshot(identity,target,true)
+                                if(!existing.hasProgress || existing.entries!=comparison.legacy?.entries)
+                                    throw PawnSyncError("旧进度已变化，请重新核对。")
+                                // Copy only after the owner accepted. If the network write subsequently fails,
+                                // both the original guest progress and this authenticated device copy remain.
+                                channel.apply(identity,target,local,existing,true)
+                                vm.put(identity,target,0,existing)
+                            }
                         }
                         compare(target)
-                        note=if(selected==PawnDirection.Upload)"云端已保存，本机内容不变。" else "已载入本机，云端内容未改。"
+                        note=if(selected==PawnDirection.UseCloud)"已用账号云存档继续，云端没有改动。" else "已同步到账号云存档。"
+
                     } catch(e:CancellationException){throw e}
                     catch(e:Exception){
                         direction=null;current=null
@@ -194,10 +196,10 @@ internal fun BorderPawnCloudPanel(
     GlassAlertDialog(
         emphasis=ModalGlassEmphasis.Reading,
         onDismissRequest={if(!busy)onClose()},
-        title={Text("账号存档 · 账簿 $slot")},
+        title={Text("云存档 · 账簿 $slot")},
         text={
             Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
-                Text("仅手动同步当前账簿。另一台设备续玩前请先上传，再到那台设备下载。")
+                Text("这里只同步当前账号的这份账簿。换设备前同步进度，在另一台设备选择「用云端进度继续」。")
                 (1..3).forEach { number ->
                     if(number!=slot)TextButton(enabled=!busy,onClick={slot=number}){Text("切换到账簿 $number")}
                 }
@@ -210,13 +212,11 @@ internal fun BorderPawnCloudPanel(
                         else "云端：第 ${remote.revision} 版 · ${remote.ledger?.report ?: "空账簿"}")
                     if(comparison.local.entries==remote?.ledger?.entries)Text("本机与云端账簿相同。")
                     else {
-                        if(remote!=null && comparison.local.hasProgress)OutlinedButton(enabled=!busy,onClick={direction=PawnDirection.Upload}){Text(PawnDirection.Upload.title)}
-                        if(remote?.ledger!=null)OutlinedButton(enabled=!busy,onClick={direction=PawnDirection.Download}){Text(PawnDirection.Download.title)}
+                        if(remote!=null && comparison.local.hasProgress)OutlinedButton(enabled=!busy,onClick={direction=PawnDirection.UseDevice}){Text(PawnDirection.UseDevice.title)}
+                        if(remote?.ledger!=null)OutlinedButton(enabled=!busy,onClick={direction=PawnDirection.UseCloud}){Text(PawnDirection.UseCloud.title)}
                     }
-                    if(comparison.legacy?.hasProgress==true && comparison.legacy.entries!=comparison.local.entries)
-                        TextButton(enabled=!busy,onClick={direction=PawnDirection.Legacy}){Text(PawnDirection.Legacy.title)}
-                    if(comparison.backedLocal!=null)TextButton(enabled=!busy,onClick={direction=PawnDirection.LocalBackup}){Text(PawnDirection.LocalBackup.title)}
-                    if(comparison.backedCloud!=null)TextButton(enabled=!busy,onClick={direction=PawnDirection.CloudBackup}){Text(PawnDirection.CloudBackup.title)}
+                    if(remote?.revision==0 && !comparison.local.hasProgress && comparison.legacy?.hasProgress==true)
+                        OutlinedButton(enabled=!busy,onClick={direction=PawnDirection.Existing}){Text(PawnDirection.Existing.title)}
                 }
                 if(!busy)TextButton(onClick={busy=true;scope.launch{compare(slot)}}){Text("重新核对两份账簿")}
             }

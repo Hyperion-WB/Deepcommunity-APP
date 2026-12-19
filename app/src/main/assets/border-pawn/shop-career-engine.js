@@ -2,6 +2,7 @@
 export const CAREER_KEYS=Object.freeze(Object.fromEntries([
   ['career_enroll',['id']],['career_install',['id']],['career_order',['id']],['career_test',['id']],
   ['career_run',['id']],['career_exchange',['id']],['career_license',['id']],['career_trade',['id']],
+  ['career_chain_install',['id']],['career_chain_run',['id']],['career_chain_sell',['id']],
   ['career_note',['id']],['career_case',['id']],['career_deed',['id']],['career_disposition',['id','stockId']],
 ]));
 export const CAREER_VERSION='border-pawn-career-1';
@@ -28,6 +29,15 @@ const RECIPES={
   reclaim:{day:2,label:'分拣旧料',cost:5,input:{scrap:1},output:{parts:2},duration:1},
   water:{day:2,label:'过滤已检原水',cost:6,input:{sample:1},output:{clean:2},duration:1},
   grow:{day:3,label:'栽入育苗舱',cost:4,input:{seed:1,clean:1},output:{seedling:2},duration:2},
+};
+// Additive recipes intentionally use separate inventory keys and journal actions.
+const COMBINE={cost:35,day:5,id:'modular'};
+const COMBINE_GOODS={filter:'净水滤芯',kit:'外堤育苗套件'};
+const COMBINE_RECIPE={
+  filter:{label:'压制滤芯',machine:'reclaim',needs:['reclaim','water'],power:1,days:1,cost:6,
+    input:{clean:1,parts:1},output:{filter:2},price:30,buyer:'渡口饮水棚'},
+  kit:{label:'组装育苗套件',machine:'grow',needs:['grow','socket'],power:2,days:2,cost:11,
+    input:{filter:1,seedling:1},output:{kit:1},price:96,buyer:'外堤育苗站'},
 };
 const PERMITS={
   guild:{title:'商会循环标',text:'许可后可将车间零件按批交给商会；每班一笔。',cost:42,standing:3},
@@ -79,6 +89,25 @@ const currentCase=(s,c)=>{
 const mem=(c,i)=>c.inventory[i]??0;
 const occupancy=(c,key)=>mem(c,key)+c.jobs.reduce((n,j)=>n+(j.output[key]??0),0);
 const maxStock=12;
+const material=k=>RESOURCE[k]??COMBINE_GOODS[k]??k;
+const occupied=c=>c.jobs.reduce((n,j)=>n+(j.power??1),0);
+const electrical=c=>c.machines.includes('socket')?2:1;
+const jobMachine=j=>j.machine??j.id;
+const combineReason=(s,c,k,maxDay)=>{
+  const r=own(COMBINE_RECIPE,k)?COMBINE_RECIPE[k]:null;
+  if(!r)return '工单不存在';
+  if(!c.machines.includes(COMBINE.id))return '先安装组合机架';
+  const missing=r.needs.filter(m=>!c.machines.includes(m));
+  if(missing.length)return '先安装 '+missing.map(m=>MACHINE[m].label).join('、');
+  if(c.jobs.some(j=>jobMachine(j)===r.machine))return MACHINE[r.machine].label+'正在运转';
+  if(occupied(c)+r.power>electrical(c))return '空闲电位不足 '+r.power+' 路';
+  if(s.day+r.days>maxDay)return '账册余量不够完工';
+  for(const [m,n] of Object.entries(r.input))if(mem(c,m)<n)return '缺少 '+n+' '+material(m);
+  for(const [m,n] of Object.entries(r.output))if(occupancy(c,m)+n>maxStock)return '成品仓位不足';
+  return s.cash<r.cost?'现银不足 '+rub(r.cost):null;
+};
+const combineDesc=r=>Object.entries(r.input).map(([k,v])=>v+' '+material(k)).join(' + ')+' → '+
+  Object.entries(r.output).map(([k,v])=>v+' '+material(k)).join(' + ')+'；占 '+r.power+' 路电位，隔 '+r.days+' 班交货。';
 const mark=(c,receipt)=>[receipt,...c.receipts].slice(0,6);
 function modify(c,values){
   return {...c.inventory,...Object.fromEntries(Object.entries(values).map(([k,n])=>[k,mem(c,k)+n]))};
@@ -94,8 +123,8 @@ export function nextCareer(s,day){
   if(!c.enrolled)return c;
   let next=c;
   for(const j of c.jobs.filter(x=>x.day<=day)){
-    next={...next,inventory:modify(next,j.output),completions:{...next.completions,[j.id]:next.completions[j.id]+1},
-      receipts:mark(next,'第 '+day+' 班：'+j.label+'完工，入账 '+Object.entries(j.output).map(([k,v])=>v+' '+RESOURCE[k]).join('、')+'。')};
+    next={...next,inventory:modify(next,j.output),completions:{...next.completions,[j.id]:(next.completions[j.id]??0)+1},
+      receipts:mark(next,'第 '+day+' 班：'+j.label+'完工，入账 '+Object.entries(j.output).map(([k,v])=>v+' '+material(k)).join('、')+'。')};
   }
   const expired=activeCase(day-1);
   if(expired?.due===day-1&&!own(next.settled,expired.index)){
@@ -137,14 +166,19 @@ const costs={
     if(!r)return '该工序不存在';
     if(s.day<r.day)return '第 '+r.day+' 班开放';
     if(!c.machines.includes(k))return '先装 '+MACHINE[k].label;
-    if(c.jobs.some(j=>j.id===k))return '该机器正在运转';
-    if(c.jobs.length>=(c.machines.includes('socket')?2:1))return '没有空闲电位，可升级第二路电位';
+    if(c.jobs.some(j=>jobMachine(j)===k))return '该机器正在运转';
+    if(occupied(c)>=electrical(c))return '没有空闲电位，可升级第二路电位';
     if(s.day+r.duration>maxDay)return '本档营业班次将结束，来不及完成';
     for(const [x,n] of Object.entries(r.input))if(mem(c,x)<n)return '缺少 '+n+' '+RESOURCE[x];
     for(const [x,n] of Object.entries(r.output))if(occupancy(c,x)+n>maxStock)return '成品仓位不足';
     if(s.cash<r.cost)return '现银不足 '+rub(r.cost);
     return null;
   },
+  career_chain_install:(s,c,k)=>k!==COMBINE.id?'设备不存在':c.machines.includes(k)?'已安装':
+    s.day<COMBINE.day?'第 '+COMBINE.day+' 班开放':s.cash<COMBINE.cost?'现银不足 '+rub(COMBINE.cost):null,
+  career_chain_run:combineReason,
+  career_chain_sell:(s,c,k)=>!own(COMBINE_RECIPE,k)||!c.machines.includes(COMBINE.id)?'通路未开放':
+    c.traded['chain-'+k]===s.day?'这位买家本班已收完':mem(c,k)<1?'尚未有成品':s.cash>=CAP?'银柜已满':null,
   career_exchange:(s,c,k)=>k!=='parts'?'仅可调拨车间零件':mem(c,'parts')<1?'缺少车间零件':s.parts>=20?'原工坊零件已满':null,
   career_license:(s,c,k)=>!own(PERMITS,k)?'许可不存在':c.licenses.includes(k)?'许可已取得':
     s.day<5?'第 5 班开放':(s.reputation?.[k]??0)<PERMITS[k].standing?'该阵营声望需达到 '+PERMITS[k].standing:s.cash<PERMITS[k].cost?'现银不足 '+rub(PERMITS[k].cost):null,
@@ -199,6 +233,21 @@ export function applyCareer({state:s,data,action:a,act,track,reject,maxDay=96}){
         jobs:[...c.jobs,{id:k,label:r.label,day:s.day+r.duration,output:r.output}],
       },{repairs:1});
     }
+    case 'career_chain_install':return spend(COMBINE.cost,'已装好组合机架；常规设备与旧工单照常。',{machines:[...c.machines,k]});
+    case 'career_chain_run':{
+      const r=COMBINE_RECIPE[k], day=s.day+r.days;
+      return spend(r.cost,r.label+'已上机，占 '+r.power+' 路电位；第 '+day+' 班完工。',{
+        inventory:modify(c,Object.fromEntries(Object.entries(r.input).map(([i,n])=>[i,-n]))),
+        jobs:[...c.jobs,{id:'chain-'+k,machine:r.machine,power:r.power,label:r.label,day,output:r.output}],
+      },{repairs:1});
+    }
+    case 'career_chain_sell':{
+      const r=COMBINE_RECIPE[k], income=Math.min(CAP-s.cash,r.price);
+      return done(r.buyer+'收走 1 '+material(k)+'，实收 '+rub(income)+'。',{cash:s.cash+income},{
+        inventory:modify(c,{[k]:-1}),traded:{...c.traded,['chain-'+k]:s.day},
+        receipts:mark(c,'第 '+s.day+' 班，交货给'+r.buyer+'：'+material(k)+' '+rub(income)+'。')
+      },{revenue:income,trades:1});
+    }
     case 'career_exchange':return done('车间 1 枚零件已转入店内修理仓。',{parts:s.parts+1},{inventory:modify(c,{parts:-1})});
     case 'career_license':return spend(PERMITS[k].cost,'已取得 '+PERMITS[k].title+'。',{licenses:[...c.licenses,k]});
     case 'career_trade':{
@@ -246,7 +295,7 @@ export function careerView(s,data,maxDay=96){
   const panel=(id,title,text,entries)=>({id,title,text,entries});
   const enrolled=c.enrolled?JOBS[c.enrolled.id].name:null;
   const job=c.jobs.map(j=>j.label+'（第 '+j.day+' 班完成）').join(' · ');
-  const slots=c.machines.includes('socket')?2:1;
+  const slots=electrical(c);
   const resources=Object.entries(RESOURCE).map(([k,name])=>name+' '+mem(c,k)).join(' · ');
   const professions=panel('professions','执业登记',c.enrolled?
     '职业已登记，不限制再开其他行业。三类设备的利润、周转速度和供货路线不同。':
@@ -254,7 +303,7 @@ export function careerView(s,data,maxDay=96){
     Object.entries(JOBS).map(([k,x])=>entry(k,x.name,x.text,c.enrolled?.id===k?'已登记':c.enrolled?'可另购设备':'免费登记',
       c.enrolled?[]:[option('career_enroll',k,'登记为'+x.name,'送 '+MACHINE[x.starter].label+'；登记后主柜租约每两班加 2 银，上限加 30 银。')])));
 
-  const machines=panel('machines','隔班机房','电位 '+c.jobs.length+'/'+slots+'。'+(job||'暂无在制。')+' 原料仓和原经营货架分开，车间零件可直接调入原工坊。',[
+  const machines=panel('machines','隔班机房','电位 '+occupied(c)+'/'+slots+'。'+(job||'暂无在制。')+' 原料仓和原经营货架分开，车间零件可直接调入原工坊。',[
     entry('bins','机房库存',resources,'每种物料最多 12 份，包括已为在制批次预留的成品位。',[
       option('career_exchange','parts','调 1 枚零件进修理仓','车间减 1 枚，原工坊加 1 枚。',{confirm:false}),
     ]),
@@ -273,6 +322,19 @@ export function careerView(s,data,maxDay=96){
       return entry(k,m.label,description,installed?'已安装':'待安装',actions);
     }),
     ...(c.receipts.length?[entry('work-ledger','最近机房与案台回执',c.receipts.join('\n'),'记录只随游戏班次推进。')]:[]),
+  ]);
+  const modular=c.machines.includes(COMBINE.id);
+  const chain=panel('chain','组合生产线','用旧机房的净水、零件和苗木做新批次。电位与原有工序共用，完工不靠现实时间。',[
+    !modular?entry('layout','选装组合机架','机架不是独立电源：安装后用原机房的设备和电位。','第 5 班起 · 一次性 35 银',[
+      option('career_chain_install',COMBINE.id,'安装组合机架 · 35 银','一次性付款；零件、原料和原工单不会改动。')
+    ]):entry('layout','组合机架','净水滤芯 '+mem(c,'filter')+' · 外堤育苗套件 '+mem(c,'kit'),
+      '电位 '+occupied(c)+' / '+slots+' · '+(job||'暂无在制。')),
+    ...Object.entries(COMBINE_RECIPE).map(([k,r])=>entry(k,r.label,combineDesc(r),
+      r.needs.map(m=>MACHINE[m].label).join(' + '),modular?[
+        option('career_chain_run',k,r.label+' · '+r.cost+' 银',combineDesc(r)+'需 '+rub(r.cost)+'，原料立即扣除，成品在下一阶段完工。'),
+        option('career_chain_sell',k,'交 '+COMBINE_GOODS[k]+' · '+Math.min(CAP-s.cash,r.price)+' 银',
+          r.buyer+'本班收 1 份，交货后不会用于后续工序。')
+      ]:[],{badge:k==='filter'?'可卖或留作原料':'优先级：占满两路电位'})),
   ]);
   const market=panel('market','职业市场','现结供应只有在库存和许可核验后入账。公开顾客的价格随班次与库存变动，许可渠道按批次定价。',[
     entry('public','普通供货窗','维修摊、候车室、邻店按件收货。','每位买家每班只收一次。',
@@ -312,5 +374,5 @@ export function careerView(s,data,maxDay=96){
         [option('career_deed',k,'签订契约 · '+d.price+' 银','选择本档的一条产权结局；主店免租，不影响分店。')]))),
   ]);
   return {intro:enrolled?'现职：'+enrolled+' · '+(c.deed?'主店已取得产权':'主店仍在租期'):
-    '旧行商可以先看看，再决定要不要登记职业。',panels:[professions,machines,market,intake,deeds]};
+    '旧行商可以先看看，再决定要不要登记职业。',panels:[professions,machines,...(enrolled?[chain]:[]),market,intake,deeds]};
 }
