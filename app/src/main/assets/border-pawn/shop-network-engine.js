@@ -9,6 +9,7 @@ export const NETWORK_KEYS={
   network_send:['id','stockId'],network_return:['id','stockId'],network_relay:['id','stockId','targetId'],
   network_sale:['id','stockId','quoteRev'],network_make:['id','lotIds'],
   network_restock_set:['id','stockId','targetId'],network_restock_cancel:['id'],
+  network_staff_set:['id','stockId','targetId'],network_staff_cancel:['id'],
 };
 export function networkErrors(ex,base){
   if(!ex)return [];
@@ -97,6 +98,56 @@ const restockCheck=(s,plan,b,items,stock=s.stock)=>{
   const lot=by(stock,plan.lotId);
   return restockLotReason(lot,b,items)??(!restockMatch(lot,plan)?'这件货已经过加工或换了形制':null);
 };
+const STAFF_RESERVE=1,SHIPPING_LIMIT=2;
+const staffLabels={utility:'日用品',parts:'零配件',novelty:'手作杂件',archive:'旧档'};
+const freshStaff=()=>({assignments:{},cursor:null,receipts:{}});
+const clearStaff=(staff,b,day)=>{
+  const assignments={...staff.assignments};
+  delete assignments[b.id];
+  return {...staff,assignments,receipts:{...staff.receipts,[b.id]:{day,line:'已撤下理货委托；货留在原处。'}}};
+};
+const staffCategories=(b,items)=>Array.from(new Set(items.filter(i=>accepting(b,i)).map(i=>i.category)))
+  .map(id=>({id,label:own(staffLabels,id)?staffLabels[id]:id}));
+const branchStock=(stock,b)=>stock.filter(l=>l.branchId===b.id);
+const categoryOf=(items,lot)=>by(items,lot.itemId)?.category;
+const staffMainEligible=(lot,s,items,protectedStock)=>goodStock(lot)&&!lot.listed&&lot.known==='clear'&&
+  !lot.held&&!lot.repaired&&!lot.assembled&&!lot.routeProduct&&!s.route?.diagnostics?.[lot.id]&&
+  s.network?.restock?.lotId!==lot.id&&
+  !protectedStock?.(lot)&&categoryOf(items,lot);
+const oldestFirst=(a,b)=>(a.acquired??0)-(b.acquired??0)||(a.id<b.id?-1:a.id>b.id?1:0);
+
+// Explicit schedules first, then staff. One physical lot per assigned branch, a
+// shared shipping cap, and a stable cursor so a busy first branch cannot starve later ones.
+function applyOpeningStaff(s,items,day,result,networkData,staffProtection){
+  const n=result.network, staff=n.staff;
+  if(!staff||!networkData)return result;
+  const branchOrder=networkData.branches;
+  const last=branchOrder.findIndex(b=>b.id===staff.cursor);
+  const order=last<0?branchOrder:[...branchOrder.slice(last+1),...branchOrder.slice(0,last+1)];
+  const moves=[], statuses={}, receipts={...staff.receipts};
+  const protectedStock=staffProtection?.(result.stock);
+  let stock=result.stock, shipments=n.shipments, cursor=staff.cursor;
+  for(const branch of order){
+    const assignment=staff.assignments[branch.id];
+    if(!assignment)continue;
+    if(!open(s,branch)||!seenIn(s,branch)){statuses[branch.id]='分店未营业';continue;}
+    const local=branchStock(stock,branch),{category,target}=assignment;
+    if(local.filter(l=>categoryOf(items,l)===category).length>=target){
+      statuses[branch.id]='本类库存已到门槛';continue;
+    }
+    if(local.length>=branch.capacity){statuses[branch.id]='分店货架满，留待下班';continue;}
+    if(shipments>=SHIPPING_LIMIT){statuses[branch.id]='本班发货份额已用完，下班轮转';continue;}
+    const free=stock.filter(l=>staffMainEligible(l,s,items,protectedStock)&&categoryOf(items,l)===category);
+    const lot=free.length>STAFF_RESERVE?free.filter(l=>accepting(branch,by(items,l.itemId))).sort(oldestFirst)[0]:null;
+    if(!lot){statuses[branch.id]='没有可代调的余货；总店保留至少一件同类可调现货';continue;}
+    const name=lotTitle(lot,items);
+    stock=stock.map(l=>l===lot?{...l,branchId:branch.id,branchSentDay:day-1}:l);
+    shipments++;cursor=branch.id;
+    const info={day,branchId:branch.id,branchName:branch.name,lotId:lot.id,name,line:'理货员把「'+name+'」送到'+branch.name+'。未支出、未出售。'};
+    moves.push(info);receipts[branch.id]=info;statuses[branch.id]='本班已调入一件';
+  }
+  return {stock,network:{...n,shipments,staff:{...staff,cursor,receipts},staffShift:{day,shipments:moves,statuses}}};
+}
 function applyOpeningRestock(s,items,day,result,networkData){
   const n=result.network, plan=n.restock;
   if(!plan||!networkData)return result;
@@ -119,10 +170,11 @@ function inputSets(s,r){
   // Inputs with the same type are interchangeable, but every physical lot is unique.
   return [...new Map(sets.map(rows=>[rows.map(l=>l.id).sort().join('|'),rows])).values()].slice(0,30);
 }
-export function afterNetworkDay(s,items,day,currentStock,networkData){
+export function afterNetworkDay(s,items,day,currentStock,networkData,staffProtected){
   const n=net(s), q=n.queue, fresh=hasChart(s)?{routeChoices:{}}:{};
-  const opening=(stock,patch={})=>applyOpeningRestock(s,items,day,
-    {stock,network:{...n,...fresh,trips:[],shipments:0,finished:null,...patch}},networkData);
+  const opening=(stock,patch={})=>applyOpeningStaff(s,items,day,
+    applyOpeningRestock(s,items,day,{stock,network:{...n,...fresh,trips:[],shipments:0,finished:null,...patch}},networkData),
+    networkData,staffProtected);
   if(!q||q.due>day)return opening(currentStock);
   const input=currentStock.filter(l=>q.lotIds.includes(l.id)&&l.inWorkshop==='network');
   const primary=input.find(l=>l.id===q.lotIds[0]), item=by(items,q.output);
@@ -172,10 +224,28 @@ export function applyNetwork({state:s,data,action:a,act,track,reject,demand,econ
   if(a.type==='network_pause'){
     if(!open(s,b)||onBranch(s,b).length)return reject(s,'先取回分店的全部货物，再停业');
     const planned=n.restock?.branchId===b.id?n.restock:null;
-    return done(b.name+'已停业。无需再付开设费；本班仍结当日已发生的店租。'+(planned?'这家店的补货计划已取消。':''),{},
+    const staff=n.staff?.assignments[b.id]?clearStaff(n.staff,b,s.day):null;
+    return done(b.name+'已停业。无需再付开设费；本班仍结当日已发生的店租。'+(planned?'这家店的补货计划已取消。':'')+(staff?'已撤下该柜的理货员。':''),{},
       {branches:{...n.branches,[b.id]:false,['rented-'+b.id]:s.day},...(planned?{
         restock:null,restockReceipt:{day:s.day,branchId:b.id,line:'分店暂停营业，「'+planned.name+'」补货计划已取消。'},
-      }:{})});
+      }:{}) ,...(staff?{staff}:{})});
+  }
+  if(a.type==='network_staff_cancel'){
+    if(!n.staff?.assignments[b.id])return reject(s,'这家店没有理货委托');
+    return done('已撤下'+b.name+'的理货员，不改动现有存货。',{},{staff:clearStaff(n.staff,b,s.day)});
+  }
+  if(a.type==='network_staff_set'){
+    if(!open(s,b)||s.day>=maxDay)return reject(s,'分店必须营业，而且要有下一班');
+    const target=Number(/^target-([1-6])$/.exec(a.targetId)?.[1]??0);
+    if(!whole(target,1,b.capacity))return reject(s,'补货门槛超出这家分店库位');
+    const category=staffCategories(b,data.items).find(c=>c.id===a.stockId);
+    if(!category)return reject(s,'该分店不收这个品类');
+    const staff=n.staff??freshStaff(), prior=staff.assignments[b.id];
+    if(prior?.category===category.id&&prior.target===target)return reject(s,'这家店已经按同一规则理货');
+    return done('已给'+b.name+(prior?'调整':'分派')+'理货委托。下次开门开始检查，尚未移动货品。',{},{
+      staff:{...staff,assignments:{...staff.assignments,[b.id]:{category:category.id,target}},
+        receipts:{...staff.receipts,[b.id]:{day:s.day,line:'登记规则：'+category.label+'少于 '+target+' 件且有空位时，代调一件余货。'}}},
+    });
   }
   if(a.type==='network_restock_cancel'){
     if(n.restock?.branchId!==b.id)return reject(s,'这家店没有待发补货计划');
@@ -230,6 +300,7 @@ export function networkView(s,data,demand,maxDay){
   const n=net(s), items=data.items, restock=n.restock;
   const activePlan=restock?{...restock,branchName:by(ex.branches,restock.branchId)?.name??'分店'}:null;
   return {
+    staffShift:n.staffShift?.day===s.day?{day:s.day,shipments:n.staffShift.shipments}:null,
     chart:ex.stops.some(x=>x.charted)?{id:ISSUE,day:CHART_DAY,open:hasChart(s),reason:chartReason(s,ex)}:null,
     stops:ex.stops.filter(x=>seenIn(s,x)).map(x=>{
       const reason=visitReason(s,x), visited=n.trips.includes(x.id), selected=by(x.choices,n.routeChoices?.[x.id]);
@@ -245,7 +316,19 @@ export function networkView(s,data,demand,maxDay){
       const planned=activePlan?.branchId===b.id?activePlan:null;
       const candidates=isOpen&&!activePlan?s.stock.filter(l=>!restockLotReason(l,b,items))
         .map(l=>({id:l.id,name:lotTitle(l,items)})):[];
+      const staffPlan=n.staff?.assignments[b.id]??null;
+      const candidateCounts=new Map();
+      if(isOpen)for(const lot of s.stock)if(staffMainEligible(lot,s,items,data.staffProtected)&&accepting(b,by(items,lot.itemId))){
+        const name=categoryOf(items,lot);candidateCounts.set(name,(candidateCounts.get(name)??0)+1);
+      }
       return {...b,cost,open:isOpen,disabled:!!reason,reason,canPause:live(s)&&isOpen&&!listed.length,
+        staff:{assignment:staffPlan,candidates:staffCategories(b,items).map(c=>({...c,eligible:candidateCounts.get(c.id)??0})),
+          targets:Array.from({length:b.capacity},(_,i)=>i+1),reserve:STAFF_RESERVE,remaining:SHIPPING_LIMIT-n.shipments,
+          disabled:!live(s)||!isOpen||s.day>=maxDay,
+          reason:!live(s)?'本班已打烊':!isOpen?'分店未营业':s.day>=maxDay?'账簿没有下一班':null,
+          receipt:n.staff?.receipts[b.id]??null,
+          status:n.staff?.assignments[b.id]&&n.staffShift?.day===s.day&&n.staff?.receipts[b.id]?.day!==s.day?
+            n.staffShift.statuses[b.id]??null:null},
         replenishment:{plan:planned,other:activePlan&&!planned?activePlan.branchName:null,
           receipt:n.restockReceipt?.branchId===b.id?n.restockReceipt:null,
           reason:!live(s)?'本班已打烊':!isOpen?'分店未营业':s.day>=maxDay?'账簿没有下一班':null,

@@ -373,6 +373,15 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
         const info=[Number.isFinite(entry.day)?'第 '+entry.day+' 天':'', Number.isFinite(entry.amount)?amount(entry.amount):'', Number.isFinite(entry.net)?'净额 '+amount(entry.net):''].filter(Boolean);
         if(info.length)desc(row,info.join(' · '));
       }
+      const staffed=v.network?.staffShift;
+      const deliveries=arr(staffed?.shipments);
+      if(deliveries.length){
+        const dispatch=panel(right,'只调度现货，不动账款','分店代管回执');
+        el(dispatch,'p','第 '+staffed.day+' 班 · 已到 '+deliveries.length+' 件','bp-chip');
+        const list=el(dispatch,'ul',null,'bp-log');
+        for(const delivery of deliveries)if(delivery?.line)el(list,'li',delivery.line);
+        button(dispatch,'去港口经营查看',()=>{confirm=null;pane='network';render('pane-network');},{focus:'staff-ledger-network'});
+      }
       const administration=panel(right,'租约与检查','打烊和账单');
       if(v.pressure?.active)renderShopPressure({
         parent:administration,pressure:v.pressure,view:v,mode:'books',el,button,readOnly,

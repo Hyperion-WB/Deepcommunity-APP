@@ -111,3 +111,9 @@ body[data-mode=pixel] .bp-port-walk[data-chart=true] .bp-port-banner :is(.bp-mut
   .bp-port-walk[data-chart=true] .bp-port-banner{min-height:0;padding:.48rem .54rem}
   .bp-living .bpn-card[id^=bp-network-stop-]{scroll-margin-top:calc(var(--bp-sticky,0px) + 8rem)}
 }
+
+.bp-network .bpn-staff summary{cursor:pointer;font-weight:750;color:#453520;min-height:36px;overflow-wrap:anywhere}
+.bp-network .bpn-staff-rule{display:block;margin:.18rem 0 .2rem;padding-inline-start:.8rem;font-size:.86em;font-weight:650;color:#684b35}
+.bp-network .bpn-staff-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr));align-items:end;gap:.6rem}
+.bp-network .bpn-staff-fields select{min-width:0;max-width:100%}
+.bp-network .bpn-staff-status{overflow-wrap:anywhere}

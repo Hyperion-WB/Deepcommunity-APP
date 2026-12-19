@@ -247,6 +247,15 @@ function eventsOn(s,data){return data.events.filter(k=>appears(s,data,k,'event')
 function rentOf(s,data){const d=shiftOf(data,s.day,s);return careerRent(s,cap(at(d.rent,36+Math.min(s.day,16)*2),0,500))+networkRent(s,data.network);}
 function canUnlock(s,u){return s.phase==='open'&&!s.unlocked.includes(u.id)&&s.day>=at(u.day,1)&&s.cash>=at(u.cost,0);}
 function safeClaim(lot,evidence){return knownFrom(lot.known,evidence);}
+// A standing shipping rule is lower priority than commitments accepted by hand.
+function staffProtection(s,data,day,stock){
+  const opening={...s,day,phase:'open',stock};
+  const liveJobs=s.jobs.filter(j=>j.due>=day).map(j=>dist(data.jobs,j.templateId)).filter(Boolean);
+  const bookings=data.returningEnabled?returningBuyers(opening,data).filter(x=>x.returningPlan):[];
+  const claim=(day===s.day?s.pressure:nextPressure(s,data,day,stock).pressure)?.claimTarget;
+  return lot=>(claim?.day===day&&claim.id===lot.id)||liveJobs.some(j=>jobFits(opening,data,j,lot))||
+    bookings.some(x=>ls(x.wants).includes(lot.itemId));
+}
 const SALE_ACTIONS=new Set(['inspect_offer','buy','stock_inspect','display','unlist','repair','hold','dispose','sell','pay_arrears',
   'unlock','accept_job','fulfill_job','choose_event','close_day','next_day','side_work','start_work',...Object.keys(NETWORK_KEYS),...Object.keys(CAREER_KEYS),...Object.keys(SHELF_KEYS),...Object.keys(RETURNING_KEYS),...Object.keys(SEQUEL_KEYS),...Object.keys(ROUTE_KEYS),...Object.keys(PRESSURE_KEYS),'trade_sign','trade_seal','trade_release','trade_shade','trade_mislabel','trade_claim']);
 const requiredKeys={inspect_offer:['id','clueId'],buy:['id','quoteRev'],stock_inspect:['id','clueId'],
@@ -329,7 +338,7 @@ export function applyShopAction(state,raw,action){
       ...(product.id!==x.itemId?{originalClues:x.clues,clues:[]}:{}),
       repaired:true,workshopDelta:work.delta,finishedDay:day,
     }:x):s.stock;
-    const ext=afterNetworkDay(s,data.items,day,stock,data.network);
+    const ext=afterNetworkDay(s,data.items,day,stock,data.network,eligibleStock=>staffProtection(s,data,day,eligibleStock));
     const route=nextRoute(s,ext.stock,day);
     const message='第 '+day+' 班开门。昨天未处理的旧物仍在架上。'+(ready?' 整备完成：「'+ready.name+'」，可重新挂牌或交付。':'')+(ext.network.finished?' 工坊完工：「'+ext.network.finished.name+'」。':'');
     return track(s,data,act,message,{
@@ -671,7 +680,7 @@ export function getShopView(s,raw){
     dayStatus:status,signs,returning:data.returningEnabled?returningView(s,data):null,shelf:data.shelfEnabled?shelfView(s,data):null,revision:s.revision,cash:s.cash,parts:s.parts,detained:s.heldByAudit.map(l=>({...l,name:dist(data.items,l.itemId)?.name??'争议旧物',options:[
       option('trade_claim','领回暂扣货',{id:l.id,cost:12,disabled:!live||s.day<=l.detainedDay||s.cash<12||mainStockCount(s)>=shelfCapacity(s),reason:s.day<=l.detainedDay?'下一班可办理':s.cash<12?'保管费不足':mainStockCount(s)>=shelfCapacity(s)?'主店库位已满':null,detail:'付保管费，仍要处理来路。'}),
     ]})),rent:rentOf(s,data),branchRent:networkRent(s,data.network),arrears:s.arrears,
-    career:data.careerEnabled?careerView(s,data,SHOP_MAX_DAYS):null,network:networkView(s,{...data,mainCapacity:shelfCapacity(s)},demand,SHOP_MAX_DAYS),mainStockCount:mainStockCount(s),stockLimit:shelfCapacity(s),displayLimit:displayCapacity(s),displayed,stock,offers,workshop:{pending:s.workshop,finished:s.workshopFinished},
+    career:data.careerEnabled?careerView(s,data,SHOP_MAX_DAYS):null,network:networkView(s,{...data,mainCapacity:shelfCapacity(s),staffProtected:staffProtection(s,data,s.day,s.stock)},demand,SHOP_MAX_DAYS),mainStockCount:mainStockCount(s),stockLimit:shelfCapacity(s),displayLimit:displayCapacity(s),displayed,stock,offers,workshop:{pending:s.workshop,finished:s.workshopFinished},
     customers:buyers.map(x=>({...x,attempts:s.attempts[x.id]??0})),audit,demand,
     demandRows:Object.entries(demand).map(([id,percent])=>({id,name:categoryName(id),percent})),
     reputation:s.reputation,factionNames:notes,jobs,events,unlocks,ledger,receipts:s.ledger,result:s.result,options,

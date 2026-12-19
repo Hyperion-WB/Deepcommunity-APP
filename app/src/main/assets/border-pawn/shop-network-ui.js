@@ -112,6 +112,63 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
     lot.addEventListener('change',refresh);
     target.addEventListener('change',refresh);
   }
+  function staffPanel(box,b){
+    const staff=b.staff;
+    if(!staff)return;
+    const key='network:staff:'+b.id;
+    const current=staff.assignment;
+    const candidates=list(staff.candidates);
+    const targets=list(staff.targets).filter(n=>Number.isSafeInteger(n)&&n>=1&&n<=b.capacity);
+    const nameFor=value=>candidates.find(c=>c.id===value)?.label??'已选类别';
+    const block=el(box,'details',null,'bpn-chart-note bpn-staff');
+    const trigger=el(block,'summary',current?'店员代管 · 已委派':'委派店员补货');
+    trigger.dataset.bpFocus=key;
+    if(current)el(trigger,'span',nameFor(current.category)+' · 目标 '+current.target+' 件','bpn-staff-rule');
+    const content=el(block,'div',null,'bpn-restock-content');
+    el(content,'p','每班开柜时，分店同类库存低于目标件数且还有空位，才尝试补一件。只搬总店已验明来路、未上架且未留货的自有货；至少留一件同类货给总店。','bp-muted');
+    el(content,'p','指定单件的跨班补货优先；代管共用调拨名额，不买货、不卖货、不扣银。','bp-muted');
+    if(active&&!staff.disabled&&!staff.reason&&candidates.length&&targets.length){
+      const fields=el(content,'div',null,'bpn-staff-fields');
+      const selectFor=(label,values)=>{
+        const field=el(fields,'label',label,'bpn-restock-picker'), select=el(field,'select');
+        for(const [value,label] of values)el(select,'option',label).value=value;
+        return select;
+      };
+      const category=selectFor('补货类别',[['','请选择类别'],...candidates.map(c=>[c.id,c.label+(Number.isSafeInteger(c.eligible)?' · 可选 '+c.eligible+' 件':'')])]);
+      const target=selectFor('分店目标库存',targets.map(n=>['target-'+n,n+' 件']));
+      if(current){
+        if(candidates.some(c=>c.id===current.category))category.value=current.category;
+        if(targets.includes(current.target))target.value='target-'+current.target;
+      }
+      const preview=el(content,'p',null,'bp-muted');
+      preview.setAttribute('role','status');
+      const description=()=> '从下一班起，若'+b.name+'的同类库存低于 '+target.selectedOptions[0].textContent+
+        '且仍有空位，店员尝试从总店后架补一件「'+nameFor(category.value)+'」。总店至少留一件同类，调拨名额不足就跳过，不买货、不卖货、不扣银。';
+      const unchanged=()=>current&&current.category===category.value&&'target-'+current.target===target.value;
+      const valid=()=>candidates.some(c=>c.id===category.value)&&!unchanged();
+      let set;
+      set=button(content,current?'更新代管规则':'确认委派店员',()=>{
+        if(!valid()||!active)return;
+        verify?.({action:{type:'network_staff_set',id:b.id,stockId:category.value,targetId:target.value},
+          title:(current?'更新':'确认')+b.name+'代管规则',detail:description(),focusKey:key,anchor:set});
+      },{disabled:true,primary:true});
+      const refresh=()=>{
+        set.disabled=!valid();
+        preview.textContent=category.value?description():'先选类别预览；确认不会立刻移动货物。';
+      };
+      category.addEventListener('change',refresh);
+      target.addEventListener('change',refresh);
+      refresh();
+    }else why(content,staff.reason||(!active?'下班开柜后可修改规则。':'该分店暂无可指定的类目。'));
+    if(current)act(content,{label:'停止店员代管',title:'停止'+b.name+'代管',
+      detail:'未来不再按这条规则补货，已经调入的货仍留在分店，也不会取消单件补货计划。',
+      action:{type:'network_staff_cancel',id:b.id},focusKey:key,disabled:!active,confirm:true});
+    if(staff.status)el(box,'p',staff.status,'bpn-staff-status bp-muted');
+    if(staff.receipt?.line){
+      const t=Number.isSafeInteger(staff.receipt.day)?'第 '+staff.receipt.day+' 班 · ':'';
+      el(box,'p',t+staff.receipt.line,'bpn-restock-receipt').setAttribute('role','status');
+    }
+  }
   const routePanel=panel('routes','01 · 出门找货','每个地点每日只到访一次。路费只解锁现场商单，不会自动买货；回柜台验货、议价，再决定收不收。');
   const chart=graph.chart;
   if(chart){
@@ -192,6 +249,7 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
       continue;
     }
     restockPanel(box,branch);
+    staffPanel(box,branch);
     el(box,'strong','分店现货','bpn-subhead');
     if(!listed.length)el(box,'p','货架暂空','bp-muted');
     else rows(box,listed,(row,lot)=>{
