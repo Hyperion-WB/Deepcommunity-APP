@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout 720 bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee smoke-reports/build.log
+          timeout 720 bash gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee smoke-reports/build.log
       - name: Start emulator and run game smoke test
         shell: bash
         run: |
