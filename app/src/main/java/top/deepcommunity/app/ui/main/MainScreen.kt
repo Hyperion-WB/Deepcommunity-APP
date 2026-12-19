@@ -225,7 +225,12 @@ fun MainScreen(
                             MainTab.CREATE -> {} // 浮动发帖按钮
                             MainTab.NOTIFICATION -> NotificationScreen(
                                 viewModel = notificationViewModel,
-                                onNotificationClick = { it.openTarget(onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment) }
+                                onNotificationClick = {
+                                    it.openTarget(
+                                        onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment,
+                                        onGengMail = { url -> onOpenWebPage(url, "梗斗站内信") },
+                                    )
+                                }
                             )
                             MainTab.PROFILE -> ProfileScreen(
                                 onLogoutSuccess = onLogoutSuccess,
