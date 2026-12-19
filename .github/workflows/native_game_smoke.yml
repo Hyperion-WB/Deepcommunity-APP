@@ -16,9 +16,13 @@ jobs:
           - id: pawn
             test: top.deepcommunity.app.ui.farm.PawnColdStartTest
             repeats: 2
+            image: 'system-images;android-35;google_apis;x86_64'
+            gpu: swiftshader
           - id: geng
             test: top.deepcommunity.app.ui.geng.GengNarrowEntryTest
             repeats: 1
+            image: 'system-images;android-34;default;x86_64'
+            gpu: off
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -30,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
-          image="system-images;android-35;google_apis;x86_64"
+          image='${{ matrix.image }}'
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platform-tools" "emulator" "$image"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME" smoke-reports
@@ -49,10 +53,12 @@ jobs:
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/emulator/emulator" -avd native_game_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 3072 -cores 2 > smoke-reports/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd native_game_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu '${{ matrix.gpu }}' -feature -Vulkan -memory 2048 -cores 2 > smoke-reports/emulator.log 2>&1 &
           emulator_pid=$!
           collect() {
             timeout 12 "$adb" logcat -d -t 1000 -s AndroidRuntime > smoke-reports/android-runtime.log 2>&1 || true
+            (sudo dmesg -T | tail -n 25) > smoke-reports/host-kernel.log 2>&1 || true
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then echo "Emulator process exited"; cat smoke-reports/host-kernel.log; fi
             tail -n 80 smoke-reports/guest.log 2>/dev/null || true
             tail -n 20 smoke-reports/emulator.log | grep -v -E "(public key|pubkey)" || true
             if [[ -n "${guest_pid:-}" ]]; then kill "$guest_pid" 2>/dev/null || true; fi
@@ -68,13 +74,14 @@ jobs:
             sleep 2
           done
           [[ "$boot" == 1 ]]
+          sleep 12
           timeout 20 "$adb" shell input keyevent 82
           timeout 20 "$adb" shell wm size 320x640
           timeout 20 "$adb" shell wm density 160
           timeout 20 "$adb" shell settings put system font_scale 1.20
           timeout 90 "$adb" install -t app/build/outputs/apk/debug/app-debug.apk
           timeout 90 "$adb" install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          timeout 200 "$adb" logcat -v brief -s AndroidRuntime ActivityManager TestRunner hwui lmkd > smoke-reports/guest.log 2>&1 &
+          timeout 200 "$adb" logcat -v brief -s AndroidRuntime ActivityManager TestRunner GengSmoke hwui lmkd > smoke-reports/guest.log 2>&1 &
           guest_pid=$!
           for pass in $(seq 1 ${{ matrix.repeats }}); do
             log="smoke-reports/instrumentation-${pass}.log"
