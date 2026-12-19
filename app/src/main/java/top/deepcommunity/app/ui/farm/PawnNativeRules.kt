@@ -13,7 +13,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
-private val imports = Regex("""(?m)^import\s*\{([^}]+)}\s*from\s*['"]\./([a-z0-9-]+\.js)['"];?""")
+// Escape both braces: Android's ICU regex rejects a bare closing brace.
+private val imports = Regex("""(?m)^import\s*\{([^\}]+)\}\s*from\s*['"]\./([a-z0-9-]+\.js)['"];?""")
 private val exports = Regex("""(?m)^export\s+(?:const|let|function|class)\s+(\w+)""")
 private val declared = Regex("""(?m)^export\s+""")
 private val expected = Regex("[a-z0-9-]{1,64}\\.js")

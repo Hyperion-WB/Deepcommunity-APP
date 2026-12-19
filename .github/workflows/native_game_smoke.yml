@@ -9,6 +9,16 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: pawn
+            test: top.deepcommunity.app.ui.farm.PawnColdStartTest
+            repeats: 2
+          - id: geng
+            test: top.deepcommunity.app.ui.geng.GengNarrowEntryTest
+            repeats: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           timeout 720 bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee smoke-reports/build.log
-      - name: Start emulator and run both game checks
+      - name: Start emulator and run game smoke test
         shell: bash
         run: |
           set -euo pipefail
@@ -43,6 +53,7 @@ jobs:
           emulator_pid=$!
           collect() {
             timeout 12 "$adb" logcat -d -t 1000 -s AndroidRuntime > smoke-reports/android-runtime.log 2>&1 || true
+            tail -n 80 smoke-reports/emulator.log || true
             kill "$emulator_pid" 2>/dev/null || true
           }
           trap collect EXIT
@@ -61,13 +72,16 @@ jobs:
           timeout 20 "$adb" shell settings put system font_scale 1.20
           timeout 90 "$adb" install -t app/build/outputs/apk/debug/app-debug.apk
           timeout 90 "$adb" install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          timeout 150 "$adb" shell am instrument -w -r top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee smoke-reports/instrumentation.log
-          grep -Eq 'OK \(2 tests\)' smoke-reports/instrumentation.log
-          grep -Fq 'PawnColdStartTest' smoke-reports/instrumentation.log
-          grep -Fq 'GengNarrowEntryTest' smoke-reports/instrumentation.log
+          for pass in $(seq 1 ${{ matrix.repeats }}); do
+            log="smoke-reports/instrumentation-${pass}.log"
+            timeout 15 "$adb" shell am force-stop top.deepcommunity.app
+            timeout 90 "$adb" shell am instrument -w -r -e class '${{ matrix.test }}' top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$log"
+            grep -Eq 'OK \(1 test\)' "$log"
+            grep -Fq '${{ matrix.test }}' "$log"
+          done
       - name: Upload bounded test logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-game-smoke-report
+          name: native-game-smoke-report-${{ matrix.id }}
           path: smoke-reports/
