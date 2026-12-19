@@ -1,6 +1,7 @@
+import {renderShopNetwork} from './shop-network-ui.js';
 import {createShop,restoreShop,applyShopAction,getShopView,serializeShop} from './shop-engine.js';
 
-const tabs={counter:'柜台',stock:'货架',market:'街区',books:'账簿'};
+const tabs={counter:'柜台',stock:'货架',market:'街区',network:'港口经营',books:'账簿'};
 const actLabels={inspect_offer:'验货',buy:'买入',stock_inspect:'复检',display:'挂牌',unlist:'撤下',repair:'修理',start_work:'送进工作台',dispose:'清仓处理',sell:'成交',pay_arrears:'补缴欠租',unlock:'升级',accept_job:'接受委托',fulfill_job:'交付委托',choose_event:'选择',close_day:'打烊结账',next_day:'次日开店'};
 const risky=new Set(['buy','sell','dispose','start_work','pay_arrears','unlock','fulfill_job','close_day']);
 const intents=new Set(['buy','sell','close_day','next_day','fulfill_job']);
@@ -68,10 +69,10 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
   const nav=el(shell,'nav',null,'bp-tabbar');
   nav.setAttribute('aria-label','经营房间');
   const navButtons={};
-  for(const [id,name] of Object.entries(tabs))navButtons[id]=button(nav,name,()=>{
+  for(const [id,name] of Object.entries(tabs)){if(id==='network'&&!catalog?.network)continue;navButtons[id]=button(nav,name,()=>{
     confirm=null;pane=id;
     render('pane-'+id);
-  },{nav:true,focus:'pane-'+id});
+  },{nav:true,focus:'pane-'+id});}
   const live=el(shell,'p',null,'bp-live');
   live.role='status';
   const area=el(shell,'div',null,'bp-area');
@@ -185,11 +186,17 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     stat.replaceChildren();
     metric(stat,'经营进度','第 '+(v.day??1)+' 天'+(v.phase==='settlement'?' · 已打烊':v.dayStatus==='inspecting'?' · 有核查':v.dayStatus==='overdue'?' · 有欠款':''));
     metric(stat,'店里现银',amount(v.cash));
-    metric(stat,'在库',arr(v.stock).length+' / '+(v.stockLimit??'—'));
+    metric(stat,'主店库位',(v.mainStockCount??arr(v.stock).length)+' / '+(v.stockLimit??'—'));
     metric(stat,'店租 / 欠款',amount(v.rent)+' / '+amount(v.arrears));
     for(const [id,b] of Object.entries(navButtons))b.setAttribute('aria-pressed',String(pane===id));
     live.textContent=notice||'营运银与菜园金币、旧柜台存档彼此独立。';
     area.replaceChildren();
+    if(pane==='network'&&v.network){
+      const safeView=readOnly?{...v,phase:'settlement'}:v;
+      renderShopNetwork({doc,parent:area,view:safeView,perform,verify:verifyNetwork,el,button,goCounter:()=>{pane='counter';render('pane-counter');}});
+      restoreFocus(focus);
+      return;
+    }
     const grid=el(area,'div',null,'bp-panels');
     const left=el(grid,'div',null,'bp-stack'),right=el(grid,'div',null,'bp-stack');
     const service=new Set(['close_day','next_day','pay_arrears']);
@@ -200,7 +207,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
       if(!arr(v.offers).length)dormant(counter,v.phase==='settlement'?'店门已经关了，到账簿开下一天。':'当前没人带货来。可以先去货架或街区看看。');
       for(const offer of arr(v.offers)){
         const row=el(counter,'article',null,'bp-line');
-        itemTitle(row,offer,offer.name??'待验货品');desc(row,[offer.supplier,offer.condition].filter(Boolean).join(' · '));if(offer.bought)dormant(row,'已收货，去货架查看。');desc(row,offer.description);desc(row,offer.provenanceLabel);
+        itemTitle(row,offer,offer.name??'待验货品');desc(row,[offer.stopName,offer.supplier,offer.condition].filter(Boolean).join(' · '));if(offer.bought)dormant(row,'已收货，去货架查看。');desc(row,offer.description);desc(row,offer.provenanceLabel);
         if(Number.isFinite(offer.price))el(row,'p','卖家开价 '+amount(offer.price),'bp-chip');
         evidence(row,offer.clues);
         options(row,offer.options,{id:offer.id,compact:true});
@@ -227,7 +234,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
         const row=el(st,'article',null,'bp-line');
         itemTitle(row,item,item.name??'柜内货物');desc(row,[term(item.category),item.condition].filter(Boolean).join(' · '));
         desc(row,item.description);if(typeof item.provenanceLabel==='string')desc(row,'来路：'+item.provenanceLabel);
-        el(row,'p',item.inWorkshop?'工作台制作中':item.listed?'挂牌价 '+amount(item.price):'未挂牌','bp-chip');
+        el(row,'p',item.inWorkshop?'工作台制作中':item.branchId?'存于分店':item.listed?'挂牌价 '+amount(item.price):'未挂牌','bp-chip');
         if(Number.isFinite(item.paid))desc(row,'收货成本 '+amount(item.paid));
         evidence(row,item.clues);optionsIn(row,item);
       }
@@ -287,6 +294,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
         if(info.length)desc(row,info.join(' · '));
       }
       const administration=panel(right,'租约与检查','打烊和账单');
+      if(v.branchRent>0)desc(administration,'本班店租含分店 '+amount(v.branchRent)+'。');
       options(administration,arr(v.options).filter(o=>service.has(o.type)));
       if(v.audit?.scheduled){
         el(administration,'p',v.audit.title??'今日有来路检查','bp-chip');
@@ -295,10 +303,30 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
       }else if(v.audit)desc(administration,'今天没有定期检查；来路可疑的货仍会占用仓位。');
       desc(administration,'账簿保存在这台设备的当前账户和存档位。返回原当铺，不会结束今天。');
     }
-    if(focus){
-      const node=Array.from(shell.querySelectorAll('[data-bp-focus]')).find(n=>n.dataset.bpFocus===focus&&!n.disabled);
-      (node??navButtons[pane])?.focus({preventScroll:true});
-    }
+    restoreFocus(focus);
+  }
+  function restoreFocus(focus){
+    if(!focus)return;
+    const node=Array.from(shell.querySelectorAll('[data-bp-focus]')).find(n=>n.dataset.bpFocus===focus&&!n.disabled);
+    (node??navButtons[pane])?.focus({preventScroll:true});
+  }
+  function verifyNetwork({action,title,detail,focusKey,anchor}){
+    if(disposed||readOnly||shell.querySelector('.bpn-confirm'))return;
+    // The existing game Escape listener returns to the original counter; modal Escape only cancels its own prompt.
+    const dialog=el(shell,'dialog',null,'bpn-confirm');
+    dialog.setAttribute('aria-label',title);
+    const content=el(dialog,'div',null,'bpn-confirm-content');
+    el(content,'h3',title);
+    desc(content,detail);
+    const row=el(content,'div',null,'bp-row');
+    let submitted=false;
+    const cancel=button(row,'取消',()=>dialog.close());
+    button(row,'确认',()=>{submitted=true;dialog.close();dialog.remove();perform(action,focusKey);},{primary:true});
+    dialog.addEventListener('cancel',e=>{e.preventDefault();dialog.close();});
+    dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();e.preventDefault();dialog.close();}});
+    dialog.addEventListener('close',()=>{dialog.remove();if(!submitted&&anchor?.isConnected)anchor.focus({preventScroll:true});},{once:true});
+    dialog.showModal();
+    cancel.focus();
   }
   unmount=()=>{if(disposed)return;disposed=true;shell.remove();};
   render();

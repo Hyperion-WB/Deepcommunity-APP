@@ -1,3 +1,4 @@
+import {NETWORK_STOPS,NETWORK_BRANCHES,NETWORK_RECIPES,NETWORK_ITEMS} from './shop-network-content.js';
 import {SHOP_CATALOG} from "./shop-content.js";
 import {SHOP_JOBS,SHOP_EVENTS} from "./shop-contracts.js";
 import {mountShop} from "./shop-ui.js";
@@ -9,7 +10,7 @@ import {createGame,restoreGame,currentCase,inspectClue,negotiate,acquire,passCas
   acceptRecovery,summary,offerEstimate,buyerOffer,caseAvailability,advanceCase,stash,reservePromise,canRecover,MAX_BARGAINS,MAX_INSPECTIONS,STOCK_LIMIT} from "./engine.js";
 
 const KEY="deepcommunity:android:border-pawn:v1";
-const activeShopCatalog={...SHOP_CATALOG,jobs:SHOP_JOBS,events:SHOP_EVENTS};
+const activeShopCatalog={...SHOP_CATALOG,jobs:SHOP_JOBS,events:SHOP_EVENTS,network:{stops:NETWORK_STOPS,branches:NETWORK_BRANCHES,recipes:NETWORK_RECIPES,items:NETWORK_ITEMS}};
 const ART={watch:0,radio:1,beacon:2,logbook:3,lens:4,battery:5,key:6,tin:7,map:8,token:9,musicbox:10,compass:11,
   lamp:2,relay:5,ticket:3,glass:4,sensor:11,badge:9};
 const REPS={locals:"街坊",guild:"商会",outpost:"哨站"};

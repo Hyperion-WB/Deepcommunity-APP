@@ -1,0 +1,153 @@
+// Shared counter network. This module contains only deterministic in-game state.
+const by=(rows,id)=>rows?.find(x=>x.id===id);
+const own=(o,k)=>Object.hasOwn(o,k);
+const cap=(x,a,b)=>Math.min(b,Math.max(a,x));
+const safeId=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9_-]{0,119}$/i.test(x);
+const whole=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
+export const NETWORK_KEYS={
+  network_visit:['id'],network_open:['id'],network_pause:['id'],
+  network_send:['id','stockId'],network_return:['id','stockId'],
+  network_sale:['id','stockId','quoteRev'],network_make:['id','lotIds'],
+};
+export function networkErrors(ex,base){
+  if(!ex)return [];
+  const {stops,branches,recipes,items}=ex;
+  if(![stops,branches,recipes,items].every(Array.isArray))return ['缺少街区经营数据'];
+  const unique=a=>new Set(a.map(x=>x?.id)).size===a.length&&a.every(x=>safeId(x?.id));
+  if(![stops,branches,recipes,[...base,...items]].every(unique))return ['街区经营标识重复或无效'];
+  const ids=new Set([...base,...items].map(x=>x.id));
+  const i=(x,a,b,label)=>whole(x,a,b)?[]:[label];
+  const errors=[];
+  for(const stop of stops){
+    errors.push(...i(stop.day,1,96,stop.id),...i(stop.cost,0,500,stop.id));
+    if(!Array.isArray(stop.offers)||!stop.offers.length||!unique(stop.offers)||stop.offers.some(o=>!ids.has(o.itemId)||!whole(o.ask,1,25000)))errors.push('街区收货单无效：'+stop.id);
+  }
+  for(const b of branches)if(!whole(b.day,1,96)||!whole(b.rent,0,200)||!whole(b.capacity,1,6)||!whole(b.cost,1,1000)||!whole(b.base,60,170)||!Array.isArray(b.wants)||b.wants.some(x=>!ids.has(x)&&![...base,...items].some(y=>y.category===x)))errors.push('分店规则无效：'+b.id);
+  for(const r of recipes)if(!whole(r.day,1,95)||!whole(r.cost,0,3000)||!whole(r.parts,0,10)||!Array.isArray(r.inputs)||!r.inputs.length||r.inputs.length>3||r.inputs.some(x=>!ids.has(x))||!by(items,r.output)||r.inputs.includes(r.output))errors.push('加工工序无效：'+r.id);
+  return errors;
+}
+export function networkFingerprint(ex){
+  if(!ex)return null;
+  return JSON.stringify([ex.stops.map(s=>[s.id,s.day,s.cost,s.offers.map(o=>[o.id,o.itemId,o.ask,o.faction??null])]),ex.branches.map(b=>[b.id,b.day,b.cost,b.rent,b.capacity,b.wants,b.base]),ex.recipes.map(r=>[r.id,r.day,r.cost,r.parts,r.inputs,r.output]),ex.items.map(i=>[i.id,i.base,i.category])]);
+}
+export const newNetwork=()=>({trips:[],shipments:0,branches:{},finished:null,queue:null});
+const net=s=>s.network??newNetwork();
+const open=(s,b)=>net(s).branches[b.id]===true;
+const live=s=>s.phase==='open';
+export function extraSourceOffers(s,ex){
+  return (ex?.stops??[]).filter(x=>net(s).trips.includes(x.id)).flatMap(x=>{
+    // Fixed first visit lineup per stop; later shifts rotate which three vendors made the trip.
+    return stopOffers(x,s.day)
+      .map(o=>({...o,id:'route-'+x.id+'-'+o.id,stopName:x.name}));
+  });
+}
+
+const stopOffers=(x,day)=>{const from=Math.max(0,day-x.day)%x.offers.length;return [...x.offers.slice(from),...x.offers.slice(0,from)].slice(0,3);};
+export const networkRent=(s,ex)=>(ex?.branches??[]).filter(b=>open(s,b)||net(s).branches['rented-'+b.id]===s.day).reduce((n,b)=>n+b.rent,0);
+const onBranch=(s,b)=>s.stock.filter(l=>l.branchId===b.id);
+const goodStock=l=>!l.inWorkshop&&!l.branchId;
+const accepting=(b,item)=>item&&b.wants.some(w=>w===item.id||w===item.category);
+const lotTitle=(l,items)=>l.customName??by(items,l.itemId)?.name??'旧物';
+const readyForSale=(s,b,l,items)=>{
+  const item=by(items,l.itemId);
+  if(!live(s)||!open(s,b))return '分店已歇业';
+  if(l.branchSentDay>=s.day)return '货正在路上，下班开柜到店';
+  if(!accepting(b,item))return '这间分店的客人不收这一类货';
+  if(l.known!=='clear')return '分店只卖来路核清的货';
+  if(net(s).branches['sold-'+b.id]===s.day)return '这家分店本班已售一件';
+  return null;
+};
+const priceFor=(s,b,l,items,demand)=>cap(Math.round((by(items,l.itemId).base+(l.assembled?(l.workshopDelta??0):l.repaired?(by(items,l.itemId).repair?.delta??0):0))*(b.base+cap(demand[by(items,l.itemId).category]??0,-35,45))/100),1,2000);
+const visitReason=(s,x)=>!live(s)?'本班已打烊':s.day<x.day?'第 '+x.day+' 班开放':net(s).trips.includes(x.id)?'本班已到访':net(s).trips.length>=2?'本班两次外出已用完':s.cash<x.cost?'路费不足':null;
+const sendReason=(s,b,l,items)=>!live(s)||!open(s,b)?'分店未营业':!goodStock(l)?'货不在主店后架':l.listed?'请先从主店货架撤下':l.known!=='clear'?'先核清来路':!accepting(b,by(items,l.itemId))?'分店客群不收这类货':onBranch(s,b).length>=b.capacity?'分店已满':net(s).shipments>=2?'本班两次发货已用完':null;
+const recipeReason=(s,r,maxDay)=>!live(s)?'本班已打烊':s.day<r.day?'第 '+r.day+' 班开放':s.day>=maxDay?'没有下一班':!s.unlocked.includes('workbench')?'先开设修理台':s.workshop||net(s).queue?'工坊正占用':s.parts<r.parts?'修理件不足':s.cash<r.cost?'营运银不足':null;
+const readyInput=l=>goodStock(l)&&!l.listed&&l.known==='clear';
+function inputSets(s,r){
+  let sets=[[]];
+  for(const id of r.inputs){
+    const candidates=s.stock.filter(l=>l.itemId===id&&readyInput(l));
+    sets=sets.flatMap(set=>candidates.filter(x=>!set.includes(x)).map(x=>[...set,x]));
+  }
+  // Inputs with the same type are interchangeable, but every physical lot is unique.
+  return [...new Map(sets.map(rows=>[rows.map(l=>l.id).sort().join('|'),rows])).values()].slice(0,30);
+}
+export function afterNetworkDay(s,items,day,currentStock){
+  const n=net(s), q=n.queue;
+  if(!q||q.due>day)return {stock:currentStock,network:{...n,trips:[],shipments:0,finished:null}};
+  const input=currentStock.filter(l=>q.lotIds.includes(l.id)&&l.inWorkshop==='network');
+  const primary=input.find(l=>l.id===q.lotIds[0]), item=by(items,q.output);
+  if(input.length!==q.lotIds.length||!primary||!item)return {stock:currentStock,network:{...n,trips:[],shipments:0,finished:null}};
+  const result={...primary,itemId:item.id,originItemId:primary.originItemId??primary.itemId,inputs:[...new Set(input.flatMap(l=>l.inputs??[l.itemId]))],paid:q.cost+input.reduce((sum,l)=>sum+l.paid,0),known:'clear',clues:[],inWorkshop:false,listed:false,repaired:true,assembled:true,workshopDelta:0,finishedDay:day,customName:item.name};
+  return {stock:currentStock.filter(l=>!q.lotIds.includes(l.id)||l.id===primary.id).map(l=>l.id===primary.id?result:l),network:{...n,trips:[],shipments:0,queue:null,finished:{name:item.name}}};
+}
+export function applyNetwork({state:s,data,action:a,act,track,reject,demand,economics,maxDay,mainFull}){
+  const ex=data.network;
+  if(!ex||!live(s))return reject(s,'街区只在本班营业时间开放');
+  const n=net(s);
+  const done=(message,patch={},netPatch={},money={})=>track(s,data,act,message,{...patch,network:{...n,...netPatch}},money);
+  if(a.type==='network_visit'){
+    const x=by(ex.stops,a.id);if(!x)return reject(s,'地点无效');
+    const reason=visitReason(s,x);if(reason)return reject(s,reason);
+    return done('已到访'+x.name+'。三份新货单已送到「柜台」，你可以先验货再买。',{cash:s.cash-x.cost},{trips:[...n.trips,x.id]},{expenses:x.cost});
+  }
+  if(a.type==='network_make'){
+    const r=by(ex.recipes,a.id);
+    if(!r)return reject(s,'未找到工序');
+    const why=recipeReason(s,r,maxDay);if(why)return reject(s,why);
+    const ids=new Set(a.lotIds);
+    if(!inputSets(s,r).some(x=>x.length===ids.size&&x.every(l=>ids.has(l.id))))return reject(s,'材料已变化；只能用主店后架、来路核清的货');
+    return done('备料入台，下班开柜出成品。每件材料只扣一次。',{cash:s.cash-r.cost,parts:s.parts-r.parts,stock:s.stock.map(l=>ids.has(l.id)?{...l,inWorkshop:'network',listed:false,price:0}:l)},
+      {queue:{name:by(data.items,r.output).name,due:s.day+1,lotIds:[...a.lotIds],output:r.output,cost:r.cost}},{expenses:r.cost,repairs:1});
+  }
+  const b=by(ex.branches,a.id);
+  if(!b)return reject(s,'未找到分店');
+  if(a.type==='network_open'){
+    if(open(s,b)||s.day<b.day||(!own(n.branches,b.id)&&s.cash<b.cost))return reject(s,'分店已营业、尚未开放或余额不足');
+    const paid=own(n.branches,b.id)?0:b.cost;
+    return done((paid?'已拿到':'已重新启用')+b.name+'。按开门班次收租，库存与主店同一本账。',{cash:s.cash-paid},{branches:{...n.branches,[b.id]:true}},{expenses:paid});
+  }
+  if(a.type==='network_pause'){
+    if(!open(s,b)||onBranch(s,b).length)return reject(s,'先取回分店的全部货物，再停业');
+    return done(b.name+'已停业。无需再付开设费；本班仍结当日已发生的店租。',{},
+      {branches:{...n.branches,[b.id]:false,['rented-'+b.id]:s.day}});
+  }
+  if(!open(s,b))return reject(s,'先开这家分店');
+  const l=by(s.stock,a.stockId);if(!l)return reject(s,'此货已不在库存');
+  const move=(patch)=>s.stock.map(o=>o===l?{...o,...patch}:o);
+  if(a.type==='network_send'){
+    const reason=sendReason(s,b,l,data.items);if(reason)return reject(s,reason);
+    return done('已托运「'+lotTitle(l,data.items)+'」。下班开门到店，不会在主店重复出售。',{stock:move({branchId:b.id,branchSentDay:s.day})},{shipments:n.shipments+1});
+  }
+  if(l.branchId!==b.id)return reject(s,'此货不在这家分店');
+  if(a.type==='network_return'&&mainFull)return reject(s,'主店库位已满，请先腾出一格');
+  if(a.type==='network_return')return done('已调回主店后架。',{stock:move({branchId:null,branchSentDay:null})});
+  if(a.type==='network_sale'){
+    const why=readyForSale(s,b,l,data.items);
+    if(why||a.quoteRev!==s.revision)return reject(s,why??'行情已更新，请重看报价');
+    const cash=priceFor(s,b,l,data.items,demand);
+    return done('分店售出「'+lotTitle(l,data.items)+'」，收回 '+cash+' 银。',{stock:s.stock.filter(x=>x!==l),...economics(l,cash)},
+      {branches:{...n.branches,['sold-'+b.id]:s.day}},{revenue:cash,trades:1});
+  }
+  return reject(s,'分店不支持这项操作');
+}
+export function networkView(s,data,demand,maxDay){
+  const ex=data.network;if(!ex)return null;
+  const n=net(s), items=data.items;
+  return {
+    stops:ex.stops.map(x=>{const reason=visitReason(s,x);return {...x,disabled:!!reason,reason,visited:n.trips.includes(x.id),offers:stopOffers(x,s.day).map(o=>({label:by(items,o.itemId)?.name??'旧物'}))};}),
+    branches:ex.branches.map(b=>{
+      const isOpen=open(s,b), listed=onBranch(s,b),cost=own(n.branches,b.id)?0:b.cost;
+      const reason=!live(s)?'本班已打烊':s.day<b.day?'第 '+b.day+' 班开放':s.cash<cost?'营运银不足':null;
+      return {...b,cost,open:isOpen,disabled:!!reason,reason,canPause:live(s)&&isOpen&&!listed.length,
+        listed:listed.map(l=>{const why=readyForSale(s,b,l,items);const canReturn=live(s)&&s.stock.filter(o=>!o.branchId).length<data.mainCapacity;return {id:l.id,name:lotTitle(l,items),canReturn,returnReason:!canReturn&&live(s)?'主店库位已满，请先腾出一格':null,offer:priceFor(s,b,l,items,demand),canSell:!why,reason:why};}),
+        available:s.stock.filter(goodStock).filter(l=>accepting(b,by(items,l.itemId))).map(l=>{const why=sendReason(s,b,l,items);return {id:l.id,name:lotTitle(l,items),disabled:!!why,reason:why};})};
+    }),
+    recipes:ex.recipes.map(r=>{
+      const reason=recipeReason(s,r,maxDay), sets=inputSets(s,r);
+      return {...r,stage:ex.recipes.some(x=>r.inputs.includes(x.output))?2:1,outputName:by(items,r.output).name,
+        inputs:r.inputs.map(id=>({id,name:by(items,id).name})),disabled:!!reason||!sets.length,reason:reason??(!sets.length?'主店后架没有足够已核清的原料':null),
+        choices:sets.map(rows=>({stockIds:rows.map(l=>l.id),names:rows.map(l=>lotTitle(l,items)),disabled:!!reason,reason}))};
+    }),
+    queue:n.queue?{name:n.queue.name,due:n.queue.due}:null,finished:n.finished,visitsLeft:2-n.trips.length,shippingLeft:2-n.shipments,
+  };
+}

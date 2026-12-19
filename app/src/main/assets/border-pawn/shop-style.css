@@ -51,3 +51,11 @@ body[data-mode=pixel] .bp-living .bp-ball-art{background-image:url("./assets/bas
 .bp-living .bp-compact .bp-purchase{grid-column:1/-1}
 .bp-living .bp-compact .bp-option button{min-height:44px}
 @media(max-width:420px){.bp-living .bp-topline{gap:.34rem}.bp-living .bp-topline .bp-kicker{font-size:.7em;letter-spacing:.07em}.bp-living .bp-close{font-size:.83em;padding:.35rem .5rem}.bp-living .bp-compact .bp-btn{font-size:.9em;padding:.34rem .46rem}}
+.bpn-confirm{width:min(400px,calc(100vw - 32px));box-sizing:border-box;padding:0;border:1px solid #c7a474;border-radius:14px;background:#fff6e2;color:#32291d;box-shadow:0 15px 55px #090e17a3}
+.bpn-confirm::backdrop{background:#111a26ad}
+.bpn-confirm-content{padding:1.1rem}
+.bpn-confirm-content h3{margin:0 0 .6rem}
+.bpn-confirm-content .bp-row{display:flex;justify-content:flex-end;gap:.6rem;margin-top:1rem}
+.bpn-confirm-content button{min-height:44px}
+
+@media(max-width:640px){.bp-living .bp-tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.bp-living .bp-tabbar button{padding-inline:2px;font-size:.82rem}}

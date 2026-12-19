@@ -1,0 +1,168 @@
+// Only presentation; the shop engine owns permissions, balances and the active ledger.
+const list=value=>Array.isArray(value)?value:[];
+const showAmount=(value,unit=' 银')=>Number.isFinite(value)?value+unit:'未定';
+const displayText=(value,fallback)=>typeof value==='string'&&value.trim()?value:fallback;
+
+export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCounter}){
+  if(!doc||!parent||!view?.network)return;
+  const graph=view.network;
+  const active=view.phase==='open';
+  const shell=el(parent,'div',null,'bp-network');
+  const intro=el(shell,'header',null,'bpn-intro');
+  el(intro,'p','边境港 · 路线账','bp-kicker');
+  el(intro,'h3','从旧柜台走到整座港口');
+  el(intro,'p','探路找货，将库存调往分店，或把原料留给跨班工坊。三个地方共用同一本账。','bpn-lede');
+  const summary=el(intro,'div',null,'bpn-pills');
+  el(summary,'span','外出余 '+showAmount(graph.visitsLeft,' 次'));
+  el(summary,'span','调拨余 '+showAmount(graph.shippingLeft,' 次'));
+  el(summary,'span','修理件 '+showAmount(view.parts,' 枚'));
+  if(!active)el(intro,'p','本班已打烊。可以查看各处情况，下一班再出门、调拨或制作。','bp-muted');
+  const titleFor={routes:'港口走货图',branches:'分店柜位',workshop:'隔班工坊'};
+  const jump=el(shell,'nav',null,'bpn-jump');
+  jump.setAttribute('aria-label','街区经营区域');
+  for(const [id,title] of Object.entries(titleFor)){
+    const link=el(jump,'a',title);link.href='#bp-network-'+id;
+    link.addEventListener('click',e=>{
+      const section=doc.getElementById('bp-network-'+id);
+      if(!section)return;
+      e.preventDefault();section.focus({preventScroll:true});section.scrollIntoView({block:'start'});
+    });
+  }
+  function panel(id,kicker,description){
+    const section=el(shell,'section',null,'bpn-section');section.tabIndex=-1;
+    section.id='bp-network-'+id;
+    const h=el(section,'header',null,'bpn-heading');
+    el(h,'p',kicker,'bp-kicker');
+    const t=el(h,'h3',titleFor[id]);t.id=section.id+'-title';
+    section.setAttribute('aria-labelledby',t.id);
+    el(h,'p',description,'bp-muted');
+    return section;
+  }
+  function card(host,name,description,number){
+    const box=el(host,'article',null,'bpn-card');
+    const h=el(box,'div',null,'bpn-card-head');
+    if(number)el(h,'span',number,'bpn-mile').setAttribute('aria-hidden','true');
+    el(h,'h4',name);
+    if(description)el(box,'p',description,'bp-muted');
+    return box;
+  }
+  function why(host,reason){if(reason)el(host,'p',reason,'bpn-reason');}
+  function act(host,{label,title=label,detail,action,focusKey,disabled,confirm=false}){
+    let b;
+    b=button(host,label,()=>{
+      if(disabled)return;
+      if(confirm)verify?.({action,title,detail,focusKey,anchor:b});
+      else perform?.(action,focusKey);
+    },{disabled,focus:focusKey,primary:confirm});
+    return b;
+  }
+  function rows(container,items,format){
+    const ul=el(container,'ul',null,'bpn-rows');
+    for(const item of items)format(el(ul,'li'),item);
+  }
+  const routePanel=panel('routes','01 · 出门找货','每个地点每日只到访一次。路费只解锁现场商单，不会自动买货；回柜台验货、议价，再决定收不收。');
+  const routeGrid=el(routePanel,'div',null,'bpn-route-grid');
+  const stops=list(graph.stops);
+  if(!stops.length)el(routeGrid,'p','今天没有可走的路线。','bp-muted');
+  for(const [i,stop] of stops.entries()){
+    const box=card(routeGrid,stop.name,stop.description,String(i+1).padStart(2,'0'));
+    const state=stop.visited?'已走过':view.day<stop.day?'第 '+stop.day+' 班开放':'未到访';
+    el(box,'p',state+' · 路费 '+showAmount(stop.cost),'bpn-meta');
+    const offers=list(stop.offers);
+    if(stop.visited&&offers.length)rows(box,offers,(row,o)=>el(row,'p',displayText(o?.label,'现场商单'),'bp-muted'));
+    if(stop.visited&&typeof goCounter==='function')
+      button(box,'回柜台查看商单',goCounter,{focus:'network:visit:'+stop.id});
+    else if(!stop.visited){
+      const disabled=!active||stop.disabled||graph.visitsLeft===0;
+      act(box,{label:'前往'+stop.name,title:'走一趟 '+stop.name,
+        detail:'支出 '+showAmount(stop.cost)+'，消耗一次到访。抵达后可回柜台验货，不会自动成交。',
+        action:{type:'network_visit',id:stop.id},focusKey:'network:visit:'+stop.id,disabled,confirm:true});
+      if(disabled)why(box,stop.reason||(!active?'打烊中':graph.visitsLeft===0?'本班到访次数用完':'暂不可到访'));
+    }
+  }
+  const branchPanel=panel('branches','02 · 同仓周转','同一件货只能在一处。调到分店后，主柜不能再卖它；可撤回或按分店当班报价成交。分店按班计租。');
+  const branchGrid=el(branchPanel,'div',null,'bpn-card-grid');
+  const branches=list(graph.branches);
+  if(!branches.length)el(branchGrid,'p','暂无可开的分店。','bp-muted');
+  for(const branch of branches){
+    const box=card(branchGrid,branch.name,branch.description);
+    const listed=list(branch.listed);
+    const buyer=typeof branch.buyer==='string'?branch.buyer:branch.buyer?.name;
+    if(buyer)el(box,'p','收货人：'+buyer,'bp-muted');
+    el(box,'p',[branch.open?('货架 '+listed.length+'/'+(branch.capacity??'—')):('开柜 '+showAmount(branch.cost)),('每班租 '+showAmount(branch.rent))].join(' · '),'bpn-meta');
+    if(!branch.open){
+      const disabled=!active||branch.disabled;
+      act(box,{label:(branch.cost===0?'恢复营业：':'开设')+branch.name,title:'开设 '+branch.name,
+        detail:(branch.cost===0?'复开不再收开柜费。':'开柜支出 '+showAmount(branch.cost)+'。')+' 营业后每班账单增加 '+showAmount(branch.rent)+'。',
+        action:{type:'network_open',id:branch.id},focusKey:'network:open:'+branch.id,disabled,confirm:true});
+      if(disabled)why(box,branch.reason||(!active?'打烊中':'第 '+branch.day+' 班开放'));
+      continue;
+    }
+    el(box,'strong','分店现货','bpn-subhead');
+    if(!listed.length)el(box,'p','货架暂空','bp-muted');
+    else rows(box,listed,(row,lot)=>{
+      el(row,'p',lot.name,'bpn-lot-name');
+      el(row,'p',Number.isFinite(lot.offer)?'收购价 '+showAmount(lot.offer):'暂未出价','bp-muted');
+      const actions=el(row,'div',null,'bpn-actions');
+      act(actions,{label:'在此成交',title:'卖出 '+lot.name,
+        detail:'本店按 '+showAmount(lot.offer)+' 成交；卖出后从共有库存移除这件货。',
+        action:{type:'network_sale',id:branch.id,stockId:lot.id,quoteRev:view.revision},
+        focusKey:'network:sale:'+branch.id+':'+lot.id,disabled:!active||!lot.canSell||!Number.isFinite(lot.offer),confirm:true});
+      act(actions,{label:'撤回总店',action:{type:'network_return',id:branch.id,stockId:lot.id},
+        focusKey:'network:return:'+branch.id+':'+lot.id,disabled:!active||lot.canReturn===false});
+      if(!lot.canSell)why(row,lot.reason);
+      if(lot.canReturn===false)why(row,lot.returnReason);
+    });
+    el(box,'strong','可从总店调入','bpn-subhead');
+    const stock=list(branch.available);
+    if(!stock.length)el(box,'p','总店没有可调拨的现货。','bp-muted');
+    else rows(box,stock,(row,lot)=>{
+      el(row,'p',lot.name,'bpn-lot-name');
+      const disabled=!active||lot.disabled||graph.shippingLeft===0;
+      act(row,{label:'调拨到此柜',action:{type:'network_send',id:branch.id,stockId:lot.id},
+        focusKey:'network:send:'+branch.id+':'+lot.id,disabled});
+      if(disabled)why(row,lot.reason||(graph.shippingLeft===0?'本班调拨次数用完':null));
+    });
+    if(branch.canPause===true){
+      act(box,{label:'暂停营业',title:'暂停 '+branch.name,
+        detail:'本班租金仍会结算，开柜费不退。之后复开不再收开柜费。',
+        action:{type:'network_pause',id:branch.id},focusKey:'network:pause:'+branch.id,disabled:!active,confirm:true});
+    }
+
+  }
+  const workPanel=panel('workshop','03 · 原料变成成品','按配方选择实物，提交后锁定原料并登记成本。翻到下一班才交货；成品还可以再加工。');
+  if(graph.queue||graph.finished){
+    const receipt=el(workPanel,'p',null,'bpn-queue');
+    receipt.setAttribute('role','status');
+    receipt.textContent=graph.queue?('在制：'+graph.queue.name+' · 第 '+graph.queue.due+' 班可交'):'最近完工：'+graph.finished.name;
+  }
+  const recipeGrid=el(workPanel,'div',null,'bpn-card-grid');
+  const recipes=list(graph.recipes);
+  if(!recipes.length)el(recipeGrid,'p','当前没有工坊配方。','bp-muted');
+  for(const recipe of recipes){
+    const box=card(recipeGrid,recipe.name,recipe.description);
+    const inputs=list(recipe.inputs);
+    const material=el(box,'div',null,'bpn-recipe-math');
+    el(material,'span',inputs.map(x=>x.name??x.id).join(' ＋ ')||'备料中');
+    el(material,'span','→','bpn-arrow').setAttribute('aria-hidden','true');
+    el(material,'strong',recipe.outputName);
+    el(box,'p','加工费 '+showAmount(recipe.cost)+' · 修理件 '+showAmount(recipe.parts,' 枚'),'bpn-meta');
+    if(recipe.disabled||!active){
+      why(box,recipe.reason||(!active?'打烊中':view.day<recipe.day?'第 '+recipe.day+' 班开放':'暂不可开工'));
+      continue;
+    }
+    const choices=list(recipe.choices);
+    if(!choices.length)el(box,'p','总店还没备齐这份配方的现货。','bp-muted');
+    else rows(box,choices,(row,choice)=>{
+      const lotIds=list(choice.stockIds);
+      const names=list(choice.names).filter(x=>typeof x==='string').join(' ＋ ');
+      if(names)el(row,'p',names,'bpn-lot-name');
+      act(row,{label:choices.length===1?'提交配方':'用这批原料',title:'开工 '+recipe.name,
+        detail:(names?('投入 '+names+'。'):'')+'支出 '+showAmount(recipe.cost)+' 和 '+showAmount(recipe.parts,' 枚修理件')+'，下一班得到 '+recipe.outputName+'。',
+        action:{type:'network_make',id:recipe.id,lotIds},focusKey:'network:make:'+recipe.id+':'+lotIds.join('|'),
+        disabled:choice.disabled||!lotIds.length,confirm:true});
+      if(choice.disabled)why(row,choice.reason);
+    });
+  }
+  return shell;
+}
