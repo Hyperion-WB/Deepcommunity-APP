@@ -61,3 +61,9 @@ body[data-mode=pixel] .bp-living .bp-ball-art{background-image:url("./assets/bas
 @media(max-width:640px){.bp-living .bp-tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.bp-living .bp-tabbar button{padding-inline:2px;font-size:.82rem}}
 @media(min-width:441px) and (max-width:640px){.bp-living .bp-tabbar:has([data-bp-focus="pane-career"]){grid-template-columns:repeat(6,minmax(0,1fr));}}
 @media(max-width:440px){.bp-living .bp-tabbar:has([data-bp-focus="pane-career"]){grid-template-columns:repeat(3,minmax(0,1fr));}}
+
+/* A story docket rather than another list of offers. No artwork in text mode. */
+.bp-living .bp-sequel-chapter{border-top:3px solid #b87d4a}
+.bp-living .bp-sequel-chapter>.bp-chip{justify-self:start}
+@media(min-width:441px) and (max-width:640px){.bp-living .bp-tabbar:has([data-bp-focus="pane-sequel"]){grid-template-columns:repeat(4,minmax(0,1fr));}}
+@media(max-width:440px){.bp-living .bp-tabbar:has([data-bp-focus="pane-sequel"]){grid-template-columns:repeat(4,minmax(0,1fr));}}

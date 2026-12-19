@@ -10,6 +10,10 @@ internal object BorderPawnAssetPolicy {
 
     private val files = mapOf(
         "index.html" to "text/html",
+        "assets/outer-harbor.webp" to "image/webp",
+        "shop-sequel-content.js" to "text/javascript",
+        "shop-sequel-engine.js" to "text/javascript",
+        "android-slot-sync.js" to "text/javascript",
         "mod-guide.html" to "text/html",
         "style.css" to "text/css",
         "mod-guide.css" to "text/css",

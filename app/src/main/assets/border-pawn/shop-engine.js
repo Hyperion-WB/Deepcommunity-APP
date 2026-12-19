@@ -1,9 +1,13 @@
+import {SEQUEL_VERSION,SEQUEL_KEYS,sequelErrors,sequelShift,sequelView,sequelFollowups,rememberSequelSale,applySequel} from './shop-sequel-engine.js';
 import {RETURNING_KEYS,RETURNING_VERSION,applyReturning,returningOffers,returningBuyers,recordReturningSale,returningView} from './shop-returning-engine.js';
 import {SHELF_KEYS,shelfView,shelfFirstFor,applyShelf} from './shop-shelf-engine.js';
 import {CAREER_KEYS,newCareer,careerRent,applyCareer,nextCareer,careerView} from './shop-career-engine.js';
 import {NETWORK_KEYS,networkErrors,networkFingerprint,newNetwork,extraSourceOffers,networkRent,afterNetworkDay,applyNetwork,networkView} from './shop-network-engine.js';
 // Border Pawn persistent storefront. Authored queue, deterministic rules, no outside economy.
 export const SHOP_VERSION=1;
+// Increment when chartered port access, vendor pricing or route economics change.
+const NETWORK_CHART_RULES=1;
+const needsNetworkChartRules=a=>Array.isArray(a)&&(a[0]==='network_chart'||a[0]==='network_route_choice');
 export const SHOP_MAX_DAYS=96;
 export const SHOP_MAX_ACTIONS=3500;
 const STOCK_BASE=5, DISPLAY_BASE=2;
@@ -66,12 +70,12 @@ export function validateShopCatalog(raw){
   }
   for(const xs of [jobs,events])if(xs.length>100||new Set(xs.map(x=>x?.id)).size!==xs.length||xs.some(x=>!obj(x)||!id(x.id)||!str(x.title,180)))
     errors.push('委托或事件标识无效');
-  return [...errors,...networkErrors(raw?.network,items)];
+  return [...errors,...networkErrors(raw?.network,items),...(raw?.sequelEnabled===true?sequelErrors([...items,...ls(raw?.network?.items)]):[])];
 }
 
 function catalog(raw){
   const legacyItems=ls(raw?.items??raw?.SHOP_ITEMS);
-  return {legacyItems,items:[...legacyItems,...ls(raw?.network?.items)],network:raw?.network,careerEnabled:raw?.careerEnabled===true,shelfEnabled:raw?.shelfEnabled===true,returningEnabled:raw?.returningEnabled===true,days:ls(raw?.days??raw?.SHOP_DAYS),jobs:ls(raw?.jobs??raw?.SHOP_JOBS),
+  return {legacyItems,items:[...legacyItems,...ls(raw?.network?.items)],network:raw?.network,careerEnabled:raw?.careerEnabled===true,shelfEnabled:raw?.shelfEnabled===true,returningEnabled:raw?.returningEnabled===true,sequelEnabled:raw?.sequelEnabled===true,days:ls(raw?.days??raw?.SHOP_DAYS),jobs:ls(raw?.jobs??raw?.SHOP_JOBS),
     events:ls(raw?.events??raw?.SHOP_EVENTS),unlocks:ls(raw?.unlocks).length?raw.unlocks:DEFAULT_UNLOCKS,
     initialCash:cap(at(raw?.initialCash??raw?.startingCash,480),40,5000),initialParts:cap(at(raw?.initialParts,2),0,12)};
 }
@@ -89,7 +93,7 @@ function rulesKey(d){
     d.unlocks.map(x=>[x.id,x.day,x.cost])
   ])).toString(16).padStart(8,'0');
 }
-function shiftOf(data,day){return data.days[(day-1)%data.days.length]??{};}
+function shiftOf(data,day,s){return (data.sequelEnabled&&s?sequelShift(s):null)??data.days[(day-1)%data.days.length]??{};}
 const baseDaily=(openingCash=0)=>({openingCash,revenue:0,expenses:0,trades:0,purchases:0,repairs:0,work:0,notes:[]});
 const categoryName=x=>({utility:'日用',parts:'维修零件',archive:'旧档档件',novelty:'梗物'})[x]??x;
 function knownFrom(status,evidence){
@@ -120,7 +124,7 @@ const recipeFor=x=>x.workshop??(x.repair?{
 const effectiveValue=(lot,item)=>Math.max(1,item.base+(lot.assembled?lot.workshopDelta??0:lot.repaired?item.repair?.delta??0:0));
 const recent=(s)=>s.sales.filter(row=>row.day>=s.day-EXPOSURE_DAYS+1);
 function demandFor(s,data){
-  const shift=shiftOf(data,s.day), counts={};
+  const shift=shiftOf(data,s.day,s), counts={};
   for(const x of recent(s))counts[x.category]=(counts[x.category]??0)+1;
   const cycles=Math.floor((s.day-1)/data.days.length);
   return Object.fromEntries([...new Set(data.items.map(x=>x.category))].map(k=>{
@@ -131,7 +135,7 @@ function demandFor(s,data){
   }));
 }
 function sourceOffers(s,data){
-  const day=shiftOf(data,s.day);
+  const day=shiftOf(data,s.day,s);
   return [...ls(day.offers),...extraSourceOffers(s,data.network),...(data.returningEnabled?returningOffers(s,data):[])].map(o=>{
     const x=dist(data.items,itemKey(o)), key=dayTag(s.day,o.id), seen=s.inspectedOffers[key]??{clues:[],known:'unverified',discount:0};
     const base=o.ask??Math.max(1,Math.round(x.base*(78+rand(s.seed+':ask:'+key,11))/100));
@@ -151,7 +155,7 @@ function signEligible(s,data,sign){
     !(sign.id==='archive'&&l.repaired)&&sign.wants.includes(dist(data.items,l.itemId)?.category));
 }
 function clients(s,data){
-  const d=shiftOf(data,s.day), rows=ls(d.customers).map(x=>({...x,id:dayTag(s.day,x.id),wants:ls(x.wants)}));
+  const d=shiftOf(data,s.day,s), rows=ls(d.customers).map(x=>({...x,id:dayTag(s.day,x.id),wants:ls(x.wants)}));
   if(s.unlocked.includes('channel'))rows.push({
     id:dayTag(s.day,'extra-channel'),name:'托收台 · 林迟',faction:'locals',wants:[],budget:180,
     requiresEvidence:'clear',note:'额外托收渠道，只收来路核清的旧物。本日只办一件。',
@@ -186,7 +190,7 @@ function canSell(s,data,lot,item,customer){
 const shadePrice=(s,data,x)=>Math.round(x.base*(138+cap(demandFor(s,data)[x.category]??0,-25,35))/100);
 const riskPoints=(known,listed)=>({clear:0,unverified:listed?2:1,missing:listed?3:1,disputed:listed?5:2})[known]??1;
 function auditStatus(s,data){
-  const shift=shiftOf(data,s.day), cfg=shift.audit===true?{}:shift.audit;
+  const shift=shiftOf(data,s.day,s), cfg=shift.audit===true?{}:shift.audit;
   const stock=sum(s.stock.map(l=>l.sealed?0:riskPoints(l.known,l.listed)));
   const closed=recent(s).filter(x=>x.channel==='display');
   const exposure=sum(closed.map(x=>x.risk));
@@ -215,7 +219,7 @@ const conditionFor=(s,gate)=>{
   return true;
 };
 function appears(s,data,k,kind){
-  const shift=shiftOf(data,s.day);
+  const shift=shiftOf(data,s.day,s);
   if(ls(k.days).length&&!k.days.includes(shift.id)&&!k.days.includes(s.day))return false;
   if(int(k.every,1,64)&&((s.day-1-at(k.offset,0))%k.every+k.every)%k.every!==0)return false;
   if(k.requires?.audit===true&&!shift.audit)return false;
@@ -236,15 +240,15 @@ function jobFits(s,data,job,lot){
 }
 function eventsOn(s,data){return data.events.filter(k=>appears(s,data,k,'event')&&!OWN(s.events,dayTag(s.day,k.id)))
   .map(k=>({...k,id:dayTag(s.day,k.id),templateId:k.id}));}
-function rentOf(s,data){const d=shiftOf(data,s.day);return careerRent(s,cap(at(d.rent,36+Math.min(s.day,16)*2),0,500))+networkRent(s,data.network);}
+function rentOf(s,data){const d=shiftOf(data,s.day,s);return careerRent(s,cap(at(d.rent,36+Math.min(s.day,16)*2),0,500))+networkRent(s,data.network);}
 function canUnlock(s,u){return s.phase==='open'&&!s.unlocked.includes(u.id)&&s.day>=at(u.day,1)&&s.cash>=at(u.cost,0);}
 function safeClaim(lot,evidence){return knownFrom(lot.known,evidence);}
 const SALE_ACTIONS=new Set(['inspect_offer','buy','stock_inspect','display','unlist','repair','hold','dispose','sell','pay_arrears',
-  'unlock','accept_job','fulfill_job','choose_event','close_day','next_day','side_work','start_work',...Object.keys(NETWORK_KEYS),...Object.keys(CAREER_KEYS),...Object.keys(SHELF_KEYS),...Object.keys(RETURNING_KEYS),'trade_sign','trade_seal','trade_release','trade_shade','trade_mislabel','trade_claim']);
+  'unlock','accept_job','fulfill_job','choose_event','close_day','next_day','side_work','start_work',...Object.keys(NETWORK_KEYS),...Object.keys(CAREER_KEYS),...Object.keys(SHELF_KEYS),...Object.keys(RETURNING_KEYS),...Object.keys(SEQUEL_KEYS),'trade_sign','trade_seal','trade_release','trade_shade','trade_mislabel','trade_claim']);
 const requiredKeys={inspect_offer:['id','clueId'],buy:['id','quoteRev'],stock_inspect:['id','clueId'],
   display:['id','price'],unlist:['id'],repair:['id'],hold:['id'],dispose:['id'],sell:['id','customerId','ask','quoteRev'],
   pay_arrears:['amount'],unlock:['id'],accept_job:['id'],fulfill_job:['id','stockId'],choose_event:['id','choiceId'],
-  close_day:[],next_day:[],side_work:[],start_work:['id'],...NETWORK_KEYS,...CAREER_KEYS,...SHELF_KEYS,...RETURNING_KEYS,trade_sign:['id'],trade_seal:['id'],trade_release:['id'],trade_shade:['id','quoteRev'],trade_mislabel:['id','quoteRev'],trade_claim:['id']};
+  close_day:[],next_day:[],side_work:[],start_work:['id'],...NETWORK_KEYS,...CAREER_KEYS,...SHELF_KEYS,...RETURNING_KEYS,...SEQUEL_KEYS,trade_sign:['id'],trade_seal:['id'],trade_release:['id'],trade_shade:['id','quoteRev'],trade_mislabel:['id','quoteRev'],trade_claim:['id']};
 function compactAction(x){
   if(!obj(x)||!SALE_ACTIONS.has(x.type))return null;
   const base=requiredKeys[x.type];
@@ -330,6 +334,7 @@ export function applyShopAction(state,raw,action){
       sales:recent(s).filter(x=>x.day>=day-EXPOSURE_DAYS+1),
     });
   }
+  if(OWN(SEQUEL_KEYS,type))return data.sequelEnabled?applySequel({state:s,data,action,act,track,reject}):reject(s,'这一版账簿未开放续章。');
   if(type==='pay_arrears'){
     if(action.amount>s.cash||action.amount>s.arrears)return reject(s,'支付额不能超过现银或欠租');
     return track(s,data,act,'已偿还 '+money(action.amount)+' 欠款，不影响库存。',{
@@ -519,6 +524,7 @@ export function applyShopAction(state,raw,action){
       sales:[...recent(s),{day:s.day,category:item.category,risk,channel:'display',stockId:lot.id}],
       history:journal('sold',action.ask),
       ...(data.returningEnabled?recordReturningSale(s,{buyer,lot,item,amount:action.ask}):{}),
+      ...(data.sequelEnabled?rememberSequelSale(s,{buyer,item,amount:action.ask}):{}),
     },{revenue:action.ask,trades:1});
   }
   if(type==='fulfill_job'){
@@ -541,7 +547,7 @@ function clueView(item,taken,max){
     disabled:taken.includes(q.id)||taken.length>=max,detail:taken.includes(q.id)?q.detail:null}));
 }
 function followup(s,data){
-  const rules=ls(shiftOf(data,s.day).followup);
+  const rules=ls(shiftOf(data,s.day,s).followup);
   return rules.filter(r=>{
     const gate=r.if??{};
     if(gate.faction)return rep(s,gate.faction)>=at(gate.atLeast,0);
@@ -550,7 +556,7 @@ function followup(s,data){
   }).map(r=>r.text);
 }
 export function getShopView(s,raw){
-  const data=catalog(raw), live=s.phase==='open', shift=shiftOf(data,s.day), buyers=clients(s,data), demand=demandFor(s,data),
+  const data=catalog(raw), live=s.phase==='open', shift=shiftOf(data,s.day,s), buyers=clients(s,data), demand=demandFor(s,data),
     audit=auditStatus(s,data), displayed=s.stock.filter(x=>x.listed).length;
   // Never reveal provisional evidence text or authored truth before selecting an inspection.
   const offers=sourceOffers(s,data).map(o=>{
@@ -662,12 +668,12 @@ export function getShopView(s,raw){
     customers:buyers.map(x=>({...x,attempts:s.attempts[x.id]??0})),audit,demand,
     demandRows:Object.entries(demand).map(([id,percent])=>({id,name:categoryName(id),percent})),
     reputation:s.reputation,factionNames:notes,jobs,events,unlocks,ledger,receipts:s.ledger,result:s.result,options,
-    followups:followup(s,data),errors:s.errors,warning:s.restoreWarning??null,
+    sequel:data.sequelEnabled?sequelView(s,data):null,followups:[...followup(s,data),...(data.sequelEnabled?sequelFollowups(s,data):[])],errors:s.errors,warning:s.restoreWarning??null,
   };
 }
 
 export function serializeShop(state){
-  return JSON.stringify({version:SHOP_VERSION,seed:state.seed,signature:state.signature,...(state.actions.some(a=>OWN(NETWORK_KEYS,a[0]))?{networkSignature:state.networkSignature}:{}),...(state.actions.some(a=>(OWN(CAREER_KEYS,a[0])||(typeof a[0]==='string'&&a[0].startsWith('trade_'))))?{careerRules:1}:{}),...(state.actions.some(a=>OWN(SHELF_KEYS,a[0]))?{shelfRules:1}:{}),...(state.actions.some(a=>OWN(RETURNING_KEYS,a[0]))?{returningRules:RETURNING_VERSION}:{}),actions:state.actions});
+  return JSON.stringify({version:SHOP_VERSION,seed:state.seed,signature:state.signature,...(state.actions.some(a=>OWN(NETWORK_KEYS,a[0]))?{networkSignature:state.networkSignature}:{}),...(state.actions.some(a=>(OWN(CAREER_KEYS,a[0])||(typeof a[0]==='string'&&a[0].startsWith('trade_'))))?{careerRules:1}:{}),...(state.actions.some(a=>OWN(SHELF_KEYS,a[0]))?{shelfRules:1}:{}),...(state.actions.some(a=>OWN(RETURNING_KEYS,a[0]))?{returningRules:RETURNING_VERSION}:{}),...(state.actions.some(a=>OWN(SEQUEL_KEYS,a[0]))?{sequelRules:SEQUEL_VERSION}:{}),...(state.actions.some(needsNetworkChartRules)?{networkChartRules:NETWORK_CHART_RULES}:{}),actions:state.actions});
 }
 export function restoreShop(raw,data,options={}){
   const fresh=()=>createShop(data,options);
@@ -688,6 +694,10 @@ export function restoreShop(raw,data,options={}){
     return {...s,restoreWarning:'货架摆放规则版本不同，未重算原账。'};
   if(raw.actions.some(a=>Array.isArray(a)&&OWN(RETURNING_KEYS,a[0]))&&(!data?.returningEnabled||raw.returningRules!==RETURNING_VERSION))
     return {...s,restoreWarning:'回访簿的规则版本不同，未重算原账。'};
+  if(raw.actions.some(a=>Array.isArray(a)&&OWN(SEQUEL_KEYS,a[0]))&&(!data?.sequelEnabled||raw.sequelRules!==SEQUEL_VERSION))
+    return {...s,restoreWarning:'续章规则版本不同，未重算原账。'};
+  if(raw.actions.some(needsNetworkChartRules)&&(raw.networkChartRules!==NETWORK_CHART_RULES||!data?.network?.stops?.some(o=>o?.charted)))
+    return {...s,restoreWarning:'外堤港图规则版本不同，未重算原账。'};
   for(const row of raw.actions){
     const a=expandAction(row), event=a&&applyShopAction(s,data,a);
     if(!event?.ok)return {...s,restoreWarning:'账册后段无法核对，已恢复到最近有效记录。'};

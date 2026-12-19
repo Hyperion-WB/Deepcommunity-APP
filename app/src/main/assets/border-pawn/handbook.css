@@ -21,3 +21,5 @@ body[data-mode=text] .handbook-scene,body[data-mode=text] .handbook-emblem,body[
 body[data-mode=pixel] .handbook-scene-docks{background-image:url("./assets/districts.webp");background-size:300% auto;background-position:0 45%}body[data-mode=pixel] .handbook-scene-hall{background-image:url("./assets/districts.webp");background-size:300% auto;background-position:100% 50%}
 #handbook-close{touch-action:manipulation}
 body[data-mode=pixel] .handbook-scene-career-harbor{background-image:url("./assets/career-harbor.webp");background-position:center 49%;background-size:cover}
+
+body[data-mode=pixel] .handbook-scene-outer-harbor{background-image:url("./assets/outer-harbor.webp");background-position:50% 50%;background-size:cover}

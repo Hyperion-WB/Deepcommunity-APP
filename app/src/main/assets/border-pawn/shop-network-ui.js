@@ -61,21 +61,61 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
     for(const item of items)format(el(ul,'li'),item);
   }
   const routePanel=panel('routes','01 · 出门找货','每个地点每日只到访一次。路费只解锁现场商单，不会自动买货；回柜台验货、议价，再决定收不收。');
-  const routeGrid=el(routePanel,'div',null,'bpn-route-grid');
+  const chart=graph.chart;
+  if(chart){
+    const note=el(routePanel,'div',null,'bpn-chart-note');
+    el(note,'strong',chart.open?'外堤图 · 已登记':'外堤新线');
+    el(note,'p',chart.open?'水塔、盐路、支轨、栈房已入图。到外堤后先挑货台，再回柜台核价。':'领图后可走四处新的跑货点，也能在更后面的班次开盐路交换棚。领图不花银、不占外出。','bp-muted');
+    if(!chart.open){
+      act(note,{label:'领取外堤港图',action:{type:'network_chart',id:chart.id},focusKey:'network:chart',disabled:!active||!!chart.reason});
+      why(note,chart.reason);
+    }else{
+      button(note,'打开外堤步行图',()=>{
+        const map=parent.querySelector('.bp-port-walk');
+        if(map?.getClientRects().length){map.open=true;map.querySelector('summary')?.focus();map.scrollIntoView({block:'start'});}
+        else{routePanel.focus({preventScroll:true});routePanel.scrollIntoView({block:'start'});}
+      },{focus:'network:chart'}).classList.add('bpn-pixel-only');
+    }
+  }
   const stops=list(graph.stops);
-  if(!stops.length)el(routeGrid,'p','今天没有可走的路线。','bp-muted');
+  const innerGrid=el(routePanel,'div',null,'bpn-route-grid');
+  if(!stops.length)el(innerGrid,'p','今天没有可走的路线。','bp-muted');
+  let outerGrid;
+  if(stops.some(s=>s.charted)){
+    el(routePanel,'h4','外堤四站','bpn-route-group');
+    outerGrid=el(routePanel,'div',null,'bpn-route-grid bpn-outer-routes');
+  }
   for(const [i,stop] of stops.entries()){
-    const box=card(routeGrid,stop.name,stop.description,String(i+1).padStart(2,'0'));
+    const box=card(stop.charted?outerGrid:innerGrid,stop.name,stop.description,String(i+1).padStart(2,'0'));
+    box.id='bp-network-stop-'+stop.id;box.tabIndex=-1;
     const state=stop.visited?'已走过':view.day<stop.day?'第 '+stop.day+' 班开放':'未到访';
     el(box,'p',state+' · 路费 '+showAmount(stop.cost),'bpn-meta');
     const offers=list(stop.offers);
+    const choosing=stop.visited&&stop.hasRouteEvent&&!stop.selectedChoice;
+    if(choosing){
+      const event=el(box,'div',null,'bpn-route-event');
+      el(event,'strong','抵达后：选一处货台','bpn-subhead');
+      el(event,'p',stop.event,'bp-muted');
+      for(const choice of list(stop.choices)){
+        const option=el(event,'div',null,'bpn-local-choice');
+        el(option,'strong',choice.label);
+        el(option,'p',choice.detail,'bp-muted');
+        el(option,'p',list(choice.preview).map(p=>p.label).filter(Boolean).join('、'),'bp-muted');
+        const disabled=!active||choice.disabled;
+        act(option,{label:(choice.cost>0?'付 '+showAmount(choice.cost)+' · ':'免费 · ')+choice.label,
+          title:'选择 '+choice.label,detail:'支付 '+showAmount(choice.cost)+' 才能查看该组商单。不会自动买货，本班不能改选。',
+          action:{type:'network_route_choice',id:stop.id,choiceId:choice.id},focusKey:'network:pick:'+stop.id,disabled,confirm:choice.cost>0});
+        if(disabled)why(option,choice.reason);
+      }
+    }
+    if(stop.selectedChoice)el(box,'p','已选：'+stop.selectedChoice,'bpn-meta');
     if(stop.visited&&offers.length)rows(box,offers,(row,o)=>el(row,'p',displayText(o?.label,'现场商单'),'bp-muted'));
-    if(stop.visited&&typeof goCounter==='function')
-      button(box,'回柜台查看商单',goCounter,{focus:'network:visit:'+stop.id});
+    if(stop.visited&&!choosing&&typeof goCounter==='function')
+      button(box,'回柜台查看商单',goCounter,{focus:stop.hasRouteEvent?'network:pick:'+stop.id:'network:visit:'+stop.id});
     else if(!stop.visited){
       const disabled=!active||stop.disabled||graph.visitsLeft===0;
       act(box,{label:'前往'+stop.name,title:'走一趟 '+stop.name,
-        detail:'支出 '+showAmount(stop.cost)+'，消耗一次到访。抵达后可回柜台验货，不会自动成交。',
+        detail:'支出 '+showAmount(stop.cost)+'，消耗一次到访。'+(stop.hasRouteEvent?'到站后还需选择货台，不会自动成交。':'抵达后可回柜台验货，不会自动成交。'),
         action:{type:'network_visit',id:stop.id},focusKey:'network:visit:'+stop.id,disabled,confirm:true});
       if(disabled)why(box,stop.reason||(!active?'打烊中':graph.visitsLeft===0?'本班到访次数用完':'暂不可到访'));
     }
@@ -87,6 +127,7 @@ export function renderShopNetwork({doc,parent,view,perform,verify,el,button,goCo
   for(const branch of branches){
     const box=card(branchGrid,branch.name,branch.description);
     const listed=list(branch.listed);
+    if(branch.charted)el(box,'p','外堤 · 陆路调拨','bpn-meta');
     const buyer=typeof branch.buyer==='string'?branch.buyer:branch.buyer?.name;
     if(buyer)el(box,'p','收货人：'+buyer,'bp-muted');
     el(box,'p',[branch.open?('货架 '+listed.length+'/'+(branch.capacity??'—')):('开柜 '+showAmount(branch.cost)),('每班租 '+showAmount(branch.rent))].join(' · '),'bpn-meta');

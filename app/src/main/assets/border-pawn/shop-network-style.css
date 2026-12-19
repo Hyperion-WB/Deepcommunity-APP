@@ -47,7 +47,7 @@ body[data-mode=pixel] .bp-living .bpn-route-grid .bpn-card:before{content:"";pos
 body[data-mode=text] .bp-port-walk{display:none}
 .bp-port-walk summary{min-height:44px;cursor:pointer;padding:.63rem .2rem;font-weight:750;color:#594022}
 .bp-port-walk[open]>.bp-muted{margin:0 0 .45rem}
-.bp-port-grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));container-type:inline-size;background:#16354b;border:1px solid #57758b;border-radius:9px;overflow:hidden;min-width:0}
+.bp-port-grid{display:grid;grid-template-columns:repeat(var(--bp-port-cols,9),minmax(0,1fr));container-type:inline-size;background:#16354b;border:1px solid #57758b;border-radius:9px;overflow:hidden;min-width:0}
 .bp-port-grid:focus-visible{outline:3px solid #966132;outline-offset:3px}
 .bp-port-tile{position:relative;display:grid;place-items:center;min-width:0;min-height:clamp(26px,6cqi,52px);border:1px solid #152e43;isolation:isolate;box-sizing:border-box}
 .bp-port-tile.water{background:linear-gradient(163deg,#17364c,#24445b)}
@@ -65,3 +65,43 @@ body[data-mode=text] .bp-port-walk{display:none}
 .bp-port-moves [aria-disabled=true]{opacity:.5}
 .bp-port-actions{flex:1 1 170px;min-width:0}
 .bp-port-actions .bp-btn{margin-top:.25rem;min-height:44px}
+
+.bp-living .bpn-chart-note{display:grid;gap:.35rem;padding:.62rem .7rem;background:#f2e5ba;border:1px solid #9e77463d;border-radius:7px}
+.bp-living .bpn-chart-note .bp-btn{justify-self:start}
+.bp-living .bpn-route-group{color:#594022;font-size:1em;margin-top:.4rem}
+.bp-living .bpn-outer-routes .bpn-mile{background:#235257}
+.bp-living .bpn-card[id^=bp-network-stop-]{scroll-margin-top:calc(var(--bp-sticky,0px) + 6rem)}
+.bp-living .bpn-card[id^=bp-network-stop-]:focus-visible{outline:2px solid #995027;outline-offset:2px}
+.bp-living .bpn-route-event,.bp-living .bpn-local-choice{display:grid;gap:.35rem;min-width:0}
+.bp-living .bpn-route-event{padding:.47rem .45rem .5rem;border-left:3px solid #8e643b;background:#f0e0be;border-radius:4px}
+.bp-living .bpn-local-choice{padding:.42rem;background:#fff7e7;border:1px solid #b7966061;border-radius:5px}
+.bp-living .bpn-local-choice .bp-btn{width:100%}
+body[data-mode=text] .bp-living .bpn-pixel-only{display:none}
+.bp-port-walk{margin-bottom:.75rem}
+.bp-port-walk summary{list-style-type:none;display:flex;justify-content:space-between;align-items:center;gap:.55rem}
+.bp-port-walk summary::after{content:'打开';font-size:.8em;font-weight:600}
+.bp-port-walk[open] summary::after{content:'收起'}
+.bp-port-banner{border:1px solid #a8875b8a;padding:.6rem .7rem;border-radius:8px;margin-bottom:.5rem;background:#f9ecd3}
+body[data-mode=pixel] .bp-port-walk[data-chart=true] .bp-port-banner{min-height:7rem;display:grid;align-content:center;background:linear-gradient(93deg,#19323ef6 3%,#19323ed7 45%,#19323e4a),url("./assets/outer-harbor.webp") center/cover;border-color:#334c51}
+body[data-mode=pixel] .bp-port-walk[data-chart=true] .bp-port-banner :is(.bp-muted,.bp-kicker){color:#fff0cb}
+.bp-port-tile.water{background:repeating-linear-gradient(0deg,#1c3f58 0 2px,#1b394f 2px 7px)}
+.bp-port-tile.walk{background:repeating-linear-gradient(90deg,#526058 0 14px,#4b584f 14px 15px)}
+.bp-port-tile.wall{background:repeating-linear-gradient(90deg,#554f4d 0 8px,#4e4341 8px 9px)}
+.bp-port-tile.route{box-shadow:inset 0 0 9px #d2a15d67}
+.bp-port-marker[aria-pressed=true]{background:#80552e;color:#fff4db;font-weight:800}
+.bp-port-marker:focus-visible{outline-offset:-2px!important}
+.bp-port-tile .bp-port-marker{font-size:clamp(.65rem,2.1cqi,1rem);text-align:center;aspect-ratio:1;line-height:1.05;padding:.08rem}
+.bp-port-legend{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.36rem;margin-top:.45rem}
+.bp-port-legend .bp-port-waypoint{min-height:44px;min-width:0;padding:.3rem .46rem;overflow-wrap:anywhere;font-size:.83em}
+.bp-port-legend .bp-port-waypoint[aria-pressed=true]{background:#6d4924;color:#fff2d7;border-color:#6d4924}
+.bp-port-moves .bp-btn{min-width:44px;text-align:center;font-variant-numeric:tabular-nums;font-weight:750}
+.bp-port-arrival{display:flex;align-items:flex-start;flex-wrap:wrap;gap:.3rem}
+.bp-port-arrival .bp-muted{align-self:center}
+@media(max-width:660px){
+  .bp-port-legend{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bp-port-tile{min-height:clamp(18px,5cqi,38px)}
+  .bp-port-tile .bp-port-marker{min-height:100%;font-size:.69rem;overflow:hidden}
+  .bp-port-walk[data-chart=true] .bp-port-tile .bp-port-marker{font-size:.58rem}
+  .bp-port-walk[data-chart=true] .bp-port-banner{min-height:0;padding:.48rem .54rem}
+  .bp-living .bpn-card[id^=bp-network-stop-]{scroll-margin-top:calc(var(--bp-sticky,0px) + 8rem)}
+}

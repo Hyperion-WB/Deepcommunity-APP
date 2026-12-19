@@ -1,3 +1,5 @@
+import {nativePawnSync} from "./android-slot-sync.js";
+import {restoreShop} from "./shop-engine.js";
 import {NETWORK_STOPS,NETWORK_BRANCHES,NETWORK_RECIPES,NETWORK_ITEMS} from './shop-network-content.js';
 import {SHOP_CATALOG} from "./shop-content.js";
 import {SHOP_JOBS,SHOP_EVENTS} from "./shop-contracts.js";
@@ -10,7 +12,7 @@ import {createGame,restoreGame,currentCase,inspectClue,negotiate,acquire,passCas
   acceptRecovery,summary,offerEstimate,buyerOffer,caseAvailability,advanceCase,stash,reservePromise,canRecover,MAX_BARGAINS,MAX_INSPECTIONS,STOCK_LIMIT} from "./engine.js";
 
 const KEY="deepcommunity:android:border-pawn:v1";
-const activeShopCatalog={...SHOP_CATALOG,careerEnabled:true,shelfEnabled:true,returningEnabled:true,jobs:SHOP_JOBS,events:SHOP_EVENTS,network:{stops:NETWORK_STOPS,branches:NETWORK_BRANCHES,recipes:NETWORK_RECIPES,items:NETWORK_ITEMS}};
+const activeShopCatalog={...SHOP_CATALOG,careerEnabled:true,shelfEnabled:true,returningEnabled:true,sequelEnabled:true,jobs:SHOP_JOBS,events:SHOP_EVENTS,network:{stops:NETWORK_STOPS,branches:NETWORK_BRANCHES,recipes:NETWORK_RECIPES,items:NETWORK_ITEMS}};
 const ART={watch:0,radio:1,beacon:2,logbook:3,lens:4,battery:5,key:6,tin:7,map:8,token:9,musicbox:10,compass:11,
   lamp:2,relay:5,ticket:3,glass:4,sensor:11,badge:9};
 const REPS={locals:"街坊",guild:"商会",outpost:"哨站"};
@@ -48,8 +50,8 @@ function mount() {
   const SLOT_PREF=KEY+":active-slot";
   const cloud=websitePawnCloud(KEY,updateCloudStatus,reloadCloudSlot);
   const gameStorage={
-    getItem:key=>cloud?cloud.read(key):localStorage.getItem(key),
-    setItem:(key,value)=>cloud?cloud.write(key,value):localStorage.setItem(key,value)
+    getItem:key=>nativePawnSync.read(key),
+    setItem:(key,value)=>nativePawnSync.write(key,value)
   };
   let guestCounter=false;
   const caseList=()=>guestCounter?GUEST_CASES:CASES;
@@ -560,6 +562,7 @@ function mount() {
       $("close-drawer").focus({preventScroll:true});
     }
   }
+  nativePawnSync.mount(KEY,()=>reloadCloudSlot(slot),(target,entries)=>{try{return (!entries.shop||!restoreShop(entries.shop,activeShopCatalog).restoreWarning)&&(!entries.story||!restoreGame(entries.story,CASES).restoreWarning)&&(!entries.guest||!restoreGame(entries.guest,GUEST_CASES).restoreWarning);}catch{return false;}});
   render();
   if(new URLSearchParams(location.search).get("mode")==="shop")showShop();
   if(cloud){

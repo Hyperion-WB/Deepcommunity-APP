@@ -8,6 +8,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -47,7 +56,7 @@ internal fun BorderPawnFarmEntry(onOpen: () -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text("边境当铺", style = MaterialTheme.typography.titleMedium)
-                Text("离线像素经营 · 本机存档", style = MaterialTheme.typography.bodySmall,
+                Text("像素经营 · 可离线或手动同步", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             GlyphButton(onClick = onOpen) { Text("进入") }
@@ -64,12 +73,27 @@ private fun denied() = WebResourceResponse(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun BorderPawnScreen(active: Boolean, onBack: () -> Unit) {
+internal fun BorderPawnScreen(
+    active: Boolean,
+    onBack: () -> Unit,
+    cloud: BorderPawnCloudViewModel = hiltViewModel(),
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val routeActive by rememberUpdatedState(active)
     val routeBack by rememberUpdatedState(onBack)
+    var checkpointAndLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var leaving by remember { mutableStateOf(false) }
+    val scope=rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf<String?>(null) }
+    var readyIdentity by remember { mutableStateOf<PawnCloudIdentity?>(null) }
+    var bootstrapped by remember { mutableStateOf(false) }
+    var syncOpen by remember { mutableStateOf(false) }
+    val loggedIn by cloud.loggedIn.collectAsState()
+    val generation by cloud.generation.collectAsState()
+    val cloudIdentity = remember(loggedIn,generation) { cloud.identity() }
+    val pageCanSync = page == BorderPawnAssetPolicy.entry
     val web = remember(context) {
         WebView(context).apply {
             setBackgroundColor(android.graphics.Color.rgb(15, 20, 26))
@@ -90,7 +114,7 @@ internal fun BorderPawnScreen(active: Boolean, onBack: () -> Unit) {
                             url, request.method, request.isForMainFrame, request.hasGesture(), view.url,
                         )
                     ) {
-                        if (routeActive) routeBack()
+                        if (routeActive) checkpointAndLeave?.invoke() ?: routeBack()
                         return true
                     }
                     return !request.isForMainFrame || BorderPawnAssetPolicy.resolve(
@@ -114,6 +138,16 @@ internal fun BorderPawnScreen(active: Boolean, onBack: () -> Unit) {
                     )
                 }
 
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    page=null
+                    bootstrapped=false
+                    syncOpen=false
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    page=url
+                }
+
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if (request.isForMainFrame) failed = true
                 }
@@ -123,6 +157,32 @@ internal fun BorderPawnScreen(active: Boolean, onBack: () -> Unit) {
                 }
             }
             loadUrl(BorderPawnAssetPolicy.entry)
+        }
+    }
+
+    val syncChannel = remember(web) { PawnJsChannel(web) }
+    LaunchedEffect(page,cloudIdentity,active) {
+        syncOpen=false
+        if(pageCanSync && active){
+            val bound=syncChannel.bind(cloudIdentity)
+            if(bound){
+                // An existing local snapshot wins. Only recover a missing account slot after
+                // WebView storage was cleared; never upload during recovery.
+                if(cloudIdentity!=null) {
+                    for(slot in 1..3) try {
+                        if(cloud.identity()!=cloudIdentity)break
+                        val recovered=cloud.readBackup(cloudIdentity,slot,"device") ?: continue
+                        val local=syncChannel.snapshot(cloudIdentity,slot,false)
+                        if(!local.hasProgress && recovered.hasProgress && cloud.identity()==cloudIdentity)
+                            syncChannel.apply(cloudIdentity,slot,local,recovered,false)
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){/* Cloud and prior device copy remain untouched. */}
+                }
+                readyIdentity=cloudIdentity
+                bootstrapped=true
+            }else if(!bootstrapped){
+                failed=true
+            }
         }
     }
 
@@ -143,19 +203,65 @@ internal fun BorderPawnScreen(active: Boolean, onBack: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    fun leaveRoute() {
+        if(leaving)return
+        if(!pageCanSync || cloudIdentity==null || readyIdentity!=cloudIdentity || !bootstrapped){
+            routeBack()
+            return
+        }
+        leaving=true
+        scope.launch {
+            try {
+                withTimeoutOrNull(2800) {
+                    for(slot in 1..3) {
+                        if(cloud.identity()!=cloudIdentity)break
+                        val local=syncChannel.snapshot(cloudIdentity,slot,false)
+                        if(local.hasProgress)cloud.keepBackup(cloudIdentity,slot,"device",local)
+                    }
+                }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){/* Gameplay still persisted the local WebView copy. */}
+            finally { leaving=false; if(routeActive)routeBack() }
+        }
+    }
+    SideEffect { checkpointAndLeave=::leaveRoute }
+
     fun leave() {
         if (web.canGoBack()) {
             failed = false
             web.goBack()
         } else {
-            onBack()
+            leaveRoute()
         }
     }
 
     BackHandler(enabled = active) { leave() }
     ToolboxPageScaffold(title = "边境当铺", onBackClick = { leave() }) {
         Box(Modifier.fillMaxSize()) {
-            AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
+            Column(Modifier.fillMaxSize()) {
+                if(pageCanSync && bootstrapped && cloudIdentity!=null && readyIdentity==cloudIdentity) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),
+                        horizontalArrangement=Arrangement.SpaceBetween,
+                        verticalAlignment=Alignment.CenterVertically,
+                    ){
+                        Text("本机进度 · 手动同步",style=MaterialTheme.typography.bodySmall)
+                        GlyphButton(onClick={syncOpen=true}){Text("账号存档")}
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
+                    if(!failed && (page==null || pageCanSync && (!bootstrapped || readyIdentity!=cloudIdentity))) {
+                        Box(
+                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                            contentAlignment=Alignment.Center,
+                        ){Text("正在打开本机账簿…")}
+                    }
+                }
+            }
+            if (syncOpen && active && bootstrapped && pageCanSync && cloudIdentity!=null && readyIdentity==cloudIdentity) {
+                BorderPawnCloudPanel(cloudIdentity,syncChannel,cloud,onClose={syncOpen=false})
+            }
             if (failed) {
                 Column(
                     Modifier.align(Alignment.Center).padding(12.dp),

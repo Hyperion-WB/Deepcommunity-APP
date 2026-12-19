@@ -17,6 +17,11 @@ const item=(id,name,art,category,base,description,condition,clues)=>Object.freez
   clues:Object.freeze(clues.map(([id,label,detail])=>Object.freeze({id,label,detail,discount:0}))),
 });
 
+// Outer-harbor routes unlock once the player explicitly takes chart issue 1.
+const option=(id,label,detail,cost,offers)=>Object.freeze({id,label,detail,cost,offers:Object.freeze(offers)});
+const charted=(id,name,description,day,cost,event,choices,offers)=>Object.freeze({
+  ...stop(id,name,description,day,cost,offers),charted:true,event,choices:Object.freeze(choices),
+});
 export const NETWORK_STOPS=Object.freeze([
   stop('rail-yard','旧轨检修棚','小咸在拆移修台。这里最容易碰到滚轮、导轨和胶条，价低，但来路仍得逐件核对。',2,9,[
     offer('rail-cage','roller-cage','小咸 · 摊开的工具布',31,'师傅把配对座都留在台面；想组走轨托架，最好连导轨一起看。','guild'),
@@ -39,6 +44,51 @@ export const NETWORK_STOPS=Object.freeze([
     offer('high-route','route-glass','过桥货手 · 无右签',48,'递来的是旧号，不是出库权。即使价格好看也建议先查清。'),
     offer('high-frog','fizz-frog','老鲲 · 三眼小蛙',54,'第三口冒不出泡，别当后厨食用器材。','locals'),
   ]),
+  charted('outer-cistern','外堤水塔','水塔停用后，管线组在干燥的二层清点退役旧器。渡堤一路都是潮痕，走内线不用过半淹栈道。',6,10,
+    '闸房有两份现成的出库名册。听值班人核对不用花钱；交柜费读更里面的工程器材簿。',
+    [option('station','听值班人核对','开放轮换的生活器材档，留给普通修理和寄售。',0,['cistern-vent','cistern-seat','cistern-shelf']),
+      option('engine','查工程柜','开放金属件、定制配套和旧阀表；有一件补焊件仍需亲验。',7,['cistern-valve','cistern-meter','cistern-guide'])],[
+      offer('cistern-vent','day-vent','水塔厨·蒸烟道尾货',50,'低档可用，换过电线；两张退役签在罩里。','locals'),
+      offer('cistern-seat','seat-warmer','水塔厨·夜班暖脚盘',37,'验降温，不评估长期供热。','locals'),
+      offer('cistern-shelf','solid-shelf','晒水班·干燥层备用架',45,'保留各格的宽度和原架条。','locals'),
+      offer('cistern-valve','valve-dial','闸房柜·批退壳件',45,'闸台指示环已经拆空。','guild'),
+      offer('cistern-meter','copper-meter','旧修理组·校具左脚',61,'无现役测量保证，补焊处单核。','guild'),
+      offer('cistern-guide','neutral-stabilizer','二层仓·打孔定位架',68,'另房的借用单已经存档。','guild'),
+  ]),
+  charted('salt-yard','盐路棚市','晾盐簟上摆着货号和散件。拿货可走大棚公秤，也有一间上锁的账柜。',7,13,
+    '公秤散客在收摊后还肯等一会儿。若要看旧契据和原色候牌，账柜人只按批次收开柜钱。',
+    [option('weigh','去公秤边挑','看三件常用件，容易走店面周转。',0,['salt-handcart','salt-clock','salt-joke']),
+      option('papers','请账柜开簿','查看老签、回条和两色号码牌，核对原貌再开价。',9,['salt-tokens','salt-docket','salt-pledge'])],[
+      offer('salt-handcart','handcart','公秤修工·折柄旧车',51,'右低左高先试轴承，底托仍是配套。','locals'),
+      offer('salt-clock','pocket-clock','盐路歇脚·剩三分钟的钟',38,'末档响不是迟点证明。','locals'),
+      offer('salt-joke','thread-ruler','秤边学生·拉线标尺',49,'笑话刻在尺背，前端得对准。','locals'),
+      offer('salt-tokens','brass-token','账柜·黄绿排队牌',51,'先查旧号码已从运行中撤销。','outpost'),
+      offer('salt-docket','folding-docket','账柜·跌进盐沫的雨印',55,'摊布换了，湿印还留着；可查看持有人许可。','outpost'),
+      offer('salt-pledge','ticket-fold','账柜·折页旧凭签',60,'只转让旧媒介，不附原收凭人资料。','outpost'),
+  ]),
+  charted('outer-spur','堤外支轨','货车卸下按号报废的零件，小咸用短路标将托架区与无头散料分开。',8,17,
+    '轨边工长只把一种台面交给访客；可从正式退料桌选便宜原料，或付调度钱查看腹线仓。',
+    [option('retire','翻正式退料桌','托架组装所需的滚轮、轨座、胶条从这里找。',0,['spur-cage','spur-rail','spur-gasket']),
+      option('siding','请工长开腹线仓','去除外箱，翻代表用途有限的三种专配旧料。',12,['spur-coil','spur-baffle','spur-cable'])],[
+      offer('spur-cage','roller-cage','支轨工长·次号托盘',37,'短扣松散，两节空试以后再估。','guild'),
+      offer('spur-rail','brass-rail','修轨学徒·七街退役导片',43,'只修导正口，不磨掉旧漆。','guild'),
+      offer('spur-gasket','paddle-gasket','标线棚·两根退岗胶条',35,'折到标示位才能知道哪根还软。','guild'),
+      offer('spur-coil','mag-coil','腹线仓·漏记过工位号的圈',54,'来路有争议，不要看保护盒新就摆进公开架。','guild'),
+      offer('spur-baffle','cold-baffle','腹线仓·蓝焊导片',53,'更换托架不能证明托管件可以转售。','guild'),
+      offer('spur-cable','used-cable-case','腹线仓·配套近端线头',67,'箱盖写混批，请按可用索头计价。','guild'),
+  ]),
+  charted('bond-shed','白灯栈房','外海下来的档箱临时靠这里，不进大桥主市。柜上只摆断号的箱牌，名字都在内联里。',10,19,
+    '保管人允许核看公共样品；想去二层库就得请他重新签一张最小范围的看样单。',
+    [option('sample','从公共台取样','旧门牌、压印版和库存照明样机可现场验收。',0,['bond-silt','bond-blue','bond-counter']),
+      option('upper','签二层看样单','看旧影音与非营业场所的设备，逐件核查来路。',13,['bond-film','bond-box','bond-white'])],[
+      offer('bond-silt','silt-plate','保管人·局部留泥压板',62,'旧痕留作字号对照。','outpost'),
+      offer('bond-blue','blue-indicator','保管人·三灯簿',54,'旧光格只表路线，不是任何一天的点名。','outpost'),
+      offer('bond-counter','safety-counter','外海手·末档换下的屏',63,'一格无字、不带人名，外壳旧号留着。','locals'),
+      offer('bond-film','quiet-film','二层样间·夜班静音盘',76,'可听原段，不重填省略的一秒。','outpost'),
+      offer('bond-box','blanket-box','二层样间·静夜衬匣',64,'绒衬是否一并转手请看两份归还署。','locals'),
+      offer('bond-white','low-power-reader','二层样间·侧白旧屏',60,'离线可读，侧光略暗；不可当新屏。','outpost'),
+  ]),
+
 ]);
 
 export const NETWORK_BRANCHES=Object.freeze([
@@ -46,6 +96,9 @@ export const NETWORK_BRANCHES=Object.freeze([
     ['utility','novelty'],112,'汀阿姨 · 渡口寄售窗'),
   branch('shift-depot','巡检合作柜','巡检班收档案、零件和合成器材；来路清楚的货在这里更好卖。但租高，日用品不接。',8,135,7,3,
     ['archive','parts'],125,'雍宁 · 巡检合作柜'),
+  Object.freeze({...branch('salt-exchange','盐路交换棚','外堤章图才能开的小柜。日用、手作与实用成品均可接，固定按班收租。',9,154,9,3,
+    ['utility','novelty'],128,'郭掌柜 · 盐路交换棚'),charted:true}),
+
 ]);
 
 export const NETWORK_ITEMS=Object.freeze([
