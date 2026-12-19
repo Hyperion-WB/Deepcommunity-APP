@@ -45,7 +45,7 @@ export function extraSourceOffers(s,ex){
 const stopOffers=(x,day)=>{const from=Math.max(0,day-x.day)%x.offers.length;return [...x.offers.slice(from),...x.offers.slice(0,from)].slice(0,3);};
 export const networkRent=(s,ex)=>(ex?.branches??[]).filter(b=>open(s,b)||net(s).branches['rented-'+b.id]===s.day).reduce((n,b)=>n+b.rent,0);
 const onBranch=(s,b)=>s.stock.filter(l=>l.branchId===b.id);
-const goodStock=l=>!l.inWorkshop&&!l.branchId;
+const goodStock=l=>!l.inWorkshop&&!l.branchId&&!l.sealed;
 const accepting=(b,item)=>item&&b.wants.some(w=>w===item.id||w===item.category);
 const lotTitle=(l,items)=>l.customName??by(items,l.itemId)?.name??'旧物';
 const readyForSale=(s,b,l,items)=>{
