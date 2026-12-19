@@ -1,0 +1,53 @@
+name: Android game entry smoke
+on:
+  push:
+    branches: ["verify/native-games-2.3.13"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - name: Start Android 35 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          avd="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          system_image="system-images;android-35;google_apis;x86_64"
+          "$sdk" "platforms;android-36" "platform-tools" "emulator" "$system_image"
+          echo no | "$avd" create avd --force -n native_game_smoke -k "$system_image"
+          "$ANDROID_HOME/emulator/emulator" -avd native_game_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/native-game-emulator.log 2>&1 &
+          adb wait-for-device
+          for i in {1..150}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]; then break; fi
+            sleep 2
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]
+          adb shell input keyevent 82
+          adb shell wm size 720x1280
+          adb shell wm density 360
+          adb shell settings put system font_scale 1.20
+      - name: Run native entry instrumentation
+        run: bash gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=top.deepcommunity.app.ui --stacktrace
+      - name: Show startup errors on failure
+        if: failure()
+        run: |
+          tail -100 /tmp/native-game-emulator.log || true
+          adb logcat -d -t 1000 -s AndroidRuntime || true
+      - name: Upload emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-game-smoke-report
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/

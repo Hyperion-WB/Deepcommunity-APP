@@ -2,6 +2,7 @@ package top.deepcommunity.app.ui.farm
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -135,7 +136,11 @@ internal fun BorderPawnScreen(
             try { kotlinx.coroutines.awaitCancellation() }
             finally { connected.close(); if (engine === connected) engine = null }
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { startupError = e.message ?: "本机规则引擎暂不可用。" }
+        catch (e: Exception) {
+            // No script, response payload or account identifiers in diagnostics.
+            Log.w("BorderPawn", "Native rules startup failed: " + e.javaClass.simpleName)
+            startupError = (e as? PawnEngineUnavailable)?.message ?: "本机规则引擎暂不可用。可以重试，存档未改动。"
+        }
     }
     LaunchedEffect(active, identity, slot) {
         if (!active || identity == null || current != null) return@LaunchedEffect
@@ -172,7 +177,10 @@ internal fun BorderPawnScreen(
             view = rules.open(mode, slot, (local.entries[saveKey] as? JsonPrimitive)?.contentOrNull, oldSeed,
                 week.takeIf { mode == "weekly" }).block("view")
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { explain(e) }
+        catch (e: Exception) {
+            Log.w("BorderPawn", "Native slot open failed: " + e.javaClass.simpleName)
+            startupError = (e as? PawnEngineUnavailable)?.message ?: "这份账簿暂时打不开。可以重试，存档未改动。"
+        }
     }
 
     fun perform(action: JsonObject) {

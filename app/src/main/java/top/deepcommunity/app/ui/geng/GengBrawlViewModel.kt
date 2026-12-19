@@ -25,6 +25,8 @@ import java.util.UUID
 
 data class GengBrawlUiState(
     val accountId: String? = null,
+    val sessionResolved: Boolean = false,
+    val requiresSignIn: Boolean = false,
     val snapshot: GengSnapshot? = null,
     val loading: Boolean = false,
     val busy: Boolean = false,
@@ -88,11 +90,18 @@ class GengBrawlViewModel @Inject constructor(
             }
             lastSnapshotAt = null
             currentGeneration = generation
-            mutable.value = GengBrawlUiState(accountId = owner, pending = pending != null,
+            mutable.value = GengBrawlUiState(accountId = owner, sessionResolved = true, pending = pending != null,
                 error = if (pending != null) "上次操作待核对，请用原请求重连。" else null)
         }
         val token = tokens.getAccessToken()
-        return if (owner != null && !token.isNullOrBlank()) Session(owner, generation, "Bearer $token") else null
+        if (owner == null || token.isNullOrBlank()) {
+            val signedIn = tokens.isLoggedIn.value
+            val detail = if (signedIn) "登录状态暂时无法读取；请返回社区重新登录，再打开游戏。" else null
+            mutable.value = mutable.value.copy(snapshot = null, loading = false, sessionResolved = true, requiresSignIn = true, error = detail)
+            return null
+        }
+        if (!mutable.value.sessionResolved) mutable.value = mutable.value.copy(sessionResolved = true)
+        return Session(owner, generation, "Bearer $token")
     }
 
     private fun matches(s: Session): Boolean =
@@ -114,11 +123,16 @@ class GengBrawlViewModel @Inject constructor(
                 it.revision >= (mutable.value.snapshot?.revision ?: 0) }
             if (snapshot != null) lastSnapshotAt = SystemClock.elapsedRealtime()
             mutable.value = mutable.value.copy(
-                loading = false, snapshot = snapshot ?: mutable.value.snapshot,
+                loading = false,
+                snapshot = if (res?.code() == 401 || res?.code() == 403) null else snapshot ?: mutable.value.snapshot,
+                requiresSignIn = res?.code() == 401 || res?.code() == 403,
                 error = when {
+                    res?.code() == 401 || res?.code() == 403 -> "社区登录已失效或无法访问游戏。请返回社区重新登录。"
                     pending != null -> "有操作待核对，请用原请求重连。"
-                    res?.code() == 404 -> "网站服务器尚未开启摸鱼大作战。"
-                    snapshot == null -> "云存档读取失败，稍后重试。"
+                    res?.code() == 404 -> "当前服务器没有开放摸鱼大作战。"
+                    res?.code() == 429 -> "请求太频繁，请稍后再试。"
+                    res?.isSuccessful == true && snapshot == null -> "存档格式暂时无法读取，请更新 APP 后重试。"
+                    snapshot == null -> "云存档读取失败；请检查网络后重试。"
                     else -> null
                 },
             )
@@ -145,7 +159,7 @@ class GengBrawlViewModel @Inject constructor(
     private fun ready(allowReceipt: Boolean = true): Session? {
         val s = session() ?: return null
         val old = mutable.value
-        return s.takeIf { old.snapshot != null && !old.busy && !old.loading && !old.pending && (allowReceipt || old.receipt == null) }
+        return s.takeIf { old.snapshot != null && !old.busy && !old.loading && !old.pending && !old.requiresSignIn && (allowReceipt || old.receipt == null) }
     }
 
     fun action(type: String, fields: JsonObject = buildJsonObject {}) {

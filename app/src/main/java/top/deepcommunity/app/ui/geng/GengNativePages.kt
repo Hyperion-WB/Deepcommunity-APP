@@ -24,9 +24,11 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +63,63 @@ internal typealias GengAct = (String, JsonObject) -> Unit
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         choices.forEach { (key, label) ->
             GlassChoicePill(selected = key == selected, emphasized = key == selected, onClick = { onSelect(key) }, compact = true) { Text(label, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+}
+
+private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
+
+@Composable private fun rememberGengYard(): ImageBitmap? {
+    val app = LocalContext.current.applicationContext
+    val art by produceState<ImageBitmap?>(gengYardCache.get("yard"), app) {
+        if (value == null) value = withContext(Dispatchers.IO) {
+            runCatching { app.assets.open("geng-brawl/yard.webp").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() } }
+                .getOrNull()?.also { gengYardCache.put("yard", it) }
+        }
+    }
+    return art
+}
+
+/** The art is local and independent of account/save availability. This is a welcome panel, not a local save. */
+@Composable internal fun GengGameEntry(ui: GengBrawlUiState, onRetry: () -> Unit, onBack: () -> Unit) {
+    val art = rememberGengYard()
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().aspectRatio(1.8f).clip(DeepCorners.Card).background(colors.surfaceVariant).testTag("geng-entry-banner")) {
+        art?.let { Image(it, null, Modifier.matchParentSize().testTag("geng-entry-art"), contentScale = ContentScale.Crop) }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+            colors.surface.copy(alpha = 0.03f), colors.surface.copy(alpha = .5f), colors.surface,
+        ))))
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("菜园冒险", style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                GengSmall("摆阵 · 推图 · 招募伙伴")
+            }
+            GengPortrait("h04", Modifier.size(46.dp))
+            GengPortrait("h10", Modifier.size(46.dp))
+        }
+    }
+    val connecting = ui.loading || !ui.sessionResolved
+    val heading = when {
+        connecting -> "正在读取云存档"
+        ui.requiresSignIn || ui.accountId == null -> "请先登录"
+        ui.pending -> "有操作待核对"
+        else -> "暂时无法加载存档"
+    }
+    val detail = when {
+        connecting -> "手机和网页共用同一份进度。"
+        ui.error != null -> ui.error
+        ui.accountId == null -> "登录社区账号后，就能使用原来的进度。"
+        else -> "不会建立临时存档，也不会覆盖原有进度。"
+    }
+    GengCard(heading, detail) {
+        when {
+            connecting -> GengSmall("像素素材已在手机上，不需要等待重新下载。")
+            ui.requiresSignIn || ui.accountId == null -> {
+                DeepButton("返回社区", onBack, isPrimary = false)
+                DeepButton("已登录，重新连接", onRetry, enabled = !ui.busy, isPrimary = false)
+            }
+            else -> DeepButton(if (ui.pending) "核对上次操作" else "重新加载", onRetry, enabled = !ui.busy)
         }
     }
 }
@@ -184,12 +243,7 @@ internal typealias GengAct = (String, JsonObject) -> Unit
         if (animate && motion) while (index < frames.lastIndex) { delay(if (fast) 90 else 155); index++ }
     }
     val frame = frames.getOrNull(index)
-    val app = LocalContext.current.applicationContext
-    val art by produceState<ImageBitmap?>(null, app) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { app.assets.open("geng-brawl/yard.webp").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
-        }
-    }
+    val art = rememberGengYard()
     GengCard("战斗现场", if (battle == null) "布阵完成后开战，逐回合查看双方状态。" else
         "第 ${frame?.number("round") ?: battle.number("rounds")} 回合 · ${battle.value("enemyName")}") {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp))) {
@@ -203,8 +257,10 @@ internal typealias GengAct = (String, JsonObject) -> Unit
                     GengBattleLine("我方 · 前排", frame.array("player").take(2))
                     GengBattleLine("我方 · 后排", frame.array("player").drop(2))
                 } else {
-                    view.teamMembers.take(2).let { row -> GengTeamPreview("我方 · 前排", row) }
-                    view.teamMembers.drop(2).let { row -> GengTeamPreview("我方 · 后排", row) }
+                    if (battle == null) GengSmall("对方阵容将在开战时登场")
+                    val party = (0..4).map { view.teamMembers.getOrNull(it) }
+                    party.take(2).let { row -> GengTeamPreview("我方 · 前排", row) }
+                    party.drop(2).let { row -> GengTeamPreview("我方 · 后排", row) }
                 }
             }
         }
@@ -383,10 +439,10 @@ internal typealias GengAct = (String, JsonObject) -> Unit
                     GengSmall(if (!owned) "未收录" else if (spot != null) "上阵" else "培养")
                 }
             }
-            if (maxPage > 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DeepButton("上一页", { heroPage = page - 1 }, enabled = page > 0, isPrimary = false)
+            if (maxPage > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DeepButton("上一页", { heroPage = page - 1 }, Modifier.weight(1f), enabled = page > 0, isPrimary = false)
                 GengSmall("${page + 1} / ${maxPage + 1}")
-                DeepButton("下一页", { heroPage = page + 1 }, enabled = page < maxPage, isPrimary = false)
+                DeepButton("下一页", { heroPage = page + 1 }, Modifier.weight(1f), enabled = page < maxPage, isPrimary = false)
             }
         }
     }

@@ -6,8 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -87,7 +92,7 @@ internal fun GengBrawlScreen(
     var page by rememberSaveable(initialMailId, opensInbox) { mutableStateOf(if (opensInbox || initialMailId != null) "community" else "campaign") }
     var handbook by rememberSaveable { mutableStateOf(false) }
     val view = ui.snapshot?.view
-    val canAct = active && owner != null && view != null && !ui.loading && !ui.busy && !ui.pending
+    val canAct = active && owner != null && view != null && !ui.loading && !ui.busy && !ui.pending && !ui.requiresSignIn
     LaunchedEffect(active) { if (active) vm.refresh(force = false) }
     val sensor = rememberExpeditionShake(
         active && page == "recruit" && armed && canAct && !consent && !insufficient && !handbook && ui.error == null
@@ -102,32 +107,24 @@ internal fun GengBrawlScreen(
 
     val motion = rememberThemeMotionAllowed()
     val tabs = rememberSaveableStateHolder()
-    ToolboxPageScaffold(title = "摸鱼大作战", onBackClick = onBack) {
-        Column(Modifier.fillMaxSize().navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 700.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("菜园冒险", style = MaterialTheme.typography.titleMedium)
-                        if (view == null) GengSmall("使用同一账号的云存档") else GengWalletBar(view)
-                    }
-                    DeepButton("手册", { handbook = true }, isPrimary = false)
-                }
-                GengChoices(linkedMapOf("campaign" to "战斗", "team" to "阵容", "recruit" to "招募",
-                    "operations" to "经营", "community" to "社区"), page) { page = it }
-            }
+    GengGameScaffold(
+        page = page,
+        view = view,
+        onBack = onBack,
+        onGuide = { handbook = true },
+        onPage = { page = it },
+    ) {
             Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
                 animationSpec = tween(if (motion) 180 else 0), label = "game page") { current ->
                 tabs.SaveableStateProvider("$current:${owner ?: "guest"}") {
                     Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Column(Modifier.widthIn(max = 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (ui.loading || ui.busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (view != null && (ui.loading || ui.busy)) Row(verticalAlignment = Alignment.CenterVertically) {
                                 QuietActivityDots(true)
                                 GengSmall(if (ui.busy) "同步操作结果…" else "读取云存档…")
                             }
-                            ui.error?.let { error ->
+                            if (view != null) ui.error?.let { error ->
                                 Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
                                 if (ui.pending) DeepButton("核对上次操作", vm::retryPending, enabled = !ui.busy && !ui.loading)
                                 else DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
@@ -137,9 +134,11 @@ internal fun GengBrawlScreen(
                             }
                             val edit = canAct && current == page
                             when {
-                                view == null && owner == null -> GengCard("请登录", "登录后可同步网页和手机进度。")
-                                view == null && !ui.loading && ui.error == null -> DeepButton("读取云存档", { vm.refresh() }, enabled = !ui.busy)
-                                view == null -> Unit
+                                view == null -> GengGameEntry(
+                                    ui,
+                                    onRetry = { if (ui.pending) vm.retryPending() else vm.refresh() },
+                                    onBack = onBack,
+                                )
                                 current == "campaign" -> GengCampaignPage(ui, view, active && current == page && !handbook, edit, vm)
                                 current == "team" -> GengTeamPage(view, edit, vm::action)
                                 current == "operations" -> GengOperationsPage(view, edit, vm::action)
@@ -224,7 +223,6 @@ internal fun GengBrawlScreen(
                     }
                 }
             }
-        }
     }
     if (handbook) GengHandbook { handbook = false }
     if (consent && active) LiquidDialog(onDismissRequest = { consent = false }) {
@@ -241,6 +239,40 @@ internal fun GengBrawlScreen(
         Text("没有消耗泡泡。可以完成每日任务、签到或领取挂机收益。")
         LiquidDialogButton("查看每日任务", true, onClick = { insufficient = false; page = "operations" })
         LiquidDialogButton("知道了", false, onClick = { insufficient = false })
+    }
+}
+
+/** Shared by the route and the emulator layout smoke test: no network or ViewModel dependencies. */
+@Composable
+internal fun GengGameScaffold(
+    page: String,
+    view: GengView?,
+    onBack: () -> Unit,
+    onGuide: () -> Unit,
+    onPage: (String) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ToolboxPageScaffold(
+        title = "摸鱼大作战",
+        onBackClick = onBack,
+        trailingAction = {
+            // DeepButton fills its incoming width; a wrapping control keeps the route title visible.
+            TextButton(onClick = onGuide, modifier = Modifier.testTag("geng-guide"),
+                contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text("手册", fontSize = 14.sp, maxLines = 1)
+            }
+        },
+    ) {
+        Column(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().testTag("geng-content"),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).testTag("geng-tabs"),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (view != null) GengWalletBar(view)
+                GengChoices(linkedMapOf("campaign" to "战斗", "team" to "阵容", "recruit" to "招募",
+                    "operations" to "经营", "community" to "社区"), page, onPage)
+            }
+            content()
+        }
     }
 }
 

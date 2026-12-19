@@ -10,7 +10,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 private val imports = Regex("""(?m)^import\s*\{([^}]+)}\s*from\s*['"]\./([a-z0-9-]+\.js)['"];?""")
@@ -41,10 +41,26 @@ private fun pawnBundle(context: Context): List<String> {
 
 private val directExecutor = Executor { it.run() }
 
+internal class PawnEngineUnavailable(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
+// Android's isolated-engine provider is optional. Missing or incompatible provider code
+// can throw linkage failures, not only a RuntimeException. Do not mask cancellation or fatal VM errors.
+internal inline fun <T> pawnProviderCall(block: () -> T): T = try {
+    block()
+} catch (failure: LinkageError) {
+    throw PawnEngineUnavailable("系统的当铺规则组件不兼容。更新 Android System WebView 后重试；存档未改动。", failure)
+} catch (failure: SecurityException) {
+    throw PawnEngineUnavailable("系统拒绝启动隔离的规则组件。可以重试，或更新 Android System WebView。", failure)
+}
+
 private suspend fun <T> ListenableFuture<T>.pawnAwait(onDiscard: (T) -> Unit = {}): T =
     suspendCancellableCoroutine { cont ->
         addListener({
             val value = try { get() }
+            catch (err: LinkageError) {
+                if (cont.isActive) cont.resumeWithException(err)
+                return@addListener
+            }
             catch (err: Exception) {
                 if (cont.isActive) cont.resumeWithException(err)
                 return@addListener
@@ -66,8 +82,10 @@ internal class PawnNativeRules(
         }
     }
 
-    private suspend fun evaluate(source: String): String =
-        withTimeout(10_000) { isolate.evaluateJavaScriptAsync(source).pawnAwait() }
+    private suspend fun evaluate(source: String): String = pawnProviderCall {
+        withTimeoutOrNull(10_000) { isolate.evaluateJavaScriptAsync(source).pawnAwait() }
+            ?: throw PawnEngineUnavailable("规则引擎响应超时，请重新打开当铺。")
+    }
 
     private suspend fun call(method: String, payload: JsonObject): JsonObject {
         val string = payload.toString()
@@ -93,19 +111,28 @@ internal class PawnNativeRules(
     suspend fun commit() { check(evaluate("pawnNative.commit()") == "ok") }
 
     companion object {
-        suspend fun connect(context: Context): PawnNativeRules {
-            check(JavaScriptSandbox.isSupported()) { "此设备的系统组件版本不支持规则引擎，请更新 Android System WebView 后重试。" }
-            val modules = withContext(Dispatchers.IO) { pawnBundle(context) }
-            val sandbox = withTimeout(10_000) {
-                JavaScriptSandbox.createConnectedInstanceAsync(context.applicationContext).pawnAwait { it.close() }
+        suspend fun connect(context: Context): PawnNativeRules = pawnProviderCall {
+            if (!JavaScriptSandbox.isSupported()) {
+                throw PawnEngineUnavailable("此设备暂不支持规则引擎。可更新 Android System WebView 后重试；存档未改动。")
             }
+            val modules = withContext(Dispatchers.IO) { pawnBundle(context) }
+            val sandbox = withTimeoutOrNull(10_000) {
+                JavaScriptSandbox.createConnectedInstanceAsync(context.applicationContext).pawnAwait {
+                    runCatching { it.close() }
+                }
+            } ?: throw PawnEngineUnavailable("当铺规则组件启动超时，请重试。存档未改动。")
+            var rules: PawnNativeRules? = null
+            var initialized = false
             try {
-                val rules = PawnNativeRules(sandbox, sandbox.createIsolate())
-                for (module in modules) check(rules.evaluate(module) == "ok")
-                return rules
-            } catch (err: Exception) {
-                sandbox.close()
-                throw err
+                val started = PawnNativeRules(sandbox, sandbox.createIsolate())
+                rules = started
+                for (module in modules) check(started.evaluate(module) == "ok")
+                initialized = true
+                started
+            } finally {
+                if (!initialized) {
+                    if (rules != null) rules.close() else runCatching { sandbox.close() }
+                }
             }
         }
     }
