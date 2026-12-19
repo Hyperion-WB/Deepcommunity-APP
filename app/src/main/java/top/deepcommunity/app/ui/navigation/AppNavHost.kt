@@ -56,6 +56,7 @@ import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
+import top.deepcommunity.app.ui.geng.GengBrawlScreen
 import top.deepcommunity.app.ui.farm.BorderPawnScreen
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
@@ -240,7 +241,10 @@ private fun CommunityGraph(
                         onPost = { navController.navigate(Screen.PostDetail.createRoute(it)) },
                         onComment = { postId, commentId ->
                             navController.navigate(Screen.PostDetail.createRoute(postId, commentId)) { launchSingleTop = true }
-                        }
+                        },
+                        onGengMail = { url ->
+                            navController.navigate(Screen.WebView.createRoute(url, "梗斗站内信")) { launchSingleTop = true }
+                        },
                     )
                 }
             )
@@ -412,7 +416,23 @@ private fun CommunityGraph(
                 if (navController.currentBackStackEntry == entry) {
                     navController.navigate(Screen.BorderPawn.route) { launchSingleTop = true }
                 }
+            }, onGengBrawl = {
+                if (navController.currentBackStackEntry == entry) {
+                    navController.navigate(Screen.GengBrawl.route) { launchSingleTop = true }
+                }
             })
+        }
+        destination(Screen.GengBrawl.route) { entry ->
+            val top by navController.currentBackStackEntryAsState()
+            GengBrawlScreen(
+                active = top == entry,
+                onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                onWeb = {
+                    if (navController.currentBackStackEntry == entry) {
+                        navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=geng", "梗梗大作战")) { launchSingleTop = true }
+                    }
+                },
+            )
         }
         destination(Screen.BorderPawn.route) { entry ->
             val top by navController.currentBackStackEntryAsState()
