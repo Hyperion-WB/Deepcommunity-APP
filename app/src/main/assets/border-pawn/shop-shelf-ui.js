@@ -280,6 +280,74 @@ export function renderShelfBoard({doc,parent,view,perform,el,button,artFor} = {}
   },{disabled:true});
   const cancel=button(controls,'取消选货',()=>stop(),{disabled:true});
   if (model.canSort) button(controls,'整理货架',()=>perform({type:'shelf_sort'},'shelf:sort'),{disabled:!active,focus:'shelf:sort'});
+  if (active && model.canUndoBatch) button(controls,'撤销上次批量整理',()=>perform({type:'shelf_batch_undo'},'shelf:batch'),{focus:'shelf:batch:undo'});
+  const listed=[...lots.values()].filter(lot=>lot.listed);
+  if(active&&listed.length){
+    const selected=new Set();
+    const checks=new Map();
+    let field;
+    const toggle=button(controls,'批量整理',()=>{
+      if(field.hidden){
+        if(selection)stop();
+        field.hidden=false;
+        toggle.setAttribute('aria-expanded','true');
+        checks.values().next().value?.focus();
+      }else{
+        field.hidden=true;
+        toggle.setAttribute('aria-expanded','false');
+        selected.clear();
+        recount();
+      }
+    },{focus:'shelf:batch'});
+    toggle.setAttribute('aria-expanded','false');
+    toggle.setAttribute('aria-controls','shelf-batch-options');
+    field=el(panel,'fieldset',null,'bps-batch');
+    field.id='shelf-batch-options';
+    field.hidden=true;
+    el(field,'legend','整理已挂牌的货物');
+    el(field,'p','只整理选中的货物。移回后架不会出售，也不会损失旧物。','bp-muted');
+    const choices=el(field,'div',null,'bps-batch-items');
+    for(const lot of listed){
+      const label=el(choices,'label',null,'bps-batch-lot');
+      const check=el(label,'input');
+      check.type='checkbox';
+      checks.set(lot.id,check);
+      el(label,'span',lot.name);
+      check.addEventListener('change',()=>{
+        if(check.checked)selected.add(lot.id);
+        else selected.delete(lot.id);
+        recount();
+      });
+    }
+    const actions=el(field,'div',null,'bps-tools');
+    const toggleAll=button(actions,'全选',()=>{
+      if(selected.size===listed.length)selected.clear();
+      else for(const lot of listed)selected.add(lot.id);
+      recount();
+    });
+    const submit=type=>{
+      const lotIds=listed.filter(lot=>selected.has(lot.id)).map(lot=>lot.id);
+      if(lotIds.length<(type==='shelf_batch_arrange'?2:1))return;
+      perform({type,lotIds},'shelf:batch:undo');
+    };
+    const move=button(actions,'移回后架',()=>submit('shelf_batch_unlist'),{disabled:true});
+    const arrange=button(actions,'集中摆放',()=>submit('shelf_batch_arrange'),{disabled:true});
+    const count=el(field,'p','','bps-keys');
+    count.setAttribute('role','status');
+    function recount(){
+      for(const [id,check] of checks)check.checked=selected.has(id);
+      toggleAll.textContent=selected.size===listed.length?'清空选择':'全选';
+      count.textContent='已选 '+selected.size+' / '+listed.length+' 件';
+      move.disabled=selected.size===0;
+      arrange.disabled=selected.size<2;
+    }
+    field.addEventListener('keydown',e=>{
+      if(e.key!=='Escape')return;
+      e.preventDefault();e.stopPropagation();
+      toggle.click();toggle.focus();
+    });
+    recount();
+  }
   panel.addEventListener('keydown',e=>{
     if (!active||!selection||/^(SELECT|TEXTAREA|INPUT)$/.test(e.target?.tagName??'')) return;
     // Keep Escape in the shelf when a lot is selected; do not leave the shop.

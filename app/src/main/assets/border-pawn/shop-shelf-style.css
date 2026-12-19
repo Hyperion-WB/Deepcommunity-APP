@@ -31,6 +31,15 @@
 .bp-living .bps-tools .bp-btn{padding:.36rem .53rem;font-size:.82rem}
 .bp-living .bps-picker{display:inline-flex;align-items:center;gap:.3em;font-size:.88em;color:#63492f}
 .bp-living .bps-picker select{min-height:44px;min-width:48px;padding:.25rem .3rem;border:1px solid #94693e67;border-radius:7px;background:#fff8e9;color:#382717;font:inherit}
+.bp-living .bps-batch{display:grid;gap:.5rem;min-width:0;padding:.65rem .75rem;border:1px solid #94693e55;border-radius:.6rem;background:#fff7e7}
+.bp-living .bps-batch[hidden]{display:none}
+.bp-living .bps-batch legend{padding:0 .25rem;font-size:.88em;font-weight:650;color:#59452f}
+.bp-living .bps-batch-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));gap:.3rem;min-width:0}
+.bp-living .bps-batch-lot{display:flex;gap:.48rem;align-items:center;min-height:44px;min-width:0;padding:.35rem .55rem;border:1px solid #94693e44;border-radius:.45rem;background:#fffdf3;color:#382717;overflow-wrap:anywhere;cursor:pointer}
+.bp-living .bps-batch-lot:has(input:checked){border-color:#668061;background:#edf0db}
+.bp-living .bps-batch-lot:focus-within{outline:2px solid #496854;outline-offset:1px}
+.bp-living .bps-batch-lot input{flex:none;width:1rem;height:1rem;accent-color:#496854}
+.bp-living .bps-batch .bp-btn{min-height:44px}
 @container(max-width:300px){
   .bp-living .bps-tile.bp-btn{gap:0}
   .bp-living .bps-tile .bp-item-art{width:48%;max-height:50%}

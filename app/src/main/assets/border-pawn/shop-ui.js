@@ -1,16 +1,18 @@
+import {ROUTE_KEYS,routeEnabled} from './shop-route-engine.js';
+import {renderShopRoute} from './shop-route-ui.js';
 import {renderShelfBoard} from './shop-shelf-ui.js';
 import {renderShopCareer} from './shop-career-ui.js';
 import {renderPortWalk} from './shop-port-walk.js';
 import {renderShopNetwork} from './shop-network-ui.js';
 import {createShop,restoreShop,applyShopAction,getShopView,serializeShop} from './shop-engine.js';
 
-const tabs={counter:'柜台',stock:'货架',patrons:'回访簿',sequel:'续章',market:'街区',network:'港口经营',career:'事业',books:'账簿'};
+const tabs={counter:'柜台',stock:'货架',route:'经营路线',patrons:'回访簿',sequel:'续章',market:'街区',network:'港口经营',career:'事业',books:'账簿'};
 const actLabels={inspect_offer:'验货',buy:'买入',stock_inspect:'复检',display:'挂牌',unlist:'撤下',repair:'修理',start_work:'送进工作台',dispose:'清仓处理',sell:'成交',pay_arrears:'补缴欠租',unlock:'升级',accept_job:'接受委托',fulfill_job:'交付委托',choose_event:'选择',trade_sign:'挂店招',trade_seal:'付费封存',trade_release:'拆封签',trade_shade:'暗窗出货',trade_mislabel:'错标出货',trade_claim:'领回暂扣货',close_day:'打烊结账',next_day:'次日开店'};
 const risky=new Set(['buy','sell','dispose','start_work','pay_arrears','unlock','fulfill_job','close_day','trade_sign','trade_seal','trade_shade','trade_mislabel','trade_claim']);
 const intents=new Set(['buy','sell','close_day','next_day','fulfill_job']);
 const artSlots={watch:0,radio:1,beacon:2,logbook:3,lens:4,battery:5,key:6,tin:7,map:8,token:9,musicbox:10,compass:11,lamp:2,relay:5,ticket:3,glass:4,sensor:11,badge:9};
 const propSlots={'stock-overalls-ball':0,'stock-fizz-frog':1,'stock-muted-block':2,'stock-short-meeting':9,'stock-empty-refill':10,'stock-slow-bell':11,'stock-paper-fern':6};
-const commandFields={inspect_offer:['id','clueId'],buy:['id','quoteRev'],stock_inspect:['id','clueId'],display:['id','price'],unlist:['id'],repair:['id'],start_work:['id'],hold:['id'],dispose:['id'],sell:['id','customerId','ask','quoteRev'],pay_arrears:['amount'],unlock:['id'],accept_job:['id'],fulfill_job:['id','stockId'],choose_event:['id','choiceId'],trade_sign:['id'],trade_seal:['id'],trade_release:['id'],trade_shade:['id','quoteRev'],trade_mislabel:['id','quoteRev'],trade_claim:['id'],close_day:[],next_day:[],side_work:[],sequel_start:['id'],sequel_choose:['id'],returning_enable:['id'],returning_reply:['id']};
+const commandFields={inspect_offer:['id','clueId'],buy:['id','quoteRev'],stock_inspect:['id','clueId'],display:['id','price'],unlist:['id'],repair:['id'],start_work:['id'],hold:['id'],dispose:['id'],sell:['id','customerId','ask','quoteRev'],pay_arrears:['amount'],unlock:['id'],accept_job:['id'],fulfill_job:['id','stockId'],choose_event:['id','choiceId'],trade_sign:['id'],trade_seal:['id'],trade_release:['id'],trade_shade:['id','quoteRev'],trade_mislabel:['id','quoteRev'],trade_claim:['id'],close_day:[],next_day:[],side_work:[],sequel_start:['id'],sequel_choose:['id'],returning_enable:['id'],returning_reply:['id'],...ROUTE_KEYS};
 const amount=v=>Number.isFinite(v)?String(v)+' 银':'—';
 const arr=v=>Array.isArray(v)?v:[];
 const labelOf=v=>typeof v==='string'?v:v?.label??v?.name??v?.title??v?.message??v?.description??'';
@@ -72,7 +74,7 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
   const nav=el(shell,'nav',null,'bp-tabbar');
   nav.setAttribute('aria-label','经营房间');
   const navButtons={};
-  for(const [id,name] of Object.entries(tabs)){if(id==='network'&&!catalog?.network||id==='career'&&!catalog?.careerEnabled||id==='patrons'&&!catalog?.returningEnabled||id==='sequel'&&!catalog?.sequelEnabled)continue;navButtons[id]=button(nav,name,()=>{
+  for(const [id,name] of Object.entries(tabs)){if(id==='network'&&!catalog?.network||id==='career'&&!catalog?.careerEnabled||id==='route'&&!routeEnabled(catalog,[...arr(catalog?.items??catalog?.SHOP_ITEMS),...arr(catalog?.network?.items)])||id==='patrons'&&!catalog?.returningEnabled||id==='sequel'&&!catalog?.sequelEnabled)continue;navButtons[id]=button(nav,name,()=>{
     confirm=null;pane=id;
     render('pane-'+id);
   },{nav:true,focus:'pane-'+id});}
@@ -194,6 +196,11 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     for(const [id,b] of Object.entries(navButtons))b.setAttribute('aria-pressed',String(pane===id));
     live.textContent=notice||'营运银与菜园金币、旧柜台存档彼此独立。';
     area.replaceChildren();
+    if(pane==='route'&&v.route){
+      renderShopRoute({area,route:v.route,el,panel,desc,button,options,go:id=>{confirm=null;pane=id;render('pane-'+id);}});
+      restoreFocus(focus);
+      return;
+    }
     if(pane==='career'&&v.career){
       renderShopCareer({doc,parent:area,view:readOnly?{...v,phase:'settlement'}:v,perform,verify:verifyNetwork,el,button});
       restoreFocus(focus);
@@ -212,6 +219,11 @@ export function mountShop({root,key='border-pawn',slot=0,storage=globalThis.loca
     const service=new Set(['close_day','next_day','pay_arrears']);
     if(pane==='counter'){
       const counter=panel(left,v.title??'街口营业','今日柜台');
+      if(v.route&&!v.route.active){
+        button(counter,'选择经营路线',()=>{pane='route';render('pane-route');},{primary:true,focus:'route-entry'});
+      }else if(v.route?.active){
+        el(counter,'p','正在经营 · '+v.route.active.title,'bp-chip');
+      }
       for(const line of arr(v.followups))desc(counter,line);
       if(v.errors?.length)desc(counter,'经营目录暂不可用，请返回稍后重试。');
       if(!arr(v.offers).length)dormant(counter,v.phase==='settlement'?'店门已经关了，到账簿开下一天。':'当前没人带货来。可以先去货架或街区看看。');
