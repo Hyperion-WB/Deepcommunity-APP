@@ -28,3 +28,19 @@ internal fun GengNextRun.afterBattle(current: GengSnapshot?, battle: JsonObject?
     if (current == null || current.revision <= startRevision || battle.value("mode") != mode ||
         !battle.flag("won") || remaining <= 1 || !current.view.mode.field(mode).flag("available")) null
     else copy(startRevision = current.revision, remaining = remaining - 1)
+
+/** Optional Web combat cue. Older cloud records omit it; invalid data must not invent an attack. */
+internal data class GengCombatCue(val attacker: Int, val target: Int, val flags: Int, val damage: Int) {
+    val blocked: Boolean get() = (flags and 1) != 0
+    val broken: Boolean get() = (flags and 2) != 0
+    val critical: Boolean get() = (flags and 4) != 0
+}
+internal fun JsonObject?.combatCue(): GengCombatCue? {
+    val raw = array("cue")
+    if (raw.size != 4) return null
+    val values = raw.map { (it as? JsonPrimitive)?.intOrNull ?: return null }
+    val (attacker, target, flags, damage) = values
+    if (attacker !in -5..5 || target !in -5..5 || attacker == 0 || target == 0 ||
+        (attacker > 0) == (target > 0) || flags !in 0..15 || damage < 0) return null
+    return GengCombatCue(attacker, target, flags, damage)
+}

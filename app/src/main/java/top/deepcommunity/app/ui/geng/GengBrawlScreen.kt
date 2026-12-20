@@ -120,17 +120,25 @@ internal fun GengBrawlScreen(
                     Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Column(Modifier.widthIn(max = 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (view != null && (ui.loading || ui.busy)) Row(verticalAlignment = Alignment.CenterVertically) {
-                                QuietActivityDots(true)
-                                GengSmall(if (ui.busy) "同步操作结果…" else "读取云存档…")
+                            if (view != null) {
+                                // Reserve status space instead of inserting/removing a row for every request.
+                                Row(Modifier.fillMaxWidth().heightIn(min = 38.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    if (ui.loading || ui.busy) QuietActivityDots(true)
+                                    Text(when {
+                                        ui.busy -> "同步操作结果…"
+                                        ui.loading -> "读取云存档…"
+                                        ui.pending -> "操作待核对"
+                                        else -> ui.message ?: "云存档已连接"
+                                    }, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                                        minLines = 2)
+                                }
                             }
                             if (view != null) ui.error?.let { error ->
                                 Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
                                 if (ui.pending) DeepButton("核对上次操作", vm::retryPending, enabled = !ui.busy && !ui.loading)
                                 else DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
-                            }
-                            if (!ui.busy) ui.message?.let {
-                                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                             }
                             val edit = canAct && current == page
                             when {
@@ -285,7 +293,7 @@ private fun GengRecruitCard(result: GengRecruitResult, modifier: Modifier = Modi
         else Color(0xFF90234A)
     GlassBox(modifier, shape = DeepCorners.Media) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 122.dp).padding(9.dp),
+            Modifier.fillMaxWidth().heightIn(min = 148.dp).padding(9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -294,7 +302,8 @@ private fun GengRecruitCard(result: GengRecruitResult, modifier: Modifier = Modi
             Text(result.name ?: result.id, style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (result.isNew) "新伙伴" else "碎片 +${result.shards}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -308,7 +317,7 @@ private fun GengRevealCard(result: GengRecruitResult, reveal: Boolean, motion: B
     }
     if (turn >= .5f) GengRecruitCard(result, tile)
     else GlassBox(tile, shape = DeepCorners.Media) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 122.dp).padding(9.dp),
+        Column(Modifier.fillMaxWidth().heightIn(min = 148.dp).padding(9.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("✦", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
             GengSmall("招募卡")

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -43,7 +45,10 @@ import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlyphButton
 import top.deepcommunity.app.core.designsystem.component.GlyphOutlinedButton
+import top.deepcommunity.app.core.designsystem.component.DeepButton
+import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold
 
 private val EmptyPawnLedger = parsePawnLedger("""{"schema":1,"entries":{}}""")
@@ -266,11 +271,13 @@ internal fun BorderPawnScreen(
         title = "边境当铺",
         subtitle = "港务第七街 · 原生账簿",
         onBackClick = onBack,
-        trailingAction = {
-            GlyphOutlinedButton(onClick = { handbook = true }) { Text("手册") }
-            GlyphOutlinedButton(onClick = { storagePanel = true }) { Text("存档") }
-        },
+
     ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeepButton("玩法手册", { handbook = true }, Modifier.weight(1f), isPrimary = false)
+            DeepButton("云存档", { storagePanel = true }, Modifier.weight(1f), enabled = identity != null && !busy, isPrimary = false)
+        }
         if (identity == null) {
             Text("请登录后再打开你的当铺。", Modifier.padding(20.dp))
         } else if (startupError != null) {
@@ -278,12 +285,17 @@ internal fun BorderPawnScreen(
             GlyphButton(onClick = { startupAttempt++ }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("重新打开") }
         } else {
             PawnTabs(pawnModes, mode, busy, ::chooseMode)
-            if (view != null && mode == "shop") PawnTabs(shopPanes, pane, busy) { pane = it }
-            if (notice.isNotBlank()) Text(notice, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+            if (mode == "shop") PawnTabs(shopPanes, pane, busy || view == null) { pane = it }
             val data = view
-            if (data == null) Text(if (notice.isEmpty()) "正在打开账簿…" else "当前账簿未打开。可在存档中重试。", Modifier.padding(20.dp))
-            else key(mode, pane, slot, week) {
-                PawnView(data, mode, pane, busy, week, { week = it }, { advisor = it }) { action -> confirmation = action }
+            // Keep the toolbar and status location fixed while a new ledger is being projected.
+            if (data == null) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (notice.isEmpty()) QuietActivityDots(true)
+                    Text(if (notice.isEmpty()) "正在打开账簿…" else "当前账簿未打开。可在存档中重试。", Modifier.weight(1f))
+                }
+            } else key(mode, pane, slot, week) {
+                PawnView(data, mode, pane, busy, week, notice, { week = it }, { advisor = it }) { action -> confirmation = action }
             }
         }
     }
@@ -431,6 +443,7 @@ private fun PawnView(
     pane: String,
     busy: Boolean,
     week: String,
+    notice: String,
     onWeek: (String) -> Unit,
     onAdvisor: (JsonObject) -> Unit,
     select: (JsonObject) -> Unit,
@@ -446,6 +459,9 @@ private fun PawnView(
         item("heading") {
             PawnTile {
                 Text(screenTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(if (busy) "正在记录账簿…" else notice.ifBlank { "账簿已打开" },
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = 2)
                 Text(listOfNotNull(data.s("day").takeIf(String::isNotBlank)?.let { "第 $it 班" },
                     data.s("cash").takeIf(String::isNotBlank)?.let { "$it 银" },
                     data.s("parts").takeIf(String::isNotBlank)?.let { "$it 修理件" },
@@ -519,26 +535,33 @@ private val pawnArtworkCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024
 @Composable
 private fun PawnArtwork(file: String, cell: Int?, title: String, wide: Boolean = false) {
     val context = LocalContext.current
-    val texture by produceState<Bitmap?>(null, file, cell) {
+    val texture by produceState<Pair<Pair<String, Int?>, Bitmap>?>(null, file, cell) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val bitmap = pawnArtworkCache.get(file)
                     ?: context.assets.open("border-pawn/assets/" + file).use { BitmapFactory.decodeStream(it) }
                         ?.also { pawnArtworkCache.put(file, it) }
                     ?: return@runCatching null
-                if (cell == null) bitmap else {
+                val tile = if (cell == null) bitmap else {
                     val w = bitmap.width / 4
                     val h = bitmap.height / 3
+                    if (cell !in 0..11 || w <= 0 || h <= 0) return@runCatching null
                     Bitmap.createBitmap(bitmap, w * (cell % 4), h * (cell / 4), w, h)
                 }
+                (file to cell) to tile
             }.getOrNull()
         }
     }
-    val bitmap = texture
-    if (bitmap != null) {
-        val image = remember(bitmap) { bitmap.asImageBitmap() }
-        Image(image, title, modifier = if (wide) Modifier.fillMaxWidth().heightIn(min = 126.dp, max = 212.dp).aspectRatio(2.3f).clip(DeepCorners.Card) else Modifier.size(76.dp),
-            contentScale = if (wide) ContentScale.Crop else ContentScale.Fit)
+    val bitmap = texture?.takeIf { it.first == (file to cell) }?.second
+    // Keep the same artwork rectangle even before decoding or if an asset is missing.
+    Box((if (wide) Modifier.fillMaxWidth().heightIn(min = 126.dp, max = 212.dp).aspectRatio(2.3f)
+        else Modifier.size(76.dp)).clip(DeepCorners.Card).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center) {
+        if (bitmap != null) {
+            val image = remember(bitmap) { bitmap.asImageBitmap() }
+            Image(image, title, modifier = Modifier.matchParentSize(), contentScale = if (wide) ContentScale.Crop else ContentScale.Fit)
+        } else Text(title.take(12), Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -647,12 +670,16 @@ private fun PawnHandbook(onClose: () -> Unit) {
         "云存档" to "先核对本机与云端的档位，再决定使用哪本账。发现两个设备各有进度时不自动覆盖。旧版应用进度可在空白档位手动找回。",
     )
     var page by remember { mutableIntStateOf(0) }
+    val motion = rememberThemeMotionAllowed()
     GlassAlertDialog(
         emphasis = ModalGlassEmphasis.Reading,
         onDismissRequest = onClose,
         title = { Text("当铺手册　${page+1} / ${pages.size}") },
         text = {
-            AnimatedContent(page, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "pawn-book") { i ->
+            AnimatedContent(page, transitionSpec = {
+                fadeIn(androidx.compose.animation.core.tween(if (motion) 170 else 0)) togetherWith
+                    fadeOut(androidx.compose.animation.core.tween(if (motion) 120 else 0))
+            }, label = "pawn-book") { i ->
                 Column(Modifier.heightIn(min = 155.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(pages[i].first, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(pages[i].second, style = MaterialTheme.typography.bodyMedium)

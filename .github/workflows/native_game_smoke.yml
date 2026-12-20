@@ -1,7 +1,7 @@
 name: Android game entry smoke
 on:
   push:
-    branches: ["verify/native-games-2.3.13"]
+    branches: ["verify/native-games-2.3.14"]
   workflow_dispatch:
 permissions:
   contents: read

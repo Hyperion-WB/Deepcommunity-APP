@@ -29,11 +29,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 @Composable
 fun DeepButton(
@@ -54,10 +57,11 @@ fun DeepButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isLoading: Boolean = false,
-    height: Dp = 50.dp,
+    height: Dp = 48.dp,
     isPrimary: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
+    val motionAllowed = rememberThemeMotionAllowed()
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val contact = rememberGlassContact(interactionSource)
@@ -68,7 +72,7 @@ fun DeepButton(
     val down = interactive && isPressed
     val pressure by animateFloatAsState(
         targetValue = if (down) 1f else 0f,
-        animationSpec = DeepMotion.press(down),
+        animationSpec = if (motionAllowed) DeepMotion.press(down) else tween(0),
         label = "button-pressure"
     )
     val shape = DeepCorners.Control
@@ -123,12 +127,23 @@ fun DeepButton(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
+        // Keep the measured label and icon footprint while the spinner is visible.
+        // In particular a wrapping translated label must not make nearby controls jump.
+        if (isLoading) {
+            Row(Modifier.alpha(0f).clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (leadingIcon != null) Box(Modifier.size(20.dp))
+                DeepButtonLabel(text, contentColor)
+            }
+        }
         AnimatedContent(
             targetState = isLoading,
             contentAlignment = Alignment.Center,
             transitionSpec = {
-                (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.88f)) togetherWith
+                if (motionAllowed) (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.88f)) togetherWith
                     (fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.94f))
+                else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             },
             label = "btn_loading_state"
         ) { loading ->

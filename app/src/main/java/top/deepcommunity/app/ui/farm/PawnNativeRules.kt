@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
@@ -76,6 +78,7 @@ internal class PawnNativeRules(
     private val isolate: JavaScriptIsolate,
 ) : AutoCloseable {
     private val closed = AtomicBoolean()
+    private val calls = Mutex()
     override fun close() {
         if (closed.compareAndSet(false, true)) {
             runCatching { isolate.close() }
@@ -88,7 +91,7 @@ internal class PawnNativeRules(
             ?: throw PawnEngineUnavailable("规则引擎响应超时，请重新打开当铺。")
     }
 
-    private suspend fun call(method: String, payload: JsonObject): JsonObject {
+    private suspend fun call(method: String, payload: JsonObject): JsonObject = calls.withLock {
         val string = payload.toString()
         // Stay below legacy Binder limits even with multi-byte JSON. Strings only,
         // never interpolate the payload as source; the trusted bridge JSON-parses it.
@@ -96,7 +99,7 @@ internal class PawnNativeRules(
         for (part in string.chunked(12_000)) {
             evaluate("globalThis.pawnPayload+=" + JsonPrimitive(part) + ";'ok';")
         }
-        return Json.parseToJsonElement(
+        Json.parseToJsonElement(
             evaluate("pawnNative." + method + "(JSON.parse(pawnPayload));")
         ).jsonObject
     }
@@ -109,7 +112,7 @@ internal class PawnNativeRules(
 
     suspend fun propose(action: JsonObject) = call("propose", action)
 
-    suspend fun commit() { check(evaluate("pawnNative.commit()") == "ok") }
+    suspend fun commit() = calls.withLock { check(evaluate("pawnNative.commit()") == "ok") }
 
     companion object {
         suspend fun connect(context: Context): PawnNativeRules = pawnProviderCall {

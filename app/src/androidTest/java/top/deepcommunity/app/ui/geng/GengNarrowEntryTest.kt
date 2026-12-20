@@ -1,6 +1,13 @@
 package top.deepcommunity.app.ui.geng
 
 import android.util.Log
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -9,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,11 +28,16 @@ class GengNarrowEntryTest {
 
     @Test fun titleTabsGuideAndPackagedArtRenderAtTheSameTime() {
         var openedGuide = false
+        val showBoard = mutableStateOf(false)
+        val battle = mutableStateOf<kotlinx.serialization.json.JsonObject?>(null)
+        val view = GengView(1, GengWallet(5), GengPity(0, true, false))
         Log.i("GengSmoke", "setContent:start")
         compose.setContent {
             DeepCommunityTheme {
                 GengGameScaffold("campaign", null, {}, { openedGuide = true }, {}) {
-                    GengGameEntry(GengBrawlUiState(sessionResolved = true, requiresSignIn = true), {}, {})
+                    if (showBoard.value) Column(Modifier.verticalScroll(rememberScrollState())) {
+                        GengBattleboard(view, battle.value, animate = false, fast = false)
+                    } else GengGameEntry(GengBrawlUiState(sessionResolved = true, requiresSignIn = true), {}, {})
                 }
             }
         }
@@ -42,6 +55,19 @@ class GengNarrowEntryTest {
         assertTrue(art.height > 50f)
         compose.onNodeWithTag("geng-guide").assertIsDisplayed().performClick()
         Log.i("GengSmoke", "guide tap delivered")
-        compose.runOnIdle { assertTrue(openedGuide) }
+        compose.runOnIdle { assertTrue(openedGuide); showBoard.value = true }
+        compose.waitForIdle()
+        val initial = compose.onNodeWithTag("geng-battle-arena").fetchSemanticsNode().size
+        compose.runOnIdle {
+            battle.value = Json.parseToJsonElement("""{
+                "frames":[{"round":1,"player":[{"id":"h01","name":"队友","hp":45,"maxHp":100,"shield":25},null],
+                "foe":[{"id":"f1","name":"纸箱门卫","hp":0,"maxHp":99},null],"cue":[1,-1,3,45]}],
+                "rounds":1,"message":"战斗结束","enemyName":"纸箱门卫"
+            }""").jsonObject
+        }
+        compose.waitForIdle()
+        val settled = compose.onNodeWithTag("geng-battle-arena").fetchSemanticsNode().size
+        assertEquals(initial.height, settled.height)
+        assertEquals(initial.width, settled.width)
     }
 }

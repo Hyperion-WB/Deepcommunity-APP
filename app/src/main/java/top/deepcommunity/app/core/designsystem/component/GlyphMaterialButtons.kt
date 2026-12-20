@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 
 /** Use the button's normal input path. Only icon children consume the motion. */
@@ -46,7 +48,7 @@ internal fun GlyphButton(
     val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -75,7 +77,7 @@ internal fun GlyphTextButton(
     val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialTextButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -104,7 +106,7 @@ internal fun GlyphOutlinedButton(
     val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialOutlinedButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -133,7 +135,7 @@ internal fun GlyphFilledTonalButton(
     val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialFilledTonalButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         shape = shape,
         colors = colors,

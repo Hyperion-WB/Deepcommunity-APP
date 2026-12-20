@@ -62,6 +62,7 @@ class GengBrawlViewModel @Inject constructor(
     private var readJob: Job? = null
     private var lastSnapshotAt: Long? = null
     private var extraJob: Job? = null
+    private var raidJob: Job? = null
     private var practiceJob: Job? = null
     private data class Session(val owner: String, val generation: Long, val bearer: String)
 
@@ -76,7 +77,7 @@ class GengBrawlViewModel @Inject constructor(
         val owner = auth.getSavedUser()?.id?.takeIf { tokens.isLoggedIn.value }
         val generation = tokens.chatSessionGeneration.value
         if (mutable.value.accountId != owner || currentGeneration != generation) {
-            writeJob?.cancel(); readJob?.cancel(); extraJob?.cancel(); practiceJob?.cancel()
+            writeJob?.cancel(); readJob?.cancel(); extraJob?.cancel(); practiceJob?.cancel(); raidJob?.cancel()
             pending = owner?.let {
                 try {
                     prefs.getString(it, null)?.let { text -> json.decodeFromString(GengPendingMutation.serializer(), text) }
@@ -262,11 +263,22 @@ class GengBrawlViewModel @Inject constructor(
         (value as? kotlinx.serialization.json.JsonPrimitive)?.content?.take(180)
     } catch (_: Exception) { null }
 
+    // The combat tab only needs the boss status; don't fetch mailbox and rankings after each fight.
+    fun refreshRaid() {
+        val s = session() ?: return
+        raidJob?.cancel()
+        raidJob = viewModelScope.launch {
+            val result = read { api.raid(s.bearer).body() }
+            if (matches(s) && result != null) mutable.value = mutable.value.copy(raid = result)
+        }
+    }
+
     fun loadSocial(mode: String = "story", mailId: String? = null) {
         if (mode !in setOf("story", "tower", "raid")) return
         val s = session() ?: return
         extraJob?.cancel()
-        mutable.value = mutable.value.copy(socialLoading = true, socialError = null, leaderboard = null)
+        raidJob?.cancel()
+        mutable.value = mutable.value.copy(socialLoading = true, socialError = null)
         extraJob = viewModelScope.launch {
             val (mail, raid, ranking) = kotlinx.coroutines.coroutineScope {
                 val mail = async {
@@ -285,7 +297,7 @@ class GengBrawlViewModel @Inject constructor(
                 val ranking = async { read { api.leaderboard(s.bearer,mode).body() } }
                 Triple(mail.await(), raid.await(), ranking.await())
             }
-            if (matches(s)) mutable.value = mutable.value.copy(mail = mail, raid = raid, leaderboard = ranking,
+            if (matches(s)) mutable.value = mutable.value.copy(mail = mail ?: mutable.value.mail, raid = raid ?: mutable.value.raid, leaderboard = ranking ?: mutable.value.leaderboard,
                 socialLoading = false, socialError = if (mail == null || raid == null || ranking == null) "部分数据未能加载。" else null)
         }
     }

@@ -2,6 +2,7 @@ package top.deepcommunity.app.ui.geng
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
@@ -30,6 +31,23 @@ class GengNativeFieldsTest {
         assertEquals("h02", s.view.presets[1]?.last())
         assertTrue(s.view.daily.rows("objectives").single().flag("ready"))
         assertEquals(3, s.view.fish.number("left"))
+    }
+
+    @Test fun combatCueUsesSignedRealSlotsAndBackwardsCompatibleMissingCue() {
+        fun frame(cue: String) = json.parseToJsonElement("""{"cue":$cue}""").jsonObject
+        assertNull(buildJsonObject {}.combatCue())
+        assertNull(frame("[1,2,0,25]").combatCue())
+        assertNull(frame("[0,-2,1,5]").combatCue())
+        assertNull(frame("[1,-6,0,5]").combatCue())
+        assertNull(frame("[1,-2,16,5]").combatCue())
+        assertNull(frame("[1,-2,1,-5]").combatCue())
+        val hit = requireNotNull(frame("[4,-2,7,123]").combatCue())
+        assertEquals(4, hit.attacker)
+        assertEquals(-2, hit.target)
+        assertEquals(123, hit.damage)
+        assertTrue(hit.blocked)
+        assertTrue(hit.broken)
+        assertTrue(hit.critical)
     }
 
     @Test fun autoUsesOnlyFreshServerWinsAndStopsAtLimitOrLoss() {
