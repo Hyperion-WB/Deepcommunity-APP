@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -268,10 +269,11 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             val line = battle.labels("log").getOrNull(frame.number("logIndex") - 1).orEmpty()
             Text(line.ifBlank { "双方准备就绪" }, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
-            cue?.let {
+            val cueText = cue?.let {
                 val detail = when { it.broken -> "护盾破碎"; it.blocked -> "触发格挡"; it.critical -> "暴击"; else -> "命中" }
-                GengSmall("$detail · 实际扣血 ${it.damage}")
-            }
+                "$detail · 实际扣血 ${it.damage}"
+            } ?: "等待本回合行动"
+            GengSmall(cueText)
             DeepButton("跳到结算", { index = frames.lastIndex }, isPrimary = false)
         } else battle?.let {
             Text(it.value("message"), style = MaterialTheme.typography.titleSmall)
@@ -298,6 +300,9 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
 ) {
     GengSmall(label)
     val colors = MaterialTheme.colorScheme
+    // Fallback glyph metrics (Chinese, numbers, em-dash) vary at large font scales.
+    // Reserve one calculated text line exactly, so changing labels cannot move the arena.
+    val lineHeight = 20.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         slots.forEach { index ->
             val actor = party.getOrNull(index) as? JsonObject
@@ -340,20 +345,26 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                         drawLine(color, Offset(w * .15f, h * .58f), Offset(w * .43f, h * .86f), stroke, StrokeCap.Round)
                     }
                 }
-                Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
+                    Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 LinearProgressIndicator(progress = { hp }, modifier = Modifier.fillMaxWidth().height(4.dp), color = colors.primary)
-                Text(if (actor != null || hero != null) "$hpValue/$maxHp" else "—",
-                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(when {
-                    targeted && cue?.broken == true -> "破盾"
-                    targeted && cue?.blocked == true -> "格挡"
-                    targeted && cue?.critical == true -> "暴击"
-                    targeted -> "受击"
-                    shield > 0 -> "盾 $shield"
-                    attacking -> "攻击"
-                    actor != null && hpValue == 0 -> "退场"
-                    else -> "—"
-                }, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
+                    Text(if (actor != null || hero != null) "$hpValue/$maxHp" else "—",
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
+                    Text(when {
+                        targeted && cue?.broken == true -> "破盾"
+                        targeted && cue?.blocked == true -> "格挡"
+                        targeted && cue?.critical == true -> "暴击"
+                        targeted -> "受击"
+                        shield > 0 -> "盾 $shield"
+                        attacking -> "攻击"
+                        actor != null && hpValue == 0 -> "退场"
+                        else -> "—"
+                    }, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
