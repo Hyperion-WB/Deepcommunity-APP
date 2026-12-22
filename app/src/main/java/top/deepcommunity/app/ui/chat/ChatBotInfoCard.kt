@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -59,19 +61,31 @@ internal fun ChatBotInfoCard(data: BotInfoCardData, listState: LazyListState, ro
         Modifier.fillMaxWidth().padding(vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(data.kind.label, style = MaterialTheme.typography.labelMedium, color = ink)
-        Text(data.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface)
-        Text(
-            data.value,
-            style = when (data.kind) {
-                BotInfoKind.Weather -> MaterialTheme.typography.headlineMedium
-                BotInfoKind.Calendar -> MaterialTheme.typography.headlineSmall
-                BotInfoKind.History -> MaterialTheme.typography.titleMedium
-            },
-            color = colors.onSurface,
-            fontWeight = FontWeight.SemiBold,
-        )
+        // The real application palette follows manual/System appearance alike.
+        // An opaque neutral base preserves contrast inside tinted chat bubbles.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = colors.surfaceVariant,
+            contentColor = colors.onSurfaceVariant,
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(data.kind.label, style = MaterialTheme.typography.labelMedium, color = ink)
+                Text(data.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface)
+                Text(
+                    data.value,
+                    style = when (data.kind) {
+                        BotInfoKind.Weather -> MaterialTheme.typography.headlineMedium
+                        BotInfoKind.Calendar -> MaterialTheme.typography.headlineSmall
+                        BotInfoKind.History -> MaterialTheme.typography.titleMedium
+                    },
+                    color = colors.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
         data.details.take(INITIAL_BOT_DETAILS).forEach { BotInfoDetail(data.kind, it) }
         val remaining = data.details.drop(INITIAL_BOT_DETAILS)
         if (remaining.isNotEmpty()) {

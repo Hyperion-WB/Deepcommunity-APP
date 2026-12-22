@@ -230,41 +230,30 @@ fun ProfileScreen(
                         }
                         return@HorizontalPager
                     }
-                    if (accountId == null || uiState.postsAccount != accountId ||
-                        (!uiState.postsLoaded && uiState.postsFailedPage == null)
-                    ) {
-                        ListSkeleton(feed = true)
-                        return@HorizontalPager
-                    }
-                    val list = uiState.myPosts
+                    val sameOwner = accountId != null && uiState.postsAccount == accountId
+                    val cold = !sameOwner || (!uiState.postsLoaded && uiState.postsFailedPage == null)
+                    val list = if (sameOwner) uiState.myPosts else emptyList()
                     Column(Modifier.fillMaxSize()) {
-                        if (uiState.postsLoaded && (uiState.postsHasNext || uiState.postsPage > 1 ||
-                            uiState.postsPendingPage != null || uiState.postsFailedPage != null)
-                        ) {
-                            OwnPostsPagerRow(
-                                page = uiState.postsPage,
-                                pageCount = uiState.postsPageCount,
-                                hasNext = uiState.postsHasNext,
-                                pending = uiState.postsPendingPage,
-                                onPrevious = viewModel::previousMyPostsPage,
-                                onNext = viewModel::nextMyPostsPage,
-                            )
-                        }
-                        if (uiState.postsFailedPage != null) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("动态加载失败", modifier = Modifier.weight(1f),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                TextButton(onClick = viewModel::retryMyPostsPage) { Text("重试") }
-                            }
-                        }
-                        if (list.isEmpty()) {
-                            if (uiState.postsLoaded && uiState.postsFailedPage == null) {
+                        // Keep the pager present through the first load, errors, and refresh.
+                        // Its controls do not displace the list as requests settle.
+                        OwnPostsPagerRow(
+                            page = if (sameOwner) uiState.postsPage else 1,
+                            pageCount = if (sameOwner) uiState.postsPageCount else null,
+                            hasNext = sameOwner && uiState.postsLoaded && uiState.postsHasNext,
+                            pending = if (cold) 1 else uiState.postsPendingPage,
+                            failedPage = if (sameOwner) uiState.postsFailedPage else null,
+                            onPrevious = viewModel::previousMyPostsPage,
+                            onNext = viewModel::nextMyPostsPage,
+                            onRetry = viewModel::retryMyPostsPage,
+                        )
+                        if (cold) {
+                            Box(Modifier.fillMaxWidth().weight(1f)) { ListSkeleton(feed = true) }
+                        } else if (list.isEmpty()) {
+                            if (uiState.postsLoaded || uiState.postsFailedPage != null) {
                                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                     Text(
-                                        if (uiState.postsPage == 1) "暂未发布任何动态" else "这页没有动态",
+                                        if (uiState.postsFailedPage != null) "本次未加载完成，请重试"
+                                        else if (uiState.postsPage == 1) "暂未发布任何动态" else "这页没有动态",
                                         fontSize = 13.sp, color = DeepTheme.extended.textSecondary,
                                     )
                                 }
@@ -422,8 +411,10 @@ private fun OwnPostsPagerRow(
     pageCount: Int?,
     hasNext: Boolean,
     pending: Int?,
+    failedPage: Int?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(bottom = 4.dp, start = 4.dp, end = 4.dp),
@@ -434,11 +425,14 @@ private fun OwnPostsPagerRow(
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一页", Modifier.size(18.dp))
         }
         val label = when {
-            pending != null && pending != page -> "正在加载第 " + pending + " 页"
+            pending != null -> "正在加载第 " + pending + " 页"
+            failedPage != null -> "加载失败，重试"
             pageCount != null && pageCount >= page -> "第 " + page + " / " + pageCount + " 页"
             else -> "第 " + page + " 页"
         }
-        Text(label, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+        Text(label, modifier = Modifier.weight(1f)
+            .then(if (failedPage != null && pending == null) Modifier.clickable(onClick = onRetry) else Modifier)
+            .padding(vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
             textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface,
             fontSize = 13.sp, fontWeight = FontWeight.Medium)
         GlassIconButton(onClick = onNext, enabled = hasNext && pending == null) {
