@@ -1664,6 +1664,9 @@ private fun ChatMessageBubble(
     val parsed = remember(message.content, message.msgType) {
         ChatContentParser.parse(message.content, message.msgType)
     }
+    val botInfo = remember(message.msgType, message.content) {
+        parseBotInfoCard(message.msgType, message.content)
+    }
     val standaloneMedia = parsed.drawStandaloneMedia
     val themedOwn = themedOutgoingChat(parsed, isMe)
     val receivedFill = DeepTheme.extended.surfaceElevated
@@ -1827,7 +1830,9 @@ private fun ChatMessageBubble(
                         } else Modifier)
                         .clip(liftedShape)
                         .then(
-                            if (standaloneMedia) Modifier
+                            if (botInfo != null) Modifier.background(glassNeutralBody(GlassPlane.Panel, DeepTheme.extended.dark))
+                                .glassFaceLighting(GlassPlane.Panel, DeepTheme.extended.dark)
+                            else if (standaloneMedia) Modifier
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
                             else Modifier.background(if (isMe) themedOwn?.fill ?: MaterialTheme.colorScheme.primary else receivedFill)
                         )
@@ -1883,7 +1888,9 @@ private fun ChatMessageBubble(
                     }
 
                     // 1. 摇骰子结果卡片（物理 3D 滚动动画与象牙骨质感）
-                    if (parsed.envelope != null) {
+                    if (botInfo != null) {
+                        ChatBotInfoCard(botInfo, listState, chatTimelineKey(message, message.senderId.takeIf { isMe }))
+                    } else if (parsed.envelope != null) {
                         EnvelopeCard(parsed.envelope)
                     } else if (parsed.articleShare != null) {
                         val shared = parsed.articleShare
