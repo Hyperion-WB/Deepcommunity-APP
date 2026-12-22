@@ -59,6 +59,7 @@ import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.LocalExtendedColors
 import top.deepcommunity.app.data.model.IdiomChainStateDto
+import top.deepcommunity.app.data.model.idiomAnswerFor
 import top.deepcommunity.app.data.repository.ChatRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,7 +75,7 @@ fun IdiomChainBottomSheet(
     val scope = rememberCoroutineScope()
     val extColors = LocalExtendedColors.current
 
-    var chainState by remember { mutableStateOf<IdiomChainStateDto?>(null) }
+    var chainState by remember(roomId) { mutableStateOf<IdiomChainStateDto?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var inputWord by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
@@ -197,6 +198,7 @@ fun IdiomChainBottomSheet(
                 Text(loadError.orEmpty(), color = MaterialTheme.colorScheme.error)
                 DeepButton("重新加载", { isLoading = true; loadError = null; loadState() }, isPrimary = false)
             } else {
+                val shownGameId = chainState?.gameId
                 val state = chainState?.state
                 if (chainState?.active == true && state != null) {
                     // 进行中的接龙卡片
@@ -274,9 +276,15 @@ fun IdiomChainBottomSheet(
                         GlassIconButton(
                             onClick = {
                                 if (inputWord.isBlank() || isSubmitting) return@GlassIconButton
+                                val request = chainState?.idiomAnswerFor(inputWord, shownGameId, state.round)
+                                if (request == null) {
+                                    Toast.makeText(context, "接龙轮次已变化，请按新的提示作答", Toast.LENGTH_SHORT).show()
+                                    loadState()
+                                    return@GlassIconButton
+                                }
                                 isSubmitting = true
                                 scope.launch {
-                                    chatRepository.answerIdiomChain(roomId, inputWord).collect { res ->
+                                    chatRepository.answerIdiomChain(roomId, request).collect { res ->
                                         if (res !is Resource.Loading) isSubmitting = false
                                         when (res) {
                                             is Resource.Success -> {
@@ -285,6 +293,11 @@ fun IdiomChainBottomSheet(
                                                     resultHaptic.givePulse(Pulse.Confirm)
                                                     Toast.makeText(context, "接得漂亮！已记录", Toast.LENGTH_SHORT).show()
                                                     inputWord = ""
+                                                    val current = chainState
+                                                    val acknowledged = answerRes.state
+                                                    if (current != null && current.gameId == request.gameId &&
+                                                        current.state?.round == request.round && acknowledged != null
+                                                    ) chainState = current.copy(state = acknowledged)
                                                     loadState()
                                                 } else {
                                                     resultHaptic.givePulse(Pulse.Reject)
@@ -294,6 +307,7 @@ fun IdiomChainBottomSheet(
                                             is Resource.Error -> {
                                                 resultHaptic.givePulse(Pulse.Reject)
                                                 Toast.makeText(context, res.message ?: "接龙失败", Toast.LENGTH_SHORT).show()
+                                                if (res.code == 409) loadState()
                                             }
                                             else -> {}
                                         }

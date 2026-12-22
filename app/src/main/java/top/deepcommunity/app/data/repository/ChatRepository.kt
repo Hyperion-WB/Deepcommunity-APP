@@ -586,14 +586,14 @@ class ChatRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun answerIdiomChain(roomId: String, word: String): Flow<Resource<IdiomAnswerResponse>> = flow {
+    fun answerIdiomChain(roomId: String, request: IdiomAnswerRequest): Flow<Resource<IdiomAnswerResponse>> = flow {
         emit(Resource.Loading)
         try {
-            val response = chatApi.answerIdiomChain(roomId, IdiomAnswerRequest(word))
+            val response = chatApi.answerIdiomChain(roomId, request)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
             } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "接龙提交失败"))
+                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "接龙提交失败", response.code()))
             }
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))

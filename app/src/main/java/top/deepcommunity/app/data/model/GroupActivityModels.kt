@@ -1,5 +1,7 @@
 package top.deepcommunity.app.data.model
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -45,10 +47,30 @@ data class IdiomChainStateDto(
     val canManage: Boolean = false
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class IdiomAnswerRequest(
-    val word: String
+    val word: String,
+    @SerialName("game_id")
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val gameId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val round: Int? = null,
 )
+
+internal fun IdiomChainStateDto.idiomAnswerFor(
+    word: String,
+    displayedGameId: String?,
+    displayedRound: Int,
+): IdiomAnswerRequest? {
+    val turn = state ?: return null
+    val currentId = gameId?.takeIf { it.isNotBlank() }
+    if (!active || word.isBlank() || turn.round < 1 ||
+        currentId != displayedGameId?.takeIf { it.isNotBlank() } || turn.round != displayedRound
+    ) return null
+    // Servers predating game_id keep accepting the original word-only contract.
+    return IdiomAnswerRequest(word.trim(), currentId, turn.round.takeIf { currentId != null })
+}
 
 @Serializable
 data class IdiomAnswerResponse(
