@@ -1,0 +1,19 @@
+name: Android UI audit compile and unit tests
+on:
+  push:
+    branches: [verify/android-ui-audit-v2316]
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: sdkmanager "platforms;android-36"
+      - run: bash gradlew --no-daemon --max-workers=2 :app:compileDebugKotlin :app:testDebugUnitTest
