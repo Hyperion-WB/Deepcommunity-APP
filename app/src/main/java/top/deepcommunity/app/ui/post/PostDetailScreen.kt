@@ -451,20 +451,24 @@ private fun PostDetailPage(
                         )
                     }
 
-                    if (mayManagePost) {
-                        Box {
-                            GlassIconButton(onClick = { if (!uiState.isRemovingPost) showPostSettings = true }) {
-                                Icon(Icons.Outlined.MoreVert, if (uiState.isRemovingPost) "正在处理文章" else "文章设置")
-                            }
-                            GlassContextMenu(showPostSettings, { showPostSettings = false }, title = "文章设置") {
+                    // Keep the same hit target and glyph before article data or ownership resolves.
+                    Box {
+                        GlassIconButton(
+                            onClick = { showPostSettings = true },
+                            enabled = post != null && !uiState.isRemovingPost,
+                        ) {
+                            Icon(Icons.Outlined.MoreVert, "更多文章操作")
+                        }
+                        GlassContextMenu(
+                            showPostSettings && post != null && !uiState.isRemovingPost,
+                            { showPostSettings = false },
+                            title = "文章操作",
+                        ) {
+                            if (mayManagePost) {
                                 GlassContextAction("下架到草稿", icon = { Icon(Icons.Outlined.BookmarkBorder, null) }, onClick = { showPostSettings = false; removal = false })
                                 GlassContextAction("删除文章", icon = { Icon(Icons.Outlined.Delete, null) }, destructive = true, onClick = { showPostSettings = false; removal = true })
-                                GlassContextAction("举报帖子", icon = { Icon(Icons.Outlined.Flag, null) }, separate = true, onClick = { showPostSettings = false; showReportPostDialog = true })
                             }
-                        }
-                    } else {
-                        GlassIconButton(onClick = { showReportPostDialog = true }) {
-                            Icon(Icons.Outlined.Flag, "举报帖子", tint = MaterialTheme.colorScheme.onBackground)
+                            GlassContextAction("举报帖子", icon = { Icon(Icons.Outlined.Flag, null) }, separate = mayManagePost, onClick = { showPostSettings = false; showReportPostDialog = true })
                         }
                     }
                 }

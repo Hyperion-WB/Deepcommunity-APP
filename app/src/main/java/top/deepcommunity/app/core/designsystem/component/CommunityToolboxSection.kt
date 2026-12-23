@@ -51,6 +51,7 @@ internal fun CommunityToolboxSection(
         ToolboxShortcut(Icons.Outlined.FactCheck, "习惯打卡") { onNavigateRoute(Screen.HabitCheckin.route) },
         ToolboxShortcut(Icons.Outlined.Storefront, "边境当铺") { onNavigateRoute(Screen.BorderPawn.route) },
         ToolboxShortcut(Icons.Outlined.SportsEsports, "摸鱼大作战") { onNavigateRoute(Screen.GengBrawl.createRoute()) },
+        ToolboxShortcut(Icons.Outlined.SportsEsports, "棋类对战") { onNavigateRoute(Screen.NativeChess.createRoute()) },
     )
     val safety = listOf(
         ToolboxShortcut(Icons.Outlined.NotificationsNone, "通知偏好") { onNavigateRoute(Screen.NoticePreferences.route) },

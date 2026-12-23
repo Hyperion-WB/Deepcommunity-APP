@@ -212,12 +212,14 @@ private fun SettingsHeader(
         if (choosingColor) {
             GlassBackButton(onClick = onBack, label = "返回设置")
         } else {
-            Box(
-                modifier = Modifier.size(42.dp).background(DeepTheme.accentBrush, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "深", color = MaterialTheme.colorScheme.onPrimary,
-                    fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.size(42.dp).background(DeepTheme.accentBrush, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "深", color = MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -242,6 +244,8 @@ private fun SettingsHeader(
         // One fixed target regardless of permission, with the role-only choice confined to a popup.
         if (!choosingColor) {
             SettingsMoreMenu(adminProof, onCheckUpdates, onOpenWorkbench)
+        } else {
+            Spacer(Modifier.size(48.dp))
         }
         GlassIconButton(onClick = onClose) {
             ComposerToolGlyph(ComposerGlyph.Close, "关闭设置", Modifier.size(21.dp))

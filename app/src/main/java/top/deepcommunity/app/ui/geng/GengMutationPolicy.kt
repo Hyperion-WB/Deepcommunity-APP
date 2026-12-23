@@ -24,6 +24,14 @@ private const val MaxRevision = 999_999_999
     }
 }
 
+/** Summary is a response projection only. Never rebuild a pending battle or its UUID on restart. */
+internal fun GengPendingMutation.isRestorable(): Boolean =
+    route in setOf("action", "action_summary", "mail", "redeem", "visibility") &&
+        (route != "mail" || runCatching { UUID.fromString(mailId) }.isSuccess) &&
+        (route != "action_summary" || payload.value("type") == "battle" && payload.value("mode") == "story") &&
+        (count == null || route == "action" && count in setOf(1, 10) && beforeDraws != null) &&
+        revision in 0..MaxRevision && runCatching { UUID.fromString(uuid) }.isSuccess
+
 internal fun GengSnapshot.canRecruit(count: Int): Boolean =
     count in setOf(1, 10) && revision in 0 until MaxRevision && revision == view.revision &&
         view.wallet.tickets >= count && if (count == 1) view.pity.single else view.pity.ten

@@ -81,12 +81,7 @@ class GengBrawlViewModel @Inject constructor(
             pending = owner?.let {
                 try {
                     prefs.getString(it, null)?.let { text -> json.decodeFromString(GengPendingMutation.serializer(), text) }
-                        ?.takeIf { req ->
-                            req.route in setOf("action", "mail", "redeem", "visibility") &&
-                            (req.route != "mail" || runCatching { UUID.fromString(req.mailId) }.isSuccess) &&
-                            (req.count == null || req.route == "action" && req.count in setOf(1, 10) && req.beforeDraws != null) &&
-                            req.revision in 0..999_999_999 && runCatching { UUID.fromString(req.uuid) }.isSuccess
-                        }
+                        ?.takeIf(GengPendingMutation::isRestorable)
                 } catch (_: Exception) { null }
             }
             lastSnapshotAt = null
@@ -109,7 +104,11 @@ class GengBrawlViewModel @Inject constructor(
         tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == s.generation &&
             auth.getSavedUser()?.id == s.owner && mutable.value.accountId == s.owner
 
-    fun refresh(force: Boolean = true) {
+    fun refresh(force: Boolean = true) = refreshInternal(force, false)
+    /** Deliberate read of the latest full cloud battle; ordinary auto-run never needs it. */
+    fun loadRecentBattle() = refreshInternal(true, true)
+
+    private fun refreshInternal(force: Boolean, replaySummary: Boolean) {
         val s = session() ?: return
         val old = mutable.value
         if (old.busy || old.loading) return
@@ -127,6 +126,7 @@ class GengBrawlViewModel @Inject constructor(
                 loading = false,
                 snapshot = if (res?.code() == 401 || res?.code() == 403) null else snapshot ?: mutable.value.snapshot,
                 requiresSignIn = res?.code() == 401 || res?.code() == 403,
+                battle = if (replaySummary && snapshot != null) snapshot.view.lastBattle else mutable.value.battle,
                 error = when {
                     res?.code() == 401 || res?.code() == 403 -> "社区登录已失效或无法访问游戏。请返回社区重新登录。"
                     pending != null -> "有操作待核对，请用原请求重连。"
@@ -163,11 +163,20 @@ class GengBrawlViewModel @Inject constructor(
         return s.takeIf { old.snapshot != null && !old.busy && !old.loading && !old.pending && !old.requiresSignIn && (allowReceipt || old.receipt == null) }
     }
 
-    fun action(type: String, fields: JsonObject = buildJsonObject {}) {
+    fun action(type: String, fields: JsonObject = buildJsonObject {}) = submitAction(type, fields, false)
+
+    // The Web API projects summaries only for ordinary story wins. The route
+    // travels with the persisted UUID so reconnects request the same projection.
+    fun battleSummary(fields: JsonObject) {
+        if (fields.value("mode") != "story") return
+        submitAction("battle", fields, true)
+    }
+
+    private fun submitAction(type: String, fields: JsonObject, summary: Boolean) {
         // Recruitment always enters through its price/availability/receipt gate.
         if (type == "recruit" || type.length !in 1..36) return
         val s = ready() ?: return
-        persistAndSubmit(s, newRequest("action", buildJsonObject {
+        persistAndSubmit(s, newRequest(if (summary) "action_summary" else "action", buildJsonObject {
             fields.filterKeys { it !in setOf("type", "request_id", "revision") }.forEach { (k, v) -> put(k,v) }
             put("type",type)
         }))
@@ -210,6 +219,7 @@ class GengBrawlViewModel @Inject constructor(
                 val body = req.wire().gengOneShotBody()
                 when (req.route) {
                     "action" -> api.action(s.bearer, body)
+                    "action_summary" -> api.action(s.bearer, body, presentation = "summary")
                     "mail" -> api.claimMail(s.bearer, requireNotNull(req.mailId), body)
                     "redeem" -> api.redeem(s.bearer, body)
                     "visibility" -> api.visibility(s.bearer, body)
@@ -241,7 +251,7 @@ class GengBrawlViewModel @Inject constructor(
             mutable.value = mutable.value.copy(busy = false, pending = !definitive, error = when {
                 !definitive -> "结果待核对。重连仍使用原请求，不会重复扣除。"
                 status == 409 -> "存档或请求状态已更新。先同步云存档，不会自动再执行。"
-                status == 404 && req.route == "action" -> "服务器尚未开启摸鱼大作战。"
+                status == 404 && req.route in setOf("action", "action_summary") -> "服务器尚未开启摸鱼大作战。"
                 else -> readError(res) ?: "服务器未接受这次操作，请检查条件。"
             })
             if (status == 409) {

@@ -70,6 +70,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -367,6 +368,13 @@ fun ChatScreen(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    // Index visible keys once per viewport; each sticker observes only its own key.
+    val visibleStickerKeys = remember(listState) {
+        derivedStateOf<Set<Any>> {
+            if (listState.isScrollInProgress) emptySet()
+            else listState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
+        }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val cardMode by CommunityCardPreferences.mode.collectAsState()
@@ -1101,6 +1109,7 @@ fun ChatScreen(
                         onLiftedMenu = if (expressiveReply) ({ liftedMessage = it }) else null,
                         onReplyBounds = if (expressiveReply) ({ sourceBounds = it }) else null,
                         listState = listState,
+                        visibleStickerKeys = visibleStickerKeys,
                         isMe = isMe,
                         isGroup = uiState.isGroupChat,
                         groupBadge = roomBadges[msg.senderId],
@@ -1604,6 +1613,25 @@ private fun GroupActionChip(
     }
 }
 
+@Composable
+private fun FoldableChatCardNote(messageId: String, body: String, color: Color, previewLimit: Int) {
+    val motion = rememberThemeMotionAllowed()
+    var expanded by rememberSaveable(messageId, body) { mutableStateOf(false) }
+    val foldable = body.length > previewLimit
+    val size = if (motion && foldable) Modifier.animateContentSize(
+        animationSpec = androidx.compose.animation.core.tween(170, easing = DeepMotion.glide),
+    ) else Modifier
+    Column(size) {
+        Text(
+            if (foldable && !expanded) body.take(previewLimit).trimEnd() + "…" else body,
+            color = color.copy(alpha = .88f), fontSize = 12.sp,
+        )
+        if (foldable) TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "收起" else "展开")
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatMessageBubble(
@@ -1613,6 +1641,7 @@ private fun ChatMessageBubble(
     onReplyBounds: ((Rect) -> Unit)? = null,
     onLiftedMenu: ((LiftedChatMessage) -> Unit)? = null,
     listState: LazyListState,
+    visibleStickerKeys: androidx.compose.runtime.State<Set<Any>>,
     isMe: Boolean,
     isGroup: Boolean,
     groupBadge: String? = null,
@@ -1906,20 +1935,44 @@ private fun ChatMessageBubble(
                         val ink = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                         val cardSource = remember { MutableInteractionSource() }
                         val pressure = rememberMicroIconPress(cardSource)
-                        Row(
-                            Modifier.widthIn(min = 145.dp).heightIn(min = 48.dp).combinedClickable(
-                                interactionSource = cardSource, indication = null,
-                                onClickLabel = "打开帖子", onClick = { onPostClick(shared.id) },
-                                onLongClickLabel = "消息操作", onLongClick = { showMenu = true }
-                            ).padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            MicroIcon(Icons.Outlined.Article, null, Modifier.size(22.dp), ink, pressure)
-                            Column(Modifier.weight(1f, fill = false)) {
-                                Text(shared.title ?: "深度社区帖子", color = ink, fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("查看帖子 ›", color = ink.copy(alpha = .87f), fontSize = 11.sp)
+                        val normal = communityCardMode == CommunityCardMode.Normal
+                        val plain = communityCardMode == CommunityCardMode.Plain
+                        Column(Modifier.widthIn(min = if (plain) 0.dp else 145.dp, max = 260.dp)) {
+                            Row(
+                                Modifier.heightIn(min = 48.dp).combinedClickable(
+                                    interactionSource = cardSource, indication = null,
+                                    onClickLabel = "打开帖子", onClick = { onPostClick(shared.id) },
+                                    onLongClickLabel = "消息操作", onLongClick = { showMenu = true }
+                                ).padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (!plain) MicroIcon(Icons.Outlined.Article, null, Modifier.size(if (normal) 22.dp else 18.dp), ink, pressure)
+                                Column(Modifier.weight(1f, fill = false)) {
+                                    val title = shared.title ?: "深度社区帖子"
+                                    Text(if (plain) "文章分享 · $title" else title, color = ink, fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold, maxLines = if (normal || plain) 2 else 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    if (normal) Text(
+                                        shared.author?.let { "作者：$it · 阅读原文 ›" } ?: "阅读原文 ›",
+                                        color = ink.copy(alpha = .87f), fontSize = 11.sp, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (normal) shared.summary?.let { FoldableChatCardNote(message.id, it, ink, 100) }
+                        }
+                    } else if (parsed.farmBulletin != null) {
+                        val bulletin = parsed.farmBulletin
+                        val ink = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        Column(Modifier.widthIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(bulletin.title, color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            bulletin.body?.let {
+                                if (communityCardMode == CommunityCardMode.Plain) {
+                                    FoldableChatCardNote(message.id, it, ink, 100)
+                                } else {
+                                    FoldableChatCardNote(message.id, it, ink, if (communityCardMode == CommunityCardMode.Compact) 64 else 100)
+                                }
                             }
                         }
                     } else if (parsed.fishShare != null) {
@@ -2222,10 +2275,10 @@ private fun ChatMessageBubble(
                                     chatMediaFrame(fullUrl, message.msgType, standaloneMedia, parsed.imageUrls.size)
                                 }
                                 val visible = if (frame == ChatMediaFrame.Sticker) {
-                                    val result by remember(listState, message.id, message.clientMsgId, isMe) {
+                                    val result by remember(visibleStickerKeys, message.id, message.clientMsgId, isMe) {
                                         val rowKey = chatTimelineKey(message, message.senderId.takeIf { isMe })
                                         derivedStateOf {
-                                            !listState.isScrollInProgress && listState.layoutInfo.visibleItemsInfo.any { it.key == rowKey }
+                                            rowKey in visibleStickerKeys.value
                                         }
                                     }
                                     result
@@ -2235,7 +2288,9 @@ private fun ChatMessageBubble(
                                     frame = frame,
                                     playVisibleSticker = visible,
                                     onOpenWithAnchor = { onImageClick(fullUrl, it) },
-                                    onActions = ::openLongPress
+                                    onActions = ::openLongPress,
+                                    alignEnd = isMe,
+                                    modifier = Modifier.align(if (isMe) Alignment.End else Alignment.Start)
                                 )
                                 Spacer(Modifier.height(4.dp))
                             }

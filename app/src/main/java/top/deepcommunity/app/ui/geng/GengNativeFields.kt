@@ -44,3 +44,40 @@ internal fun JsonObject?.combatCue(): GengCombatCue? {
         (attacker > 0) == (target > 0) || flags !in 0..15 || damage < 0) return null
     return GengCombatCue(attacker, target, flags, damage)
 }
+
+
+/** Facts derived only from actual signed/server-projected end-of-round records. */
+internal data class GengDefeatFact(val text: String, val hint: String)
+internal fun JsonObject?.defeatRecap(): List<GengDefeatFact> {
+    if (this == null || flag("won") || flag("summaryOnly") || (this["won"] as? JsonPrimitive)?.booleanOrNull != false) return emptyList()
+    val frames = rows("frames").filter { (it["round"] as? JsonPrimitive)?.intOrNull != null }
+    val first = frames.firstOrNull() ?: return emptyList()
+    val last = frames.lastOrNull() ?: return emptyList()
+    if (first.number("round") != 0 || last.number("round") <= 0) return emptyList()
+    val opening = first.array("player")
+    val support = opening.mapIndexedNotNull { i, raw ->
+        (raw as? JsonObject)?.takeIf { it.value("role") == "support" && it.number("hp") > 0 &&
+            it.value("id").isNotBlank() && it.value("name").isNotBlank() }?.let { i to it }
+    }
+    val facts = mutableListOf<GengDefeatFact>()
+    for (frame in frames.drop(1)) {
+        val party = frame.array("player")
+        val fallen = support.firstOrNull { (i, row) ->
+            val after = party.getOrNull(i) as? JsonObject
+            after?.value("id") == row.value("id") && (after?.get("hp") as? JsonPrimitive)?.intOrNull == 0
+        } ?: continue
+        val (slot, row) = fallen
+        facts += GengDefeatFact("辅助「${row.value("name")}」在第 ${frame.number("round")} 回合退场。",
+            if (slot < 2) "可把辅助移到后排，或换更能保护队友的前排。" else "辅助已在后排，可强化前排保护或辅助生存。")
+        break
+    }
+    val foes = last.rows("foe").filter { it.number("hp") > 0 }
+    if (foes.isNotEmpty()) {
+        val hp = foes.sumOf { it.number("hp").toLong() }
+        val shield = foes.sumOf { it.number("shield").coerceAtLeast(0).toLong() }
+        facts += GengDefeatFact("结束时对方还有 ${foes.size} 名 · 生命 $hp" + (if (shield > 0) " · 护盾 $shield。" else "。"),
+            if (shield > 0) "可尝试让有破盾能力的伙伴上阵。" else if (last.rows("player").any { it.number("hp") > 0 })
+                "可补充输出，争取在回合上限前击倒对方。" else "可先提高队伍生存能力。")
+    }
+    return facts
+}

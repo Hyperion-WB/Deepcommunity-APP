@@ -247,6 +247,9 @@ fun MainScreen(
                                         onGengMail = { mailId ->
                                             onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.GengBrawl.createRoute(mailId, openInbox = true))
                                         },
+                                        onGameBattle = { id ->
+                                            onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.NativeChess.createRoute(id))
+                                        },
                                     )
                                 }
                             )

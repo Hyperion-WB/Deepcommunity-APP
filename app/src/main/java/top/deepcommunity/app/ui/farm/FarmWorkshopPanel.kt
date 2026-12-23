@@ -5,6 +5,7 @@ import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,23 +54,42 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
     submit: (suspend FarmApi.() -> Response<FarmSnapshot>) -> Unit, onBounty: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var confirm by remember { mutableStateOf<FarmWorkConfirm?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var readyOnly by rememberSaveable { mutableStateOf(false) }
     val station = stationKeys.getOrNull(tab)
     val slots = station?.let(farm.state::nativeWorkSlots).orEmpty()
-    val now = rememberFarmClock(farm, slots.any { it != null })
+    val expiries = remember(farm.storage) { farm.storage.mapNotNull { it.expiresAt }.distinct().sorted() }
+    // Stock still expires while the workshop is open, even with no running job.
+    val hasRunningJobs = stationKeys.any { key -> farm.state.nativeWorkSlots(key).any { it != null } }
+    val now = rememberFarmClock(farm, hasRunningJobs || (expiries.lastOrNull() ?: 0L) > farm.nowSeconds())
+    val expiryGeneration = expiries.expiryGeneration(now)
+    val stock = remember(farm.storage, expiryGeneration) { farm.storage.normalCraftStock(now) }
     val ready = stationKeys.sumOf { s -> farm.state.nativeWorkSlots(s).count { it != null && it.finishAt <= now } }
     var retry by remember(station) { mutableIntStateOf(0) }
-    var values by remember(station) { mutableStateOf<Map<String, FarmRecipeValue>?>(null) }
-    var quoteError by remember(station) { mutableStateOf(false) }
-    LaunchedEffect(station, retry) {
+    val stationValues = remember(farm.world.day) { mutableStateMapOf<String, Map<String, FarmRecipeValue>>() }
+    val values = station?.let { stationValues[it] }
+    var quoteError by remember(station, farm.world.day) { mutableStateOf(false) }
+    LaunchedEffect(station, retry, farm.world.day) {
         if (station != null) {
             quoteError = false
-            try { values = farmBody(api.workshopValues(station)) }
+            try { stationValues[station] = farmBody(api.workshopValues(station)) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { quoteError = true }
         }
     }
     val recipes = remember(farm.recipes, station) {
         farm.recipes.entries.filter { it.value.station == station }.sortedBy { it.value.experience }
+    }
+    val freeSlot = slots.any { it == null }
+    val orchardIds = remember(farm.catalog) { farm.catalog.filterValues { it.orchard }.keys }
+    val matched = remember(recipes, query, farm.recipes, orchardIds) {
+        recipes.filter { it.value.matchesCraftSearch(query, farm.recipes, orchardIds) }
+    }
+    val available = remember(matched, farm.state.cookingExp, freeSlot, stock) {
+        matched.filter { it.value.canCraftNow(farm.state.cookingExp, freeSlot, stock) }.mapTo(hashSetOf()) { it.key }
+    }
+    val visible = remember(matched, readyOnly, available) {
+        if (readyOnly) matched.filter { it.key in available } else matched
     }
     val wave = rememberContentWave(true, true, key = tab)
     fun name(id: String) = farm.catalog[id]?.name ?: farm.recipes[id]?.name ?: id
@@ -81,6 +101,19 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
             FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false),
                 verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
                 if (station != null) {
+                    item("recipe-filter") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedTextField(value = query, onValueChange = { query = it.take(80) },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            shape = MaterialTheme.shapes.medium, label = { Text("搜索配方") })
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.Center) {
+                            GlassChoicePill(selected = readyOnly, emphasized = readyOnly, onClick = { readyOnly = !readyOnly }, compact = true) {
+                                Text("只看可制作 · ${available.size}")
+                            }
+                            if (query.isNotBlank()) GlyphTextButton({ query = "" }) { Text("清空搜索") }
+                            Text("显示 ${visible.size}/${matched.size}", style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                    } }
                     item("station") { FarmGlassCard {
                         Text("${workshopTabs[tab]}设备", style = MaterialTheme.typography.titleMedium)
                         Text(if (slots.isEmpty()) "尚未购置，可到集市查看。" else "空槽 ${slots.count { it == null }}/${slots.size} · 厨艺 ${farm.state.cookingExp}")
@@ -102,12 +135,22 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
                             else QuietActivityDots(values == null)
                         }
                     }
-                    items(recipes, key = { it.key }) { (id, recipe) ->
-                        val enough = recipe.ingredients.all { (item, n) -> farm.normalIngredientUnits(item, now) >= n }
-                        val can = enough && farm.state.cookingExp >= recipe.experience && slots.any { it == null }
+                    if (visible.isEmpty()) item("empty-recipes") {
+                        FarmGlassCard {
+                            Text(when {
+                                matched.isEmpty() -> if (query.isNotBlank()) "没有找到匹配的配方。" else "这个设备暂无配方。"
+                                slots.isEmpty() -> "尚未购置设备，暂时不能制作。"
+                                !freeSlot -> "槽位都在使用；领取成品后可腾出槽位。"
+                                else -> "普通材料不足，或熟练度尚未达标。"
+                            })
+                            if (readyOnly) GlyphTextButton({ readyOnly = false }) { Text("查看全部配方") }
+                        }
+                    }
+                    items(visible, key = { it.key }) { (id, recipe) ->
+                        val can = id in available
                         FarmGlassCard {
                             Text("${recipe.name} ×${recipe.count} · ${recipe.minutes} 分钟", style = MaterialTheme.typography.titleMedium)
-                            Text(recipe.ingredients.entries.joinToString("、") { (item, n) -> "${name(item)} ${farm.normalIngredientUnits(item, now)}/$n" })
+                            Text(recipe.ingredients.entries.joinToString("、") { (item, n) -> "${name(item)} ${stock[item] ?: 0L}/$n" })
                             values?.get(id)?.let { Text("材料估值 ${it.raw} · 成品估值 ${it.sale}", style = MaterialTheme.typography.bodySmall) }
                             if (!can) Text(when {
                                 slots.none { it == null } -> "当前无可用槽位"

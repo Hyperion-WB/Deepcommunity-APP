@@ -141,14 +141,18 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     var continuous by remember { mutableStateOf<GengNextRun?>(null) }
     var practiceStage by rememberSaveable { mutableStateOf<Int?>(null) }
     var fast by rememberSaveable { mutableStateOf(false) }
+    var summaryOnly by rememberSaveable { mutableStateOf(false) }
     var practiceMeal by rememberSaveable { mutableStateOf("none") }
     val m = view.mode.field(mode)
     val motion = rememberThemeMotionAllowed()
     val action: GengAct = vm::action
-    fun battle(auto: Boolean = false) = action("battle", buildJsonObject {
-        put("mode", mode)
-        if (auto) put("meal", JsonNull)
-    })
+    fun battle(auto: Boolean = false) {
+        val fields = buildJsonObject {
+            put("mode", mode)
+            if (auto) put("meal", JsonNull)
+        }
+        if (auto && mode == "story" && summaryOnly) vm.battleSummary(fields) else action("battle", fields)
+    }
     LaunchedEffect(active, enabled, ui.busy, ui.error, ui.snapshot?.revision, ui.battle, continuous, motion, fast) {
         val queue = continuous ?: return@LaunchedEffect
         when {
@@ -158,7 +162,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             else -> {
                 val next = queue.afterBattle(ui.snapshot, ui.battle)
                 if (next == null) continuous = null else {
-                    val playbackMs = if (!motion) 850L else
+                    val playbackMs = if (ui.battle.flag("summaryOnly")) 500L else if (!motion) 850L else
                         (ui.battle.rows("frames").size * if (fast) 90L else 155L).coerceAtLeast(850L)
                     delay(playbackMs + 150L) // No overlap between the visible playback and the next action.
                     continuous = next
@@ -190,6 +194,11 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         if (continuous == null) {
             DeepButton("开始战斗", { practiceStage = null; battle() }, enabled = enabled && m.flag("available") && raidReady)
             if (mode in setOf("story", "tower")) {
+                if (mode == "story") {
+                    GengChoices(linkedMapOf("full" to "观战", "summary" to "只看结果"),
+                        if (summaryOnly) "summary" else "full") { summaryOnly = it == "summary" }
+                    if (summaryOnly) GengSmall("普通关仅取结算摘要，首领、战败仍保留完整战斗。")
+                }
                 DeepButton(if (mode == "story") "连续推图 · 最多 20 关" else "连续爬塔 · 最多 20 层", {
                     practiceStage = null
                     continuous = GengNextRun(mode, view.revision, 20)
@@ -210,9 +219,27 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     val playback = if (practiceStage != null) practice else ui.battle.takeIf { it.value("mode") == mode }
     if (ui.practiceLoading && practiceStage != null) GengSmall("正在演练，不消耗资源…")
     if (practiceStage != null) (ui.practiceError ?: ui.practice.gengIdentity("message"))?.let { GengSmall(it) }
-    GengBattleboard(view, battle, playback != null && motion, fast)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DeepButton(if (fast) "回放 ×2" else "回放 ×1", { fast = !fast }, Modifier.weight(1f), isPrimary = false)
+    if (battle.flag("summaryOnly")) {
+        GengCard("普通关结算 · 第 ${battle.number("stage")} 关", "已获胜 · 仅显示结算") {
+            GengSmall(battle.value("message").ifBlank { "本关已完成。" })
+            GengSmall("共 ${battle.number("rounds")} 回合")
+            val reward = battle.field("rewards").gengPoints()
+            if (reward.isNotBlank()) GengSmall("战利品 · $reward")
+            DeepButton("查看最近完整战报", vm::loadRecentBattle,
+                enabled = enabled && continuous == null, isPrimary = false)
+        }
+    } else {
+        GengBattleboard(view, battle, playback != null && motion, fast)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeepButton(if (fast) "回放 ×2" else "回放 ×1", { fast = !fast }, Modifier.weight(1f), isPrimary = false)
+        }
+        val recap = remember(battle) { battle.defeatRecap() }
+        if (recap.isNotEmpty()) GengCard("战败复盘", "仅根据服务器回合记录，不猜测技能或战力。") {
+            for (fact in recap) {
+                GengSmall(fact.text)
+                GengSmall(fact.hint)
+            }
+        }
     }
     if (mode == "story") {
         val first = if (stage <= 0) 1 else ((stage - 1) / 10) * 10 + 1
@@ -707,7 +734,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
 @Composable internal fun GengHandbook(onDismiss: () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     val pages = listOf(
-        "开战" to "先在阵容排出 2 个前排、3 个后排。前排保护队伍，后排可以输出或治疗。进入主线后逐回合显示双方血量与战报；连续推图最多 20 关，战败、异常或退出时停止。",
+        "开战" to "先在阵容排出 2 个前排、3 个后排。前排保护队伍，后排可以输出或治疗。进入主线后逐回合显示双方血量与战报；连续推图最多 20 关，可选观战或只看结果；普通胜利使用摘要，首领与战败完整展示。战败、异常或退出时停止。",
         "招募与成长" to "单抽 1 泡泡，十连 10 泡泡。重复角色变成碎片，传奇 60 抽保底，焦点角色 120 抽保底。升级消耗铜币与经验，升星消耗专属碎片，装备和鱼灵改变战斗属性。手机摇一摇仅在开启并停留在招募页时生效。",
         "塔与首领" to "古塔逐层推进，通关后可以扫荡。试炼和电脑竞技按日结算次数，首领扣除全站共享生命。已解锁的主线首领也可以演练，演练不结算任何奖励。",
         "经营" to "挂机收益、每日任务、资源罐、补给和轮换活动分别领取。鱼灵池每次花费 1 珍珠；料理食材和社区菜园独立，下场开打才消耗。",

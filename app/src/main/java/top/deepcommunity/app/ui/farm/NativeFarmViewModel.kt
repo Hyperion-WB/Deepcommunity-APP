@@ -165,7 +165,16 @@ class NativeFarmViewModel @Inject constructor(
         }
     }
 
-    fun orchardAction(action: FarmOrchardRequest) = request { api.orchardAction(action) }
+    fun orchardAction(action: FarmOrchardRequest, expectedFarm: FarmSnapshot, expectedOwner: String?) {
+        val current = mutable.value.farm
+        // A dialog may be confirmed before Compose displays a newer snapshot.
+        // Reject stale UI even in that short interval, and never reuse another account's selection.
+        if (current?.matchesOrchardConfirmation(expectedFarm, expectedOwner, ownerId, action) != true) {
+            mutable.update { it.copy(error = "果树、库存或账户状态已更新，请重新确认后操作。") }
+            return
+        }
+        request { api.orchardAction(action) }
+    }
     fun harvestOrchard() = request { api.harvestOrchard() }
 
     fun batchCare(action: String) {

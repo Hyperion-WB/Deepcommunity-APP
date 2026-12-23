@@ -68,7 +68,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.outlined.MoreHoriz
+import top.deepcommunity.app.core.designsystem.component.MoreDotsGlyph
 import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
@@ -141,6 +141,7 @@ fun NotificationScreen(
         }
     }
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
+    LaunchedEffect(busy) { if (busy) menuOpen = false }
     val pendingCategory = uiState.requested
     val categoryChanging = pendingCategory != null && pendingCategory != uiState.category
     val failedSwitch = uiState.errorMessage != null && uiState.displayedReady && uiState.retryCategory != uiState.category
@@ -240,9 +241,9 @@ fun NotificationScreen(
             )
             Box {
                 GlassIconButton(enabled = !busy, onClick = { menuOpen = true }) {
-                    Icon(Icons.Outlined.MoreHoriz, contentDescription = "整理通知")
+                    MoreDotsGlyph("整理通知", Modifier.size(21.dp))
                 }
-                GlassContextMenu(expanded = menuOpen, title = "整理通知", onDismissRequest = { menuOpen = false }) {
+                GlassContextMenu(expanded = menuOpen && !busy, title = "整理通知", onDismissRequest = { menuOpen = false }) {
                     if (pageTargets.isNotEmpty()) GlassContextAction("本页标为已读", icon = { Icon(Icons.Default.Check, null) }, onClick = {
                         menuOpen = false
                         pageReadRequest = visibleKey to pageTargets

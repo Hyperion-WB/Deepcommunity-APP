@@ -543,12 +543,8 @@ private fun CompactProfileCard(
                         )
                     }
                 }
-                if (user != null) {
-                    GlassIconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, "编辑资料", Modifier.size(16.dp))
-                    }
-                } else {
-                    Spacer(Modifier.size(48.dp))
+                GlassIconButton(enabled = user != null, onClick = onEdit) {
+                    Icon(Icons.Default.Edit, "编辑资料", Modifier.size(16.dp))
                 }
             }
 

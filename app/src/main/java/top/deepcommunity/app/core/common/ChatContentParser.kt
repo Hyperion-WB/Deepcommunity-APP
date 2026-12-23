@@ -15,7 +15,8 @@ data class ParsedChatContent(
     val isFeihua: Boolean = false,
     val envelope: FireworksEnvelope? = null,
     val articleShare: ChatArticleShare? = null,
-    val fishShare: ChatFishShare? = null
+    val fishShare: ChatFishShare? = null,
+    val farmBulletin: ChatFarmBulletin? = null
 ) {
     val drawStandaloneMedia: Boolean get() = envelope == null && pureText.isBlank() && imageUrls.isNotEmpty()
 }
@@ -46,6 +47,15 @@ object ChatContentParser {
                     articleShare = article
                 )
             }
+        }
+
+        if (msgType == "farm_notice" || msgType == "farm_apology") {
+            val bulletin = parseChatFarmBulletin(trimmed, msgType)
+            return ParsedChatContent(
+                pureText = bulletin.title + (bulletin.body?.let { " · $it" } ?: ""),
+                imageUrls = emptyList(), isPureImage = false, isDice = false, isCheckin = false,
+                farmBulletin = bulletin
+            )
         }
 
         if (msgType == "farm_river") {
