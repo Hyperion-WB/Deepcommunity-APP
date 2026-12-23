@@ -31,6 +31,11 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.decode.SvgDecoder
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
+import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
+import top.deepcommunity.app.core.designsystem.component.GlyphOutlinedButton as OutlinedButton
+import top.deepcommunity.app.core.designsystem.component.LiquidDialog
+import top.deepcommunity.app.core.designsystem.component.LiquidDialogButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import java.text.NumberFormat
@@ -314,26 +319,25 @@ internal fun IdentityCardStudioDialog(
         }
     }
     if (groupPicker) {
-        AlertDialog(onDismissRequest = { groupPicker = false },
-            title = { Text("选择已加入的群聊") },
-            text = {
-                val groups = state.groups
-                if (state.groupsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else if (groups.isNullOrEmpty()) Text("暂无已加入的群聊，或本次读取失败。")
-                else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                    items(groups, key = { it.id }) { group ->
-                        TextButton(onClick = {
-                            groupPicker = false
-                            confirmation = IdentityConfirmation("发送至「${group.name}」",
-                                "仅群内成员可查看选中的资料。之后可从分享记录撤回卡片内容。",
-                                "确认发送") { viewModel.share("group", group.id) }
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(group.name, Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+        LiquidDialog(onDismissRequest = { groupPicker = false }) {
+            Text("选择已加入的群聊", style = MaterialTheme.typography.titleLarge)
+            val groups = state.groups
+            if (state.groupsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (groups.isNullOrEmpty()) Text("暂无已加入的群聊，或本次读取失败。")
+            else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                items(groups, key = { it.id }) { group ->
+                    TextButton(onClick = {
+                        groupPicker = false
+                        confirmation = IdentityConfirmation("发送至「${group.name}」",
+                            "仅群内成员可查看选中的资料。之后可从分享记录撤回卡片内容。",
+                            "确认发送") { viewModel.share("group", group.id) }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(group.name, Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            },
-            confirmButton = { TextButton({ groupPicker = false }) { Text("取消") } })
+            }
+            LiquidDialogButton("取消", true, { groupPicker = false })
+        }
     }
     confirmation?.let { confirm ->
         DeepConfirmDialog(onDismissRequest = { confirmation = null },

@@ -107,6 +107,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
+import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -242,17 +243,17 @@ private fun PostDetailPage(
     var removal by remember(post?.id) { mutableStateOf<Boolean?>(null) }
     val mayManagePost = viewModel.mayManagePost()
     removal?.let { permanently ->
-        if (mayManagePost) androidx.compose.material3.AlertDialog(
+        if (mayManagePost) DeepConfirmDialog(
             onDismissRequest = { removal = null },
-            title = { Text(if (permanently) "删除文章？" else "下架文章？") },
-            text = { Text(if (permanently) "从社区移除此内容，不能在应用内撤销。" else "文章将停止公开展示，并返回作者的草稿箱。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    removal = null
-                    viewModel.removePost(permanently)
-                }) { Text(if (permanently) "确认删除" else "确认下架") }
-            },
-            dismissButton = { TextButton(onClick = { removal = null }) { Text("取消") } }
+            title = if (permanently) "删除文章？" else "下架文章？",
+            message = if (permanently) "从社区移除此内容，不能在应用内撤销。" else "文章将停止公开展示，并返回作者的草稿箱。",
+            confirmText = if (permanently) "确认删除" else "确认下架",
+            dismissText = "取消",
+            isDanger = permanently,
+            onConfirm = {
+                removal = null
+                viewModel.removePost(permanently)
+            }
         )
     }
     var reportCommentTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // id to content
