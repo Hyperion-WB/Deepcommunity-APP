@@ -22,13 +22,25 @@ import top.deepcommunity.app.core.notification.unreadLabel
 /** Use a real diameter, independent of the surrounding title's line height.
  * One digit stays circular; larger counts widen instead of squeezing vertically. */
 @Composable
-internal fun UnreadCountBadge(count: Int, modifier: Modifier = Modifier) {
-    val label = unreadLabel(count) ?: return
+internal fun UnreadCountBadge(
+    count: Int,
+    modifier: Modifier = Modifier,
+    muted: Boolean = false,
+    mentioned: Boolean = false,
+    numericOnly: Boolean = false
+) {
+    if (count <= 0) return
+    val label = if (numericOnly) count.toString() else unreadLabel(count) ?: return
+    val color = when {
+        mentioned -> Color(0xFFA34A00)
+        muted -> Color(0xFF646B74)
+        else -> Color(0xFFC52940)
+    }
     val diameter = with(LocalDensity.current) { maxOf(18.dp, 13.sp.toDp() + 4.dp) }
     Box(
         modifier.clearAndSetSemantics { contentDescription = "未读 $count 条" }
             .height(diameter).widthIn(min = diameter)
-            .background(Color(0xFFC52940), CircleShape)
+            .background(color, CircleShape)
             .padding(horizontal = if (label.length > 1) 5.dp else 0.dp),
         contentAlignment = Alignment.Center
     ) {

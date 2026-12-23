@@ -97,6 +97,16 @@ fun MainScreen(
     LaunchedEffect(removedPostId) {
         if (removedPostId.isNotBlank()) homeRefreshTrigger = System.currentTimeMillis()
     }
+    val chatPreferences = remember(context.applicationContext) {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(
+            context.applicationContext, top.deepcommunity.app.ui.chat.ConversationSettingsEntryPoint::class.java
+        ).conversationSettings()
+    }
+    val chatAccount by chatPreferences.generation.collectAsState()
+    val chatSignedIn by chatPreferences.signedIn.collectAsState()
+    LaunchedEffect(chatAccount, chatSignedIn) {
+        if (chatSignedIn) chatPreferences.refresh()
+    }
     val notificationViewModel: NotificationViewModel = hiltViewModel()
     val conversationViewModel: ConversationListViewModel = hiltViewModel()
     LaunchedEffect(conversationViewModel, appLifecycle) {
@@ -259,9 +269,12 @@ fun MainScreen(
             val notificationCount by remember(notificationViewModel) {
                 notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
             }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
-            val conversationCount by remember(conversationViewModel) {
-                conversationViewModel.uiState.map { it.effectiveTotalUnread }.distinctUntilChanged()
-            }.collectAsState(initial = conversationViewModel.uiState.value.effectiveTotalUnread)
+            val chatList by conversationViewModel.uiState.collectAsState()
+            val preferences by chatPreferences.state.collectAsState()
+            val mutes = preferences.mutes.takeIf { chatSignedIn && preferences.session == chatAccount }
+            val conversationCount = remember(chatList, chatSignedIn, mutes) {
+                if (chatSignedIn && mutes != null) chatList.unreadOutsideMute { it in mutes } else 0
+            }
             GlassFloatingNavigationBar(
                 currentTab = currentTab,
                 backdrop = backdrop,

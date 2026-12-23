@@ -49,15 +49,21 @@ data class ConversationListUiState(
         get() = conversations.sumOf { it.unreadCount.coerceAtLeast(0) }
 
     val groupUnreadCount: Int
-        get() = groups.sumOf { it.unreadCount.coerceAtLeast(0) }
+        get() = groups.filter { it.isMember }.sumOf { it.unreadCount.coerceAtLeast(0) }
 
     // Both endpoints return full lists. Do not max against /unread-count:
     // that aggregate may still be cached for five seconds after a read.
     val effectiveTotalUnread: Int get() = privateUnreadCount + groupUnreadCount
 
+    internal fun unreadOutsideMute(isMuted: (ConversationKey) -> Boolean): Int =
+        conversations.filterNot { isMuted(ConversationKey(ConversationKind.DIRECT, it.id)) }
+            .sumOf { it.unreadCount.coerceAtLeast(0) } +
+            groups.filter { it.isMember && !isMuted(ConversationKey(ConversationKind.GROUP, it.id)) }
+                .sumOf { it.unreadCount.coerceAtLeast(0) }
+
     internal fun afterRead(read: ConfirmedRead): ConversationListUiState = if (read.group) {
         copy(groups = groups.map {
-            if (it.unreadCount > 0 && read.covers(it.id, true, it.lastMessageAt)) it.copy(unreadCount = 0) else it
+            if (it.unreadCount > 0 && read.covers(it.id, true, it.lastMessageAt)) it.copy(unreadCount = 0, unreadMentionCount = 0) else it
         })
     } else {
         copy(conversations = conversations.map {

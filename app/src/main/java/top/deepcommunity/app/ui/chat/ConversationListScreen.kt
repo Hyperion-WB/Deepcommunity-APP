@@ -738,7 +738,7 @@ private fun ConversationItemCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                UnreadCountBadge(conversation.unreadCount, Modifier.padding(start = 8.dp))
+                UnreadCountBadge(conversation.unreadCount, Modifier.padding(start = 8.dp), muted = muted)
             }
         }
     }
@@ -832,7 +832,8 @@ private fun GroupItemCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                UnreadCountBadge(group.unreadCount, Modifier.padding(start = 8.dp))
+                UnreadCountBadge(group.unreadCount, Modifier.padding(start = 8.dp), muted = muted,
+                    mentioned = group.unreadMentionCount > 0, numericOnly = true)
             }
         }
     }

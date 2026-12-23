@@ -79,7 +79,9 @@ data class GroupRoomDto(
     @SerialName("created_at")
     val createdAt: String? = null,
     @SerialName("updated_at")
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    @SerialName("unread_mention_count")
+    val unreadMentionCount: Int = 0
 ) {
     val finalAvatarUrl: String?
         get() {
