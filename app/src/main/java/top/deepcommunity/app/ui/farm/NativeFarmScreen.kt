@@ -421,7 +421,7 @@ private fun FarmWorkspaceSheet(module: FarmModule, farm: FarmSnapshot, ui: FarmU
             if (module != FarmModule.Orchard) FarmFeedback(ui.error, ui.message)
             when (module) {
                 FarmModule.Orchard -> Column(Modifier.weight(1f, false).featheredVerticalScroll(rememberScrollState())) {
-                    FarmOrchard(farm, ui.busy, vm::orchardAction, vm::harvestOrchard, ui.error)
+                    FarmOrchard(farm, ui.busy, vm.ownerId, vm::orchardAction, vm::harvestOrchard, ui.error)
                 }
                 FarmModule.River -> Box(Modifier.weight(1f, false)) { FarmRiver(farm, vm.farmApi, vm.farmChatApi, ui.busy, vm::runModuleAction) }
                 FarmModule.Workshop -> Box(Modifier.weight(1f, false)) { FarmWorkshopPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction, onBounty) }

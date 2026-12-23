@@ -56,6 +56,7 @@ import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
+import top.deepcommunity.app.ui.chess.NativeChessScreen
 import top.deepcommunity.app.ui.geng.GengBrawlScreen
 import top.deepcommunity.app.ui.farm.BorderPawnScreen
 import top.deepcommunity.app.core.common.Constants
@@ -253,6 +254,9 @@ private fun CommunityGraph(
                         onGengMail = { mailId ->
                             navController.navigate(Screen.GengBrawl.createRoute(mailId, openInbox = true)) { launchSingleTop = true }
                         },
+                        onGameBattle = { id ->
+                            navController.navigate(Screen.NativeChess.createRoute(id)) { launchSingleTop = true }
+                        },
                     )
                 }
             )
@@ -446,6 +450,18 @@ private fun CommunityGraph(
                 active = top == entry,
                 initialMailId = entry.arguments?.getString("mailId"),
                 opensInbox = entry.arguments?.getBoolean("inbox") == true,
+                onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+            )
+        }
+        destination(Screen.NativeChess.route, listOf(navArgument("matchId") {
+            type = NavType.StringType
+            nullable = true
+            defaultValue = null
+        })) { entry ->
+            val top by navController.currentBackStackEntryAsState()
+            NativeChessScreen(
+                active = top == entry,
+                initialMatchId = entry.arguments?.getString("matchId"),
                 onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
             )
         }

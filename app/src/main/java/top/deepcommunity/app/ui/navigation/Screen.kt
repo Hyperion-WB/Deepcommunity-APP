@@ -29,6 +29,10 @@ sealed class Screen(val route: String) {
     data object SuperAdminMembers : Screen("super_admin_members")
     data object Discover : Screen("discover")
     data object NativeFarm : Screen("native_farm")
+    data object NativeChess : Screen("native_chess?matchId={matchId}") {
+        fun createRoute(matchId: String? = null): String = if (matchId.isNullOrBlank()) "native_chess"
+            else "native_chess?matchId=" + android.net.Uri.encode(matchId)
+    }
     data object GengBrawl : Screen("geng_brawl?inbox={inbox}&mailId={mailId}") {
         fun createRoute(mailId: String? = null, openInbox: Boolean = false): String {
             if (mailId != null) return "geng_brawl?inbox=true&mailId=" + android.net.Uri.encode(mailId)

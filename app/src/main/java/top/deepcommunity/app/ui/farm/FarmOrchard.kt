@@ -13,8 +13,12 @@ import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.*
 import top.deepcommunity.app.data.model.*
 
+private data class OrchardPending(val request: FarmOrchardRequest, val description: String,
+    val snapshot: FarmSnapshot, val owner: String?)
+
 @Composable
-internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, onAction: (FarmOrchardRequest) -> Unit,
+internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, ownerId: String?,
+    onAction: (FarmOrchardRequest, FarmSnapshot, String?) -> Unit,
     onHarvestAll: () -> Unit, error: String? = null) {
     val orchard = farm.orchard
     if (orchard == null) {
@@ -24,16 +28,25 @@ internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, onAction: (FarmOrcha
     val plots = orchard.plots.take(8)
     val wave = rememberContentWave(active = true, contentReady = plots.isNotEmpty(), key = "orchard")
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
-    var pending by remember { mutableStateOf<Pair<FarmOrchardRequest, String>?>(null) }
+    var pending by remember { mutableStateOf<OrchardPending?>(null) }
+    var confirmationNotice by remember { mutableStateOf<String?>(null) }
+    val latestFarm by rememberUpdatedState(farm)
+    val latestOwner by rememberUpdatedState(ownerId)
+    val latestBusy by rememberUpdatedState(busy)
     val colors = MaterialTheme.colorScheme
     val fruit = plots.sumOf { it?.ready?.coerceAtLeast(0) ?: 0 }
     val restricted = farm.jail?.case != null
-    fun confirm(request: FarmOrchardRequest, description: String) { pending = request to description }
+    fun confirm(request: FarmOrchardRequest, description: String) {
+        if (busy || pending != null || ownerId == null || !farm.validOrchardRequest(request)) return
+        confirmationNotice = null
+        pending = OrchardPending(request, description, farm, ownerId)
+    }
     val index = selected?.takeIf { it in plots.indices }
     val tree = index?.let(plots::get)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("果园", style = MaterialTheme.typography.titleLarge)
         if (!error.isNullOrBlank()) Text(error, color = colors.error)
+        confirmationNotice?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
         if (index == null) {
             Text("${plots.count { it != null }} / ${plots.size} 株 · $fruit 份待摘")
             DeepButton("全园采摘", onHarvestAll, enabled = fruit > 0 && !busy,
@@ -82,9 +95,9 @@ internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, onAction: (FarmOrcha
                 Text(tree.orchardSummary())
                 tree.harvestDaysLeft?.let { Text("采摘季还剩 $it 天") }
                 if (tree.prunedNextYear) Text("已为来年修枝")
-                if (tree.ready > 0) DeepButton("采摘 ${tree.ready} 份", { onAction(FarmOrchardRequest(index, "harvest")) }, enabled = !busy,
+                if (tree.ready > 0) DeepButton("采摘 ${tree.ready} 份", { onAction(FarmOrchardRequest(index, "harvest"), farm, ownerId) }, enabled = !busy,
                     leadingIcon = { FarmActionIcon(FarmGlyph.Harvest) })
-                if (tree.canPrune) DeepButton("修枝 · 来年每批多 1 份", { onAction(FarmOrchardRequest(index, "prune")) },
+                if (tree.canPrune) DeepButton("修枝 · 来年每批多 1 份", { onAction(FarmOrchardRequest(index, "prune"), farm, ownerId) },
                     enabled = !busy, isPrimary = false, leadingIcon = { FarmActionIcon(FarmGlyph.Tools) })
                 tree.feeding?.active?.let { Text("本年已用 ${farmSupplyName(it)}") }
                 tree.feeding?.choices.orEmpty().distinct().forEach { id ->
@@ -101,10 +114,13 @@ internal fun FarmOrchard(farm: FarmSnapshot, busy: Boolean, onAction: (FarmOrcha
             }
         }
     }
-    pending?.let { (request, description) ->
-        FarmConfirmation("确认果园操作", description, { pending = null }, {
+    pending?.let { operation ->
+        FarmConfirmation("确认果园操作", operation.description, { pending = null }, {
             pending = null
-            if (!busy) onAction(request)
+            if (latestBusy || selected != operation.request.plotId ||
+                !latestFarm.matchesOrchardConfirmation(operation.snapshot, operation.owner, latestOwner, operation.request)) {
+                confirmationNotice = "果树、库存或账户状态已更新，请重新确认后操作。"
+            } else onAction(operation.request, operation.snapshot, operation.owner)
         })
     }
 }

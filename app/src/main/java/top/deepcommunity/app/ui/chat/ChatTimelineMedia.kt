@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -46,7 +47,9 @@ internal fun ChatTimelineMedia(
     playVisibleSticker: Boolean = false,
     onOpen: (() -> Unit)? = null,
     onActions: (() -> Unit)? = null,
-    onOpenWithAnchor: ((() -> Rect?) -> Unit)? = null
+    onOpenWithAnchor: ((() -> Rect?) -> Unit)? = null,
+    alignEnd: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -68,42 +71,59 @@ internal fun ChatTimelineMedia(
     LaunchedEffect(playVisibleSticker, animate, fullUrl) {
         if (animate && playVisibleSticker) entered = true
     }
-    val request = remember(context, fullUrl, animate) {
+    val density = LocalDensity.current
+    val decodeWidth = with(density) { frame.widthDp.dp.roundToPx().coerceAtLeast(1) }
+    val decodeHeight = with(density) { frame.heightDp.dp.roundToPx().coerceAtLeast(1) }
+    val request = remember(context, fullUrl, animate, decodeWidth, decodeHeight) {
         ImageRequest.Builder(context).data(fullUrl).crossfade(false).apply {
             if (animate) size(480).decoderFactory(ImageDecoderDecoder.Factory()).repeatCount(1)
+            else size(decodeWidth, decodeHeight)
         }.build()
     }
     var failed by remember(fullUrl) { mutableStateOf(false) }
     var loaded by remember(fullUrl) { mutableStateOf(false) }
+    var aspectRatio by remember(fullUrl) { mutableStateOf<Float?>(null) }
+    val visibleSize = chatFittedMediaSize(frame.widthDp.toFloat(), frame.heightDp.toFloat(), aspectRatio)
     val canOpen = onOpen != null || onOpenWithAnchor != null
     Box(
-        modifier = Modifier.size(frame.widthDp.dp, frame.heightDp.dp)
-            .clip(if (sticker) RoundedCornerShape(2.dp) else DeepCorners.Media)
-            .then(if (onOpenWithAnchor != null) Modifier.onGloballyPositioned { coordinates = it } else Modifier)
-            .then(if (canOpen) Modifier.combinedClickable(
-                onClickLabel = "查看图片", onClick = { if (onOpenWithAnchor != null) onOpenWithAnchor(anchor) else onOpen?.invoke() },
-                onLongClickLabel = if (onActions != null) "消息操作" else null, onLongClick = onActions
-            ) else Modifier),
-        contentAlignment = Alignment.Center
+        modifier = modifier.size(frame.widthDp.dp, frame.heightDp.dp),
+        contentAlignment = if (alignEnd) Alignment.TopEnd else Alignment.TopStart,
     ) {
-        if (!loaded) Box(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f)),
+        Box(
+            modifier = Modifier.size(visibleSize.width.dp, visibleSize.height.dp)
+                .clip(if (sticker) RoundedCornerShape(2.dp) else DeepCorners.Media)
+                .then(if (onOpenWithAnchor != null) Modifier.onGloballyPositioned { coordinates = it } else Modifier)
+                .then(if (canOpen) Modifier.combinedClickable(
+                    onClickLabel = "查看图片", onClick = { if (onOpenWithAnchor != null) onOpenWithAnchor(anchor) else onOpen?.invoke() },
+                    onLongClickLabel = if (onActions != null) "消息操作" else null, onLongClick = onActions
+                ) else Modifier),
             contentAlignment = Alignment.Center
         ) {
-            if (failed) Text("图片未加载", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else Icon(Icons.Outlined.Image, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f), modifier = Modifier.size(21.dp))
-        }
-        if (!animate || entered) AsyncImage(
-            model = request,
-            contentDescription = if (sticker) "表情" else "图片",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit,
-            onState = { state ->
-                failed = state is AsyncImagePainter.State.Error
-                loaded = state is AsyncImagePainter.State.Success
+            if (!loaded) Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (failed) Text("图片未加载", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Icon(Icons.Outlined.Image, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f), modifier = Modifier.size(21.dp))
             }
-        )
+            if (!animate || entered) AsyncImage(
+                model = request,
+                contentDescription = if (sticker) "表情" else "图片",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                onState = { state ->
+                    failed = state is AsyncImagePainter.State.Error
+                    loaded = state is AsyncImagePainter.State.Success
+                    if (state is AsyncImagePainter.State.Success && !sticker) {
+                        val intrinsic = state.painter.intrinsicSize
+                        if (intrinsic.width.isFinite() && intrinsic.height.isFinite() && intrinsic.height > 0f) {
+                            aspectRatio = intrinsic.width / intrinsic.height
+                        }
+                    }
+                }
+            )
+        }
     }
 }

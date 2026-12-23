@@ -4,7 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-data class ChatArticleShare internal constructor(val id: String, val link: String, val title: String?)
+data class ChatArticleShare internal constructor(val id: String, val link: String, val title: String?, val summary: String? = null, val author: String? = null)
 
 private val chatPostPrefix = Constants.BASE_URL.trimEnd('/') + "/p/"
 private val chatTitleControls = Regex("[\\p{Cc}\u202A-\u202E\u2066-\u2069]+")
@@ -25,6 +25,7 @@ internal fun parseChatArticleShare(body: String, structured: Boolean): ChatArtic
     fun get(key: String) = (fields[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
     val id = get("post_id") ?: return null
     val canonical = communityPostLink(id, "published") ?: return null
-    val title = get("title")?.replace(chatTitleControls, " ")?.trim()?.take(120)?.takeIf(String::isNotBlank)
-    return ChatArticleShare(id, canonical, title)
+    fun field(key: String, limit: Int) = get(key)?.take(limit * 4)
+        ?.replace(chatTitleControls, " ")?.trim()?.take(limit)?.takeIf(String::isNotBlank)
+    return ChatArticleShare(id, canonical, field("title", 120), field("summary", 320), field("author", 64))
 }

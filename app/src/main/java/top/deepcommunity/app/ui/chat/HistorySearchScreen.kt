@@ -19,7 +19,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -277,5 +283,30 @@ fun HistorySearchScreen(onBackClick: () -> Unit, vm: HistorySearchViewModel = hi
 private fun SearchHit(hit: ChatHistoryHit) {
     Text(hit.nickname.ifBlank { hit.username.ifBlank { "群成员" } } + " · " + runCatching { OffsetDateTime.parse(hit.createdAt).atZoneSameInstant(ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ofPattern("MM-dd HH:mm")) }.getOrElse { hit.createdAt.take(16).replace('T', ' ') },
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-    Text(hit.displayPreview(), style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+    val raw = hit.displayPreview()
+    val preview = remember(raw) { formatHistorySearchPreview(raw) }
+    Text(preview, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+}
+
+/** Keep history rows as native jump targets. No links are clickable in excerpts. */
+private val historyInline = Regex("""\*\*([^*\r\n]{1,160})\*\*|\*([^*\r\n]{1,160})\*|`([^`\r\n]{1,160})`|\[([^]\r\n]{1,160})]\(([^)\r\n]{1,512})\)""")
+
+private fun formatHistorySearchPreview(value: String) = buildAnnotatedString {
+    val source = value.take(1200)
+    var cursor = 0
+    historyInline.findAll(source).forEach { match ->
+        append(source.substring(cursor, match.range.first))
+        val bold = match.groups[1]?.value
+        val italic = match.groups[2]?.value
+        val code = match.groups[3]?.value
+        val linkLabel = match.groups[4]?.value
+        when {
+            bold != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(bold) }
+            italic != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
+            code != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(code) }
+            linkLabel != null -> append(linkLabel)
+        }
+        cursor = match.range.last + 1
+    }
+    append(source.substring(cursor))
 }
