@@ -59,7 +59,7 @@ internal fun IdentityCardBackground(
 }
 
 @Composable
-private fun IdentityPreview(item: IdentityItemDto, profile: IdentityProfileDto, fields: List<String>) {
+internal fun IdentityPreview(item: IdentityItemDto, profile: IdentityProfileDto, fields: List<String>) {
     val shape = RoundedCornerShape(18.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape)
         .background(Color(0xff101e30))) {

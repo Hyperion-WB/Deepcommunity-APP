@@ -91,6 +91,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.foundation.layout.aspectRatio
 import top.deepcommunity.app.core.designsystem.component.MeasuredResultRail
@@ -158,6 +159,9 @@ internal fun PostDetailScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val receiptFeedback = LocalHapticFeedback.current
+    LaunchedEffect(uiState.postRemoved) {
+        if (uiState.postRemoved) onBackClick()
+    }
 
     fun minimize() {
         writing = false
@@ -234,6 +238,23 @@ private fun PostDetailPage(
     var showSharePosterDialog by remember(post?.id) { mutableStateOf(false) }
     var showPostChatShare by remember(post?.id) { mutableStateOf(false) }
     var showReportPostDialog by remember { mutableStateOf(false) }
+    var showPostSettings by remember(post?.id) { mutableStateOf(false) }
+    var removal by remember(post?.id) { mutableStateOf<Boolean?>(null) }
+    val mayManagePost = viewModel.mayManagePost()
+    removal?.let { permanently ->
+        if (mayManagePost) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removal = null },
+            title = { Text(if (permanently) "删除文章？" else "下架文章？") },
+            text = { Text(if (permanently) "从社区移除此内容，不能在应用内撤销。" else "文章将停止公开展示，并返回作者的草稿箱。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    removal = null
+                    viewModel.removePost(permanently)
+                }) { Text(if (permanently) "确认删除" else "确认下架") }
+            },
+            dismissButton = { TextButton(onClick = { removal = null }) { Text("取消") } }
+        )
+    }
     var reportCommentTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // id to content
     var selectedUserId by remember { mutableStateOf<String?>(null) }
     var selectedUsername by remember { mutableStateOf<String?>(null) }
@@ -428,12 +449,21 @@ private fun PostDetailPage(
                         )
                     }
 
-                    GlassIconButton(onClick = { showReportPostDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Flag,
-                            contentDescription = "举报帖子",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
+                    if (mayManagePost) {
+                        Box {
+                            GlassIconButton(onClick = { if (!uiState.isRemovingPost) showPostSettings = true }) {
+                                Icon(Icons.Outlined.MoreVert, if (uiState.isRemovingPost) "正在处理文章" else "文章设置")
+                            }
+                            GlassContextMenu(showPostSettings, { showPostSettings = false }, title = "文章设置") {
+                                GlassContextAction("下架到草稿", icon = { Icon(Icons.Outlined.BookmarkBorder, null) }, onClick = { showPostSettings = false; removal = false })
+                                GlassContextAction("删除文章", icon = { Icon(Icons.Outlined.Delete, null) }, destructive = true, onClick = { showPostSettings = false; removal = true })
+                                GlassContextAction("举报帖子", icon = { Icon(Icons.Outlined.Flag, null) }, separate = true, onClick = { showPostSettings = false; showReportPostDialog = true })
+                            }
+                        }
+                    } else {
+                        GlassIconButton(onClick = { showReportPostDialog = true }) {
+                            Icon(Icons.Outlined.Flag, "举报帖子", tint = MaterialTheme.colorScheme.onBackground)
+                        }
                     }
                 }
             },

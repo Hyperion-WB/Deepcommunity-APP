@@ -96,7 +96,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
 import top.deepcommunity.app.ui.profile.UserProfileBottomSheet
 import top.deepcommunity.app.ui.home.LeaderboardsBottomSheet
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,13 +136,22 @@ fun HomeScreen(
     refreshTrigger: Long = 0L,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, viewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.loadAnnouncement() }
     }
-    val searchHistory by viewModel.searchHistory.collectAsState()
+    val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val listState = rememberLazyGridState()
+    val feedLocationKey = HomeFeedCriteria.of(uiState.feedType, uiState.selectedCategoryId,
+        uiState.selectedFilter, uiState.searchQuery).toString()
+    var previousFeedLocation by rememberSaveable { mutableStateOf(feedLocationKey) }
+    LaunchedEffect(feedLocationKey) {
+        if (previousFeedLocation != feedLocationKey) {
+            listState.requestScrollToItem(0)
+            previousFeedLocation = feedLocationKey
+        }
+    }
     var compactFeed by rememberSaveable { mutableStateOf(false) }
     var allowPaging by remember { mutableStateOf(true) }
     val allowFeedMotion = rememberThemeMotionAllowed()

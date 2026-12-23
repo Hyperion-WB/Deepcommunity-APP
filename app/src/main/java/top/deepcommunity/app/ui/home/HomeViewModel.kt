@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.network.TokenManager
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import top.deepcommunity.app.data.local.SearchHistoryManager
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.PostItemDto
@@ -43,7 +46,8 @@ class HomeViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val userRepository: UserRepository,
     private val searchHistoryManager: SearchHistoryManager,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val session: TokenManager
 ) : ViewModel() {
 
     val postRepo: PostRepository get() = postRepository
@@ -56,6 +60,17 @@ class HomeViewModel @Inject constructor(
     val searchHistory: StateFlow<List<String>> = searchHistoryManager.historyFlow
 
     private var currentPage = 0
+    private val feedCache = HomeFeedCache<PostItemDto>()
+    private val feedOrder = HomeFeedRequestOrder()
+    private var activeFeedKey: HomeFeedKey? = null
+    private var observedGeneration = session.chatSessionGeneration.value
+    private var categoriesJob: Job? = null
+    private var categoriesRefreshedAt = -1L
+
+    private fun feedKey(state: HomeUiState = _uiState.value) = HomeFeedKey(
+        session.chatSessionGeneration.value,
+        HomeFeedCriteria.of(state.feedType, state.selectedCategoryId, state.selectedFilter, state.searchQuery)
+    )
     private var postsJob: Job? = null
     private var failedRefresh = false
     private val pageSize = 20
@@ -67,15 +82,35 @@ class HomeViewModel @Inject constructor(
         loadCategories()
         loadAnnouncement()
         loadPosts(isRefresh = true)
+        viewModelScope.launch {
+            session.chatSessionGeneration.collect { generation ->
+                if (generation != observedGeneration) {
+                    observedGeneration = generation
+                    feedOrder.next()
+                    postsJob?.cancel()
+                    searchJob?.cancel()
+                    announcementJob?.cancel()
+                    categoriesJob?.cancel()
+                    feedCache.clear()
+                    activeFeedKey = null
+                    currentPage = 0
+                    failedRefresh = false
+                    announcementRefreshedAt = -1L
+                    categoriesRefreshedAt = -1L
+                    _uiState.value = HomeUiState()
+                }
+            }
+        }
     }
 
     fun loadAnnouncement(force: Boolean = false) {
         if (announcementJob?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
         if (!force && announcementRefreshedAt >= 0 && now - announcementRefreshedAt < 15_000L) return
+        val generation = session.chatSessionGeneration.value
         announcementJob = viewModelScope.launch {
             postRepository.getCurrentAnnouncement().collect { result ->
-                if (result is Resource.Success) {
+                if (result is Resource.Success && generation == session.chatSessionGeneration.value) {
                     announcementRefreshedAt = SystemClock.elapsedRealtime()
                     _uiState.update { it.copy(announcement = result.data) }
                 }
@@ -84,9 +119,14 @@ class HomeViewModel @Inject constructor(
     }
 
     fun loadCategories() {
-        viewModelScope.launch {
+        if (categoriesJob?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        if (categoriesRefreshedAt >= 0 && now - categoriesRefreshedAt < 60_000L) return
+        val generation = session.chatSessionGeneration.value
+        categoriesJob = viewModelScope.launch {
             postRepository.getCategories().collect { result ->
-                if (result is Resource.Success) {
+                if (result is Resource.Success && generation == session.chatSessionGeneration.value) {
+                    categoriesRefreshedAt = SystemClock.elapsedRealtime()
                     _uiState.update { it.copy(categories = result.data) }
                 }
             }
@@ -95,13 +135,17 @@ class HomeViewModel @Inject constructor(
 
     fun selectFeedType(feedType: String) {
         if (_uiState.value.feedType != feedType) {
-            _uiState.update { it.copy(feedType = feedType) }
+            searchJob?.cancel()
+            _uiState.update { it.copy(feedType = feedType,
+                searchQuery = if (feedType == "following") "" else it.searchQuery,
+                isSearchActive = if (feedType == "following") false else it.isSearchActive) }
             loadPosts(isRefresh = true)
         }
     }
 
     fun selectCategory(categoryId: Int?) {
         if (_uiState.value.selectedCategoryId != categoryId) {
+            searchJob?.cancel()
             _uiState.update { it.copy(selectedCategoryId = categoryId) }
             loadPosts(isRefresh = true)
         }
@@ -109,6 +153,7 @@ class HomeViewModel @Inject constructor(
 
     fun selectFilter(filter: String) {
         if (_uiState.value.selectedFilter != filter) {
+            searchJob?.cancel()
             _uiState.update { it.copy(selectedFilter = filter) }
             loadPosts(isRefresh = true)
         }
@@ -125,14 +170,26 @@ class HomeViewModel @Inject constructor(
     }
 
     fun onSearchQueryChange(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
+        val previous = feedKey()
+        _uiState.update { it.copy(searchQuery = query,
+            feedType = if (query.isNotBlank()) "recommend" else it.feedType) }
+        if (previous == feedKey()) return
         searchJob?.cancel()
+        // Do not let a response from the previous keyword paint the new one.
+        feedOrder.next()
+        postsJob?.cancel()
+        val key = feedKey()
+        val cached = feedCache.get(key, SystemClock.elapsedRealtime())
+        activeFeedKey = null
+        currentPage = 0
+        _uiState.update {
+            it.copy(posts = cached?.rows.orEmpty(), isLoading = cached == null,
+                isRefreshing = false, isLoadingMore = false, isEndReached = cached?.endReached ?: false,
+                errorMessage = null)
+        }
         searchJob = viewModelScope.launch {
             delay(350)
-            if (query.trim().isNotBlank()) {
-                searchHistoryManager.addSearchQuery(query.trim())
-            }
-            loadPosts(isRefresh = true)
+            if (key == feedKey()) loadPosts(isRefresh = true)
         }
     }
 
@@ -142,8 +199,10 @@ class HomeViewModel @Inject constructor(
         if (trimmed.isNotBlank()) {
             searchHistoryManager.addSearchQuery(trimmed)
         }
-        _uiState.update { it.copy(searchQuery = trimmed) }
-        loadPosts(isRefresh = true)
+        _uiState.update { it.copy(searchQuery = trimmed,
+            feedType = if (trimmed.isNotEmpty()) "recommend" else it.feedType) }
+        // The debounce may already have started this exact query; Enter should not cancel and repeat it.
+        if (activeFeedKey != feedKey() || postsJob?.isActive != true) loadPosts(isRefresh = true)
     }
 
     fun removeSearchHistory(query: String) {
@@ -161,9 +220,33 @@ class HomeViewModel @Inject constructor(
     }
 
     fun loadPosts(isRefresh: Boolean = true) {
-        if (isRefresh) postsJob?.cancel() else if (postsJob?.isActive == true) return
+        val key = feedKey()
+        val switching = activeFeedKey != key
+        if (!isRefresh && (switching || postsJob?.isActive == true)) return
+        if (isRefresh) postsJob?.cancel()
+        val ticket = feedOrder.next()
+        if (switching) {
+            activeFeedKey = key
+            currentPage = 0
+            failedRefresh = false
+            val now = SystemClock.elapsedRealtime()
+            val cached = feedCache.get(key, now)
+            if (cached != null) {
+                currentPage = 1
+                _uiState.update {
+                    it.copy(posts = cached.rows, isLoading = false, isRefreshing = !cached.fresh(now),
+                        isLoadingMore = false, isEndReached = cached.endReached, errorMessage = null)
+                }
+                if (cached.fresh(now)) return
+            } else {
+                _uiState.update {
+                    it.copy(posts = emptyList(), isLoading = true, isRefreshing = false,
+                        isLoadingMore = false, isEndReached = false, errorMessage = null)
+                }
+            }
+        }
         val requested = if (isRefresh) 1 else currentPage + 1
-        val state = _uiState.value
+        val criteria = key.criteria
         _uiState.update {
             it.copy(
                 isLoading = isRefresh && it.posts.isEmpty(),
@@ -173,25 +256,31 @@ class HomeViewModel @Inject constructor(
             )
         }
         postsJob = viewModelScope.launch {
-            val flow = if (state.feedType == "following") {
+            val flow = if (criteria.feedType == "following") {
                 postRepository.getFollowingFeed(page = requested, size = pageSize)
             } else {
                 postRepository.getPosts(
-                    page = requested, size = pageSize, sortBy = state.selectedFilter,
-                    categoryId = state.selectedCategoryId, query = state.searchQuery.trim().ifEmpty { null }
+                    page = requested, size = pageSize, sortBy = criteria.sort,
+                    categoryId = criteria.categoryId, query = criteria.query.ifEmpty { null }
                 )
             }
             flow.collect { result ->
+                currentCoroutineContext().ensureActive()
+                if (!feedOrder.isCurrent(ticket) || activeFeedKey != key || feedKey() != key) return@collect
                 when (result) {
                     is Resource.Loading -> Unit
                     is Resource.Success -> {
                         currentPage = requested
+                        val previous = if (isRefresh) emptyList() else _uiState.value.posts
+                        val merged = mergeUnique(previous, result.data) { row -> row.id }
+                        val endReached = result.data.size < pageSize || merged.size == previous.size
+                        if (requested == 1) {
+                            feedCache.put(key, HomeFeedSnapshot(merged, endReached, SystemClock.elapsedRealtime()))
+                        }
                         _uiState.update {
-                            val previous = if (isRefresh) emptyList() else it.posts
-                            val merged = mergeUnique(previous, result.data) { row -> row.id }
                             it.copy(
                                 posts = merged, isLoading = false, isRefreshing = false, isLoadingMore = false,
-                                isEndReached = result.data.size < pageSize || merged.size == previous.size
+                                isEndReached = endReached
                             )
                         }
                     }
@@ -216,6 +305,8 @@ class HomeViewModel @Inject constructor(
     }
 
     fun toggleLike(postId: String) {
+        feedCache.clear()
+        val generation = session.chatSessionGeneration.value
         val currentPosts = _uiState.value.posts
         val updated = currentPosts.map { post ->
             if (post.id == postId) {
@@ -228,6 +319,8 @@ class HomeViewModel @Inject constructor(
 
         viewModelScope.launch {
             postRepository.toggleLike(postId).collect { result ->
+                if (generation != session.chatSessionGeneration.value) return@collect
+                feedCache.clear()
                 when (result) {
                     is Resource.Success -> {
                         val likeResp = result.data

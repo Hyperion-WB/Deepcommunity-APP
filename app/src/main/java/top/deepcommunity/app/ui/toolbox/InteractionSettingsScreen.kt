@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import top.deepcommunity.app.ui.navigation.BackMotionPreference
+import top.deepcommunity.app.ui.chat.CommunityChatCardModeSetting
 
 @Composable
 internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: () -> Unit) {
@@ -80,6 +81,7 @@ internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: 
                     checked = glyphMotion,
                     onCheckedChange = { ThemeManager.setGlyphMotionEnabled(context, it) }
                 )
+                CommunityChatCardModeSetting()
                 GlassSettingsSurface {
                     GlassSettingsRow(
                         title = "桌面图标", icon = Icons.Outlined.Apps,

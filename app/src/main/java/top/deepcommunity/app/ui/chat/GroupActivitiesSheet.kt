@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.HistoryEdu
-import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,7 +54,6 @@ internal enum class GroupActivity(val title: String, val detail: String, val ico
     Feihua("飞花令", "围绕同一个字接诗句", Icons.Outlined.HistoryEdu),
     DrawGuess("你画我猜", "画一道题，或加入当前画局", Icons.Outlined.Brush),
     Undercover("谁是卧底", "匹配、加入房间或查看战局", Icons.Outlined.Visibility),
-    Lunch("午餐转盘", "和群友一起决定吃什么", Icons.Outlined.Restaurant),
     Poll("群投票", "查看投票或发起新投票", Icons.Filled.Poll),
 }
 

@@ -113,11 +113,15 @@ internal fun CreatePostScreen(
     resolveShare: (Long, (String) -> Boolean) -> Unit,
     initialWorkMode: Boolean = false,
     initialBookId: String? = null,
+    initialDraftId: String? = null,
     viewModel: CreatePostViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
     LaunchedEffect(initialWorkMode, initialBookId) {
         if (initialWorkMode) viewModel.startWritingWork(initialBookId)
+    }
+    LaunchedEffect(active, initialDraftId) {
+        if (active && !initialWorkMode) initialDraftId?.let(viewModel::openLinkedDraft)
     }
     val writingWork = initialWorkMode || uiState.bookDraft != null
     val editorReady = !initialWorkMode || uiState.bookDraft != null
