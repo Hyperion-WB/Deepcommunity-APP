@@ -369,6 +369,10 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val cardMode by CommunityCardPreferences.mode.collectAsState()
+    LaunchedEffect(context.applicationContext) { CommunityCardPreferences.load(context.applicationContext) }
+    val cardViewer: CommunityCardViewerViewModel = hiltViewModel()
+    CommunityCardViewer(cardViewer, cardMode)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val composerHaptic = LocalHapticFeedback.current
     var showPrivateMenu by remember { mutableStateOf(false) }
@@ -1093,6 +1097,8 @@ fun ChatScreen(
                     else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
                         message = msg,
+                        communityCardMode = cardMode,
+                        onIdentityCard = cardViewer::open,
                         onLiftedMenu = if (expressiveReply) ({ liftedMessage = it }) else null,
                         onReplyBounds = if (expressiveReply) ({ sourceBounds = it }) else null,
                         listState = listState,
@@ -1614,6 +1620,8 @@ private fun GroupActionChip(
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessageDto,
+    communityCardMode: CommunityCardMode,
+    onIdentityCard: (String) -> Unit,
     onReplyBounds: ((Rect) -> Unit)? = null,
     onLiftedMenu: ((LiftedChatMessage) -> Unit)? = null,
     listState: LazyListState,
@@ -1660,14 +1668,24 @@ private fun ChatMessageBubble(
     val haptic = LocalHapticFeedback.current
     val externalLink = LocalExternalLinks.current
 
-    // 使用智能解析器分离文本、图片列表、骰子、签到
-    val parsed = remember(message.content, message.msgType) {
-        ChatContentParser.parse(message.content, message.msgType)
+    // The dedicated card preview sanitizes the fallback and copy/reply text.
+    val communityCard = remember(message.msgType, message.content, isGroup) {
+        parseCommunityChatCard(message.msgType, message.content, isGroup)
     }
-    val botInfo = remember(message.msgType, message.content) {
-        parseBotInfoCard(message.msgType, message.content)
+    val parsed = remember(message.content, message.msgType, communityCard) {
+        val preview = when (communityCard) {
+            is CommunityChatCard.Identity -> "社区身份卡"
+            is CommunityChatCard.Settlement -> "谁是卧底 · " + communityCard.title
+            CommunityChatCard.SettlementUnavailable -> "谁是卧底 · 结算不可用"
+            null -> null
+        }
+        if (preview != null) ChatContentParser.parse(preview)
+        else ChatContentParser.parse(message.content, message.msgType)
     }
-    val standaloneMedia = parsed.drawStandaloneMedia
+    val botInfo = remember(message.msgType, message.content, communityCard) {
+        if (communityCard == null) parseBotInfoCard(message.msgType, message.content) else null
+    }
+    val standaloneMedia = parsed.drawStandaloneMedia && communityCard == null
     val themedOwn = themedOutgoingChat(parsed, isMe)
     val receivedFill = DeepTheme.extended.surfaceElevated
 
@@ -1794,7 +1812,7 @@ private fun ChatMessageBubble(
                                     quick = buildList {
                                         add(LiftedChatAction("回复", Icons.AutoMirrored.Filled.Reply, action = onReplyClick))
                                         if (isGroup && !isMe) add(LiftedChatAction("提及", Icons.Default.AlternateEmail, action = onAvatarLongClick))
-                                        if (parsed.pureText.isNotBlank()) add(LiftedChatAction("复制", Icons.Default.ContentCopy) {
+                                        if (communityCard == null && parsed.pureText.isNotBlank()) add(LiftedChatAction("复制", Icons.Default.ContentCopy) {
                                             onCopyClick(parsed.envelope?.preview ?: parsed.pureText)
                                         })
                                     },
@@ -1830,7 +1848,8 @@ private fun ChatMessageBubble(
                         } else Modifier)
                         .clip(liftedShape)
                         .then(
-                            if (botInfo != null) Modifier.background(glassNeutralBody(GlassPlane.Panel, DeepTheme.extended.dark))
+                            if (communityCard != null) Modifier.background(receivedFill)
+                            else if (botInfo != null) Modifier.background(glassNeutralBody(GlassPlane.Panel, DeepTheme.extended.dark))
                                 .glassFaceLighting(GlassPlane.Panel, DeepTheme.extended.dark)
                             else if (standaloneMedia) Modifier
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
@@ -1888,7 +1907,9 @@ private fun ChatMessageBubble(
                     }
 
                     // 1. 摇骰子结果卡片（物理 3D 滚动动画与象牙骨质感）
-                    if (botInfo != null) {
+                    if (communityCard != null) {
+                        CommunityChatCardContent(communityCard, communityCardMode, onIdentityCard)
+                    } else if (botInfo != null) {
                         ChatBotInfoCard(botInfo, listState, chatTimelineKey(message, message.senderId.takeIf { isMe }))
                     } else if (parsed.envelope != null) {
                         EnvelopeCard(parsed.envelope)
