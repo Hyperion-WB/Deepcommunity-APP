@@ -63,6 +63,7 @@ internal fun normalizedIdentityFields(fields: Collection<String>): List<String> 
     val scope: String, val fields: List<String>,
     @SerialName("room_id") val roomId: String? = null,
     @SerialName("request_id") val requestId: String,
+    @SerialName("expected_background_code") val expectedBackgroundCode: String,
 )
 @Serializable internal data class IdentityShareResponse(@SerialName("draft_id") val draftId: String? = null)
 @Serializable internal data class IdentityShareHistoryDto(val items: List<IdentityShareRecord> = emptyList())
@@ -112,7 +113,7 @@ class IdentityCardStudioViewModel @Inject constructor(
     internal val state = _state.asStateFlow()
     private var gateInFlight = false
     private var version = 0L
-    private var shareAttempt: Pair<String, String>? = null
+    private val shareAttempts = IdentityShareAttempts()
     private val generation get() = tokenManager.chatSessionGeneration.value
     private fun live(gen: Long) = tokenManager.isLoggedIn.value && generation == gen
     private fun valid(gen: Long, ver: Long) = live(gen) && version == ver && _state.value.open
@@ -121,7 +122,7 @@ class IdentityCardStudioViewModel @Inject constructor(
         viewModelScope.launch {
             tokenManager.chatSessionGeneration.drop(1).collect {
                 version += 1
-                shareAttempt = null
+                shareAttempts.clear()
                 _state.value = IdentityStudioState()
             }
         }
@@ -137,28 +138,27 @@ class IdentityCardStudioViewModel @Inject constructor(
                 if (!live(gen)) return@launch
                 if (response.isSuccessful && response.body()?.enabled == true) {
                     _state.update { it.copy(enabled = true) }
-                } else disable()
+                } else if (response.isSuccessful || response.code() == 403 || response.code() == 404) disable()
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (live(gen)) disable() }
+            catch (_: Exception) { /* A failed gate read is not a server denial. */ }
             finally { gateInFlight = false }
         }
     }
 
     private fun disable() {
         version += 1
-        shareAttempt = null
         _state.value = IdentityStudioState()
     }
     fun open() {
         if (!_state.value.enabled || !tokenManager.isLoggedIn.value) return
         version += 1
-        _state.value = IdentityStudioState(enabled = true, open = true)
+        _state.value = IdentityStudioState(enabled = true, open = true, recentDraftId = _state.value.recentDraftId)
         refresh()
     }
     fun close() {
         if (_state.value.busy) return
         version += 1
-        _state.value = IdentityStudioState(enabled = _state.value.enabled)
+        _state.value = IdentityStudioState(enabled = _state.value.enabled, recentDraftId = _state.value.recentDraftId)
         // Keep an ambiguous share request ID across close/reopen for safe retries in this session.
     }
     private fun applyCatalog(data: IdentityCatalogDto, msg: String? = null) {
@@ -249,23 +249,27 @@ class IdentityCardStudioViewModel @Inject constructor(
         val fields = normalizedIdentityFields(s.fields)
         // A timeout may follow a committed share. Same intent uses the same idempotency key.
         val key = listOf(scope, roomId.orEmpty(), s.selected, fields.joinToString(",")).joinToString("|")
-        val reqId = shareAttempt?.takeIf { it.first == key }?.second ?: UUID.randomUUID().toString()
-        shareAttempt = key to reqId
+        val reqId = shareAttempts.idFor(key) ?: run {
+            _state.update { it.copy(message = "有多笔分享待核对，请从分享记录查看或重试原目标") }
+            return
+        }
         val gen = generation
         val ver = version
         _state.update { it.copy(busy = true, message = null) }
         viewModelScope.launch {
             try {
-                val r = api.share(IdentityShareRequest(scope, fields, roomId, reqId))
+                val r = api.share(IdentityShareRequest(scope, fields, roomId, reqId, s.selected))
                 if (!valid(gen, ver)) return@launch
-                if (r.isSuccessful) {
-                    shareAttempt = null
+                if (r.isSuccessful && (scope != "post" || !r.body()?.draftId.isNullOrBlank())) {
+                    shareAttempts.complete(key)
                     _state.update { it.copy(busy = false, groups = null, history = null,
                         recentDraftId = if (scope == "post") r.body()?.draftId else it.recentDraftId,
                         message = if (scope == "post") "已创建私人帖子草稿，可在发帖页草稿箱查看，未自动发布" else "身份卡已发送到群聊") }
                 } else {
-                    if (r.code() in 400..499) shareAttempt = null
-                    _state.update { it.copy(busy = false, message = "分享未确认，请检查后重试") }
+                    if (identityShareDefinitelyRejected(r.code())) shareAttempts.complete(key)
+                    _state.update { it.copy(busy = false, fresh = it.fresh && r.code() != 409, message =
+                        if (r.code() == 409) "身份卡状态已变化，请刷新预览后重试；已发出的分享可在记录查看"
+                        else "分享结果未确认，可重试并核对同一次操作") }
                     checkGate()
                 }
             } catch (e: CancellationException) { throw e }
@@ -302,4 +306,17 @@ class IdentityCardStudioViewModel @Inject constructor(
             catch (_: Exception) { if (valid(gen, ver)) _state.update { it.copy(busy = false, message = "撤回结果待确认，请刷新记录") } }
         }
     }
+}
+
+
+internal fun identityShareDefinitelyRejected(status: Int): Boolean =
+    status in 400..499 && status !in setOf(408, 429)
+
+internal class IdentityShareAttempts(private val limit: Int = 12) {
+    private val ids = mutableMapOf<String, String>()
+    fun idFor(key: String): String? = ids[key] ?: if (ids.size < limit) {
+        UUID.randomUUID().toString().also { ids[key] = it }
+    } else null
+    fun complete(key: String) { ids.remove(key) }
+    fun clear() { ids.clear() }
 }
