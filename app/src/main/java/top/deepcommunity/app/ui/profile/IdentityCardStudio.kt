@@ -106,6 +106,7 @@ private data class IdentityConfirmation(val title: String, val description: Stri
 @Composable
 internal fun IdentityCardStudioDialog(
     state: IdentityStudioState, viewModel: IdentityCardStudioViewModel,
+    onOpenDraft: ((String) -> Unit)? = null,
 ) {
     var category by remember { mutableStateOf("all") }
     var confirmation by remember { mutableStateOf<IdentityConfirmation?>(null) }
@@ -148,7 +149,12 @@ internal fun IdentityCardStudioDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (state.message != null) item("message") {
                         Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
-                            Text(state.message, Modifier.fillMaxWidth().padding(12.dp), color = colors.onSurfaceVariant, fontSize = 13.sp)
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text(state.message, color = colors.onSurfaceVariant, fontSize = 13.sp)
+                                val draftId = state.recentDraftId
+                                if (draftId != null && onOpenDraft != null) TextButton(enabled = !state.busy,
+                                    onClick = { viewModel.close(); onOpenDraft(draftId) }) { Text("打开草稿") }
+                            }
                         }
                     }
                     if (data == null || item == null) {

@@ -124,6 +124,7 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
     onAccountSecurity: (() -> Unit)? = null,
     onInteractionSettings: (() -> Unit)? = null,
+    onOpenIdentityDraft: ((String) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -346,7 +347,7 @@ fun ProfileScreen(
         }
 
         if (identityCardState?.open == true && identityCardVm != null) {
-            IdentityCardStudioDialog(identityCardState, identityCardVm)
+            IdentityCardStudioDialog(identityCardState, identityCardVm, onOpenIdentityDraft)
         }
 
         // 退出登录防误触确认对话框 (统一极简液态质感)

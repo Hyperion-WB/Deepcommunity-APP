@@ -81,7 +81,12 @@ internal interface IdentityStudioApi {
     @DELETE("api/identity-cards/share/{id}") suspend fun revoke(@Path("id") id: String): Response<kotlinx.serialization.json.JsonElement>
 }
 internal fun mayEquipIdentity(item: IdentityItemDto): Boolean =
-    item.owned || item.category == "standard" || item.category == "festival" && item.eligible
+    when (item.category) {
+        "festival" -> item.eligible
+        "standard" -> true
+        "paid" -> item.owned
+        else -> false
+    }
 internal fun mayBuyIdentity(item: IdentityItemDto, coins: Long): Boolean =
     item.category == "paid" && !item.owned && item.eligible && item.price >= 0 && coins >= item.price
 
@@ -92,6 +97,7 @@ internal data class IdentityStudioState(
     val busy: Boolean = false, val fresh: Boolean = false, val message: String? = null,
     val groups: List<IdentityGroup>? = null, val groupsLoading: Boolean = false,
     val history: List<IdentityShareRecord>? = null, val historyLoading: Boolean = false,
+    val recentDraftId: String? = null,
 ) {
     val selectedItem: IdentityItemDto? get() = data?.items?.firstOrNull { it.code == selected }
     val canShare: Boolean get() = fresh && !busy && selected == data?.backgroundCode &&
@@ -255,7 +261,8 @@ class IdentityCardStudioViewModel @Inject constructor(
                 if (r.isSuccessful) {
                     shareAttempt = null
                     _state.update { it.copy(busy = false, groups = null, history = null,
-                        message = if (scope == "post") "已创建私人帖子草稿，未自动发布" else "身份卡已发送到群聊") }
+                        recentDraftId = if (scope == "post") r.body()?.draftId else it.recentDraftId,
+                        message = if (scope == "post") "已创建私人帖子草稿，可在发帖页草稿箱查看，未自动发布" else "身份卡已发送到群聊") }
                 } else {
                     if (r.code() in 400..499) shareAttempt = null
                     _state.update { it.copy(busy = false, message = "分享未确认，请检查后重试") }

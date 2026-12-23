@@ -193,8 +193,11 @@ private fun CommunityGraph(
                             navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
                         }
                     },
+                    onOpenIdentityDraft = { draftId ->
+                        navController.navigate(Screen.CreatePost.createRoute(draftId)) { launchSingleTop = true }
+                    },
                     onNavigateToCreatePost = {
-                        navController.navigate(Screen.CreatePost.route)
+                        navController.navigate(Screen.CreatePost.createRoute(null))
                     },
                     onNavigateToComment = { postId, commentId ->
                         if (navController.currentBackStackEntry == entry) {

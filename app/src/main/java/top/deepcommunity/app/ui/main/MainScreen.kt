@@ -82,6 +82,7 @@ fun MainScreen(
     chatsHandled: () -> Unit = {},
     openGroupChats: Boolean = false,
     groupChatsHandled: () -> Unit = {},
+    onOpenIdentityDraft: ((String) -> Unit)? = null,
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -239,6 +240,7 @@ fun MainScreen(
                                 onPostClick = onNavigateToPostDetail,
                                 onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
                                 onInteractionSettings = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.InteractionSettings.route) },
+                                onOpenIdentityDraft = onOpenIdentityDraft,
                             )
                         }
                     }
