@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import top.deepcommunity.app.ui.profile.FollowListBottomSheet
@@ -123,6 +124,7 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
     onAccountSecurity: (() -> Unit)? = null,
     onInteractionSettings: (() -> Unit)? = null,
+    onOpenIdentityDraft: ((String) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -140,6 +142,17 @@ fun ProfileScreen(
         }
     }
     val accountId = uiState.user?.id
+    val identityCardVm = if (accountId != null) hiltViewModel<IdentityCardStudioViewModel>(key = "profile-identity-card:$accountId") else null
+    val identityCardState = identityCardVm?.state?.collectAsState()?.value
+    LaunchedEffect(lifecycle, identityCardVm, accountId) {
+        if (identityCardVm == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                identityCardVm.checkGate()
+                delay(60_000L)
+            }
+        }
+    }
     val shelfViewModel = if (accountId != null) hiltViewModel<OwnShelfViewModel>(key = "profile-shelf:$accountId") else null
     val shelfState = shelfViewModel?.state?.collectAsState()?.value
     // A successful page change gets a fresh inner viewport; loading/error
@@ -282,6 +295,13 @@ fun ProfileScreen(
                 }
             }
 
+            if (identityCardState?.enabled == true && identityCardVm != null) {
+                item(key = "profile-identity-card", contentType = "profile-setting") {
+                    ShelfRow("社区身份卡", "收藏背景 · 个性化展示 · 分享", icon = Icons.Default.AccountBox,
+                        onClick = identityCardVm::open)
+                }
+            }
+
             item(key = "profile-blocked-users", contentType = "profile-setting") {
                 ShelfRow(
                     "黑名单与消息屏蔽",
@@ -324,6 +344,10 @@ fun ProfileScreen(
                     )
                 }
             }
+        }
+
+        if (identityCardState?.open == true && identityCardVm != null) {
+            IdentityCardStudioDialog(identityCardState, identityCardVm, onOpenIdentityDraft)
         }
 
         // 退出登录防误触确认对话框 (统一极简液态质感)

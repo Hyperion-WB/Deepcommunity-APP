@@ -72,6 +72,8 @@ data class PostDetailUiState(
     val qaState: QaQuestionStateDto? = null,
     val postReactions: ReactionSummaryDto = ReactionSummaryDto(),
     val commentReactions: Map<String, ReactionSummaryDto> = emptyMap(),
+    val isRemovingPost: Boolean = false,
+    val postRemoved: Boolean = false,
     val errorMessage: String? = null
 ) {
     val discussionCount: Int get() = articleDiscussionTotal(post?.commentCount ?: 0)
@@ -650,6 +652,32 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
+    internal fun mayManagePost(): Boolean {
+        val viewer = authRepository.getSavedUser() ?: return false
+        val post = _uiState.value.post ?: return false
+        return sameCommentSession(verifyIdentity = true) &&
+            mayManageArticle(viewer.id, viewer.role, post.effectiveAuthorId)
+    }
+
+    internal fun removePost(permanently: Boolean) {
+        if (!mayManagePost() || _uiState.value.isRemovingPost || _uiState.value.postRemoved) return
+        _uiState.update { it.copy(isRemovingPost = true) }
+        viewModelScope.launch {
+            try {
+                postRepository.removePost(postId, permanently).collect { result ->
+                    if (!sameCommentSession(verifyIdentity = true)) return@collect
+                    when (result) {
+                        is Resource.Success -> _uiState.update { it.copy(postRemoved = true) }
+                        is Resource.Error -> _eventFlow.emit(PostDetailEvent.ShowToast(result.message ?: "操作失败"))
+                        else -> Unit
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(isRemovingPost = false) }
+            }
+        }
+    }
+
     fun deleteComment(commentId: String) {
         viewModelScope.launch {
             postRepository.deleteComment(commentId).collect { result ->
@@ -825,3 +853,7 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 }
+
+
+internal fun mayManageArticle(viewerId: String?, role: String?, authorId: String?): Boolean =
+    !viewerId.isNullOrBlank() && (viewerId == authorId || role == "super_admin")

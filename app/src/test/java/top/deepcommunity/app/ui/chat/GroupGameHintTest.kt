@@ -8,6 +8,11 @@ import top.deepcommunity.app.data.model.UndercoverMatchDto
 import top.deepcommunity.app.data.model.UndercoverStateDto
 
 class GroupGameHintTest {
+    @Test fun retiredLunchWheelDoesNotAppearInGroupActions() {
+        assertEquals(listOf("Fortune", "Idioms", "Feihua", "DrawGuess", "Undercover", "Poll"),
+            GroupActivity.entries.map { it.name })
+    }
+
     @Test fun framesNeverReactToAnotherRoomOrCanvasStrokes() {
         assertNull(groupGameFrameLane("""{"type":"undercover_match_notice","room_id":"other"}""", "room", false))
         assertNull(groupGameFrameLane("""{"type":"draw_update","room_id":"room","update_kind":"canvas","status":"drawing"}""", "room", false))

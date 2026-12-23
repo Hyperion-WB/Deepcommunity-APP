@@ -409,7 +409,9 @@ class NotificationViewModel @Inject constructor(
     fun markSingleAsRead(id: String) {
         val opened = _uiState.value.expanded
             ?.takeIf { stack -> stack.items.any { it.id == id && !it.isRead } }?.anchor
-        updateInbox(postRepository.markSingleNotificationRead(id), refreshPage = opened == null) { state ->
+        // A confirmed single read changes read state, not page ordering. Keep the current
+        // rows and anchor; the common mutation path still clears page cache and reconciles unread.
+        updateInbox(postRepository.markSingleNotificationRead(id)) { state ->
             if (opened == null) {
                 state.copy(expanded = null,
                     notifications = state.notifications.map { if (it.id == id && !it.isStack) it.readCopy() else it })

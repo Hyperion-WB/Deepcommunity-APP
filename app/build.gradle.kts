@@ -17,8 +17,8 @@ android {
         applicationId = "top.deepcommunity.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 52
-        versionName = "2.3.15"
+        versionCode = 53
+        versionName = "2.3.16"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -132,6 +132,7 @@ dependencies {
     // Image, Storage & Security
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)
+    implementation("io.coil-kt:coil-svg:2.7.0")
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.datastore.preferences)
 
