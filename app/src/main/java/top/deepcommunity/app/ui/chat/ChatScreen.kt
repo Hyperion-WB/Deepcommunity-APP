@@ -434,7 +434,6 @@ fun ChatScreen(
         showUndercoverSheet = false
         showDrawGuessSheet = false
     }
-    var showLunchWheelSheet by remember { mutableStateOf(false) }
     var showGroupPollSheet by remember { mutableStateOf(false) }
     var showGroupActivities by remember(viewModel.convId) { mutableStateOf(false) }
     val groupGameHints = rememberGroupGameHints(
@@ -1455,7 +1454,6 @@ fun ChatScreen(
                             openingGameResume = null
                             showUndercoverSheet = true
                         }
-                        GroupActivity.Lunch -> showLunchWheelSheet = true
                         GroupActivity.Poll -> showGroupPollSheet = true
                     }
                 },
@@ -1508,16 +1506,6 @@ fun ChatScreen(
                 onDismissRequest = { openingGameResume = null; showUndercoverSheet = false },
                 resumePoint = openingGameResume,
                 onReturnToChat = ::returnFromGame,
-            )
-        }
-
-        // 群内午餐转盘抽屉
-        if (showLunchWheelSheet) {
-            LunchWheelBottomSheet(
-                roomId = viewModel.convId,
-                chatRepository = viewModel.chatRepo,
-                onSendResultToGroup = { msg -> viewModel.sendPlainText(msg) },
-                onDismissRequest = { showLunchWheelSheet = false }
             )
         }
 
