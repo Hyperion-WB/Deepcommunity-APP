@@ -284,6 +284,19 @@ class PostRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    fun removePost(postId: String, permanently: Boolean): Flow<Resource<Unit>> = flow {
+        val result = try {
+            val response = postApi.removePost(postId, if (permanently) "delete" else "draft")
+            if (response.isSuccessful) Resource.Success(Unit)
+            else Resource.Error(parseError(response.errorBody()?.string()))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Resource.Error("未能确认操作结果，请刷新帖子后核对。")
+        }
+        emit(result)
+    }.flowOn(Dispatchers.IO)
+
     fun deleteComment(commentId: String): Flow<Resource<Unit>> = flow {
         try {
             val response = postApi.deleteComment(commentId)

@@ -121,6 +121,9 @@ interface PostApi {
     @POST("api/comments/{id}/like")
     suspend fun toggleCommentLike(@Path("id") commentId: String): Response<LikeResponse>
 
+    @DELETE("api/posts/{id}")
+    suspend fun removePost(@Path("id") postId: String, @Query("action") action: String): Response<okhttp3.ResponseBody>
+
     @DELETE("api/comments/{id}")
     suspend fun deleteComment(@Path("id") commentId: String): Response<MessageResponse>
 
