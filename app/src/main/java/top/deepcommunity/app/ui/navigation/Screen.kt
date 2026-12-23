@@ -13,7 +13,10 @@ sealed class Screen(val route: String) {
             return if (commentId.isNullOrBlank()) base else base + "?commentId=" + android.net.Uri.encode(commentId)
         }
     }
-    data object CreatePost : Screen("create_post")
+    data object CreatePost : Screen("create_post?draftId={draftId}") {
+        fun createRoute(draftId: String? = null): String =
+            if (draftId.isNullOrBlank()) "create_post" else "create_post?draftId=" + android.net.Uri.encode(draftId)
+    }
     data object CreateWork : Screen("create_work?bookId={bookId}") {
         fun createRoute(bookId: String?): String =
             if (bookId.isNullOrBlank()) "create_work" else "create_work?bookId=" + android.net.Uri.encode(bookId)

@@ -37,6 +37,7 @@ sealed interface CreatePostEvent {
 class CreatePostViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val workRepository: WorkAuthoringRepository,
+    private val tokenManager: top.deepcommunity.app.core.network.TokenManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -47,6 +48,7 @@ class CreatePostViewModel @Inject constructor(
     val eventFlow: SharedFlow<CreatePostEvent> = _eventFlow.asSharedFlow()
 
     private var workEntryInitialized = false
+    private var linkedDraftAttempted: String? = null
 
     init { loadCategories() }
 
@@ -226,6 +228,31 @@ class CreatePostViewModel @Inject constructor(
                         _uiState.update { it.copy(isSavingDraft = false) }
                         toast(result.message)
                     }
+                }
+            }
+        }
+    }
+
+    fun openLinkedDraft(id: String) {
+        if (linkedDraftAttempted == id || _uiState.value.hasContent || !tokenManager.isLoggedIn.value) return
+        linkedDraftAttempted = id
+        val generation = tokenManager.chatSessionGeneration.value
+        viewModelScope.launch {
+            postRepository.getDrafts().collect { result ->
+                if (!tokenManager.isLoggedIn.value || tokenManager.chatSessionGeneration.value != generation) return@collect
+                when (result) {
+                    is Resource.Success -> {
+                        val draft = result.data.firstOrNull { it.id == id }
+                        when {
+                            draft == null -> toast("找不到这份草稿，可打开草稿箱核对")
+                            _uiState.value.hasContent || _uiState.value.busy -> {
+                                toast("已保留正在编辑的内容，可从草稿箱打开目标草稿")
+                            }
+                            else -> applyDraft(draft)
+                        }
+                    }
+                    is Resource.Error -> toast("草稿加载失败，可从草稿箱重试")
+                    else -> Unit
                 }
             }
         }

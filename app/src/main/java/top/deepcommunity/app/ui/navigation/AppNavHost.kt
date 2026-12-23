@@ -194,7 +194,7 @@ private fun CommunityGraph(
                         }
                     },
                     onNavigateToCreatePost = {
-                        navController.navigate(Screen.CreatePost.route)
+                        navController.navigate(Screen.CreatePost.createRoute())
                     },
                     onNavigateToComment = { postId, commentId ->
                         if (navController.currentBackStackEntry == entry) {
@@ -291,13 +291,17 @@ private fun CommunityGraph(
         }
 
         // 发帖页面：采用底部上滑模态弹出与向下收起动效
-        destination(Screen.CreatePost.route) { entry ->
+        destination(
+            Screen.CreatePost.route,
+            arguments = listOf(navArgument("draftId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { entry ->
             val top by navController.currentBackStackEntryAsState()
             val active = top == entry
             CreatePostScreen(
                 onBackClick = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
                 onPostSuccess = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
                 active = active,
+                initialDraftId = entry.arguments?.getString("draftId"),
                 share = currentShare.value.takeIf { active },
                 resolveShare = { id, accept ->
                     if (navController.currentBackStackEntry == entry) currentShareResolver.value(id, accept)
