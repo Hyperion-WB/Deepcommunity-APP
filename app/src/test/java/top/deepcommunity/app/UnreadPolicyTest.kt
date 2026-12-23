@@ -43,7 +43,7 @@ class UnreadPolicyTest {
 
     @Test fun receiptUpdatesAllBadgeScopesWithoutErasingNewArrivals() {
         val read = ConfirmedRead("g", true, "2026-12-14T02:00:00Z")
-        val group = GroupRoomDto("g", "群聊", unreadCount = 1, lastMessageAt = read.through)
+        val group = GroupRoomDto("g", "群聊", isMember = true, unreadCount = 1, lastMessageAt = read.through)
         val initial = ConversationListUiState(
             conversations = listOf(ConversationDto("p", unreadCount = 2)),
             groups = listOf(group)
