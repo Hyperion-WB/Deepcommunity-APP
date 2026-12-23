@@ -150,6 +150,7 @@ import top.deepcommunity.app.data.model.ReactionSummaryDto
 @Composable
 internal fun PostDetailScreen(
     onBackClick: () -> Unit,
+    onPostRemoved: () -> Unit = onBackClick,
     heroPreview: PostHeroPreview? = null,
     viewModel: PostDetailViewModel = hiltViewModel()
 ) {
@@ -161,7 +162,7 @@ internal fun PostDetailScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val receiptFeedback = LocalHapticFeedback.current
     LaunchedEffect(uiState.postRemoved) {
-        if (uiState.postRemoved) onBackClick()
+        if (uiState.postRemoved) onPostRemoved()
     }
 
     fun minimize() {

@@ -83,6 +83,8 @@ fun MainScreen(
     openGroupChats: Boolean = false,
     groupChatsHandled: () -> Unit = {},
     onOpenIdentityDraft: ((String) -> Unit)? = null,
+    removedPostId: String = "",
+    removedPostHandled: (String) -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -92,6 +94,9 @@ fun MainScreen(
     val dock = rememberDockVisibility(currentTab)
     var homeRefreshTrigger by remember { mutableStateOf(0L) }
 
+    LaunchedEffect(removedPostId) {
+        if (removedPostId.isNotBlank()) homeRefreshTrigger = System.currentTimeMillis()
+    }
     val notificationViewModel: NotificationViewModel = hiltViewModel()
     val conversationViewModel: ConversationListViewModel = hiltViewModel()
     LaunchedEffect(conversationViewModel, appLifecycle) {
@@ -241,6 +246,8 @@ fun MainScreen(
                                 onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
                                 onInteractionSettings = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.InteractionSettings.route) },
                                 onOpenIdentityDraft = onOpenIdentityDraft,
+                                removedPostId = removedPostId,
+                                removedPostHandled = removedPostHandled,
                             )
                         }
                     }

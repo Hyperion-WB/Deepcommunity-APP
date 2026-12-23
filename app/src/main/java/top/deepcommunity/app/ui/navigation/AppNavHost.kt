@@ -175,6 +175,7 @@ private fun CommunityGraph(
             val inbox by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_INBOX, false).collectAsState()
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
             val chats by entry.savedStateHandle.getStateFlow(REQUEST_CHAT_TAB, false).collectAsState()
+            val removedPostId by entry.savedStateHandle.getStateFlow("removed_post", "").collectAsState()
             val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) { hero.value = it } else null
             CompositionLocalProvider(
                 LocalPostCardMotion provides postMotion,
@@ -182,6 +183,8 @@ private fun CommunityGraph(
             ) {
                 MainScreen(
                     appLifecycle = appLifecycle,
+                    removedPostId = removedPostId,
+                    removedPostHandled = { if (entry.savedStateHandle.get<String>("removed_post") == it) entry.savedStateHandle["removed_post"] = "" },
                     openChats = chats,
                     chatsHandled = { entry.savedStateHandle[REQUEST_CHAT_TAB] = false },
                     openGroupChats = groupChats,
@@ -287,6 +290,13 @@ private fun CommunityGraph(
                 Box(Modifier.fillMaxSize().then(if (preview?.cover != null) Modifier.postCardSharedMotion(postId) else Modifier)) {
                     PostDetailScreen(
                         heroPreview = preview,
+                        onPostRemoved = {
+                            if (navController.currentBackStackEntry == entry) {
+                                runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull()
+                                    ?.savedStateHandle?.set("removed_post", postId)
+                                navController.popBackStack()
+                            }
+                        },
                         onBackClick = {
                             if (navController.currentBackStackEntry == entry) navController.popBackStack()
                         }

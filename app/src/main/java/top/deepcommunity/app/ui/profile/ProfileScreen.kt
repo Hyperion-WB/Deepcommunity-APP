@@ -125,6 +125,8 @@ fun ProfileScreen(
     onAccountSecurity: (() -> Unit)? = null,
     onInteractionSettings: (() -> Unit)? = null,
     onOpenIdentityDraft: ((String) -> Unit)? = null,
+    removedPostId: String = "",
+    removedPostHandled: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -165,6 +167,12 @@ fun ProfileScreen(
     var selectedOtherUsername by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
+    LaunchedEffect(removedPostId, accountId) {
+        if (removedPostId.isNotBlank() && accountId != null) {
+            viewModel.invalidateRemovedPost(removedPostId)
+            removedPostHandled(removedPostId)
+        }
+    }
     LaunchedEffect(pagerState, viewModel, shelfViewModel, accountId) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
             when (page) {

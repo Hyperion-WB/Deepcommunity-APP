@@ -77,6 +77,7 @@ class ProfileViewModel @Inject constructor(
     private var serverDay: String? = null
     private var statusJob: Job? = null
     private var postsJob: Job? = null
+    private var postsLoadRevision = 0L
     private var checkinWorkRevision = 0L
     private val initialUser = authRepository.getSavedUser()
     private val initialChecked = initialUser?.id?.let { prefs.getString(it, null) == clockDay } ?: false
@@ -122,6 +123,18 @@ class ProfileViewModel @Inject constructor(
         _uiState.update { it.copy(showEditDialog = show) }
     }
 
+    fun invalidateRemovedPost(id: String) {
+        val account = _uiState.value.user?.id ?: return
+        if (!sameCheckinAccount(account)) return
+        postsJob?.cancel()
+        _uiState.update { old -> old.copy(
+            myPosts = old.myPosts.filterNot { it.id == id },
+            postsPendingPage = null,
+            postsFailedPage = null,
+        ) }
+        refreshMyPosts()
+    }
+
     fun refreshMyPosts() {
         val state = _uiState.value
         loadMyPostsPage(if (state.postsAccount == state.user?.id) state.postsPage else 1)
@@ -154,9 +167,10 @@ class ProfileViewModel @Inject constructor(
                 postsPageCount = null, postsHasNext = false, postsLoaded = false,
                 postsPendingPage = page, postsFailedPage = null)
         }
+        val requestRevision = ++postsLoadRevision
         postsJob = viewModelScope.launch {
             val result = userRepository.getOwnPostsPage(page)
-            if (!sameCheckinAccount(account) || _uiState.value.user?.id != account) return@launch
+            if (requestRevision != postsLoadRevision || !sameCheckinAccount(account) || _uiState.value.user?.id != account) return@launch
             _uiState.update { old ->
                 if (old.postsAccount != account || old.postsPendingPage != page) return@update old
                 when (result) {
