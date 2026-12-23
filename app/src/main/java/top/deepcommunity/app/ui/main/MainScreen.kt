@@ -273,7 +273,7 @@ fun MainScreen(
             val preferences by chatPreferences.state.collectAsState()
             val mutes = preferences.mutes.takeIf { chatSignedIn && preferences.session == chatAccount }
             val conversationCount = remember(chatList, chatSignedIn, mutes) {
-                if (chatSignedIn && mutes != null) chatList.unreadOutsideMute { it in mutes } else 0
+                if (chatSignedIn && mutes != null) chatList.unreadOutsideMute { mutes.contains(it) } else 0
             }
             GlassFloatingNavigationBar(
                 currentTab = currentTab,
