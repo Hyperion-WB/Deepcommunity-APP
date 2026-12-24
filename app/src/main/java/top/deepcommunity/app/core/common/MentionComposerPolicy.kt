@@ -56,3 +56,10 @@ internal fun replaceMention(text: String, query: MentionQuery, username: String)
     val next = if (suffix.startsWith(' ')) before + suffix else "$before $suffix"
     return MentionReplacement(next, before.length + 1)
 }
+
+/** Prefer a configured AI display name, never invent an ambiguous @ target. */
+internal fun botMentionHandle(username: String, nickname: String?, isBot: Boolean, otherNames: Collection<String>): String {
+    if (!isBot && username !in setOf(ARTIST_USERNAME,COMPANION_USERNAME)) return username
+    val name=nickname?.trim()?.takeIf { it.length in 1..MaxHandleLength && it.all { c -> c.isHandleChar() } } ?: return username
+    return if (otherNames.any { it.equals(name, ignoreCase = true) }) username else name
+}

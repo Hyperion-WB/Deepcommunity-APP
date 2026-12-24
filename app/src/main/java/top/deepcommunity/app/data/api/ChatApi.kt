@@ -137,6 +137,9 @@ interface ChatApi {
         @Path("msg_id") msgId: String
     ): Response<MessageResponse>
 
+    @GET("api/ai/artist/profile")
+    suspend fun getArtistProfile(@Query("room_id") roomId: String): Response<top.deepcommunity.app.data.model.ArtistProfileDto>
+
     @GET("api/chat/groups/{room_id}/members")
     suspend fun getGroupMembers(@Path("room_id") roomId: String): Response<List<GroupMemberDto>>
 

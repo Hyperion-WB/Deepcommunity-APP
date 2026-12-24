@@ -38,6 +38,16 @@ object ChatContentParser {
     fun parse(content: String, msgType: String = "text"): ParsedChatContent {
         val trimmed = content.trim()
 
+        if (msgType == ARTIST_MESSAGE_TYPE) {
+            val artist = parseArtistMessage(trimmed)
+            val url = artist?.imageUrl
+            return ParsedChatContent(
+                pureText = artist?.text ?: "绘图状态暂不可用",
+                imageUrls = listOfNotNull(url), isPureImage = url != null,
+                isDice = false, isCheckin = false
+            )
+        }
+
         if (msgType == "post_share" || msgType == "text") {
             val article = parseChatArticleShare(trimmed, structured = msgType == "post_share")
             if (article != null || msgType == "post_share") {
@@ -162,6 +172,7 @@ object ChatContentParser {
             parseChatArticleShare(trimmed, structured = true)?.let { return "[文章分享]" }
         }
         if (isGroup) FireworksEnvelope.groupSnapshot(trimmed)?.let { return it }
+        if (looksLikeArtistSnapshot(trimmed)) return artistPreview(trimmed)
         if (trimmed.startsWith("{") && trimmed.contains("\"text\"")) {
             val m = JSON_TEXT_REGEX.matcher(trimmed)
             if (m.find()) {

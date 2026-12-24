@@ -330,6 +330,12 @@ class ChatRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    suspend fun getArtistProfile(roomId: String): top.deepcommunity.app.data.model.ArtistProfileDto? = try {
+        val response = chatApi.getArtistProfile(roomId)
+        response.body().takeIf { response.isSuccessful }
+    } catch (e: CancellationException) { throw e }
+      catch (_: Exception) { null }
+
     fun getGroupMembers(roomId: String): Flow<Resource<List<GroupMemberDto>>> = flow {
         emit(Resource.Loading)
         try {
