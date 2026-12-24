@@ -11,7 +11,10 @@ import kotlinx.serialization.json.JsonObject
     val message: String? = null,
     val replayed: Boolean = false,
     val battle: JsonObject? = null,
+    val settlement: String? = null,
 )
+@Serializable data class GengReplay(val revision: Int, val battle: JsonObject)
+
 @Serializable data class GengView(
     val revision: Int,
     val wallet: GengWallet,
@@ -62,6 +65,10 @@ import kotlinx.serialization.json.JsonObject
     val gearCosts: Map<String, JsonObject> = emptyMap(), val starCost: Int = 0,
     val canUpgrade: Boolean = false, val canStar: Boolean = false,
     val fishSpiritId: String? = null, val signature: JsonObject? = null,
+    val upgradeBatch: GengUpgradeBatch? = null,
+)
+@Serializable data class GengUpgradeBatch(
+    val count: Int = 0, val cost: JsonObject? = null, val targetLevel: Int = 0,
 )
 @Serializable data class GengRecruitResult(
     val id: String, val rarity: String, val name: String? = null,

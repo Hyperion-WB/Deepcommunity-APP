@@ -64,4 +64,14 @@ class FarmParityPolicyTest {
         assertFalse(farm.validOrchardRequest(feed.copy(feedToken="stale")))
         assertFalse(farm.copy(jail=FarmJail(FarmJailCase("x"))).validOrchardRequest(feed))
     }
+
+    @Test fun ambiguousFarmResponsesRequireFreshLedgerBeforeAnotherAction() {
+        assertTrue(isFarmDefinitiveRejection(400))
+        assertTrue(isFarmDefinitiveRejection(409))
+        assertTrue(isFarmDefinitiveRejection(422))
+        assertFalse(isFarmDefinitiveRejection(408))
+        assertFalse(isFarmDefinitiveRejection(429))
+        assertFalse(isFarmDefinitiveRejection(500))
+        assertFalse(isFarmDefinitiveRejection(503))
+    }
 }

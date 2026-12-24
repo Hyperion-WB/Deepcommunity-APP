@@ -55,3 +55,24 @@ internal fun GengPendingMutation.ownReceipt(result: GengSnapshot): List<GengRecr
 internal fun GengSnapshot.validResponse(after: Int? = null): Boolean =
     revision in 0..MaxRevision && view.revision == revision && view.wallet.tickets >= 0 &&
         view.pity.draws >= 0 && (after == null || revision > after)
+
+/** Only gameplay actions have a server-side settlement fence. Mail/redeem/settings use
+ * their own idempotent endpoint with the original UUID; never send them as fake actions. */
+internal fun GengPendingMutation.canReconcile(): Boolean = route == "action" || route == "action_summary"
+
+internal fun GengSnapshot.validReconciliation(attempt: GengPendingMutation): Boolean =
+    attempt.canReconcile() && validResponse() && when (settlement) {
+        "settled", "superseded" -> revision > attempt.revision
+        "not_settled" -> revision >= attempt.revision
+        else -> false
+    }
+
+/** The server computes the actual affordable count and all costs. Missing or inconsistent
+ * projections disable batch upgrade; no local formula or chain of paid requests. */
+internal fun GengHero.affordableUpgradeBatch(wallet: GengWallet): GengUpgradeBatch? =
+    upgradeBatch?.takeIf { batch ->
+        canUpgrade && level in 1..199 && batch.count in 1..10 &&
+            batch.targetLevel == level + batch.count && batch.targetLevel <= 200 &&
+            batch.cost.number("coins") in 1..wallet.coins &&
+            batch.cost.number("experience") in 1..wallet.experience
+    }

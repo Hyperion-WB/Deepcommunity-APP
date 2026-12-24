@@ -109,6 +109,7 @@ internal fun BorderPawnScreen(
     var pane by remember(identity) { mutableStateOf("counter") }
     var week by remember(identity) { mutableStateOf(nowWeek()) }
     var current by remember(identity, slot) { mutableStateOf<PawnLedger?>(null) }
+    var initialComparisonDone by remember(identity, slot) { mutableStateOf(false) }
     var remote by remember(identity, slot) { mutableStateOf<PawnRemote?>(null) }
     var view by remember(identity, slot, mode, week) { mutableStateOf<JsonObject?>(null) }
     var notice by remember(identity, slot) { mutableStateOf("") }
@@ -148,30 +149,44 @@ internal fun BorderPawnScreen(
         }
     }
     LaunchedEffect(active, identity, slot) {
-        if (!active || identity == null || current != null) return@LaunchedEffect
+        if (!active || identity == null || initialComparisonDone) return@LaunchedEffect
+        busy = true
         try {
             val local = cloud.readBackup(identity, slot, "device")
+            // Open the verified account/slot backup while the cloud read runs. Keep
+            // all writes disabled until the comparison is finished.
+            val common = cloud.readBackup(identity, slot, "synced")
+            if (cloud.identity() != identity) return@LaunchedEffect
+            if (local != null) {
+                current = local
+                reopened++
+                notice = "已打开本机账簿，正在核对云端…"
+            }
             val server = try { cloud.get(identity, slot) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { explain(e); null }
             if (cloud.identity() != identity) return@LaunchedEffect
             remote = server
             val fromCloud = server?.ledger
-            val common = cloud.readBackup(identity, slot, "synced")
             val phoneHasUnsentMoves = local?.hasProgress == true && local.entries != common?.entries
             val merged = if (fromCloud != null && !phoneHasUnsentMoves) fromCloud else local ?: fromCloud ?: EmptyPawnLedger
             if (fromCloud != null && merged.entries == fromCloud.entries) {
                 if (local?.entries != fromCloud.entries) cloud.keepBackup(identity, slot, "device", fromCloud)
                 cloud.keepBackup(identity, slot, "synced", fromCloud)
             }
-            current = merged
-            reopened++
+            if (current?.entries != merged.entries) {
+                view = null
+                current = merged
+                reopened++
+            }
             if (phoneHasUnsentMoves && fromCloud?.hasProgress == true && merged.entries != fromCloud.entries) {
                 notice = "本机和云端账簿不同，未合并或覆盖。可在存档中查看。"
                 storagePanel = true
-            }
+            } else if (server != null) notice = "已核对云端账簿。"
+            initialComparisonDone = true
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { explain(e) }
+        finally { busy = false }
     }
     LaunchedEffect(active, engine, identity, slot, mode, week, reopened) {
         val rules = engine ?: return@LaunchedEffect
@@ -192,7 +207,7 @@ internal fun BorderPawnScreen(
         val rules = engine ?: return
         val who = identity ?: return
         val base = current ?: return
-        if (busy || cloud.identity() != who) return
+        if (busy || view == null || cloud.identity() != who) return
         busy = true
         scope.launch {
             try {
@@ -218,7 +233,14 @@ internal fun BorderPawnScreen(
                             cloud.keepBackup(who, slot, "synced", packed)
                         }
                         catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { explain(e); return@launch }
+                        catch (e: Exception) {
+                            // Local move was committed durably. Lost cloud response is
+                            // not evidence of rejection: drop stale CAS baseline and read next.
+                            remote = null
+                            notice = "本机已记账，云端保存结果待核对。请重新读取云端，暂不会自动覆盖。"
+                            storagePanel = true
+                            return@launch
+                        }
                     }
                 }
                 notice = out.s("message")
@@ -238,6 +260,7 @@ internal fun BorderPawnScreen(
                 val previous = remote
                 val r = cloud.get(who, slot)
                 remote = r
+                initialComparisonDone = true
                 if (direction != "compare" && previous?.revision != r.revision) {
                     notice = "云端进度刚刚更新。请先查看新版本，再确认要保留哪份。"
                     return@launch
@@ -248,6 +271,7 @@ internal fun BorderPawnScreen(
                         if (local.hasProgress) cloud.keepBackup(who, slot, "local", local)
                         cloud.keepBackup(who, slot, "device", server)
                         cloud.keepBackup(who, slot, "synced", server)
+                        view = null
                         current = server
                         reopened++
                         notice = "已打开云存档。原有本机账簿仍留有备份。"
@@ -259,10 +283,27 @@ internal fun BorderPawnScreen(
                         cloud.keepBackup(who, slot, "synced", local)
                         notice = "已将本机进度同步到云端。"
                     }
-                    else -> { notice = "已更新云端状态。请核对两份进度后再选择。" }
+                    else -> {
+                        if (current == null) {
+                            cloud.keepBackup(who, slot, "device", server)
+                            cloud.keepBackup(who, slot, "synced", server)
+                            view = null
+                            current = server
+                            reopened++
+                            notice = "已打开并核对云端账簿。"
+                        } else if (local.entries == server.entries) {
+                            cloud.keepBackup(who, slot, "synced", local)
+                            notice = "本机与云端账簿一致，已完成核对。"
+                        } else notice = "已更新云端状态。请核对两份进度后再选择。"
+                    }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { explain(e) }
+            catch (e: Exception) {
+                if (direction == "device") {
+                    remote = null
+                    notice = "云端保存结果待核对，本机进度仍保留。请重新读取云端再决定。"
+                } else explain(e)
+            }
             finally { choose = ""; busy = false }
         }
     }
@@ -328,6 +369,7 @@ internal fun BorderPawnScreen(
                                     val old = readLegacyPawnSlot(context, who, slot)
                                     if (old != null && old.hasProgress && cloud.identity() == who) {
                                         cloud.keepBackup(who, slot, "device", old)
+                                        view = null
                                         current = old
                                         reopened++
                                         notice = "已恢复到本机，未上传或覆盖云存档。"

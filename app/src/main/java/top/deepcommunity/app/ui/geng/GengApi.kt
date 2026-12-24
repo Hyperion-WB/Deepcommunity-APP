@@ -22,6 +22,8 @@ interface GengApi {
     @GET("api/geng-brawl/save") suspend fun save(@Header("Authorization") bearer: String): Response<GengSnapshot>
     @POST("api/geng-brawl/action") suspend fun action(@Header("Authorization") bearer: String, @Body body: RequestBody,
         @Query("presentation") presentation: String? = null): Response<GengSnapshot>
+    @POST("api/geng-brawl/reconcile") suspend fun reconcile(@Header("Authorization") bearer: String, @Body body: RequestBody): Response<GengSnapshot>
+    @GET("api/geng-brawl/replay") suspend fun replay(@Header("Authorization") bearer: String, @Query("revision") revision: Int): Response<GengReplay>
     @GET("api/geng-brawl/mail") suspend fun mail(@Header("Authorization") bearer: String): Response<GengMail>
     @GET("api/geng-brawl/mail/{id}") suspend fun oneMail(@Header("Authorization") bearer: String, @Path("id") id: String): Response<GengMailItem>
     @GET("api/geng-brawl/raid") suspend fun raid(@Header("Authorization") bearer: String): Response<GengRaid>
