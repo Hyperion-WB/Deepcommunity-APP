@@ -34,7 +34,9 @@ data class IdiomChainDetailDto(
     val used: List<String> = emptyList(),
     val round: Int = 1,
     @SerialName("started_by")
-    val startedBy: String? = null
+    val startedBy: String? = null,
+    @SerialName("current_sound")
+    val currentSound: String? = null
 )
 
 @Serializable
@@ -44,8 +46,59 @@ data class IdiomChainStateDto(
     val gameId: String? = null,
     val state: IdiomChainDetailDto? = null,
     @SerialName("can_manage")
-    val canManage: Boolean = false
+    val canManage: Boolean = false,
+    @SerialName("fair_play")
+    val fairPlay: IdiomFairPlayDto? = null
 )
+
+@Serializable
+data class IdiomFairPlayDto(
+    @SerialName("cooldown_seconds")
+    val cooldownSeconds: Int = 0,
+    @SerialName("cooldown_total")
+    val cooldownTotal: Int = 5,
+    @SerialName("challenge_id")
+    val challengeId: String? = null,
+    @SerialName("challenge_kind")
+    val challengeKind: String? = null,
+    @SerialName("challenge_seconds")
+    val challengeSeconds: Int = 0
+)
+
+@Serializable
+data class IdiomChallengeImageDto(
+    @SerialName("image_base64")
+    val imageBase64: String = ""
+)
+
+@Serializable
+data class IdiomVerifyRequest(
+    @SerialName("game_id")
+    val gameId: String,
+    @SerialName("challenge_id")
+    val challengeId: String,
+    val token: String
+)
+
+@Serializable
+data class IdiomVerifyResponse(
+    val verified: Boolean = false,
+    @SerialName("fair_play")
+    val fairPlay: IdiomFairPlayDto? = null
+)
+
+/** Only a successful HTTP answer is a scored attempt. HTTP rejection and unknown
+ * delivery must not be rendered as an incorrect answer. */
+sealed interface IdiomSubmission {
+    data object Loading : IdiomSubmission
+    data class Accepted(val answer: IdiomAnswerResponse) : IdiomSubmission
+    data class Rejected(
+        val message: String,
+        val code: Int? = null,
+        val retryAfterSeconds: Int? = null,
+        val uncertain: Boolean = false
+    ) : IdiomSubmission
+}
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable

@@ -114,7 +114,8 @@ data class GroupMemberDto(
     @SerialName("badge_kind") val badgeKind: String? = null,
     val role: String = "member", // owner / admin / member
     @SerialName("joined_at")
-    val joinedAt: String = ""
+    val joinedAt: String = "",
+    @SerialName("is_bot") val isBot: Boolean = false
 ) {
     val displayName: String
         get() = nickname?.takeIf { it.isNotBlank() } ?: username

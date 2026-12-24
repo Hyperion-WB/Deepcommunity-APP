@@ -87,7 +87,8 @@ internal fun IdentityPreview(item: IdentityItemDto, profile: IdentityProfileDto,
             verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if ("avatar" in fields) UserAvatar(profile.avatarUrl, profile.name, size = if (compact) 34.dp else 42.dp)
+                if ("avatar" in fields) UserAvatar(profile.avatarUrl, profile.name, size = if (compact) 34.dp else 42.dp,
+                    frameCode = profile.frameCode.takeIf { "frame" in fields })
                 Column(Modifier.weight(1f)) {
                     Text(profile.name.ifBlank { "社区用户" }, color = Color.White, fontWeight = FontWeight.SemiBold,
                         fontSize = headerSize, maxLines = 1, overflow = TextOverflow.Ellipsis)

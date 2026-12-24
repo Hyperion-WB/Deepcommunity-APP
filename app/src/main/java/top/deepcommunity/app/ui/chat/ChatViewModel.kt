@@ -29,6 +29,9 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import okio.source
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.common.ARTIST_MESSAGE_TYPE
+import top.deepcommunity.app.core.common.newerArtistContent
+import top.deepcommunity.app.data.model.ArtistProfileDto
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.GroupCheckinStatusDto
 import top.deepcommunity.app.data.model.GroupMemberDto
@@ -78,6 +81,7 @@ data class ChatUiState(
     // 群设置抽屉
     val showGroupInfoSheet: Boolean = false,
     val groupMembers: List<GroupMemberDto> = emptyList(),
+    val artistProfile: ArtistProfileDto? = null,
     val groupMembersReady: Boolean = false,
     val groupMembersError: Boolean = false,
     val showGroupBadges: Boolean = false,
@@ -151,6 +155,9 @@ class ChatViewModel @Inject constructor(
     private var draftRevision = 0L
 
     private var groupMembersJob: kotlinx.coroutines.Job? = null
+    private var artistProfileJob: kotlinx.coroutines.Job? = null
+    private var artistProfileAt = 0L
+    private val artistUpdates = LinkedHashMap<String,String>()
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
@@ -169,9 +176,10 @@ class ChatViewModel @Inject constructor(
                 loggedIn && generation == sessionGeneration
             }.collect { sameSession ->
                 if (!sameSession) {
+                    artistProfileJob?.cancel(); artistUpdates.clear(); artistProfileAt = 0L
                     _uiState.value.photoDraft?.ownedEditFile?.delete()
                     _uiState.update {
-                        it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(),
+                        it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(), artistProfile = null,
                             messages = if (it.isGroupChat) emptyList() else it.messages,
                             isGroupChat = false,
                             groupAccessNotice = if (knownGroup == true) "登录状态已变化，请返回会话列表。" else it.groupAccessNotice,
@@ -390,6 +398,21 @@ class ChatViewModel @Inject constructor(
         _uiState.update { it.copy(showGroupInfoSheet = show) }
         if (show && _uiState.value.isGroupChat) {
             loadGroupMembers()
+        }
+    }
+
+    /** Profile is scoped to the joined room; never add the virtual account to the real member list. */
+    fun ensureArtistProfile() {
+        if (!sameSession() || !groupMembership || !_uiState.value.isGroupChat || artistProfileJob?.isActive == true) return
+        val now=android.os.SystemClock.elapsedRealtime()
+        if (artistProfileAt > 0L && now-artistProfileAt < 20_000L) return
+        val epoch=historyEpoch
+        artistProfileJob=viewModelScope.launch {
+            val profile=chatRepository.getArtistProfile(convId)
+            if (sameSession() && groupMembership && epoch==historyEpoch && _uiState.value.isGroupChat) {
+                artistProfileAt=android.os.SystemClock.elapsedRealtime()
+                _uiState.update { it.copy(artistProfile=profile) }
+            }
         }
     }
 
@@ -986,10 +1009,11 @@ class ChatViewModel @Inject constructor(
     private fun clearUnreadableGroup(message: String) {
         knownGroup = true
         groupMembership = false
+        artistProfileJob?.cancel(); artistUpdates.clear(); artistProfileAt=0L
         historyReady = false
         _uiState.update { it.copy(chatTitle = "群聊", groupAccessNotice = message, isGroupChat = false,
             messages = emptyList(), isLoading = false, hasMoreHistory = false, unreadAtEntry = 0,
-            groupAnnouncement = "", announcements = emptyList(), groupMembers = emptyList(), groupMembersReady = false,
+            groupAnnouncement = "", announcements = emptyList(), groupMembers = emptyList(), groupMembersReady = false, artistProfile = null,
             groupCheckinStatus = null, myRole = null, realtimeSync = ChatRealtimeSync.Reload,
             mentionToPosition = null, viewingMentionHistory = false) }
     }
@@ -1092,6 +1116,21 @@ class ChatViewModel @Inject constructor(
                 .flowOn(Dispatchers.Default).collect { signal ->
                     if (!sameSession() || signal.conversation != convId ||
                         (knownGroup != null && knownGroup != signal.group)) return@collect
+                    signal.artistFeedback?.let { feedback ->
+                        if(groupMembership && _uiState.value.isGroupChat) _eventFlow.emit(ChatEvent.ShowToast(feedback))
+                        return@collect
+                    }
+                    signal.artistUpdate?.let { update ->
+                        if (!groupMembership || !_uiState.value.isGroupChat) return@collect
+                        val resolved = newerArtistContent(artistUpdates[update.id],update.content) ?: return@collect
+                        artistUpdates[update.id]=resolved
+                        if(artistUpdates.size>128) artistUpdates.remove(artistUpdates.keys.first())
+                        _uiState.update { state -> state.copy(
+                            messages=state.messages.map { row -> if(row.id==update.id) rememberRecall(true,row) else row },
+                            replyingToMessage=state.replyingToMessage?.let { if(it.id==update.id) rememberRecall(true,it) else it }
+                        ) }
+                        return@collect
+                    }
                     val recalled = signal.recallId
                     if (recalled != null) {
                         recallTombstones.add(signal.group to recalled)
@@ -1235,11 +1274,19 @@ class ChatViewModel @Inject constructor(
             val identified = if (incoming.clientMsgId == null && before?.clientMsgId != null &&
                 incoming.senderId == before.senderId) incoming.copy(clientMsgId = before.clientMsgId) else incoming
             if (before?.isRecalled == true || identified.isRecalled) identified.recalled()
-            else rememberRecall(group, identified)
+            else if (group && identified.msgType==ARTIST_MESSAGE_TYPE && before?.msgType==ARTIST_MESSAGE_TYPE) {
+                rememberRecall(group, identified.copy(content=newerArtistContent(identified.content,before.content)?:identified.content))
+            } else rememberRecall(group, identified)
         }
 
-    private fun rememberRecall(group: Boolean, message: ChatMessageDto) =
-        if (message.isRecalled || (group to message.id) in recallTombstones) message.recalled() else message
+    private fun rememberRecall(group: Boolean, message: ChatMessageDto): ChatMessageDto {
+        if (message.isRecalled || (group to message.id) in recallTombstones) return message.recalled()
+        if(group && message.msgType==ARTIST_MESSAGE_TYPE) {
+            val update=artistUpdates[message.id]?.let { newerArtistContent(message.content,it) }
+            if(update!=null) return message.copy(content=update)
+        }
+        return message
+    }
 
     private fun ChatMessageDto.recalled() = if (isRecalled && content == "[该消息已撤回]") this
         else copy(isRecalled = true, content = "[该消息已撤回]")

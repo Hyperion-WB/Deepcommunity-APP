@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.chat
 
+import top.deepcommunity.app.core.common.ARTIST_MESSAGE_TYPE
+import top.deepcommunity.app.core.common.parseArtistMessage
+
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -60,7 +63,11 @@ internal data class ChatCatchupWindow<T>(
     }
 }
 
-internal data class ChatRealtimeWire(val group: Boolean, val conversation: String, val recallId: String?)
+internal data class ArtistRealtimeUpdate(val id: String, val content: String)
+internal data class ChatRealtimeWire(
+    val group: Boolean, val conversation: String, val recallId: String?,
+    val artistUpdate: ArtistRealtimeUpdate? = null, val artistFeedback: String? = null
+)
 
 internal fun parseChatRealtime(raw: String): ChatRealtimeWire? = try {
     val obj = Json.parseToJsonElement(raw) as? JsonObject
@@ -68,6 +75,16 @@ internal fun parseChatRealtime(raw: String): ChatRealtimeWire? = try {
     when (string("type")) {
         "new_msg" -> string("conversation_id")?.let { ChatRealtimeWire(false, it, null) }
         "group_msg" -> string("room_id")?.let { ChatRealtimeWire(true, it, null) }
+        "artist_job_update" -> {
+            val room=string("room_id")
+            val id=string("msg_id")
+            val content=string("content")
+            if(room!=null && id!=null && content!=null && string("msg_type")==ARTIST_MESSAGE_TYPE &&
+                parseArtistMessage(content)!=null) ChatRealtimeWire(true,room,null,ArtistRealtimeUpdate(id,content)) else null
+        }
+        "artist_feedback" -> string("room_id")?.let { room ->
+            string("message")?.takeIf { it.length <= 180 }?.let { ChatRealtimeWire(true,room,null,artistFeedback=it) }
+        }
         "recall" -> string("conversation_id")?.let { id -> string("message_id")?.let { ChatRealtimeWire(false, id, it) } }
         "group_recall" -> string("room_id")?.let { id -> string("message_id")?.let { ChatRealtimeWire(true, id, it) } }
         else -> null

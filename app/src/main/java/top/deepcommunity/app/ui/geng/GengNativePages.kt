@@ -533,8 +533,9 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
 
 @Composable private fun GengHeroGrowth(hero: GengHero, view: GengView, enabled: Boolean, action: GengAct, onClose: () -> Unit) {
     var confirm by remember(hero.id) { mutableStateOf<Pair<String, String>?>(null) }
-    fun apply(type: String, slot: String? = null, spirit: JsonElement? = null) = action(type, buildJsonObject {
+    fun apply(type: String, slot: String? = null, spirit: JsonElement? = null, levels: Int? = null) = action(type, buildJsonObject {
         put("id", hero.id); if (slot != null) put("slot", slot); if (spirit != null) put("spirit", spirit)
+        if (type == "upgrade" && levels == 10) put("count", 10)
     })
     GengCard(hero.name, "${hero.rarity} · 等级 ${hero.level} · ${hero.stars} 星 · 战力 ${hero.power}") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -544,8 +545,14 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 GengSmall("${hero.skillName} · ${hero.description}")
             }
         }
-        if (hero.upgradeCost.gengPoints().isNotEmpty()) GengSmall("升级：${hero.upgradeCost.gengPoints()}")
-        DeepButton("升级", { apply("upgrade") }, enabled = enabled && hero.canUpgrade)
+        if (hero.upgradeCost.gengPoints().isNotEmpty()) GengSmall("升 1 级：${hero.upgradeCost.gengPoints()}")
+        DeepButton("升 1 级", { apply("upgrade") }, enabled = enabled && hero.canUpgrade)
+        val batch = hero.affordableUpgradeBatch(view.wallet)
+        batch?.let {
+            GengSmall("连升 ${it.count} 级至 Lv.${it.targetLevel} · ${it.cost.gengPoints()}")
+        }
+        DeepButton(if (batch != null && batch.count < 10) "连升 10 级（可升 ${batch.count} 级）" else "连升 10 级",
+            { apply("upgrade", levels = 10) }, enabled = enabled && batch != null, isPrimary = false)
         GengSmall("专属碎片 ${hero.shards}/${hero.starCost} · 万能碎碎 ${view.wallet.fragments}")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DeepButton("升星", { apply("star") }, Modifier.weight(1f), enabled && hero.canStar, isPrimary = false)
@@ -735,7 +742,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     var page by rememberSaveable { mutableIntStateOf(0) }
     val pages = listOf(
         "开战" to "先在阵容排出 2 个前排、3 个后排。前排保护队伍，后排可以输出或治疗。进入主线后逐回合显示双方血量与战报；连续推图最多 20 关，可选观战或只看结果；普通胜利使用摘要，首领与战败完整展示。战败、异常或退出时停止。",
-        "招募与成长" to "单抽 1 泡泡，十连 10 泡泡。重复角色变成碎片，传奇 60 抽保底，焦点角色 120 抽保底。升级消耗铜币与经验，升星消耗专属碎片，装备和鱼灵改变战斗属性。手机摇一摇仅在开启并停留在招募页时生效。",
+        "招募与成长" to "单抽 1 泡泡，十连 10 泡泡。重复角色变成碎片，传奇 60 抽保底，焦点角色 120 抽保底。升级消耗铜币与经验，可按云端预估连升最多 10 级；升星消耗专属碎片，装备和鱼灵改变战斗属性。手机摇一摇仅在开启并停留在招募页时生效。",
         "塔与首领" to "古塔逐层推进，通关后可以扫荡。试炼和电脑竞技按日结算次数，首领扣除全站共享生命。已解锁的主线首领也可以演练，演练不结算任何奖励。",
         "经营" to "挂机收益、每日任务、资源罐、补给和轮换活动分别领取。鱼灵池每次花费 1 珍珠；料理食材和社区菜园独立，下场开打才消耗。",
         "社区与存档" to "安卓与网页用同一社区账号和云存档。邮箱奖励需要主动领取，排行榜可以退出。只用局内资源，操作遇到网络错误时可核对原请求，不需要重复购买。"

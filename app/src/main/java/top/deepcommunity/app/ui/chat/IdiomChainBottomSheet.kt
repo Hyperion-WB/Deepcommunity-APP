@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +60,8 @@ import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.LocalExtendedColors
 import top.deepcommunity.app.data.model.IdiomChainStateDto
+import top.deepcommunity.app.data.model.IdiomSubmission
+import top.deepcommunity.app.data.model.IdiomVerifyRequest
 import top.deepcommunity.app.data.model.idiomAnswerFor
 import top.deepcommunity.app.data.repository.ChatRepository
 
@@ -76,29 +79,100 @@ fun IdiomChainBottomSheet(
     val extColors = LocalExtendedColors.current
 
     var chainState by remember(roomId) { mutableStateOf<IdiomChainStateDto?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var inputWord by remember { mutableStateOf("") }
-    var isSubmitting by remember { mutableStateOf(false) }
+    var isLoading by remember(roomId) { mutableStateOf(true) }
+    var inputWord by remember(roomId) { mutableStateOf("") }
+    var isSubmitting by remember(roomId) { mutableStateOf(false) }
+    var verifying by remember(roomId) { mutableStateOf(false) }
+    var cooldown by remember(roomId) { mutableStateOf<IdiomCooldown?>(null) }
+    var verificationHint by remember(roomId) { mutableStateOf<String?>(null) }
+    var needsReconcile by remember(roomId) { mutableStateOf(false) }
 
     var loadError by remember(roomId) { mutableStateOf<String?>(null) }
     var refreshGeneration by remember(roomId) { mutableStateOf(0) }
     fun loadState() { refreshGeneration++ }
 
-    LaunchedEffect(roomId, refreshGeneration) {
+    // Suspend ordinary polling while a local mutation is in flight: its
+    // delayed snapshot must not restore an old cooldown after verification.
+    LaunchedEffect(roomId, refreshGeneration, isSubmitting, verifying) {
+        if (isSubmitting || verifying) return@LaunchedEffect
         while (true) {
             chatRepository.getIdiomChainState(roomId).collect { res ->
+                if (isSubmitting || verifying) return@collect
                 if (res !is Resource.Loading) isLoading = false
                 when (res) {
                     is Resource.Success -> {
                         chainState = res.data
                         loadError = null
+                        needsReconcile = false
+                        val previous = cooldown
+                        cooldown = if (res.data.active) applyIdiomFairPlay(
+                            previous, res.data.gameId, res.data.fairPlay,
+                            SystemClock.elapsedRealtime()
+                        ) else null
+                        if (cooldown == null || previous?.gameId != cooldown?.gameId ||
+                            (cooldown?.challengeId != null && previous?.challengeId != cooldown?.challengeId)) {
+                            verificationHint = null
+                        }
                     }
-                    is Resource.Error -> if (chainState == null) loadError = res.message ?: "接龙暂不可用"
+                    is Resource.Error -> {
+                        if (chainState == null || needsReconcile) loadError = res.message
+                    }
                     else -> Unit
                 }
             }
             if (chainState == null) break
             delay(4_000)
+        }
+    }
+
+    LaunchedEffect(roomId, cooldown?.gameId, cooldown?.deadlineMs) {
+        val guard = cooldown ?: return@LaunchedEffect
+        delay(guard.remainingMs(SystemClock.elapsedRealtime()) + 20L)
+        if (cooldown?.gameId == guard.gameId && cooldown?.deadlineMs == guard.deadlineMs &&
+            cooldown?.active(SystemClock.elapsedRealtime()) == false) {
+            cooldown = null
+            verificationHint = null
+            loadState()
+        }
+    }
+
+    fun verifyChallenge(challengeId: String, value: String) {
+        val guard = cooldown ?: return
+        val answer = normalizeIdiomChallengeAnswer(value)
+        if (verifying || isSubmitting || answer.length != 5 ||
+            guard.validChallenge(SystemClock.elapsedRealtime()) != challengeId ||
+            chainState?.gameId != guard.gameId) return
+        verifying = true
+        verificationHint = null
+        scope.launch {
+            try {
+                chatRepository.verifyIdiomChallenge(roomId, IdiomVerifyRequest(guard.gameId, challengeId, answer)).collect { result ->
+                    if (chainState?.gameId != guard.gameId || cooldown?.challengeId != challengeId) return@collect
+                    when (result) {
+                        is Resource.Success -> {
+                            cooldown = applyIdiomVerified(
+                                cooldown, guard.gameId, result.data.verified,
+                                result.data.fairPlay, SystemClock.elapsedRealtime()
+                            )
+                            if (result.data.verified) {
+                                resultHaptic.givePulse(Pulse.Confirm)
+                                Toast.makeText(context, "验证通过", Toast.LENGTH_SHORT).show()
+                                verificationHint = null
+                            } else {
+                                verificationHint = "暂未通过，可以再次验证或等待冷却结束。"
+                            }
+                            loadState()
+                        }
+                        is Resource.Error -> {
+                            verificationHint = "校验暂不可用，冷却结束后仍可继续。"
+                            loadState()
+                        }
+                        Resource.Loading -> Unit
+                    }
+                }
+            } finally {
+                verifying = false
+            }
         }
     }
 
@@ -213,7 +287,9 @@ fun IdiomChainBottomSheet(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "请接以「${state.currentChar}」开头的四字成语",
+                                text = if (state.currentSound.isNullOrBlank())
+                                    "请接以「${state.currentChar}」开头的四字成语"
+                                else "请接以「${state.currentChar}」或同音字开头的四字成语",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -275,7 +351,8 @@ fun IdiomChainBottomSheet(
 
                         GlassIconButton(
                             onClick = {
-                                if (inputWord.isBlank() || isSubmitting) return@GlassIconButton
+                                if (inputWord.isBlank() || isSubmitting || verifying || needsReconcile ||
+                                    cooldown?.active(SystemClock.elapsedRealtime()) == true) return@GlassIconButton
                                 val request = chainState?.idiomAnswerFor(inputWord, shownGameId, state.round)
                                 if (request == null) {
                                     Toast.makeText(context, "接龙轮次已变化，请按新的提示作答", Toast.LENGTH_SHORT).show()
@@ -284,37 +361,56 @@ fun IdiomChainBottomSheet(
                                 }
                                 isSubmitting = true
                                 scope.launch {
-                                    chatRepository.answerIdiomChain(roomId, request).collect { res ->
-                                        if (res !is Resource.Loading) isSubmitting = false
-                                        when (res) {
-                                            is Resource.Success -> {
-                                                val answerRes = res.data
-                                                if (answerRes?.ok == true) {
-                                                    resultHaptic.givePulse(Pulse.Confirm)
-                                                    Toast.makeText(context, "接得漂亮！已记录", Toast.LENGTH_SHORT).show()
-                                                    inputWord = ""
+                                    try {
+                                        chatRepository.answerIdiomChain(roomId, request).collect { res ->
+                                            when (res) {
+                                                is IdiomSubmission.Accepted -> {
+                                                    val answerRes = res.answer
                                                     val current = chainState
                                                     val acknowledged = answerRes.state
                                                     if (current != null && current.gameId == request.gameId &&
                                                         current.state?.round == request.round && acknowledged != null
                                                     ) chainState = current.copy(state = acknowledged)
+                                                    if (answerRes.ok) {
+                                                        resultHaptic.givePulse(Pulse.Confirm)
+                                                        Toast.makeText(context, "接得漂亮！已记录", Toast.LENGTH_SHORT).show()
+                                                        // Don't erase text the player edited while submitting.
+                                                        if (inputWord.trim() == request.word) inputWord = ""
+                                                    } else {
+                                                        resultHaptic.givePulse(Pulse.Reject)
+                                                        Toast.makeText(context, answerRes.reason ?: "接龙不合规则", Toast.LENGTH_SHORT).show()
+                                                    }
                                                     loadState()
-                                                } else {
-                                                    resultHaptic.givePulse(Pulse.Reject)
-                                                    Toast.makeText(context, answerRes?.reason ?: "接龙不合规则", Toast.LENGTH_SHORT).show()
                                                 }
+                                                is IdiomSubmission.Rejected -> {
+                                                    if (res.code == 429) {
+                                                        cooldown = applyIdiomRetryAfter(
+                                                            cooldown, request.gameId, res.retryAfterSeconds,
+                                                            SystemClock.elapsedRealtime()
+                                                        )
+                                                        verificationHint = null
+                                                        // A throttled submission is not a wrong answer;
+                                                        // retain the draft and fetch any challenge promptly.
+                                                        loadState()
+                                                    } else if (res.uncertain) {
+                                                        needsReconcile = true
+                                                        loadState()
+                                                        Toast.makeText(context, "提交结果待确认，正在核对本局进度", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                                        if (res.code == 409) loadState()
+                                                    }
+                                                }
+                                                IdiomSubmission.Loading -> Unit
                                             }
-                                            is Resource.Error -> {
-                                                resultHaptic.givePulse(Pulse.Reject)
-                                                Toast.makeText(context, res.message ?: "接龙失败", Toast.LENGTH_SHORT).show()
-                                                if (res.code == 409) loadState()
-                                            }
-                                            else -> {}
                                         }
+                                    } finally {
+                                        isSubmitting = false
                                     }
                                 }
                             },
-                            enabled = !isSubmitting && inputWord.isNotBlank(),
+                            enabled = !isSubmitting && !verifying && !needsReconcile &&
+                                cooldown?.active(SystemClock.elapsedRealtime()) != true && inputWord.isNotBlank(),
                             clickPulse = false,
                         ) {
                             if (isSubmitting) {
@@ -322,11 +418,38 @@ fun IdiomChainBottomSheet(
                             } else {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "发送接龙",
-                                    tint = if (inputWord.isNotBlank()) MaterialTheme.colorScheme.primary else extColors.textTertiary
+                                    contentDescription = if (cooldown?.active(SystemClock.elapsedRealtime()) == true) "接龙冷却中" else "发送接龙",
+                                    tint = if (inputWord.isNotBlank() && !verifying && !needsReconcile &&
+                                        cooldown?.active(SystemClock.elapsedRealtime()) != true
+                                    ) MaterialTheme.colorScheme.primary else extColors.textTertiary
                                 )
                             }
                         }
+                    }
+                    cooldown?.takeIf { it.active(SystemClock.elapsedRealtime()) }?.let { guard ->
+                        Spacer(modifier = Modifier.height(12.dp))
+                        IdiomFairPlayPanel(
+                            roomId = roomId,
+                            cooldown = guard,
+                            chatRepository = chatRepository,
+                            verifying = verifying,
+                            verificationHint = verificationHint,
+                            onVerify = { id, answer -> verifyChallenge(id, answer) }
+                        )
+                    }
+                    if (needsReconcile) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "上一次提交结果待确认。核对完成前先保留答案，请勿重复提交。",
+                            fontSize = 12.sp,
+                            color = extColors.textSecondary
+                        )
+                        if (loadError != null) DeepButton(
+                            text = "重新核对",
+                            onClick = { loadState() },
+                            isPrimary = false,
+                            height = 40.dp
+                        )
                     }
                 } else {
                     // 未开始接龙

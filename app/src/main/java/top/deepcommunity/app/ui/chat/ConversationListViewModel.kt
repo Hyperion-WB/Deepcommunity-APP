@@ -124,7 +124,7 @@ class ConversationListViewModel @Inject constructor(
                     watchConversationList(
                         changes = merge(
                             refreshRequests.receiveAsFlow(),
-                            chatRepository.incomingRealtime.filter { parseChatRealtime(it) != null }.map { Unit },
+                            chatRepository.incomingRealtime.filter { parseChatRealtime(it)?.let { signal -> signal.artistFeedback == null } == true }.map { Unit },
                             chatRepository.openedChatConnections.filterNotNull()
                                 .dropWhile { it == knownConnection }.filter { it.session == generation }.map { Unit },
                         ),

@@ -35,6 +35,9 @@ import top.deepcommunity.app.data.model.GroupPollVoteRequest
 import top.deepcommunity.app.data.model.IdiomAnswerRequest
 import top.deepcommunity.app.data.model.IdiomAnswerResponse
 import top.deepcommunity.app.data.model.IdiomChainStateDto
+import top.deepcommunity.app.data.model.IdiomChallengeImageDto
+import top.deepcommunity.app.data.model.IdiomVerifyRequest
+import top.deepcommunity.app.data.model.IdiomVerifyResponse
 import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.model.KickMemberRequest
 import top.deepcommunity.app.data.model.LunchDishCreateRequest
@@ -136,6 +139,9 @@ interface ChatApi {
         @Path("room_id") roomId: String,
         @Path("msg_id") msgId: String
     ): Response<MessageResponse>
+
+    @GET("api/ai/artist/profile")
+    suspend fun getArtistProfile(@Query("room_id") roomId: String): Response<top.deepcommunity.app.data.model.ArtistProfileDto>
 
     @GET("api/chat/groups/{room_id}/members")
     suspend fun getGroupMembers(@Path("room_id") roomId: String): Response<List<GroupMemberDto>>
@@ -248,6 +254,19 @@ interface ChatApi {
         @Path("room_id") roomId: String,
         @Body req: IdiomAnswerRequest
     ): Response<IdiomAnswerResponse>
+
+    @GET("api/chat/groups/{room_id}/idiom-chain/challenge")
+    suspend fun getIdiomChallenge(
+        @Path("room_id") roomId: String,
+        @Query("game_id") gameId: String,
+        @Query("challenge_id") challengeId: String
+    ): Response<IdiomChallengeImageDto>
+
+    @POST("api/chat/groups/{room_id}/idiom-chain/verify")
+    suspend fun verifyIdiomChallenge(
+        @Path("room_id") roomId: String,
+        @Body req: IdiomVerifyRequest
+    ): Response<IdiomVerifyResponse>
 
     @POST("api/chat/groups/{room_id}/idiom-chain/end")
     suspend fun endIdiomChain(@Path("room_id") roomId: String): Response<MessageResponse>

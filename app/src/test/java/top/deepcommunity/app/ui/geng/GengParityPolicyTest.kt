@@ -45,4 +45,38 @@ class GengParityPolicyTest {
         assertTrue(obj("""{"frames":[{"round":0},{"round":1}]}""").defeatRecap().isEmpty())
         assertTrue(obj("""{"won":true,"frames":[{"round":0},{"round":1}]}""").defeatRecap().isEmpty())
     }
+
+    @Test fun tenLevelUpgradeUsesExactServerPreviewAndOneRequest() {
+        val cost = obj("""{"coins":120,"experience":40}""")
+        val hero = GengHero("h01","伙伴","SR",level=197,canUpgrade=true,
+            upgradeBatch=GengUpgradeBatch(3,cost,200))
+        val wallet = GengWallet(1,coins=120,experience=40)
+        assertEquals(3, hero.affordableUpgradeBatch(wallet)?.count)
+        assertNull(hero.affordableUpgradeBatch(wallet.copy(coins=119)))
+        assertNull(hero.copy(upgradeBatch=GengUpgradeBatch(3,cost,201)).affordableUpgradeBatch(wallet))
+        assertNull(hero.copy(upgradeBatch=null).affordableUpgradeBatch(wallet))
+        assertNull(hero.copy(canUpgrade=false).affordableUpgradeBatch(wallet))
+        val req = GengPendingMutation(20, uuid, "action",obj("""{"type":"upgrade","id":"h01","count":10}"""))
+        assertTrue(req.isRestorable())
+        assertEquals(10,req.wire()["count"]?.jsonPrimitive?.int)
+        assertEquals(uuid,req.wire()["request_id"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun reconciliationNeverAcceptsUnknownOrOlderSettlement() {
+        val attempt = GengPendingMutation(20, uuid, "action", obj("""{"type":"upgrade","id":"h01","count":10}"""))
+        val restored = json.decodeFromString(GengPendingMutation.serializer(), json.encodeToString(GengPendingMutation.serializer(),attempt))
+        assertEquals(attempt.wire(), restored.wire())
+        assertTrue(restored.canReconcile())
+        assertTrue(restored.copy(route="action_summary").canReconcile())
+        assertFalse(restored.copy(route="mail").canReconcile())
+        assertFalse(restored.copy(route="redeem").canReconcile())
+        assertFalse(restored.copy(route="visibility").canReconcile())
+        assertTrue(snapshot(20).copy(settlement="not_settled").validReconciliation(restored))
+        assertTrue(snapshot(21).copy(settlement="settled").validReconciliation(restored))
+        assertTrue(snapshot(45).copy(settlement="superseded").validReconciliation(restored))
+        assertFalse(snapshot(20).copy(settlement="settled").validReconciliation(restored))
+        assertFalse(snapshot(19).copy(settlement="not_settled").validReconciliation(restored))
+        assertFalse(snapshot(21).copy(settlement="unknown").validReconciliation(restored))
+        assertFalse(snapshot(21).copy(settlement="settled").validReconciliation(restored.copy(route="mail")))
+    }
 }

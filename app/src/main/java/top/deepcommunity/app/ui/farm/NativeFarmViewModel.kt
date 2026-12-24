@@ -44,7 +44,8 @@ data class FarmUiState(
     val barnSale: BarnSaleState? = null,
     val sowing: SowingState? = null,
     val message: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val needsRefresh: Boolean = false
 )
 
 @HiltViewModel
@@ -61,10 +62,11 @@ class NativeFarmViewModel @Inject constructor(
     private var lastSync = 0L
 
     fun refreshIfStale() {
-        if (mutable.value.farm == null || SystemClock.elapsedRealtime() - lastSync > 25_000) refresh()
+        if (!mutable.value.needsRefresh && (mutable.value.farm == null ||
+                SystemClock.elapsedRealtime() - lastSync > 25_000)) refresh()
     }
 
-    fun refresh() = request { api.me() }
+    fun refresh() = request(readOnly = true) { api.me() }
 
     fun select(id: Int) {
         if (mutable.value.busy) return
@@ -129,6 +131,8 @@ class NativeFarmViewModel @Inject constructor(
                     throw e
                 } catch (e: Exception) {
                     if (confirmed == 0) throw e
+                    if (e !is FarmRejected || e.uncertain) throw FarmRejected(
+                        "前 $confirmed 块已确认收获；本次其余结果待核对。", uncertain = true)
                     reason = feedback(e)
                     break
                 }
@@ -341,8 +345,11 @@ class NativeFarmViewModel @Inject constructor(
     }
 
     private fun request(closeSowing: Boolean = false, saleCompleted: Boolean = false,
-        then: (() -> Unit)? = null, harvestIds: Set<Int> = emptySet(), run: suspend () -> Response<FarmSnapshot>) {
-        if (mutable.value.busy) return
+        then: (() -> Unit)? = null, harvestIds: Set<Int> = emptySet(), readOnly: Boolean = false,
+        run: suspend () -> Response<FarmSnapshot>) {
+        val initial = mutable.value
+        if (initial.busy || (initial.needsRefresh && !readOnly)) return
+        val owner = ownerId ?: run { mutable.update { it.copy(error = "请先登录社区后再打开菜园。") }; return }
         quoteJob?.cancel()
         saleJob?.cancel()
         mutable.update { it.copy(busy = true, message = null, error = null, harvestReceipt = null,
@@ -350,7 +357,18 @@ class NativeFarmViewModel @Inject constructor(
             barnSale = it.barnSale?.copy(quote = null, loading = false)) }
         viewModelScope.launch {
             try {
+                if (ownerId != owner) {
+                    lastSync = 0L
+                    mutable.value = FarmUiState()
+                    return@launch
+                }
                 val fresh = checked(run())
+                // Never apply an old-account snapshot to a new login.
+                if (ownerId != owner) {
+                    lastSync = 0L
+                    mutable.value = FarmUiState()
+                    return@launch
+                }
                 lastSync = SystemClock.elapsedRealtime()
                 mutable.update { current ->
                     val old = current.farm
@@ -369,8 +387,9 @@ class NativeFarmViewModel @Inject constructor(
                             } == true
                         }.mapTo(hashSetOf(), FarmPlot::id)
                     } else emptySet()
-                    current.copy(farm = merged, busy = false,
-                        message = fresh.message ?: "已收获 ${harvested.size} 块地".takeIf { harvested.isNotEmpty() },
+                    current.copy(farm = merged, busy = false, needsRefresh = false,
+                        message = if (initial.needsRefresh && readOnly) "已读取当前菜园账本。请核对地块、余额和库存后再决定是否重新操作。" else
+                            fresh.message ?: "已收获 ${harvested.size} 块地".takeIf { harvested.isNotEmpty() },
                         harvestReceipt = if (harvested.isEmpty()) null else FarmHarvestReceipt(harvested, lastSync),
                         error = "部分批次已到期或数量变动，已保留其他勾选。".takeIf { selectionChanged && !saleCompleted },
                         barnSale = if (saleCompleted) BarnSaleState() else if (selectionChanged) BarnSaleState(kept.orEmpty()) else existing,
@@ -378,20 +397,40 @@ class NativeFarmViewModel @Inject constructor(
                 }
                 then?.invoke()
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { mutable.update { it.copy(busy = false, error = feedback(e)) } }
+            catch (e: Exception) {
+                if (ownerId != owner) {
+                    lastSync = 0L
+                    mutable.value = FarmUiState()
+                    return@launch
+                }
+                // Farm has no universal idempotency/fencing endpoint. Do not retry
+                // an ambiguous mutation automatically; invalidate all spending quotes.
+                val uncertain = !readOnly && (e !is FarmRejected || e.uncertain)
+                mutable.update {
+                    it.copy(busy = false, needsRefresh = it.needsRefresh || uncertain,
+                        sowing = if (uncertain) null else it.sowing,
+                        selected = if (uncertain) null else it.selected,
+                        barnSale = if (uncertain) null else it.barnSale,
+                        error = if (uncertain) "操作结果待核对。请先读取当前菜园账本，确认变化后再操作；不会自动重发。"
+                            else feedback(e))
+                }
+            }
         }
     }
 
     private fun <T> checked(reply: Response<T>): T {
-        if (reply.isSuccessful) return reply.body() ?: throw FarmRejected("菜园返回了空数据。")
+        if (reply.isSuccessful) return reply.body() ?: throw FarmRejected("菜园返回了空数据。", uncertain = true)
         val detail = runCatching {
             Json.parseToJsonElement(reply.errorBody()?.string().orEmpty()).jsonObject["detail"]?.jsonPrimitive?.contentOrNull
         }.getOrNull()?.takeIf { it.isNotBlank() && it.length <= 180 }
-        throw FarmRejected(detail ?: "当前未能操作，请稍后重试。")
+        throw FarmRejected(detail ?: "当前未能操作，请稍后重试。", uncertain = !isFarmDefinitiveRejection(reply.code()))
     }
     private fun feedback(e: Exception) = if (e is FarmRejected) e.message.orEmpty() else "菜园连接失败，请检查网络后重试。"
-    private class FarmRejected(message: String) : Exception(message)
+    private class FarmRejected(message: String, val uncertain: Boolean = false) : Exception(message)
 }
+
+internal fun isFarmDefinitiveRejection(status: Int): Boolean =
+    status in setOf(400, 401, 403, 404, 409, 413, 422)
 
 internal fun FarmSnapshot.harvestablePlots(zone: FarmZone): List<FarmPlot> {
     val shears = "tea_shears" in state.equipment

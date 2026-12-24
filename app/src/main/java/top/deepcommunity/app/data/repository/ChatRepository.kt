@@ -45,6 +45,10 @@ import top.deepcommunity.app.data.model.joinedRoom
 import top.deepcommunity.app.data.model.IdiomAnswerRequest
 import top.deepcommunity.app.data.model.IdiomAnswerResponse
 import top.deepcommunity.app.data.model.IdiomChainStateDto
+import top.deepcommunity.app.data.model.IdiomChallengeImageDto
+import top.deepcommunity.app.data.model.IdiomSubmission
+import top.deepcommunity.app.data.model.IdiomVerifyRequest
+import top.deepcommunity.app.data.model.IdiomVerifyResponse
 import top.deepcommunity.app.data.model.KickMemberRequest
 import top.deepcommunity.app.data.model.LunchDishCreateRequest
 import top.deepcommunity.app.data.model.LunchSpinResponse
@@ -330,6 +334,12 @@ class ChatRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    suspend fun getArtistProfile(roomId: String): top.deepcommunity.app.data.model.ArtistProfileDto? = try {
+        val response = chatApi.getArtistProfile(roomId)
+        response.body().takeIf { response.isSuccessful }
+    } catch (e: CancellationException) { throw e }
+      catch (_: Exception) { null }
+
     fun getGroupMembers(roomId: String): Flow<Resource<List<GroupMemberDto>>> = flow {
         emit(Resource.Loading)
         try {
@@ -558,6 +568,19 @@ class ChatRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    // Never retry a scored submission or a verification attempt at the HTTP
+    // transport layer after an ambiguous disconnect. The UI refreshes state
+    // and lets the player choose whether to submit again.
+    private val idiomMutationApi by lazy {
+        retrofit.newBuilder().client(
+            client.newBuilder()
+                .retryOnConnectionFailure(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        ).build().create(ChatApi::class.java)
+    }
+
     fun getIdiomChainState(roomId: String): Flow<Resource<IdiomChainStateDto>> = flow {
         emit(Resource.Loading)
         try {
@@ -567,6 +590,8 @@ class ChatRepository @Inject constructor(
             } else {
                 emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "获取成语接龙状态失败"))
             }
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -581,24 +606,41 @@ class ChatRepository @Inject constructor(
             } else {
                 emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "开局失败"))
             }
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
     }.flowOn(Dispatchers.IO)
 
-    fun answerIdiomChain(roomId: String, request: IdiomAnswerRequest): Flow<Resource<IdiomAnswerResponse>> = flow {
-        emit(Resource.Loading)
+    fun answerIdiomChain(roomId: String, request: IdiomAnswerRequest): Flow<IdiomSubmission> = flow {
+        emit(IdiomSubmission.Loading)
         try {
-            val response = chatApi.answerIdiomChain(roomId, request)
-            if (response.isSuccessful && response.body() != null) {
-                emit(Resource.Success(response.body()!!))
+            val response = idiomMutationApi.answerIdiomChain(roomId, request)
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                emit(IdiomSubmission.Accepted(body))
             } else {
-                emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "接龙提交失败", response.code()))
+                val retryAfter = response.headers()["Retry-After"]?.trim()?.toIntOrNull()
+                emit(IdiomSubmission.Rejected(
+                    message = parseError(response.errorBody()?.string()) ?: "接龙提交失败",
+                    code = response.code(),
+                    retryAfterSeconds = retryAfter,
+                    uncertain = response.isSuccessful || response.code() == 408 || response.code() >= 500
+                ))
             }
-        } catch (e: Exception) {
-            emit(Resource.Error(e.localizedMessage ?: "网络错误"))
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            emit(IdiomSubmission.Rejected("提交结果待确认，请查看最新进度", uncertain = true))
         }
     }.flowOn(Dispatchers.IO)
+
+    fun getIdiomChallenge(roomId: String, gameId: String, challengeId: String): Flow<Resource<IdiomChallengeImageDto>> =
+        chatResource("验证图片暂不可用") { chatApi.getIdiomChallenge(roomId, gameId, challengeId) }
+
+    fun verifyIdiomChallenge(roomId: String, request: IdiomVerifyRequest): Flow<Resource<IdiomVerifyResponse>> =
+        chatResource("校验暂不可用，冷却结束后仍可继续") { idiomMutationApi.verifyIdiomChallenge(roomId, request) }
 
     fun endIdiomChain(roomId: String): Flow<Resource<String>> = flow {
         emit(Resource.Loading)
@@ -609,6 +651,8 @@ class ChatRepository @Inject constructor(
             } else {
                 emit(Resource.Error(parseError(response.errorBody()?.string()) ?: "结束接龙失败"))
             }
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }

@@ -1,6 +1,9 @@
 package top.deepcommunity.app.ui.chat
 
 import top.deepcommunity.app.core.common.FireworksEnvelope
+import top.deepcommunity.app.core.common.ARTIST_MESSAGE_TYPE
+import top.deepcommunity.app.core.common.artistPreview
+import top.deepcommunity.app.core.common.looksLikeArtistSnapshot
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 
@@ -8,6 +11,8 @@ internal fun latestGroupPreview(group: GroupRoomDto): String {
     val summary = group.lastMessagePreview?.trim().orEmpty()
     val message = group.lastMessage
     if (message?.isRecalled == true || summary == "[该消息已撤回]") return "[消息已撤回]"
+    if (message?.msgType == ARTIST_MESSAGE_TYPE) return artistPreview(message.content)
+    if (looksLikeArtistSnapshot(summary)) return artistPreview(summary)
     // Do not let an old server's id-only preview eclipse a known packet.
     if (message?.msgType == FireworksEnvelope.TYPE) {
         val sender = message.senderNickname.orEmpty().trim().ifEmpty { message.senderUsername.orEmpty().trim() }

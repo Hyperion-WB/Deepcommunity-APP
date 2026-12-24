@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.MyLocation
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,6 +93,7 @@ fun ImageViewerDialog(
     imageUrl: String?,
     motionAnchor: (() -> Rect?)? = null,
     onAddToMyStickers: ((String) -> Unit)? = null,
+    onLocate: (() -> Unit)? = null,
     onDismissRequest: () -> Unit
 ) {
     if (imageUrl.isNullOrBlank()) return
@@ -356,6 +358,13 @@ fun ImageViewerDialog(
                     }
                 }
 
+                if(onLocate!=null) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha=0.2f)),contentAlignment=Alignment.Center) {
+                        GlassIconButton(onClick={ if(!closing) onLocate() }) {
+                            Icon(Icons.Outlined.MyLocation, contentDescription="定位到聊天记录", tint=Color.White,modifier=Modifier.size(20.dp))
+                        }
+                    }
+                }
                 // 顶部操作与长按共用菜单，不直接写入相册。
                 Box(
                     modifier = Modifier

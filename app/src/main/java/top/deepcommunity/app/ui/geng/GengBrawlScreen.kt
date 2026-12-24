@@ -91,6 +91,10 @@ internal fun GengBrawlScreen(
     var lastShake by remember(preferenceKey) { mutableStateOf<Long?>(null) }
     var page by rememberSaveable(initialMailId, opensInbox) { mutableStateOf(if (opensInbox || initialMailId != null) "community" else "campaign") }
     var handbook by rememberSaveable { mutableStateOf(false) }
+    var settlementPrompt by remember(owner) { mutableStateOf(false) }
+    val offerSettlement = active && owner != null && ui.pending && !ui.busy && !ui.loading &&
+        !ui.requiresSignIn && !handbook && !consent && !insufficient
+    LaunchedEffect(owner, offerSettlement) { settlementPrompt = offerSettlement }
     val view = ui.snapshot?.view
     val canAct = active && owner != null && view != null && !ui.loading && !ui.busy && !ui.pending && !ui.requiresSignIn
     LaunchedEffect(active) { if (active) vm.refresh(force = false) }
@@ -137,14 +141,14 @@ internal fun GengBrawlScreen(
                             }
                             if (view != null) ui.error?.let { error ->
                                 Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
-                                if (ui.pending) DeepButton("核对上次操作", vm::retryPending, enabled = !ui.busy && !ui.loading)
+                                if (ui.pending) DeepButton("核对上次操作", { settlementPrompt = true }, enabled = !ui.busy && !ui.loading && !ui.requiresSignIn)
                                 else DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
                             }
                             val edit = canAct && current == page
                             when {
                                 view == null -> GengGameEntry(
                                     ui,
-                                    onRetry = { if (ui.pending) vm.retryPending() else vm.refresh() },
+                                    onRetry = { if (ui.pending && !ui.requiresSignIn) settlementPrompt = true else vm.refresh() },
                                     onBack = onBack,
                                 )
                                 current == "campaign" -> GengCampaignPage(ui, view, active && current == page && !handbook, edit, vm)
@@ -233,6 +237,18 @@ internal fun GengBrawlScreen(
             }
     }
     if (handbook) GengHandbook { handbook = false }
+    if (offerSettlement && settlementPrompt) LiquidDialog(onDismissRequest = { settlementPrompt = false }) {
+        Text("提交结果待核对", style = MaterialTheme.typography.titleLarge)
+        Text(if (ui.pendingReconcile)
+            "可能是网络中断或结算响应丢失。先核对服务器账本，只查询结算结果并封存未执行请求，不会再次发起战斗、招募或升级。"
+        else "上次是补给领取或设置操作。核对时会沿用原请求编号，服务器按编号避免重复领取。")
+        Text("核对完成前暂不能继续消耗资源。")
+        LiquidDialogButton(if (ui.pendingReconcile) "核对提交结果" else "原请求重连", true, onClick = {
+            settlementPrompt = false
+            vm.retryPending()
+        })
+        LiquidDialogButton("稍后核对", false, onClick = { settlementPrompt = false })
+    }
     if (consent && active) LiquidDialog(onDismissRequest = { consent = false }) {
         Text("开启摇一摇招募？", style = MaterialTheme.typography.titleLarge)
         Text("只在这页使用。每次有效摇动直接消耗 1 泡泡并招募一次，不再逐次确认。可随时关闭。")

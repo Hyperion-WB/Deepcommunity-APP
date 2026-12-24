@@ -201,6 +201,11 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.ChatContentParser
+import top.deepcommunity.app.core.common.ARTIST_USERNAME
+import top.deepcommunity.app.core.common.COMPANION_USERNAME
+import top.deepcommunity.app.core.common.ARTIST_MESSAGE_TYPE
+import top.deepcommunity.app.core.common.botMentionHandle
+import top.deepcommunity.app.core.common.displayConfiguredBotMentions
 import top.deepcommunity.app.ui.stickers.StickerPicker
 import top.deepcommunity.app.ui.common.AnnouncementRail
 import top.deepcommunity.app.ui.common.announcementDismissalKey
@@ -327,7 +332,7 @@ fun ChatScreen(
         } else null
     }
     LaunchedEffect(activeMention != null, viewModel) {
-        if (activeMention != null) viewModel.ensureGroupMembers()
+        if (activeMention != null) { viewModel.ensureGroupMembers(); viewModel.ensureArtistProfile() }
     }
     val mentionRepository = rememberChatMentionsRepository()
     val mentionGeneration by mentionRepository.sessionGeneration.collectAsState()
@@ -347,17 +352,40 @@ fun ChatScreen(
         }
     }
     val mentionText = activeMention?.query.orEmpty()
-    val mentionMatches = remember(activeMention != null, mentionText, uiState.groupMembers, uiState.currentUserId) {
+    fun occupiedMentionNames(id: String) = uiState.groupMembers.filter { it.userId!=id }
+        .flatMap { listOf(it.username,it.displayName) }
+    val artistKnownName = remember(uiState.artistProfile,uiState.messages) {
+        uiState.artistProfile?.takeIf { it.enabled }?.nickname
+            ?: uiState.messages.asReversed().firstOrNull { it.senderUsername==ARTIST_USERNAME }?.senderNickname
+    }
+    val companionKnownName = remember(uiState.groupMembers,uiState.messages) {
+        uiState.groupMembers.firstOrNull { it.username==COMPANION_USERNAME }?.nickname
+            ?: uiState.messages.asReversed().firstOrNull { it.senderUsername==COMPANION_USERNAME }?.senderNickname
+    }
+    val mentionMatches = remember(activeMention != null, mentionText, uiState.groupMembers, uiState.currentUserId, uiState.artistProfile) {
         if (activeMention == null) return@remember emptyList()
         val members = uiState.groupMembers.asSequence()
-            .filter { it.userId != uiState.currentUserId && it.username.isNotBlank() }
-            .distinctBy { it.userId }
-        val filtered = if (mentionText.isEmpty()) members.take(40).toList() else members
-            .filter { it.username.contains(mentionText, ignoreCase = true) || it.displayName.contains(mentionText, ignoreCase = true) }
-            .sortedBy { if (it.username.startsWith(mentionText, ignoreCase = true)) 0
-                else if (it.displayName.startsWith(mentionText, ignoreCase = true)) 1 else 2 }
-            .take(40).toList()
-        filtered.map { MentionSuggestion(it.userId, it.username, it.displayName, it.finalAvatarUrl) }
+            .filter { it.userId != uiState.currentUserId && it.username.isNotBlank() && it.username != ARTIST_USERNAME }
+            .distinctBy { it.userId }.toList()
+        val bots=members.filter { it.isBot || it.username==COMPANION_USERNAME }
+        val humans=members.filterNot { it.isBot || it.username==COMPANION_USERNAME }
+        fun matches(username:String,name:String)=mentionText.isEmpty()||username.contains(mentionText,true)||name.contains(mentionText,true)
+        fun suggestion(member:GroupMemberDto)=MentionSuggestion(member.userId,member.username,member.displayName,member.finalAvatarUrl,
+            mentionName=if(member.isBot||member.username==COMPANION_USERNAME) botMentionHandle(member.username,member.nickname,true,occupiedMentionNames(member.userId)) else member.username,
+            subtitle=if(member.isBot||member.username==COMPANION_USERNAME) "AI 助手" else null)
+        val suggestions=mutableListOf<MentionSuggestion>()
+        suggestions.addAll(bots.filter { matches(it.username,it.displayName) }.map(::suggestion))
+        val artist=uiState.artistProfile?.takeIf { it.enabled }
+        val artistId=artist?.id; val artistUsername=artist?.username; val artistName=artist?.nickname
+        if (artist!=null && artistId!=null && artistUsername==ARTIST_USERNAME && !artistName.isNullOrBlank() && matches(ARTIST_USERNAME,artistName)) {
+            suggestions.add(MentionSuggestion(artistId,ARTIST_USERNAME,artistName,artist.finalAvatarUrl,
+                mentionName=botMentionHandle(ARTIST_USERNAME,artistName,true,occupiedMentionNames(artistId)),
+                subtitle=artist.hint))
+        }
+        suggestions.addAll(humans.filter { matches(it.username,it.displayName) }.sortedBy {
+            if(it.username.startsWith(mentionText,true)) 0 else if(it.displayName.startsWith(mentionText,true)) 1 else 2
+        }.take(40).map(::suggestion))
+        suggestions.take(40)
     }
     val roomBadges = remember(uiState.showGroupBadges, uiState.groupMembers) {
         if (!uiState.showGroupBadges) emptyMap() else uiState.groupMembers.mapNotNull { member ->
@@ -388,8 +416,9 @@ fun ChatScreen(
     var highlightedMsgId by remember(viewModel.convId) { mutableStateOf<String?>(null) }
     var quoteJump by remember(viewModel.convId) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var liftedMessage by remember(viewModel.convId) { mutableStateOf<LiftedChatMessage?>(null) }
-    var previewChatImageUrl by remember { mutableStateOf<String?>(null) }
-    var previewChatAnchor by remember { mutableStateOf<(() -> Rect?)?>(null) }
+    var previewChatImageUrl by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf<String?>(null) }
+    var previewChatMessageId by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf<String?>(null) }
+    var previewChatAnchor by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf<(() -> Rect?)?>(null) }
     var showGroupRequestsSheet by remember { mutableStateOf(false) }
     var showAnnouncement by remember { mutableStateOf(false) }
     var showGroupManagement by remember { mutableStateOf(false) }
@@ -936,7 +965,7 @@ fun ChatScreen(
                     loading = uiState.isLoadingGroupMembers || (!uiState.groupMembersReady && !uiState.groupMembersError),
                     error = "成员加载失败，点此重试".takeIf { uiState.groupMembersError && !uiState.groupMembersReady },
                     onRetry = viewModel::loadGroupMembers,
-                    onSelect = { member -> chooseMention(member.username) },
+                    onSelect = { member -> chooseMention(member.mentionName) },
                     mentionAll = mentionAll.status,
                     onSelectAll = { if (mentionAll.status is MentionAllStatus.Available) chooseMention(MENTION_ALL_NAME) },
                     onRetryAll = mentionAll.retry
@@ -1099,11 +1128,18 @@ fun ChatScreen(
                         msg.effectiveReplyId != null && replyMotionMemory.shouldPlay(msg.id)
                     val rowMotion = rememberReplyArrivalModifier(msg.id, replyReveal, isMe, replyMotionMemory)
                     var sourceBounds by remember { mutableStateOf<Rect?>(null) }
+                    val visibleMessage=remember(msg,uiState.isGroupChat,artistKnownName,companionKnownName) {
+                        if(!uiState.isGroupChat) msg else {
+                            val body=if(msg.msgType=="text")displayConfiguredBotMentions(msg.content,artistKnownName,companionKnownName) else msg.content
+                            val quote=displayConfiguredBotMentions(msg.replySnippet,artistKnownName,companionKnownName)
+                            if(body==msg.content && quote==msg.replySnippet) msg else msg.copy(content=body,replySnippet=quote)
+                        }
+                    }
                     Box((if (!replyReveal && allowChatMotion && msg.id in uiState.arrivingMessageIds)
                         Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(135), placementSpec = null, fadeOutSpec = null)
                     else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
-                        message = msg,
+                        message = visibleMessage,
                         communityCardMode = cardMode,
                         onIdentityCard = cardViewer::open,
                         onLiftedMenu = if (expressiveReply) ({ liftedMessage = it }) else null,
@@ -1117,11 +1153,14 @@ fun ChatScreen(
                         isHighlighted = (msg.id == highlightedMsgId),
                         onAvatarLongClick = {
                             // 长按头像快捷 @该成员（优先取系统的唯一用户名 username，绝不显示长串 UUID）
-                            val atUsername = msg.senderUsername?.takeIf { it.isNotBlank() }
+                            val canonical = msg.senderUsername?.takeIf { it.isNotBlank() }
                                 ?: msg.sender?.username?.takeIf { it.isNotBlank() }
                                 ?: msg.displayName.takeIf { it.isNotBlank() && it != "用户" }
-                                ?: "居民"
-                            viewModel.appendText("@$atUsername ")
+                                ?: ""
+                            val name=when(canonical){ARTIST_USERNAME->artistKnownName?:msg.displayName;COMPANION_USERNAME->companionKnownName?:msg.displayName;else->msg.displayName}
+                            val member=uiState.groupMembers.firstOrNull { it.userId==msg.senderId }
+                            val atUsername=botMentionHandle(canonical,name,member?.isBot==true,occupiedMentionNames(msg.senderId))
+                            if(atUsername.isNotBlank()) viewModel.appendText("@$atUsername ")
                         },
                         onQuoteClick = { replyId ->
                             val targetIndex = uiState.messages.indexOfFirst { it.id == replyId }
@@ -1176,6 +1215,7 @@ fun ChatScreen(
                         },
                         onImageClick = { url, anchor ->
                             previewChatAnchor = if (expressiveReply) anchor else null
+                            previewChatMessageId = msg.id
                             previewChatImageUrl = url
                         },
                         onPostClick = onPostClick,
@@ -1335,7 +1375,7 @@ fun ChatScreen(
                     showGroupBadges = uiState.showGroupBadges,
                     onShowGroupBadgesChange = viewModel::setShowGroupBadges,
                     onMemberClick = { member ->
-                        val atUsername = member.username.takeIf { it.isNotBlank() } ?: member.displayName
+                        val atUsername = botMentionHandle(member.username, member.nickname, member.isBot, occupiedMentionNames(member.userId))
                         afterGroupSheet { viewModel.appendText("@$atUsername ") }
                     },
                     onKickMember = viewModel::kickMember,
@@ -1387,7 +1427,21 @@ fun ChatScreen(
             imageUrl = previewChatImageUrl,
             motionAnchor = previewChatAnchor,
             onAddToMyStickers = uiState.currentUserId?.let { viewModel::collectSticker },
-            onDismissRequest = { previewChatImageUrl = null; previewChatAnchor = null }
+            onLocate = previewChatMessageId?.let { targetId -> {
+                previewChatImageUrl=null; previewChatAnchor=null; previewChatMessageId=null
+                quoteJump?.cancel()
+                quoteJump=scope.launch {
+                    val idx=viewModel.uiState.value.messages.indexOfFirst { it.id==targetId }
+                    if(idx>=0) {
+                        val target=messageIndex(idx,viewModel.uiState.value.hasMoreHistory||viewModel.uiState.value.isLoadingOlder)
+                        listState.scrollToItem(target)
+                        highlightedMsgId=targetId
+                        delay(1350)
+                        if(highlightedMsgId==targetId) highlightedMsgId=null
+                    } else snackbarHostState.showSnackbar("图片消息在更早的记录中，请向上滑动查看")
+                }
+            } },
+            onDismissRequest = { previewChatImageUrl = null; previewChatAnchor = null; previewChatMessageId = null }
         )
 
         // 入群审批中心抽屉

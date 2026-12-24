@@ -67,7 +67,9 @@ internal data class MentionSuggestion(
     val userId: String,
     val username: String,
     val displayName: String,
-    val avatarUrl: String? = null
+    val avatarUrl: String? = null,
+    val mentionName: String = username,
+    val subtitle: String? = null
 )
 
 private data class MentionPickerContent(
@@ -213,7 +215,7 @@ private fun MentionPickerRow(member: MentionSuggestion, enabled: Boolean, onSele
                 color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                "@\u2068" + member.username + "\u2069", style = MaterialTheme.typography.labelSmall,
+                member.subtitle ?: ("@\u2068" + member.mentionName + "\u2069"), style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }

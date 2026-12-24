@@ -77,10 +77,20 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
     var module by rememberSaveable { mutableStateOf<FarmModule?>(null) }
     var harvestZone by rememberSaveable { mutableStateOf<FarmZone?>(null) }
     var careOwner by rememberSaveable { mutableStateOf<String?>(null) }
+    var settlementPrompt by remember { mutableStateOf(false) }
+    val canAct = !ui.busy && !ui.needsRefresh
+    LaunchedEffect(ui.needsRefresh) {
+        settlementPrompt = ui.needsRefresh
+        if (ui.needsRefresh) {
+            // Close stale confirmations and prevent another resource-consuming action.
+            module = null
+            harvestZone = null
+        }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, vm) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
+            if (event == Lifecycle.Event.ON_RESUME && !vm.ui.value.needsRefresh) {
                 if (vm.ui.value.farm?.river?.cast != null) vm.refresh() else vm.refreshIfStale()
             }
         }
@@ -156,19 +166,19 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                                 }
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Button(onClick = vm::harvestAll, enabled = !ui.busy && ripe > 0) { FarmActionLabel(FarmGlyph.Harvest, "一键收获") }
-                                FilledTonalButton(onClick = vm::openBarn, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Barn, "仓库与出售") }
+                                Button(onClick = vm::harvestAll, enabled = canAct && ripe > 0) { FarmActionLabel(FarmGlyph.Harvest, "一键收获") }
+                                FilledTonalButton(onClick = vm::openBarn, enabled = canAct) { FarmActionLabel(FarmGlyph.Barn, "仓库与出售") }
                                 if (remember(farm, now / 15) { farm.mealChoices(now).isNotEmpty() }) {
-                                    TextButton(onClick = { module = FarmModule.Meals }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Workshop, "料理与体力") }
+                                    TextButton(onClick = { module = FarmModule.Meals }, enabled = canAct) { FarmActionLabel(FarmGlyph.Workshop, "料理与体力") }
                                 }
                                 if ((farm.state.tools["watering_can_level"] ?: 0) >= 3 && farm.state.plots.any {
                                     farm.state.unlocked(it) && FarmAction.Water in it.actions(false, false)
-                                }) TextButton(onClick = { vm.batchCare("water") }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Water, "一键浇水") }
+                                }) TextButton(onClick = { vm.batchCare("water") }, enabled = canAct) { FarmActionLabel(FarmGlyph.Water, "一键浇水") }
                                 if ((farm.state.tools["sprayer_level"] ?: 0) >= 3 && farm.state.plots.any {
                                     farm.state.unlocked(it) && FarmAction.Debug in it.actions(false, false)
-                                }) TextButton(onClick = { vm.batchCare("debug") }, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Shield, "一键除虫") }
+                                }) TextButton(onClick = { vm.batchCare("debug") }, enabled = canAct) { FarmActionLabel(FarmGlyph.Shield, "一键除虫") }
                                 if (farm.state.grandpaDay != farm.world.day) {
-                                    TextButton(onClick = vm::grandpa, enabled = !ui.busy) { FarmActionLabel(FarmGlyph.Care, "找爷爷") }
+                                    TextButton(onClick = vm::grandpa, enabled = canAct) { FarmActionLabel(FarmGlyph.Care, "找爷爷") }
                                 }
                             }
                             maturity?.let { batch ->
@@ -176,7 +186,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text("有 ${batch.count} 块已到预计成熟时间", Modifier.align(Alignment.CenterVertically),
                                             style = MaterialTheme.typography.bodySmall)
-                                        TextButton(onClick = vm::refresh, enabled = !ui.busy,
+                                        TextButton(onClick = vm::refresh, enabled = canAct,
                                             contentPadding = PaddingValues(horizontal = 6.dp)) { FarmActionLabel(FarmGlyph.Refresh, "刷新确认") }
                                     }
                                 } else Text("下一批 · ${farmClock(batch.time)} · ${batch.count} 块（北京时间）",
@@ -189,8 +199,17 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                 if (module == null && ui.selected == null && ui.sowing == null && ui.barnSale == null && (ui.error != null || ui.message != null)) item(key = "garden-feedback") {
                     FarmFeedback(ui.error, ui.message)
                 }
+                if (ui.needsRefresh) item(key = "pending-ledger") {
+                    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("操作结果待核对", style = MaterialTheme.typography.titleSmall)
+                            Text("请重新读取菜园账本，确认地块和库存后再继续操作。")
+                            Button(onClick = vm::refresh, enabled = !ui.busy) { Text("读取当前账本") }
+                        }
+                    }
+                }
                 item(key = "workspaces") {
-                    FarmWorkspaceGrid(ui.busy) { careOwner = null; module = it }
+                    FarmWorkspaceGrid(!canAct) { careOwner = null; module = it }
                 }
                 item(key = "zones") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -204,13 +223,13 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                                 style = MaterialTheme.typography.labelLarge)
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = { vm.beginBatchSowing(zone) }, enabled = !ui.busy && count > 0) {
+                            TextButton(onClick = { vm.beginBatchSowing(zone) }, enabled = canAct && count > 0) {
                                 FarmActionLabel(FarmGlyph.Seed, "批量播种")
                             }
                             if (zoneRipe > 0) TextButton(onClick = {
                                 vm.clearHarvestSelectionFeedback()
                                 harvestZone = zone
-                            }, enabled = !ui.busy) {
+                            }, enabled = canAct) {
                                 FarmActionLabel(FarmGlyph.Harvest, "选地收获")
                             }
                         }
@@ -239,8 +258,8 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                         tween(if (motion) 250 else 0), label = "harvest tile tint")
                     GlassBox(
                         modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(190))
-                            .contentWave(zoneWave, index).surfacePress(contact, enabled = !ui.busy)
-                            .clickable(contact, LocalIndication.current, enabled = !ui.busy, role = Role.Button) { vm.select(plot.id) },
+                            .contentWave(zoneWave, index).surfacePress(contact, enabled = canAct)
+                            .clickable(contact, LocalIndication.current, enabled = canAct, role = Role.Button) { vm.select(plot.id) },
                         shape = DeepCorners.Card
                     ) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -306,14 +325,14 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                         .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${picking.label} · 选地收获", style = MaterialTheme.typography.titleLarge)
-                        FarmPlotSweep(offered, valid, !ui.busy,
+                        FarmPlotSweep(offered, valid, canAct,
                             onSelect = { selected = ArrayList(it) },
                             onToggle = { selected = ArrayList(if (it in valid) valid - it else valid + it) },
                             emptyLabel = "本区没有可收获的地块。", selectLabel = "全选可收地块",
                             onSweeping = { sweeping = it })
                         FarmFeedback(ui.error, ui.message)
                         Button(onClick = { vm.harvestSelection(picking, valid) },
-                            enabled = !ui.busy && !sweeping && valid.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                            enabled = canAct && !sweeping && valid.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                             Text(if (ui.busy) "正在收获…" else "收获 ${valid.size} 块")
                         }
                     }
@@ -336,6 +355,12 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
             }
 
         }
+    }
+    if (ui.needsRefresh && settlementPrompt) LiquidDialog(onDismissRequest = { settlementPrompt = false }) {
+        Text("菜园操作结果待核对", style = MaterialTheme.typography.titleLarge)
+        Text("可能是网络中断。不会自动重发这次操作。请重新读取地块、余额和库存；读取成功后仍要确认是否已结算，再决定是否重新操作。")
+        LiquidDialogButton("读取当前账本", true, onClick = { settlementPrompt = false; vm.refresh() })
+        LiquidDialogButton("稍后查看", false, onClick = { settlementPrompt = false })
     }
 }
 

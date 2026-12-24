@@ -649,6 +649,12 @@ private fun PostDetailPage(
 
                                 Spacer(modifier = Modifier.height(20.dp))
 
+                                if (viewModel.mayViewPostLikes()) {
+                                    TextButton(onClick = viewModel::openPostLikes, modifier = Modifier.fillMaxWidth()) {
+                                        Text("查看 ${post.likeCount} 位点赞者")
+                                    }
+                                }
+
                                 // 表情回应 Reactions 极客态度条（展示实时数量与高亮已选）
                                 Row(
                                     modifier = Modifier
@@ -792,6 +798,14 @@ private fun PostDetailPage(
                 postRepository = viewModel.postRepo,
                 onDismissRequest = { reportCommentTarget = null }
             )
+        }
+
+        uiState.postLikes?.takeIf { viewModel.mayViewPostLikes() }?.let { likes ->
+            PostLikesSheet(likes, viewModel::loadPostLikes, viewModel::closePostLikes) { username ->
+                viewModel.closePostLikes()
+                selectedUserId = null
+                selectedUsername = username
+            }
         }
 
         // 他人个人主页
