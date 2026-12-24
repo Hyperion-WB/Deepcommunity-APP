@@ -19,6 +19,9 @@ import top.deepcommunity.app.data.model.ErrorResponse
 import top.deepcommunity.app.data.model.LeaderboardsResponse
 import top.deepcommunity.app.data.model.LikeResponse
 import top.deepcommunity.app.data.model.PostLikesPageDto
+import top.deepcommunity.app.data.model.UnifiedSearchRequest
+import top.deepcommunity.app.data.model.UnifiedSearchResponse
+import top.deepcommunity.app.data.model.UnifiedMessageContextRow
 import top.deepcommunity.app.data.model.NotificationDto
 import top.deepcommunity.app.data.model.PollCreateRequest
 import top.deepcommunity.app.data.model.PollDetailDto
@@ -130,6 +133,33 @@ class PostRepository @Inject constructor(
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "获取文章详情失败"))
         }
+    }.flowOn(Dispatchers.IO)
+
+    fun unifiedSearch(query: String, kind: String, page: Int): Flow<Resource<UnifiedSearchResponse>> =
+        scopedSearch { postApi.unifiedSearch(UnifiedSearchRequest(query, kind, page)) }
+
+    fun unifiedMessageContext(kind: String, targetId: String, messageId: String): Flow<Resource<List<UnifiedMessageContextRow>>> =
+        scopedSearch { postApi.unifiedMessageContext(kind, targetId, messageId) }
+
+    private fun <T> scopedSearch(fetch: suspend () -> retrofit2.Response<T>): Flow<Resource<T>> = flow {
+        emit(Resource.Loading)
+        val result = try {
+            val response = fetch()
+            val body = response.body()
+            if (response.isSuccessful && body != null) Resource.Success(body)
+            else Resource.Error(when (response.code()) {
+                401, 403, 404 -> "内容不可用或已删除"
+                422 -> "请输入至少两个有效字符"
+                429 -> "搜索较繁忙，请稍后重试"
+                503 -> "搜索暂不可用，请缩小关键词后重试"
+                else -> "加载失败，请重试"
+            }, code = response.code())
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Resource.Error("网络异常，请重试")
+        }
+        emit(result)
     }.flowOn(Dispatchers.IO)
 
     fun getPostLikes(postId: String, cursor: String? = null): Flow<Resource<PostLikesPageDto>> = flow {

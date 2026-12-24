@@ -42,6 +42,9 @@ sealed class Screen(val route: String) {
     data object BorderPawn : Screen("border_pawn")
     data object HabitCheckin : Screen("habit_checkin")
     data object Bookshelf : Screen("bookshelf")
+    data object BookLookup : Screen("book_lookup/{bookId}") {
+        fun createRoute(bookId: String) = "book_lookup/" + android.net.Uri.encode(bookId)
+    }
     data object Feedback : Screen("feedback")
     data object FriendLinks : Screen("friend_links")
     data object HelpCenter : Screen("help_center")

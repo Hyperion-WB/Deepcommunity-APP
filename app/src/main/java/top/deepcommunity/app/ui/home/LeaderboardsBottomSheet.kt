@@ -286,28 +286,7 @@ fun LeaderboardsBottomSheet(
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // 现代金属色排名圆形徽章 (无幼稚emoji)
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when (rank) {
-                                                1 -> Color(0xFFE5B842)
-                                                2 -> Color(0xFF9EACB8)
-                                                3 -> Color(0xFFCD7F32)
-                                                else -> Color.Transparent
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "$rank",
-                                        fontSize = if (rank <= 3) 12.sp else 13.sp,
-                                        fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (rank <= 3) Color(0xFF141414) else extColors.textTertiary
-                                    )
-                                }
+                                LeaderboardRankArt(board = selectedTab, rank = rank)
 
                                 Spacer(modifier = Modifier.width(10.dp))
 
@@ -323,6 +302,7 @@ fun LeaderboardsBottomSheet(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = displayName,
+                                            modifier = Modifier.weight(1f, fill = false),
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.sp,
                                             color = MaterialTheme.colorScheme.onBackground,

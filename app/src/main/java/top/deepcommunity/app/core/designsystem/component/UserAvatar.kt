@@ -42,38 +42,38 @@ fun UserAvatar(
     frameCode: String? = null,
 ) {
     val frameUrl = remember(frameCode) { avatarFrameArtUrl(frameCode) }
+    if (frameUrl == null) {
+        AvatarFace(avatarUrl, displayName, modifier, size, borderWidth)
+        return
+    }
     val context = LocalContext.current
-    val art = remember(frameUrl, context) { frameUrl?.let { ImageRequest.Builder(context).data(it).crossfade(false).build() } }
-    val faceSize = if (frameUrl != null) size * .735f else size
+    val art = remember(frameUrl, context) { ImageRequest.Builder(context).data(frameUrl).crossfade(false).build() }
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        AvatarFace(avatarUrl, displayName, Modifier, size * .735f, borderWidth)
+        AsyncImage(model = art, contentDescription = null,
+            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    }
+}
+
+@Composable
+private fun AvatarFace(avatarUrl: String?, displayName: String?, modifier: Modifier, size: Dp, borderWidth: Dp) {
     val fullUrl = remember(avatarUrl) { fullAvatarUrl(avatarUrl) }
     var loaded by remember(fullUrl) { mutableStateOf(false) }
     val initial = (displayName?.trim()?.firstOrNull() ?: 'D').uppercaseChar().toString()
-
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-      Box(
-        modifier = Modifier
-            .size(faceSize)
-            .clip(CircleShape)
+    Box(
+        modifier = modifier.size(size).clip(CircleShape)
             .border(borderWidth, DeepTheme.extended.border, CircleShape)
             .background(DeepTheme.extended.surfaceElevated),
         contentAlignment = Alignment.Center
     ) {
-        if (!loaded) DefaultFallbackAvatar(initial, faceSize)
+        if (!loaded) DefaultFallbackAvatar(initial, size)
         if (!fullUrl.isNullOrBlank()) {
             AsyncImage(
-                model = fullUrl,
-                contentDescription = displayName,
-                modifier = Modifier.size(faceSize),
-                contentScale = ContentScale.Crop,
-                onSuccess = { loaded = true },
-                onError = { loaded = false }
+                model = fullUrl, contentDescription = displayName,
+                modifier = Modifier.size(size), contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true }, onError = { loaded = false }
             )
         }
-      }
-      if (art != null) {
-          AsyncImage(model = art, contentDescription = null,
-              modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-      }
     }
 }
 

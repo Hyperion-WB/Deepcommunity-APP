@@ -230,7 +230,9 @@ fun MainScreen(
                                 onOpenWebsiteQrLogin = {
                                     onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route)
                                 },
-                                refreshTrigger = homeRefreshTrigger
+                                refreshTrigger = homeRefreshTrigger,
+                                onSearchBook = { id -> onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.BookLookup.createRoute(id)) },
+                                onSearchChat = onNavigateToChatDetail
                             )
                             MainTab.CHAT -> ConversationListScreen(
                                 onConversationClick = onNavigateToChatDetail,
