@@ -14,6 +14,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +51,8 @@ import top.deepcommunity.app.ui.navigation.ACTION_CREATE_POST
 import top.deepcommunity.app.core.navigation.ExternalWebLinks
 import top.deepcommunity.app.ui.navigation.AppNavHost
 import top.deepcommunity.app.data.api.ChatApi
+import top.deepcommunity.app.data.api.PerformanceStatusApi
+import top.deepcommunity.app.ui.main.PerformanceGuardNoticeHost
 import top.deepcommunity.app.ui.navigation.LocalSharedImageHandoff
 import top.deepcommunity.app.ui.navigation.SharedImageChooser
 import top.deepcommunity.app.ui.navigation.SharedImageIntakeViewModel
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private val launches: ExternalLaunchViewModel by viewModels()
     private val sharedImages: SharedImageIntakeViewModel by viewModels()
     @Inject lateinit var imageShareChatApi: ChatApi
+    @Inject lateinit var performanceStatusApi: PerformanceStatusApi
     private var openInbox by mutableStateOf(false)
     private var openGroupChats by mutableStateOf(false)
 
@@ -161,7 +166,10 @@ class MainActivity : ComponentActivity() {
                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        AppContent()
+                        Box(Modifier.fillMaxSize()) {
+                            AppContent()
+                            PerformanceGuardNoticeHost(performanceStatusApi, lifecycle, Modifier.align(Alignment.TopCenter))
+                        }
                     }
                 }
             }
