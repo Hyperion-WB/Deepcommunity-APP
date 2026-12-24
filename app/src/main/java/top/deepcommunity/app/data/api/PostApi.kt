@@ -21,6 +21,7 @@ import top.deepcommunity.app.data.model.CreateReportRequest
 import top.deepcommunity.app.data.model.DraftItemDto
 import top.deepcommunity.app.data.model.LeaderboardsResponse
 import top.deepcommunity.app.data.model.LikeResponse
+import top.deepcommunity.app.data.model.PostLikesPageDto
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.NotificationDto
 import top.deepcommunity.app.data.model.NotificationDetailsDto
@@ -67,6 +68,13 @@ interface PostApi {
         @Path("id") id: String,
         @Body request: CreatePostRequest
     ): Response<PostItemDto>
+
+    @GET("api/posts/{id}/likes")
+    suspend fun getPostLikes(
+        @Path("id") id: String,
+        @Query("limit") limit: Int = 10,
+        @Query("cursor") cursor: String? = null
+    ): Response<PostLikesPageDto>
 
     @POST("api/posts/{id}/like")
     suspend fun toggleLike(@Path("id") id: String): Response<LikeResponse>

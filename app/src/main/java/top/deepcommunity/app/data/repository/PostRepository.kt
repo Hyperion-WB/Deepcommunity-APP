@@ -18,6 +18,7 @@ import top.deepcommunity.app.data.model.DraftItemDto
 import top.deepcommunity.app.data.model.ErrorResponse
 import top.deepcommunity.app.data.model.LeaderboardsResponse
 import top.deepcommunity.app.data.model.LikeResponse
+import top.deepcommunity.app.data.model.PostLikesPageDto
 import top.deepcommunity.app.data.model.NotificationDto
 import top.deepcommunity.app.data.model.PollCreateRequest
 import top.deepcommunity.app.data.model.PollDetailDto
@@ -129,6 +130,24 @@ class PostRepository @Inject constructor(
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "获取文章详情失败"))
         }
+    }.flowOn(Dispatchers.IO)
+
+    fun getPostLikes(postId: String, cursor: String? = null): Flow<Resource<PostLikesPageDto>> = flow {
+        emit(Resource.Loading)
+        val result = try {
+            val response = postApi.getPostLikes(postId, 10, cursor)
+            val body = response.body()
+            if (response.isSuccessful && body != null) Resource.Success(body)
+            else Resource.Error(
+                if (response.code() in listOf(401, 403, 404)) "当前无法查看此文章的点赞列表" else "加载点赞列表失败",
+                code = response.code()
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Resource.Error("网络异常，请重试")
+        }
+        emit(result)
     }.flowOn(Dispatchers.IO)
 
     fun toggleLike(postId: String): Flow<Resource<LikeResponse>> = flow {

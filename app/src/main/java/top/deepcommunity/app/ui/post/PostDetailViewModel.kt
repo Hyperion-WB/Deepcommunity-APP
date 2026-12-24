@@ -74,6 +74,7 @@ data class PostDetailUiState(
     val commentReactions: Map<String, ReactionSummaryDto> = emptyMap(),
     val isRemovingPost: Boolean = false,
     val postRemoved: Boolean = false,
+    val postLikes: PostLikesState? = null,
     val errorMessage: String? = null
 ) {
     val discussionCount: Int get() = articleDiscussionTotal(post?.commentCount ?: 0)
@@ -114,6 +115,8 @@ class PostDetailViewModel @Inject constructor(
     private var discussionDeleteRevision = 0L
     private var commentAnchorJob: kotlinx.coroutines.Job? = null
     private var commentSendJob: kotlinx.coroutines.Job? = null
+    private var postLikesJob: kotlinx.coroutines.Job? = null
+    private var postLikesTicket = 0L
 
     private val _uiState = MutableStateFlow(PostDetailUiState())
     val uiState: StateFlow<PostDetailUiState> = _uiState.asStateFlow()
@@ -128,6 +131,7 @@ class PostDetailViewModel @Inject constructor(
             }.collect { active ->
                 if (!active) {
                     commentSendJob?.cancel()
+                    closePostLikes()
                     _uiState.update { it.copy(commentInput = "", replyingToCommentId = null,
                         replyingToAuthorName = null, attachedImageUrl = null, attachedImageKind = null,
                         isSendingComment = false, isUploadingCommentImage = false, showStickerPanel = false) }
@@ -413,6 +417,56 @@ class PostDetailViewModel @Inject constructor(
         updateCommentDraft { it.copy(commentInput = it.commentInput + text) }
     }
 
+    internal fun mayViewPostLikes(): Boolean =
+        sameCommentSession(verifyIdentity = true) && !_uiState.value.postRemoved &&
+            canViewPostLikes(authRepository.getSavedUser()?.id, _uiState.value.post)
+
+    internal fun openPostLikes() {
+        if (!mayViewPostLikes()) return
+        closePostLikes()
+        _uiState.update { it.copy(postLikes = PostLikesState()) }
+        loadPostLikes()
+    }
+
+    internal fun closePostLikes() {
+        postLikesTicket++
+        postLikesJob?.cancel()
+        postLikesJob = null
+        _uiState.update { it.copy(postLikes = null) }
+    }
+
+    internal fun loadPostLikes() {
+        val current = _uiState.value.postLikes ?: return
+        if (!mayViewPostLikes()) {
+            closePostLikes()
+            return
+        }
+        if (current.loading || (current.loaded && current.nextCursor == null)) return
+        val requested = current.nextCursor
+        val ticket = ++postLikesTicket
+        _uiState.update { it.copy(postLikes = current.copy(loading = true, error = null)) }
+        postLikesJob = viewModelScope.launch {
+            postRepository.getPostLikes(postId, requested).collect { result ->
+                if (ticket != postLikesTicket || !mayViewPostLikes()) return@collect
+                when (result) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> _uiState.update { state ->
+                        state.copy(postLikes = state.postLikes?.let { appendPostLikes(it, requested, result.data) })
+                    }
+                    is Resource.Error -> {
+                        if (result.code in listOf(401, 403, 404)) {
+                            // A removed article, a changed author or sign-out must not leave cached identities visible.
+                            _uiState.update { it.copy(postLikes = PostLikesState(loaded = true,
+                                error = "当前无法查看此文章的点赞列表")) }
+                        } else _uiState.update { state ->
+                            state.copy(postLikes = state.postLikes?.copy(loading = false, error = result.message ?: "加载失败"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun toggleLike() {
         val currentPost = _uiState.value.post ?: return
         val newIsLiked = !currentPost.isLiked
@@ -667,7 +721,10 @@ class PostDetailViewModel @Inject constructor(
                 postRepository.removePost(postId, permanently).collect { result ->
                     if (!sameCommentSession(verifyIdentity = true)) return@collect
                     when (result) {
-                        is Resource.Success -> _uiState.update { it.copy(postRemoved = true) }
+                        is Resource.Success -> {
+                            closePostLikes()
+                            _uiState.update { it.copy(postRemoved = true) }
+                        }
                         is Resource.Error -> _eventFlow.emit(PostDetailEvent.ShowToast(result.message ?: "操作失败"))
                         else -> Unit
                     }
