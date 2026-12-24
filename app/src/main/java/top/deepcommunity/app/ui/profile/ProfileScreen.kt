@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.AccountBox
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import top.deepcommunity.app.ui.profile.FollowListBottomSheet
@@ -144,6 +145,17 @@ fun ProfileScreen(
         }
     }
     val accountId = uiState.user?.id
+    val awardsVm = if (accountId != null) hiltViewModel<AvatarAwardsViewModel>(key = "profile-awards:$accountId") else null
+    val awardsState = awardsVm?.state?.collectAsState()?.value
+    LaunchedEffect(lifecycle, awardsVm, accountId) {
+        if (awardsVm == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                awardsVm.checkProfile()
+                delay(60_000L)
+            }
+        }
+    }
     val identityCardVm = if (accountId != null) hiltViewModel<IdentityCardStudioViewModel>(key = "profile-identity-card:$accountId") else null
     val identityCardState = identityCardVm?.state?.collectAsState()?.value
     LaunchedEffect(lifecycle, identityCardVm, accountId) {
@@ -210,6 +222,8 @@ fun ProfileScreen(
             item(key = "identity", contentType = "identity") {
                 CompactProfileCard(
                     state = uiState,
+                    frameCode = awardsState?.profileFrame,
+                    medalName = awardsState?.wornMedal?.name,
                     onAvatarClick = {
                         coroutineScope.launch {
                             snackbarHostState.showSnackbar("个人头像需前往社区网页端更换 (deepcommunity.top)")
@@ -303,6 +317,19 @@ fun ProfileScreen(
                 }
             }
 
+            if (awardsState?.frameEnabled == true && awardsVm != null) {
+                item(key = "profile-avatar-frames", contentType = "profile-setting") {
+                    ShelfRow("头像框展览墙", "解锁 · 领取与佩戴", icon = Icons.Default.AccountBox,
+                        onClick = awardsVm::openFrames)
+                }
+            }
+            if (awardsVm != null) {
+                item(key = "profile-medals", contentType = "profile-setting") {
+                    ShelfRow("我的成就勋章", "已获得 · 佩戴展示", icon = Icons.Default.Star,
+                        onClick = awardsVm::openMedals)
+                }
+            }
+
             if (identityCardState?.enabled == true && identityCardVm != null) {
                 item(key = "profile-identity-card", contentType = "profile-setting") {
                     ShelfRow("社区身份卡", "收藏背景 · 个性化展示 · 分享", icon = Icons.Default.AccountBox,
@@ -354,6 +381,10 @@ fun ProfileScreen(
             }
         }
 
+        if (awardsState?.panel != null && awardsVm != null) {
+            AvatarAwardsDialog(awardsState, awardsVm, uiState.user?.avatarUrl,
+                uiState.user?.nickname ?: uiState.user?.username)
+        }
         if (identityCardState?.open == true && identityCardVm != null) {
             IdentityCardStudioDialog(identityCardState, identityCardVm, onOpenIdentityDraft)
         }
@@ -477,6 +508,8 @@ private fun OwnPostsPagerRow(
 @Composable
 private fun CompactProfileCard(
     state: ProfileUiState,
+    frameCode: String? = null,
+    medalName: String? = null,
     onAvatarClick: () -> Unit,
     onEdit: () -> Unit,
     onFollowing: () -> Unit,
@@ -507,7 +540,7 @@ private fun CompactProfileCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape).clickable(
+                    Modifier.size(if (frameCode != null) 61.dp else 48.dp).clip(RoundedCornerShape(14.dp)).clickable(
                         interactionSource = avatarTouch,
                         indication = null,
                         enabled = user != null,
@@ -520,7 +553,8 @@ private fun CompactProfileCard(
                         UserAvatar(
                             avatarUrl = user?.avatarUrl,
                             displayName = user?.nickname?.takeIf { it.isNotBlank() } ?: user?.username ?: "D",
-                            size = 46.dp,
+                            size = if (frameCode != null) 60.dp else 46.dp,
+                            frameCode = frameCode,
                         )
                     }
                 }
@@ -541,6 +575,10 @@ private fun CompactProfileCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        medalName?.takeIf { it.isNotBlank() }?.let { medal ->
+                            Text(medal, style = MaterialTheme.typography.labelSmall, color = colors.primary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 GlassIconButton(enabled = user != null, onClick = onEdit) {

@@ -13,6 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.LocalContext
+import coil.request.ImageRequest
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -34,31 +37,43 @@ fun UserAvatar(
     displayName: String?,
     modifier: Modifier = Modifier,
     size: Dp = 38.dp,
-    borderWidth: Dp = 0.5.dp
+    borderWidth: Dp = 0.5.dp,
+    // Explicitly supplied by verified profile surfaces only. Group/chat avatars remain plain.
+    frameCode: String? = null,
 ) {
+    val frameUrl = remember(frameCode) { avatarFrameArtUrl(frameCode) }
+    val context = LocalContext.current
+    val art = remember(frameUrl, context) { frameUrl?.let { ImageRequest.Builder(context).data(it).crossfade(false).build() } }
+    val faceSize = if (frameUrl != null) size * .735f else size
     val fullUrl = remember(avatarUrl) { fullAvatarUrl(avatarUrl) }
     var loaded by remember(fullUrl) { mutableStateOf(false) }
     val initial = (displayName?.trim()?.firstOrNull() ?: 'D').uppercaseChar().toString()
 
-    Box(
-        modifier = modifier
-            .size(size)
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+      Box(
+        modifier = Modifier
+            .size(faceSize)
             .clip(CircleShape)
             .border(borderWidth, DeepTheme.extended.border, CircleShape)
             .background(DeepTheme.extended.surfaceElevated),
         contentAlignment = Alignment.Center
     ) {
-        if (!loaded) DefaultFallbackAvatar(initial, size)
+        if (!loaded) DefaultFallbackAvatar(initial, faceSize)
         if (!fullUrl.isNullOrBlank()) {
             AsyncImage(
                 model = fullUrl,
                 contentDescription = displayName,
-                modifier = Modifier.size(size),
+                modifier = Modifier.size(faceSize),
                 contentScale = ContentScale.Crop,
                 onSuccess = { loaded = true },
                 onError = { loaded = false }
             )
         }
+      }
+      if (art != null) {
+          AsyncImage(model = art, contentDescription = null,
+              modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+      }
     }
 }
 
