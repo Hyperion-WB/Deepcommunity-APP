@@ -90,6 +90,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassPullRefresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -134,9 +135,12 @@ fun HomeScreen(
     onOpenDiscover: () -> Unit = {},
     onOpenWebsiteQrLogin: () -> Unit = {},
     refreshTrigger: Long = 0L,
+    onSearchBook: (String) -> Unit = {},
+    onSearchChat: (String) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    DisposableEffect(viewModel) { onDispose { viewModel.closeUnifiedSearch() } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, viewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.loadAnnouncement() }
@@ -250,6 +254,10 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         onSearch = { viewModel.commitSearch(uiState.searchQuery) }
                     )
+
+                    TextButton(onClick = { viewModel.openUnifiedSearch(uiState.searchQuery) }) {
+                        Text("全站搜索 · 文章、小说、用户、聊天记录")
+                    }
 
                     // 搜索建议与历史区域（当输入为空时展示）
                     if (uiState.searchQuery.isEmpty()) {
@@ -489,6 +497,33 @@ fun HomeScreen(
                         selectedAuthorUsername = userIdent
                     }
                 )
+            }
+
+            uiState.unifiedSearch?.let { search ->
+                UnifiedSearchSheet(state = search, onQuery = viewModel::setUnifiedQuery,
+                    onKind = viewModel::selectUnifiedKind, onSearch = viewModel::runUnifiedSearch,
+                    onDismiss = viewModel::closeUnifiedSearch, onBackToResults = viewModel::closeUnifiedContext,
+                    onOpen = { hit ->
+                        if (viewModel.mayOpenUnifiedResult(hit)) {
+                            when (hit.target) {
+                                "post" -> { viewModel.closeUnifiedSearch(); onPostClick(hit.targetId) }
+                                "book" -> { viewModel.closeUnifiedSearch(); onSearchBook(hit.targetId) }
+                                "user" -> {
+                                    viewModel.closeUnifiedSearch()
+                                    selectedAuthorId = null
+                                    selectedAuthorUsername = hit.targetId
+                                }
+                                "group", "private" -> {
+                                    val openedContext = search.context
+                                    if (openedContext != null && openedContext.hit == hit && openedContext.rows.isNotEmpty() &&
+                                        openedContext.error == null) {
+                                        viewModel.closeUnifiedSearch()
+                                        onSearchChat(hit.targetId)
+                                    } else viewModel.openUnifiedContext(hit)
+                                }
+                            }
+                        }
+                    })
             }
 
             // 他人个人主页半屏弹窗

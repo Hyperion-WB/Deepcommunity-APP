@@ -98,6 +98,7 @@ fun BookshelfScreen(
     viewModel: ToolboxViewModel = hiltViewModel(),
     reader: NovelReaderViewModel = hiltViewModel(),
     management: BookManagementViewModel = hiltViewModel(),
+    initialBookId: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -125,7 +126,11 @@ fun BookshelfScreen(
     var isLoading by remember { mutableStateOf(true) }
     var listJob by remember { mutableStateOf<Job?>(null) }
 
-    var selectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedBookId by rememberSaveable(initialBookId) {
+        mutableStateOf(initialBookId?.takeIf { raw ->
+            runCatching { java.util.UUID.fromString(raw).toString().equals(raw, ignoreCase = true) }.getOrDefault(false)
+        })
+    }
     // Only keep navigation coordinates, never chapter text, in saved state.
     var returnPage by rememberSaveable { mutableIntStateOf(1) }
     var returnQuery by rememberSaveable { mutableStateOf("") }

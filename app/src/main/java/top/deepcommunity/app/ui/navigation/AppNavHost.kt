@@ -506,6 +506,20 @@ private fun CommunityGraph(
                 active = top == entry
             )
         }
+        destination(Screen.BookLookup.route, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
+            val top by navController.currentBackStackEntryAsState()
+            BookshelfScreen(
+                onBackClick = { navController.popBackStack() },
+                onPostClick = { postId -> navController.navigate(Screen.PostDetail.createRoute(postId)) },
+                onWriteWork = { bookId ->
+                    if (navController.currentBackStackEntry == entry) navController.navigate(Screen.CreateWork.createRoute(bookId)) {
+                        launchSingleTop = true
+                    }
+                },
+                active = top == entry,
+                initialBookId = entry.arguments?.getString("bookId")
+            )
+        }
         destination(Screen.Feedback.route) {
             FeedbackScreen(onBackClick = { navController.popBackStack() })
         }

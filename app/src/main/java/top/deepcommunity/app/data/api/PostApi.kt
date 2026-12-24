@@ -22,6 +22,9 @@ import top.deepcommunity.app.data.model.DraftItemDto
 import top.deepcommunity.app.data.model.LeaderboardsResponse
 import top.deepcommunity.app.data.model.LikeResponse
 import top.deepcommunity.app.data.model.PostLikesPageDto
+import top.deepcommunity.app.data.model.UnifiedSearchRequest
+import top.deepcommunity.app.data.model.UnifiedSearchResponse
+import top.deepcommunity.app.data.model.UnifiedMessageContextRow
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.NotificationDto
 import top.deepcommunity.app.data.model.NotificationDetailsDto
@@ -43,6 +46,16 @@ import top.deepcommunity.app.data.model.UnreadCountDto
 import top.deepcommunity.app.data.model.UploadImageResponse
 
 interface PostApi {
+
+    @POST("api/search/unified")
+    suspend fun unifiedSearch(@Body request: UnifiedSearchRequest): Response<UnifiedSearchResponse>
+
+    @GET("api/search/message-context")
+    suspend fun unifiedMessageContext(
+        @Query("kind") kind: String,
+        @Query("target_id") targetId: String,
+        @Query("message_id") messageId: String
+    ): Response<List<UnifiedMessageContextRow>>
 
     @GET("api/posts")
     suspend fun getPosts(

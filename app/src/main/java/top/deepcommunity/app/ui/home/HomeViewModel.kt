@@ -19,6 +19,7 @@ import kotlinx.coroutines.ensureActive
 import top.deepcommunity.app.data.local.SearchHistoryManager
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.PostItemDto
+import top.deepcommunity.app.data.model.UnifiedSearchHit
 import top.deepcommunity.app.data.model.SystemAnnouncementDto
 import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.PostRepository
@@ -37,6 +38,7 @@ data class HomeUiState(
     val selectedFilter: String = "latest", // latest, hot, comments
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
+    val unifiedSearch: UnifiedSearchState? = null,
     val announcement: SystemAnnouncementDto? = null,
     val errorMessage: String? = null
 )
@@ -75,6 +77,10 @@ class HomeViewModel @Inject constructor(
     private var failedRefresh = false
     private val pageSize = 20
     private var searchJob: Job? = null
+    private var unifiedJob: Job? = null
+    private var unifiedTicket = 0L
+    private var unifiedOwner: String? = null
+    private var unifiedGeneration: Long = -1L
     private var announcementJob: Job? = null
     private var announcementRefreshedAt = -1L
 
@@ -89,6 +95,7 @@ class HomeViewModel @Inject constructor(
                     feedOrder.next()
                     postsJob?.cancel()
                     searchJob?.cancel()
+                    closeUnifiedSearch()
                     announcementJob?.cancel()
                     categoriesJob?.cancel()
                     feedCache.clear()
@@ -158,6 +165,119 @@ class HomeViewModel @Inject constructor(
             loadPosts(isRefresh = true)
         }
     }
+
+    private fun unifiedSessionActive(): Boolean =
+        unifiedOwner != null && session.isLoggedIn.value &&
+            session.chatSessionGeneration.value == unifiedGeneration &&
+            authRepository.getSavedUser()?.id == unifiedOwner
+
+    internal fun openUnifiedSearch(seed: String) {
+        closeUnifiedSearch()
+        val owner = authRepository.getSavedUser()?.id?.takeIf(String::isNotBlank) ?: return
+        if (!session.isLoggedIn.value) return
+        unifiedOwner = owner
+        unifiedGeneration = session.chatSessionGeneration.value
+        _uiState.update { it.copy(unifiedSearch = UnifiedSearchState(query = seed.take(60))) }
+    }
+
+    internal fun closeUnifiedSearch() {
+        unifiedTicket++
+        unifiedJob?.cancel()
+        unifiedJob = null
+        unifiedOwner = null
+        unifiedGeneration = -1
+        _uiState.update { it.copy(unifiedSearch = null) }
+    }
+
+    internal fun setUnifiedQuery(value: String) {
+        val state = _uiState.value.unifiedSearch ?: return
+        val next = value.take(60)
+        if (state.query == next) return
+        unifiedTicket++
+        unifiedJob?.cancel()
+        _uiState.update { it.copy(unifiedSearch = UnifiedSearchState(query = next, kind = state.kind)) }
+    }
+
+    internal fun selectUnifiedKind(kind: String) {
+        val state = _uiState.value.unifiedSearch ?: return
+        if (kind !in unifiedKinds || kind == state.kind) return
+        unifiedTicket++
+        unifiedJob?.cancel()
+        _uiState.update { it.copy(unifiedSearch = UnifiedSearchState(query = state.query, kind = kind)) }
+        if (validUnifiedQuery(state.query)) runUnifiedSearch()
+    }
+
+    internal fun runUnifiedSearch(next: Boolean = false) {
+        val state = _uiState.value.unifiedSearch ?: return
+        if (!unifiedSessionActive()) { closeUnifiedSearch(); return }
+        if (state.loading || state.context != null || !validUnifiedQuery(state.query)) return
+        if (next && (state.kind == "all" || state.page !in 1..9 ||
+                state.groups[state.kind]?.hasMore != true)) return
+        val page = if (next) state.page + 1 else 1
+        val query = state.query.trim()
+        val ticket = ++unifiedTicket
+        unifiedJob?.cancel()
+        _uiState.update { it.copy(unifiedSearch = state.copy(
+            groups = if (next) state.groups else emptyMap(), page = if (next) state.page else 0,
+            loading = true, error = null)) }
+        unifiedJob = viewModelScope.launch {
+            postRepository.unifiedSearch(query, state.kind, page).collect { result ->
+                currentCoroutineContext().ensureActive()
+                if (ticket != unifiedTicket || !unifiedSessionActive()) return@collect
+                when (result) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> _uiState.update { value ->
+                        value.copy(unifiedSearch = value.unifiedSearch?.let { mergeUnifiedResult(it, page, result.data) })
+                    }
+                    is Resource.Error -> _uiState.update { value ->
+                        value.copy(unifiedSearch = value.unifiedSearch?.copy(loading = false, error = result.message))
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun openUnifiedContext(hit: UnifiedSearchHit) {
+        val state = _uiState.value.unifiedSearch ?: return
+        if (!unifiedSessionActive()) { closeUnifiedSearch(); return }
+        if (state.loading || hit.target !in listOf("group", "private") ||
+            state.groups.values.none { group -> group.items.contains(hit) } ||
+            !validUnifiedHit(hit.target, hit)) return
+        val ticket = ++unifiedTicket
+        unifiedJob?.cancel()
+        _uiState.update { it.copy(unifiedSearch = state.copy(context = UnifiedSearchContext(hit))) }
+        unifiedJob = viewModelScope.launch {
+            postRepository.unifiedMessageContext(hit.target, hit.targetId, hit.id).collect { result ->
+                currentCoroutineContext().ensureActive()
+                if (ticket != unifiedTicket || !unifiedSessionActive()) return@collect
+                when (result) {
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> {
+                        val rows = exactUnifiedContext(hit, result.data)
+                        _uiState.update { value -> value.copy(unifiedSearch = value.unifiedSearch?.copy(
+                            context = UnifiedSearchContext(hit, rows.orEmpty(), false,
+                                if (rows == null) "原消息不可见或已删除" else null)
+                        )) }
+                    }
+                    is Resource.Error -> _uiState.update { value ->
+                        value.copy(unifiedSearch = value.unifiedSearch?.copy(
+                            context = UnifiedSearchContext(hit, loading = false, error = result.message)))
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun closeUnifiedContext() {
+        unifiedTicket++
+        unifiedJob?.cancel()
+        _uiState.update { it.copy(unifiedSearch = it.unifiedSearch?.copy(context = null)) }
+    }
+
+    internal fun mayOpenUnifiedResult(hit: UnifiedSearchHit): Boolean =
+        unifiedSessionActive() && _uiState.value.unifiedSearch?.groups?.values?.any { group ->
+            group.items.contains(hit)
+        } == true
 
     fun toggleSearch() {
         searchJob?.cancel()
