@@ -99,6 +99,7 @@ fun LoginScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     var showQrLogin by rememberSaveable { mutableStateOf(false) }
+    var showRegistration by rememberSaveable { mutableStateOf(false) }
     fun openSystemBrowser(url: String): Boolean {
         return try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
@@ -130,6 +131,21 @@ fun LoginScreen(
             onLoggedIn = { response ->
                 showQrLogin = false
                 viewModel.completeExternalLogin(response)
+            }
+        )
+    }
+
+    if (showRegistration) {
+        RegistrationDialog(
+            onDismiss = { showRegistration = false },
+            onOpenRules = {
+                if (!openSystemBrowser(Constants.BASE_URL + "?tab=rules")) viewModel.onBrowserUnavailable()
+            },
+            onRegistered = { username, password ->
+                showRegistration = false
+                viewModel.onUsernameOrEmailChange(username)
+                viewModel.onPasswordChange(password)
+                viewModel.login()
             }
         )
     }
@@ -191,11 +207,16 @@ fun LoginScreen(
                     )
                 }
                 TextButton(
+                    onClick = { keyboardController?.hide(); showRegistration = true },
+                    enabled = !uiState.isLoading && uiState.awaitingBrowser == null && !showQrLogin,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("没有账号？注册通行证", textAlign = TextAlign.Center) }
+                TextButton(
                     onClick = {
                         if (!openSystemBrowser(Constants.BASE_URL)) viewModel.onBrowserUnavailable()
                     },
                     modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("没有账号？打开社区网站", textAlign = TextAlign.Center) }
+                ) { Text("打开社区网站 · 找回密码", textAlign = TextAlign.Center) }
             }
         }
     }
