@@ -23,3 +23,7 @@ internal data class ConversationMutes(val groups: List<String>, val convs: List<
 /** Pin order is stable within the pinned and unpinned sections. */
 internal fun <T> pinConversations(rows: List<T>, pinned: Set<String>, id: (T) -> String): List<T> =
     if (pinned.isEmpty()) rows else rows.sortedBy { id(it) !in pinned }
+
+/** A tiny accidental drag or a rightward pager gesture never opens the row menu. */
+internal fun conversationActionSwipe(distance: Float, threshold: Float): Boolean =
+    threshold > 0f && distance.isFinite() && distance <= -threshold

@@ -11,8 +11,8 @@ import kotlinx.coroutines.launch
 internal suspend fun watchConversationList(
     changes: Flow<Unit>,
     refresh: suspend () -> Unit,
-    burstWindowMs: Long = 300,
-    minimumGapMs: Long = 3_000,
+    burstWindowMs: Long = 180,
+    minimumGapMs: Long = 700,
     fallbackMs: Long = 45_000,
 ): Unit = coroutineScope {
     val pending = Channel<Unit>(Channel.CONFLATED)

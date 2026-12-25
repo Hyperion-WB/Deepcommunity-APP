@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyListState
@@ -52,6 +53,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -77,11 +79,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -234,8 +241,8 @@ fun ConversationListScreen(
             GlassPagerTabs(
                 tabs = listOf("私聊会话", "社区群聊"),
                 pagerState = pagerState,
-                badges = remember(uiState.conversations, uiState.groups) {
-                    listOf(uiState.privateUnreadCount, uiState.groupUnreadCount)
+                badges = remember(uiState.conversations, uiState.groups, prefs.mutes) {
+                    uiState.unreadTabCounts { prefs.mutes?.contains(it) == true }
                 },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -521,6 +528,7 @@ private fun PrivateChatList(
     dismissMenu: () -> Unit,
     onConversationClick: (String) -> Unit
 ) {
+    val motionAllowed = rememberThemeMotionAllowed()
     if (isLoading && conversations.isEmpty()) {
         ChatLoading()
     } else if (conversations.isEmpty()) {
@@ -544,7 +552,7 @@ private fun PrivateChatList(
                 val muted = prefs.mutes?.contains(key)
                 Box(Modifier.animateItem(
                     fadeInSpec = null, fadeOutSpec = null,
-                    placementSpec = tween(205, easing = DeepMotion.glide)
+                    placementSpec = if (motionAllowed) tween(280, easing = DeepMotion.glide) else null
                 )) {
                     ConversationItemCard(
                         conversation = conv,
@@ -586,6 +594,7 @@ private fun GroupChatList(
     dismissMenu: () -> Unit,
     onGroupClick: (String) -> Unit
 ) {
+    val motionAllowed = rememberThemeMotionAllowed()
     if (isLoading && groups.isEmpty()) {
         ChatLoading()
     } else if (groups.isEmpty()) {
@@ -609,7 +618,7 @@ private fun GroupChatList(
                 val muted = prefs.mutes?.contains(key)
                 Box(Modifier.animateItem(
                     fadeInSpec = null, fadeOutSpec = null,
-                    placementSpec = tween(205, easing = DeepMotion.glide)
+                    placementSpec = if (motionAllowed) tween(280, easing = DeepMotion.glide) else null
                 )) {
                     GroupItemCard(
                         group = group,
@@ -671,7 +680,10 @@ private fun ConversationItemCard(
     onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
-    val lastMsg = conversation.lastMessage
+    val preview = remember(conversation.lastMessage, conversation.lastMessagePreview) {
+        latestDirectPreview(conversation)
+    }
+    val shownTime = conversationTimeLabel(conversation.lastMessageAt ?: conversation.lastMessage?.createdAt ?: conversation.updatedAt)
 
     Row(
         modifier = Modifier
@@ -688,59 +700,25 @@ private fun ConversationItemCard(
         )
 
         Spacer(modifier = Modifier.width(12.dp))
-
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ConversationMarkers(pinned, muted)
-                Text(
-                    text = conversation.displayName,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Text(
-                    text = conversation.lastMessageAt?.take(10) ?: conversation.updatedAt?.take(10) ?: "",
-                    fontSize = 11.sp,
-                    color = DeepTheme.extended.textTertiary
-                )
-            }
-
+            ConversationTitle(conversation.displayName, pinned, muted)
             Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val preview = remember(conversation) { when {
-                    !conversation.lastMessagePreview.isNullOrBlank() -> conversation.lastMessagePreview!!
-                    lastMsg?.msgType == "image" -> "[图片]"
-                    lastMsg?.msgType == "sticker" -> "[表情]"
-                    lastMsg?.content?.contains("/uploads/") == true -> "[图片]"
-                    lastMsg?.content?.let { c -> c.endsWith(".png", true) || c.endsWith(".jpg", true) || c.endsWith(".jpeg", true) || c.endsWith(".webp", true) || c.endsWith(".gif", true) } == true -> "[图片]"
-                    lastMsg?.content != null -> lastMsg.content
-                    else -> "暂无消息"
-                } }
-
-                Text(
-                    text = draftLine(draft, preview),
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                UnreadCountBadge(conversation.unreadCount, Modifier.padding(start = 8.dp), muted = muted)
-            }
+            Text(
+                text = draftLine(draft, preview),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        ConversationTrailing(
+            timeLabel = shownTime,
+            unread = conversation.unreadCount,
+            muted = muted,
+            mentioned = false,
+            numericOnly = false,
+            onActions = onLongClick,
+        )
     }
 }
 
@@ -787,53 +765,113 @@ private fun GroupItemCard(
         Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ConversationMarkers(pinned, muted)
-                Text(
-                    text = group.name,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = "${group.memberCount} 人",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
+            ConversationTitle(group.name, pinned, muted)
             Spacer(modifier = Modifier.height(4.dp))
+            val preview = remember(group.lastMessage, group.lastMessagePreview) { latestGroupPreview(group) }
+            Text(
+                text = draftLine(draft, preview),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        ConversationTrailing(
+            timeLabel = conversationTimeLabel(group.lastMessageAt ?: group.lastMessage?.createdAt)
+                .ifEmpty { "${group.memberCount} 人" },
+            unread = group.unreadCount,
+            muted = muted,
+            mentioned = group.unreadCount > 0 && group.unreadMentionCount > 0,
+            numericOnly = true,
+            onActions = onLongClick,
+        )
+    }
+}
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = draftLine(draft, remember(group) { latestGroupPreview(group) }),
-                    fontSize = 12.sp,
-                    color = DeepTheme.extended.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+@Composable
+private fun ConversationTitle(title: String, pinned: Boolean, muted: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ConversationMarkers(pinned, muted)
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+/**
+ * Reserve the trailing gutter even at zero unread, so a live count doesn't
+ * move the nickname or preview. A deliberate short left swipe originating
+ * here opens the same action menu as long press; the rest of the card remains
+ * available for the original private/group horizontal pager.
+ */
+@Composable
+private fun ConversationTrailing(
+    timeLabel: String,
+    unread: Int,
+    muted: Boolean,
+    mentioned: Boolean,
+    numericOnly: Boolean,
+    onActions: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val motionAllowed = rememberThemeMotionAllowed()
+    val currentActions by rememberUpdatedState(onActions)
+    var distance by remember { mutableFloatStateOf(0f) }
+    val threshold = with(density) { 38.dp.toPx() }
+    val travel = with(density) { 10.dp.toPx() }
+    val gutter = with(density) { maxOf(68.dp, 54.sp.toDp() + 12.dp) }
+    val reveal by animateFloatAsState(
+        targetValue = if (distance < 0f) 1f else 0f,
+        animationSpec = tween(if (motionAllowed) 240 else 0, easing = DeepMotion.glide),
+        label = "conversation-action-reveal"
+    )
+    Column(
+        modifier = Modifier
+            .widthIn(min = gutter)
+            .semantics { customActions = listOf(CustomAccessibilityAction("会话操作") { currentActions(); true }) }
+            .pointerInput(threshold) {
+                detectHorizontalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onDragEnd = {
+                        val open = conversationActionSwipe(distance, threshold)
+                        distance = 0f
+                        if (open) {
+                            haptic.givePulse(Pulse.Selection)
+                            currentActions()
+                        }
+                    },
+                    onDragCancel = { distance = 0f },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        distance = (distance + amount).coerceIn(-threshold * 2f, 0f)
+                    }
                 )
-
-                UnreadCountBadge(group.unreadCount, Modifier.padding(start = 8.dp), muted = muted,
-                    mentioned = group.unreadMentionCount > 0, numericOnly = true)
+            },
+        horizontalAlignment = Alignment.End
+    ) {
+        Text(
+            text = timeLabel,
+            fontSize = 11.sp,
+            color = DeepTheme.extended.textTertiary,
+            softWrap = false,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(4.dp))
+        val badgeHeight = with(density) { maxOf(18.dp, 13.sp.toDp() + 4.dp) }
+        Box(Modifier.height(badgeHeight).widthIn(min = gutter), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.graphicsLayer { translationX = if (motionAllowed) -travel * reveal else 0f; alpha = 1f - reveal }) {
+                UnreadCountBadge(unread, muted = muted, mentioned = mentioned, numericOnly = numericOnly)
+            }
+            if (reveal > 0f) {
+                Icon(Icons.Outlined.MoreHoriz, null,
+                    Modifier.size(20.dp).graphicsLayer { alpha = reveal },
+                    tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -925,8 +963,9 @@ private fun ConversationRowMenu(
 private fun Modifier.conversationPress(onClick: () -> Unit, onLongClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val squeeze by animateFloatAsState(if (pressed) 1f else 0f,
-        DeepMotion.press(pressed), label = "conversation-press")
+    val motionAllowed = rememberThemeMotionAllowed()
+    val squeeze by animateFloatAsState(if (pressed && motionAllowed) 1f else 0f,
+        if (motionAllowed) DeepMotion.press(pressed) else tween(0), label = "conversation-press")
     val haptic = LocalHapticFeedback.current
     return combinedClickable(
         interactionSource = interaction,

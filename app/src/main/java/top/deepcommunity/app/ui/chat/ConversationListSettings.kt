@@ -153,6 +153,7 @@ class ConversationListSettings @Inject constructor(
         val group = key.kind == ConversationKind.GROUP
         val existing = if (group) state.groupPins else state.privatePins
         val updated = if (enabled) existing + key.id else existing - key.id
+        if (updated == existing) return
         pins.edit().putStringSet(pinKey(auth.account, key.kind), updated).apply()
         _state.value = if (group) state.copy(groupPins = updated) else state.copy(privatePins = updated)
     }
@@ -177,9 +178,32 @@ class ConversationListSettings @Inject constructor(
                     }
                     if (changed != latest) {
                         val current = credentials()?.takeIf { it.account == auth.account } ?: return@withLock
-                        val saved = api.put(current.bearer, MuteLists(changed.groups, changed.convs))
-                            .bodyIfSuccessful()?.ok == true
-                        if (!saved) return@withLock failed(auth.account)
+                        // A timeout can happen after the server accepted a write. Do not
+                        // blindly repeat the whole-list PUT or keep a stale mute marker.
+                        // Reconcile once against the same authenticated account.
+                        val saved = try {
+                            api.put(current.bearer, MuteLists(changed.groups, changed.convs))
+                                .bodyIfSuccessful()?.ok == true
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) { false }
+                        if (!saved) {
+                            val verified = credentials()?.takeIf { it.account == auth.account }?.let { check ->
+                                try {
+                                    api.get(check.bearer).bodyIfSuccessful()?.asPolicy()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) { null }
+                            }
+                            if (verified != null) {
+                                updateMuteState(auth.account, verified)
+                                if (verified.contains(key) != enabled) failed(auth.account)
+                            } else if (isCurrent(auth.account)) {
+                                lastFetch = -1L
+                                toast("免打扰状态未确认，请刷新后再修改")
+                            }
+                            return@withLock
+                        }
                     }
                     updateMuteState(auth.account, changed)
                 }
