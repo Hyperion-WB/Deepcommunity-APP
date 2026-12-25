@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.LocalAutofillHighlightColor
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
@@ -38,14 +39,16 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,6 +70,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -162,6 +168,7 @@ fun LoginScreen(
         ) {
             val density = LocalDensity.current
             val metrics = loginLayout(maxWidth.value, maxHeight.value, density.fontScale)
+            val inlineActions = maxWidth >= 360.dp && density.fontScale <= 1.15f
             val scroll = rememberScrollState()
             // A single hardware/battery capability check, shared with the small emblem.
             val emblemScene = if (Build.VERSION.SDK_INT >= 33) rememberDockBackdrop() else null
@@ -185,38 +192,59 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 LoginBrand(metrics, emblemScene.takeIf { optics.emblem })
-                LoginPasswordCard(
-                    state = uiState,
-                    compact = metrics.compact,
-                    panePadding = metrics.paneDp,
-                    sampled = optics.primary,
-                    onUsername = viewModel::onUsernameOrEmailChange,
-                    onPassword = viewModel::onPasswordChange,
-                    onToggle = viewModel::togglePasswordVisibility,
-                    onSubmit = { keyboardController?.hide(); viewModel.login() }
-                )
-                if (uiState.providers.isNotEmpty() || uiState.appQrAvailable || uiState.awaitingBrowser != null) {
-                    LoginAlternatives(
-                        state = uiState,
-                        sameRow = metrics.providerRow,
-                        panePadding = metrics.paneDp,
-                        optics = optics,
-                        onProvider = { viewModel.startOAuth(it, context.packageName) },
-                        onQr = { keyboardController?.hide(); showQrLogin = true },
-                        onCancel = viewModel::cancelBrowserLogin
-                    )
+                GlassBox(shape = DeepCorners.Panel, modifier = Modifier.fillMaxWidth(), elevation = 2.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = metrics.paneDp.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LoginPasswordCard(
+                            state = uiState,
+                            compact = metrics.compact,
+                            sampled = optics.primary,
+                            onUsername = viewModel::onUsernameOrEmailChange,
+                            onPassword = viewModel::onPasswordChange,
+                            onToggle = viewModel::togglePasswordVisibility,
+                            onSubmit = { keyboardController?.hide(); viewModel.login() }
+                        )
+                        if (uiState.providers.isNotEmpty() || uiState.appQrAvailable || uiState.awaitingBrowser != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .44f))
+                            LoginAlternatives(
+                                state = uiState,
+                                sameRow = inlineActions,
+                                optics = optics,
+                                onProvider = { viewModel.startOAuth(it, context.packageName) },
+                                onQr = { keyboardController?.hide(); showQrLogin = true },
+                                onCancel = viewModel::cancelBrowserLogin
+                            )
+                        }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .44f))
+                    val registrationAction: @Composable () -> Unit = {
+                        TextButton(
+                            onClick = { keyboardController?.hide(); showRegistration = true },
+                            enabled = !uiState.isLoading && uiState.awaitingBrowser == null && !showQrLogin,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text("注册通行证", textAlign = TextAlign.Center) }
+                    }
+                    val recoveryAction: @Composable () -> Unit = {
+                        TextButton(
+                            onClick = {
+                                if (!openSystemBrowser(Constants.BASE_URL)) viewModel.onBrowserUnavailable()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text("社区网站 · 找回密码", textAlign = TextAlign.Center) }
+                    }
+                    if (inlineActions) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            registrationAction()
+                            recoveryAction()
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            registrationAction()
+                            recoveryAction()
+                        }
+                    }
+                    }
                 }
-                TextButton(
-                    onClick = { keyboardController?.hide(); showRegistration = true },
-                    enabled = !uiState.isLoading && uiState.awaitingBrowser == null && !showQrLogin,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("没有账号？注册通行证", textAlign = TextAlign.Center) }
-                TextButton(
-                    onClick = {
-                        if (!openSystemBrowser(Constants.BASE_URL)) viewModel.onBrowserUnavailable()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("打开社区网站 · 找回密码", textAlign = TextAlign.Center) }
             }
         }
     }
@@ -229,9 +257,9 @@ private fun LoginBrand(metrics: LoginLayout, scene: DockBackdrop?) {
         val alignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
         val paragraph = if (centered) TextAlign.Center else TextAlign.Start
         Column(horizontalAlignment = alignment, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("深度社区", style = MaterialTheme.typography.headlineMedium, color = colors.onBackground,
+            Text("深度社区", style = MaterialTheme.typography.headlineSmall, color = colors.onBackground,
                 modifier = Modifier.semantics { heading() }, textAlign = paragraph)
-            Text("登录后继续浏览与交流", style = MaterialTheme.typography.bodyMedium,
+            Text("欢迎回来，继续你的社区生活", style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant, textAlign = paragraph)
         }
     }
@@ -285,36 +313,42 @@ private fun LoginBrandGlass(compact: Boolean, scene: DockBackdrop?) {
 
 @Composable
 private fun LoginPasswordCard(
-    state: LoginUiState, compact: Boolean, panePadding: Int, sampled: Boolean,
+    state: LoginUiState, compact: Boolean, sampled: Boolean,
     onUsername: (String) -> Unit, onPassword: (String) -> Unit,
     onToggle: () -> Unit, onSubmit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = colors.primary,
-        unfocusedBorderColor = colors.onSurface.copy(alpha = if (DeepTheme.extended.dark) .44f else .49f),
+    val fieldColors = TextFieldDefaults.colors(
+        focusedIndicatorColor = Color.Transparent,
+        unfocusedIndicatorColor = Color.Transparent,
         focusedTextColor = colors.onSurface,
-        focusedContainerColor = colors.surface.copy(alpha = .72f),
-        unfocusedContainerColor = colors.surface.copy(alpha = .43f),
+        focusedContainerColor = lerp(colors.surface, colors.primary, if (DeepTheme.extended.dark) .16f else .08f),
+        unfocusedContainerColor = colors.surfaceVariant.copy(alpha = .52f),
         unfocusedTextColor = colors.onSurface,
         unfocusedLabelColor = colors.onSurfaceVariant
     )
-    GlassBox(shape = DeepCorners.Panel, modifier = Modifier.fillMaxWidth(), elevation = if (compact) 2.dp else 5.dp) {
+    // Keep autofill visible, but harmonize its tint and clip to the rounded input.
+    @Suppress("DEPRECATION")
+    CompositionLocalProvider(LocalAutofillHighlightColor provides colors.primary.copy(alpha = .20f)) {
         Column(
-            Modifier.fillMaxWidth().padding(panePadding.dp),
+            Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 12.dp)
         ) {
-            Text("账号密码", style = MaterialTheme.typography.titleMedium,
+            Text("账号登录", style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() })
-            OutlinedTextField(
-                value = state.usernameOrEmail, onValueChange = onUsername, modifier = Modifier.fillMaxWidth(),
+            TextField(
+                value = state.usernameOrEmail, onValueChange = onUsername,
+                modifier = Modifier.fillMaxWidth().clip(DeepCorners.Control)
+                    .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
                 label = { Text("用户名或邮箱") },
                 leadingIcon = { Icon(Icons.Outlined.Person, null, tint = colors.onSurfaceVariant) },
                 singleLine = true, shape = DeepCorners.Control, colors = fieldColors,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next)
             )
-            OutlinedTextField(
-                value = state.password, onValueChange = onPassword, modifier = Modifier.fillMaxWidth(),
+            TextField(
+                value = state.password, onValueChange = onPassword,
+                modifier = Modifier.fillMaxWidth().clip(DeepCorners.Control)
+                    .semantics { contentType = ContentType.Password },
                 label = { Text("密码") },
                 leadingIcon = { Icon(Icons.Outlined.Lock, null, tint = colors.onSurfaceVariant) },
                 trailingIcon = {
@@ -353,53 +387,51 @@ private fun LoginPasswordCard(
 
 @Composable
 private fun LoginAlternatives(
-    state: LoginUiState, sameRow: Boolean, panePadding: Int, optics: LoginOpticsBudget,
+    state: LoginUiState, sameRow: Boolean, optics: LoginOpticsBudget,
     onProvider: (LoginProvider) -> Unit, onQr: () -> Unit, onCancel: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val providers = LoginProvider.entries.filter { it in state.providers }
     val enabled = !state.isLoading && state.awaitingBrowser == null
-    GlassBox(modifier = Modifier.fillMaxWidth(), shape = DeepCorners.Panel) {
-        Column(Modifier.fillMaxWidth().padding(panePadding.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("其他登录方式", style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.semantics { heading() })
-            if (sameRow && providers.size > 1) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    providers.forEachIndexed { index, provider ->
-                        val focal = index == 0 && optics.alternate == LoginAlternativeLens.FirstProvider
-                        LoginProviderButton(provider, enabled, focal, focal && optics.alternateSampled,
-                            Modifier.weight(1f)) { onProvider(provider) }
-                    }
-                }
-            } else {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("其他登录方式", style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() })
+        if (sameRow && providers.size > 1) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 providers.forEachIndexed { index, provider ->
                     val focal = index == 0 && optics.alternate == LoginAlternativeLens.FirstProvider
                     LoginProviderButton(provider, enabled, focal, focal && optics.alternateSampled,
-                        Modifier.fillMaxWidth()) { onProvider(provider) }
+                        Modifier.weight(1f)) { onProvider(provider) }
                 }
             }
-            if (state.appQrAvailable) {
-                LoginGlassAction(
-                    onClick = onQr, enabled = enabled, modifier = Modifier.fillMaxWidth(), focal = true,
-                    sampled = optics.alternateSampled && optics.alternate == LoginAlternativeLens.WebsiteQr
-                ) {
-                    Icon(Icons.Outlined.QrCode2, null, Modifier.padding(end = 8.dp).size(18.dp))
-                    Text("用已登录的网页版扫码", textAlign = TextAlign.Center)
-                }
+        } else {
+            providers.forEachIndexed { index, provider ->
+                val focal = index == 0 && optics.alternate == LoginAlternativeLens.FirstProvider
+                LoginProviderButton(provider, enabled, focal, focal && optics.alternateSampled,
+                    Modifier.fillMaxWidth()) { onProvider(provider) }
             }
-            state.awaitingBrowser?.let { provider ->
-                Column(
-                    Modifier.fillMaxWidth().background(colors.primaryContainer, DeepCorners.Control)
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                ) {
-                    Text("正在等待 ${provider.label} 授权", style = MaterialTheme.typography.labelLarge,
-                        color = colors.onPrimaryContainer)
-                    Text("完成后，在浏览器点击「返回社区 App」。", style = MaterialTheme.typography.bodySmall,
-                        color = colors.onPrimaryContainer)
-                    TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
-                        Text("取消授权")
-                    }
+        }
+        if (state.appQrAvailable) {
+            LoginGlassAction(
+                onClick = onQr, enabled = enabled, modifier = Modifier.fillMaxWidth(), focal = true,
+                sampled = optics.alternateSampled && optics.alternate == LoginAlternativeLens.WebsiteQr
+            ) {
+                Icon(Icons.Outlined.QrCode2, null, Modifier.padding(end = 8.dp).size(18.dp))
+                Text("用已登录的网页版扫码", textAlign = TextAlign.Center)
+            }
+        }
+        state.awaitingBrowser?.let { provider ->
+            Column(
+                Modifier.fillMaxWidth().background(colors.primaryContainer, DeepCorners.Control)
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            ) {
+                Text("正在等待 ${provider.label} 授权", style = MaterialTheme.typography.labelLarge,
+                    color = colors.onPrimaryContainer)
+                Text("完成后，在浏览器点击「返回社区 App」。", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onPrimaryContainer)
+                TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                    Text("取消授权")
                 }
             }
         }
@@ -412,7 +444,7 @@ private fun LoginProviderButton(
     modifier: Modifier, onClick: () -> Unit,
 ) {
     LoginGlassAction(onClick = onClick, enabled = enabled, modifier = modifier, focal = focal, sampled = sampled) {
-        Text("${provider.label} 登录", Modifier.weight(1f))
+        Text(provider.label, Modifier.weight(1f), textAlign = TextAlign.Center)
         Icon(Icons.Outlined.OpenInNew, null, Modifier.padding(start = 6.dp).size(16.dp))
     }
 }
