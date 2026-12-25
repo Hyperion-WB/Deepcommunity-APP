@@ -62,7 +62,8 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
     val cold = remember(farm.storage, now) { farm.storage.count { it.cold && it.expiryAt(now) != LotExpiry.Lapsed } }
     Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).navigationBarsPadding()
         .padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (selling) "仓库 · 批量出售" else "我的仓库", style = MaterialTheme.typography.titleLarge)
+        FarmLocationHeading(FarmGlyph.Barn, if (selling) "仓库 · 批量出售" else "我的仓库",
+            "冷藏 $cold/$FARM_COLD_SLOTS · ${farm.storage.size} 批库存")
         val status = ui.error ?: ui.message
         status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = if (ui.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
@@ -124,7 +125,7 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
                         }
                     }
                 } else FarmGlassCard {
-                    Text("${farmItemName(farm, lot.item)} ×${lot.count}", style = MaterialTheme.typography.titleSmall)
+                    FarmInventoryLabel(FarmGlyph.Basket, "${farmItemName(farm, lot.item)} ×${lot.count}")
                     LotExpiryLabel(lot, now)
                     if (lot.expiryAt(now) == LotExpiry.Lapsed) {
                         Text("请刷新库存，确认转入已变质记录。", style = MaterialTheme.typography.bodySmall)
@@ -135,7 +136,7 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
             }
             if (!selling && filter == FarmBarnFilter.Spoiled) {
                 items(spoiled, key = { "spoiled:${it.key}" }) { row -> FarmGlassCard {
-                    Text("${farmItemName(farm, row.item)} ×${row.units}")
+                    FarmInventoryLabel(FarmGlyph.Barn, "${farmItemName(farm, row.item)} ×${row.units}")
                     Text("已变质 · 不可作为新鲜库存出售", color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                     GlyphTextButton(onClick = { recycling = row }, enabled = !busy) { FarmActionLabel(FarmGlyph.Refresh, "查看回收价") }
@@ -151,10 +152,8 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
                     val stock = quantities.filterValues { it > 0 }.entries.toList()
                     if (stock.isNotEmpty()) item("section:$label") { Text(label, style = MaterialTheme.typography.titleSmall) }
                     items(stock, key = { "$label:${it.key}" }) { (id, amount) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(farmItemName(farm, id), Modifier.weight(1f))
-                            Text("×$amount")
-                        }
+                        FarmGlassCard { FarmInventoryLabel(if (label == "种子") FarmGlyph.Seed else FarmGlyph.Basket,
+                            "${farmItemName(farm, id)} ×$amount") }
                     }
                 }
             }

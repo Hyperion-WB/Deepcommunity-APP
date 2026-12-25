@@ -74,7 +74,7 @@ internal fun NativeCareBoard.workRequest(id: String, action: String, now: Long):
         editing = contact
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 565.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassTabs(listOf("我委托的", "我受托的"), pane, { pane = it })
+        FarmGameTabs(listOf("我委托的", "我受托的"), pane, { pane = it })
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (pane == 0) "仅限已关注的菜园好友，最多同时授权 5 位。" else "只办好友授权的操作，收成进入园主仓库。",
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)

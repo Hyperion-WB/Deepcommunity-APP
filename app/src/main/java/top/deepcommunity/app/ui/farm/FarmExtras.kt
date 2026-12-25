@@ -49,7 +49,7 @@ internal fun farmFeedback(error: Exception) = if (error is FarmModuleError) erro
     else "暂时连不上菜园，请检查网络后重试。"
 
 @Composable internal fun FarmGlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    GlassBox(modifier.fillMaxWidth(), shape = DeepCorners.Card) {
+    FarmGamePanel(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
@@ -148,9 +148,13 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
     }
     val wave = rememberContentWave(true, itemsByTab.isNotEmpty(), key = tab)
     Column(Modifier.fillMaxWidth().heightIn(max = 546.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text("随身 ${farm.state.coins} 金币 · 友谊点 ${farm.state.friendshipPoints}")
-        GlassTabs(categories, tab, { tab = it })
-        if (tab < 2) GlassTabs(listOf("1 件", "5 件", "10 件", "20 件"),
+        FarmGamePanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(10.dp)) {
+                FarmInventoryLabel(FarmGlyph.Market, "随身 ${farm.state.coins} 金币", "友谊点 ${farm.state.friendshipPoints} · 选择商品与数量")
+            }
+        }
+        FarmGameTabs(categories, tab, { tab = it })
+        if (tab < 2) FarmGameTabs(listOf("1 件", "5 件", "10 件", "20 件"),
             listOf(1, 5, 10, 20).indexOf(count).coerceAtLeast(0), { count = listOf(1, 5, 10, 20)[it] })
         key(tab) {
             FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -159,12 +163,17 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
                     val quantity = if (tab < 2 && id != "heart_spray") count else 1
                     val order = item.purchase(id, quantity, farm.state.coins, farm.state.friendshipPoints)
                     FarmGlassCard(Modifier.contentWave(wave, 0)) {
-                        Text(farm.catalog[id]?.name ?: farmSupplyName(id), style = MaterialTheme.typography.titleSmall)
-                        Text(when {
+                        FarmInventoryLabel(when(item.kind) {
+                            "seed" -> FarmGlyph.Seed
+                            "supply" -> FarmGlyph.Basket
+                            "tool", "equipment" -> FarmGlyph.Tools
+                            "land", "facility" -> FarmGlyph.Barn
+                            else -> FarmGlyph.Shield
+                        }, farm.catalog[id]?.name ?: farmSupplyName(id), when {
                             item.owned -> "已拥有或已达上限"
                             item.coins == null -> "暂未报价"
                             else -> "${item.coins} 金币" + if (item.friendship > 0) " + ${item.friendship} 友谊点" else ""
-                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        })
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (item.kind == "seed") GlyphTextButton({ trend = id }) { Text("看走势") }
                             GlyphTextButton({ selected = id }, enabled = !busy && order != null) { Text("购买 ×$quantity") }
@@ -246,7 +255,7 @@ internal fun FarmShopItem.purchase(id: String, quantity: Int, wallet: Int, point
         setting("临期摘要", prefs.freshnessDigest, FarmPrefsPatch(freshnessDigest = !prefs.freshnessDigest))
         setting("天气提醒", prefs.weatherNotices, FarmPrefsPatch(weatherNotices = !prefs.weatherNotices))
         Text("访客模式")
-        GlassTabs(names, modes.indexOf(prefs.visitorMode).coerceAtLeast(0), {
+        FarmGameTabs(names, modes.indexOf(prefs.visitorMode).coerceAtLeast(0), {
             if (!busy && prefs.visitorMode != modes[it]) pending = ("访客模式将改为「${names[it]}」。") to FarmPrefsPatch(visitorMode = modes[it])
         })
     }

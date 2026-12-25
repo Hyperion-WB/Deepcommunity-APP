@@ -94,7 +94,7 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
     val wave = rememberContentWave(true, true, key = tab)
     fun name(id: String) = farm.catalog[id]?.name ?: farm.recipes[id]?.name ?: id
     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassTabs(workshopTabs, tab, { tab = it },
+        FarmGameTabs(workshopTabs, tab, { tab = it },
             farmGlyphs = listOf(FarmGlyph.Workshop, FarmGlyph.Workshop, FarmGlyph.Workshop, FarmGlyph.Orders))
         if (tab == 3) GlyphTextButton(onClick = onBounty, enabled = !busy) { FarmActionLabel(FarmGlyph.Prize, "查看订单悬赏") }
         key(tab) {
@@ -115,14 +115,14 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
                         }
                     } }
                     item("station") { FarmGlassCard {
-                        Text("${workshopTabs[tab]}设备", style = MaterialTheme.typography.titleMedium)
-                        Text(if (slots.isEmpty()) "尚未购置，可到集市查看。" else "空槽 ${slots.count { it == null }}/${slots.size} · 厨艺 ${farm.state.cookingExp}")
+                        FarmInventoryLabel(FarmGlyph.Workshop, "${workshopTabs[tab]}设备", if (slots.isEmpty()) "尚未购置，可到集市查看。" else "空槽 ${slots.count { it == null }}/${slots.size} · 厨艺 ${farm.state.cookingExp}")
                         if (ready > 0) GlyphButton({ submit { workshopClaimAll() } }, enabled = !busy) { FarmActionLabel(FarmGlyph.Basket, "领取全部 · $ready 批") }
                     } }
                     itemsIndexed(slots, key = { i, _ -> "slot:$i" }) { i, job ->
                         FarmGlassCard(Modifier.contentWave(wave, i)) {
-                            Text(if (job == null) "${i + 1} 号槽 · 空闲" else "${i + 1} 号槽 · ${job.name} ×${job.count}")
-                            if (job != null && job.finishAt > now) Text("约 ${(job.finishAt - now + 59) / 60} 分钟后完成")
+                            FarmInventoryLabel(if (job != null && job.finishAt <= now) FarmGlyph.Basket else FarmGlyph.Workshop,
+                                if (job == null) "${i + 1} 号槽 · 空闲" else "${i + 1} 号槽 · ${job.name} ×${job.count}",
+                                if (job == null) "准备加工" else if (job.finishAt > now) "约 ${(job.finishAt - now + 59) / 60} 分钟后完成" else "加工完成")
                             if (job != null && job.finishAt <= now) {
                                 GlyphTextButton({ submit { workshopClaim(FarmClaim(i, station)) } }, enabled = !busy) { FarmActionLabel(FarmGlyph.Basket, "领取成品") }
                             }
@@ -149,7 +149,7 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
                     items(visible, key = { it.key }) { (id, recipe) ->
                         val can = id in available
                         FarmGlassCard {
-                            Text("${recipe.name} ×${recipe.count} · ${recipe.minutes} 分钟", style = MaterialTheme.typography.titleMedium)
+                            FarmInventoryLabel(FarmGlyph.Workshop, "${recipe.name} ×${recipe.count}", "${recipe.minutes} 分钟")
                             Text(recipe.ingredients.entries.joinToString("、") { (item, n) -> "${name(item)} ${stock[item] ?: 0L}/$n" })
                             values?.get(id)?.let { Text("材料估值 ${it.raw} · 成品估值 ${it.sale}", style = MaterialTheme.typography.bodySmall) }
                             if (!can) Text(when {
@@ -171,7 +171,7 @@ internal fun FarmWorkshopPanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
                         val available = farm.normalIngredientUnits(order.cropId, now, reservation)
                         val request = FarmOrderRequest(i, farm.world.day, farm.state.orderRound)
                         FarmGlassCard(Modifier.contentWave(wave, i)) {
-                            Text(order.title, style = MaterialTheme.typography.titleMedium)
+                            FarmInventoryLabel(FarmGlyph.Orders, order.title)
                             Text("${name(order.cropId)} ×${order.amount} · 奖励 ${order.reward} 金币")
                             Text(if (order.done) "已交付" else "普通材料 $available/${order.amount} · 已留 $reserved")
                             if (!order.done) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
