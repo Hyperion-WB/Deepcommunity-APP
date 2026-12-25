@@ -13,6 +13,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.notification.BackgroundGroupChecks
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
 import top.deepcommunity.app.core.notification.NoticePreviewPreference
+import top.deepcommunity.app.core.notification.LiveUpdateSettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -136,6 +137,8 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
     val owner = LocalLifecycleOwner.current
     var localBackground by remember(context) { mutableStateOf(BackgroundGroupChecks.enabled(context)) }
     var detailedPreview by remember(context) { mutableStateOf(NoticePreviewPreference.enabled(context)) }
+    var liveEnabled by remember(context) { mutableStateOf(LiveUpdateSettings.enabled(context)) }
+    var liveDiagnostic by remember(context) { mutableStateOf(LiveUpdateSettings.diagnostics(context)) }
     var systemNotifications by remember(context) { mutableStateOf(DeepNotificationHelper.canNotify(context)) }
     DisposableEffect(owner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -143,6 +146,9 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
                 systemNotifications = DeepNotificationHelper.canNotify(context)
                 localBackground = BackgroundGroupChecks.enabled(context)
                 detailedPreview = NoticePreviewPreference.enabled(context)
+                LiveUpdateSettings.onResume(context)
+                liveEnabled = LiveUpdateSettings.enabled(context)
+                liveDiagnostic = LiveUpdateSettings.diagnostics(context)
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -194,6 +200,35 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
                     Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    NoticePanel(Icons.Outlined.PhoneAndroid, "系统实况通知", "仅此设备 · Android 标准") {
+                        NoticeSwitch("跟踪自己的画图任务", liveEnabled, true) { value ->
+                            LiveUpdateSettings.setEnabled(context, value)
+                            liveEnabled = LiveUpdateSettings.enabled(context)
+                            liveDiagnostic = LiveUpdateSettings.diagnostics(context)
+                        }
+                        NoticeFootnote("仅跟踪最近一次自己发起的画图任务，状态来自服务端，完成或取消后自动关闭。普通聊天不触发。")
+                        NoticeDivider()
+                        val capability = when {
+                            !liveDiagnostic.notificationsAllowed -> "系统通知未允许"
+                            !liveDiagnostic.versionSupported -> "当前版本仅支持普通任务通知"
+                            !liveDiagnostic.promotionAllowed -> "系统未允许实况提升，将使用普通通知"
+                            liveDiagnostic.taskActive && liveDiagnostic.actuallyPromoted -> "系统已标记当前任务为实况通知"
+                            liveDiagnostic.taskActive -> "当前任务以普通通知呈现"
+                            else -> "系统允许实况，等待真实任务验证"
+                        }
+                        Text(capability, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.onSurface)
+                        NoticeFootnote("状态栏、锁屏及流体云的实际呈现由系统和设备决定。")
+                        DeepButton(
+                            text = if (liveDiagnostic.versionSupported) "管理系统实况权限" else "管理系统通知权限",
+                            onClick = { LiveUpdateSettings.openSystemSettings(context) },
+                            isPrimary = false
+                        )
+                        TextButton(onClick = { liveDiagnostic = LiveUpdateSettings.diagnostics(context) }) {
+                            Text("刷新系统状态")
+                        }
+                    }
                     if (prefs == null) {
                         NoticePanel(Icons.Outlined.NotificationsNone, "通知偏好未加载") {
                             Text(ui.error ?: "暂无通知偏好", style = MaterialTheme.typography.bodyMedium)

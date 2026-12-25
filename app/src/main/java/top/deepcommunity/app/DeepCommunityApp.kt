@@ -21,6 +21,7 @@ class DeepCommunityApp : Application(), ImageLoaderFactory {
         // 初始化主题配置与原生通知渠道
         top.deepcommunity.app.core.common.ThemeManager.init(this)
         top.deepcommunity.app.core.notification.DeepNotificationHelper.createNotificationChannel(this)
+        top.deepcommunity.app.core.notification.ArtistLiveNotifications.initialize(this)
         top.deepcommunity.app.core.notification.BackgroundGroupChecks.observeSession(this, notificationSession)
     }
 
