@@ -86,7 +86,8 @@ internal fun RegistrationDialog(
         ) {
             BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight()) {
             val font = LocalDensity.current.fontScale
-            val spacing = adaptiveDialogSpacing(maxWidth.value, font)
+            val availableWidth = maxWidth.value
+            val spacing = adaptiveDialogSpacing(availableWidth, font)
             val allScroll = adaptiveDialogScrollAll(maxHeight.value, font)
             val scroll = rememberScrollState()
             Column(Modifier.fillMaxWidth().fillMaxHeight()
@@ -99,7 +100,7 @@ internal fun RegistrationDialog(
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                if (adaptiveInlineFits(maxWidth.value - 2f * spacing.panelDp, font, labelDp = 150f, fixedDp = 96f)) {
+                if (adaptiveInlineFits(availableWidth - 2f * spacing.panelDp, font, labelDp = 150f, fixedDp = 96f)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         header(Modifier.weight(1f))
                         TextButton(onClick = dismiss, enabled = !blocking) { Text("返回登录") }
