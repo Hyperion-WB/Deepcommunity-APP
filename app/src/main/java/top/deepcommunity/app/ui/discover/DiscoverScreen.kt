@@ -17,6 +17,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.platform.LocalDensity
+import top.deepcommunity.app.core.common.adaptiveCardColumns
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -119,7 +123,7 @@ fun DiscoverScreen(
     var previousLocation by remember { mutableStateOf(location) }
     LaunchedEffect(location) {
         if (previousLocation != location) {
-            listState.requestScrollToItem(0)
+            listState.requestScrollToItem(uiState.restoredIndex, uiState.restoredOffset)
             previousLocation = location
         }
     }
@@ -130,14 +134,11 @@ fun DiscoverScreen(
         }
     }
     val isFiltering = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null
+    fun rememberAnchor() = viewModel.recordScrollAnchor(uiState, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .communityCanvas()
-            .statusBarsPadding()
-            .padding(horizontal = 18.dp)
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().imePadding()) {
+    val gridColumns = adaptiveCardColumns(maxWidth.value - 36f, LocalDensity.current.fontScale)
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(modifier = Modifier.height(8.dp))
 
         // 顶部标题栏
@@ -161,7 +162,7 @@ fun DiscoverScreen(
         // 极客搜索框
         GlassSearchField(
             value = uiState.searchQuery,
-            onValueChange = viewModel::onSearchQueryChange,
+            onValueChange = { rememberAnchor(); viewModel.onSearchQueryChange(it) },
             modifier = Modifier.fillMaxWidth(),
             hint = "搜索技术话题、文章或关键词…"
         )
@@ -204,7 +205,7 @@ fun DiscoverScreen(
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .clip(DeepCorners.Detail)
-                                .clickable { viewModel.clearFilter() }
+                                .clickable { rememberAnchor(); viewModel.clearFilter() }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -216,12 +217,12 @@ fun DiscoverScreen(
                             val sorts = listOf("latest" to "最新", "hot" to "热门", "comments" to "评论最多", "oldest" to "最早")
                             val choices = if (uiState.searchQuery.isBlank()) sorts else listOf("relevance" to "相关度") + sorts
                             items(choices) { (key, label) ->
-                                FilterChip(uiState.sort == key, { viewModel.sortBy(key) }, { Text(label) })
+                                FilterChip(uiState.sort == key, { rememberAnchor(); viewModel.sortBy(key) }, { Text(label) })
                             }
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(listOf(null to "全部时间", "week" to "近一周", "month" to "近一月", "year" to "近一年")) { (key, label) ->
-                                FilterChip(uiState.range == key, { viewModel.timeRange(key) }, { Text(label) })
+                                FilterChip(uiState.range == key, { rememberAnchor(); viewModel.timeRange(key) }, { Text(label) })
                             }
                         }
                     }
@@ -290,7 +291,7 @@ fun DiscoverScreen(
                     )
                 }
 
-                items(COMMUNITY_TOOLBOX_ITEMS.chunked(2), key = { "tool:" + it.first().title }, contentType = { "tools" }) { rowItems ->
+                items(COMMUNITY_TOOLBOX_ITEMS.chunked(gridColumns), key = { "tool:" + it.first().title }, contentType = { "tools" }) { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -308,7 +309,7 @@ fun DiscoverScreen(
                                 }
                             )
                         }
-                        if (rowItems.size == 1) {
+                        if (gridColumns > rowItems.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -336,7 +337,7 @@ fun DiscoverScreen(
                         }
                     }
                 } else {
-                    items(uiState.categories.chunked(2), key = { "category:" + it.first().id }, contentType = { "categories" }) { rowCats ->
+                    items(uiState.categories.chunked(gridColumns), key = { "category:" + it.first().id }, contentType = { "categories" }) { rowCats ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -345,10 +346,10 @@ fun DiscoverScreen(
                                 CategoryGridCard(
                                     category = cat,
                                     modifier = Modifier.weight(1f),
-                                    onClick = { viewModel.selectCategory(cat) }
+                                    onClick = { rememberAnchor(); viewModel.selectCategory(cat) }
                                 )
                             }
-                            if (rowCats.size == 1) {
+                            if (gridColumns > rowCats.size) {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
@@ -356,6 +357,7 @@ fun DiscoverScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -387,20 +389,20 @@ private fun ToolboxGridCard(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(
                     text = entry.title,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = entry.subtitle,
                     fontSize = 11.sp,
                     color = DeepTheme.extended.textTertiary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -448,6 +450,7 @@ private fun DiscoverPostItemCard(
             ) {
                 Text(
                     text = post.authorNickname ?: post.author?.nickname ?: post.authorUsername ?: post.author?.username ?: "极客用户",
+                    modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp,
                     color = DeepTheme.extended.textTertiary
                 )
@@ -483,7 +486,7 @@ private fun CategoryGridCard(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (!category.description.isNullOrBlank()) {
@@ -492,7 +495,7 @@ private fun CategoryGridCard(
                     text = category.description,
                     fontSize = 11.sp,
                     color = DeepTheme.extended.textTertiary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

@@ -50,6 +50,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.platform.LocalConfiguration
+import top.deepcommunity.app.core.common.adaptiveNoticeLines
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -104,6 +108,7 @@ import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.NotificationDto
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotificationScreen(
     onBackClick: (() -> Unit)? = null,
@@ -166,7 +171,8 @@ fun NotificationScreen(
     }
     // Loading slots and real compact rows reserve the same width/height. Font
     // scaling is measured in sp, so larger system sizes are not cut off.
-    val detailHeight = with(LocalDensity.current) { maxOf(76.dp, 60.sp.toDp() + 24.dp) }
+    val compactDetailLines = adaptiveNoticeLines(LocalConfiguration.current.screenWidthDp.toFloat(), LocalDensity.current.fontScale)
+    val detailHeight = with(LocalDensity.current) { maxOf(76.dp, (21 * compactDetailLines + 18).sp.toDp() + 24.dp) }
 
     pageReadRequest?.let { (key, targets) ->
         val stillVisible = key == visibleKey && targets == pageTargets && !busy
@@ -410,6 +416,7 @@ fun NotificationScreen(
                                                     SwipeableNotificationCard(
                                                         notification = notice,
                                                         compact = true,
+                                                        compactTextLines = compactDetailLines,
                                                         actionsEnabled = !busy,
                                                         onClick = {
                                                             if (canOpenRows()) {
@@ -426,11 +433,11 @@ fun NotificationScreen(
                                     }
                                 }
                                 item(key = "stack:" + head.id + ":footer", contentType = "stack-footer") {
-                                    Row(
+                                    FlowRow(
                                         Modifier.animateItem(fadeInSpec = tween(175), fadeOutSpec = tween(125),
                                             placementSpec = tween(215, easing = DeepMotion.glide))
                                             .fillMaxWidth().padding(start = 14.dp).heightIn(min = 48.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         when {
@@ -462,7 +469,7 @@ fun NotificationScreen(
                         }
                     }
                     if (inboxShowsPagination(uiState.page, uiState.hasMore)) item(key = "navigation") {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             TextButton(enabled = !busy && uiState.page > 1, onClick = { viewModel.loadNotifications(page = uiState.page - 1) }) { Text("上一页") }
                             Text("第 " + uiState.page + " 页", style = MaterialTheme.typography.bodySmall)
                             TextButton(enabled = !busy && uiState.hasMore, onClick = { viewModel.loadNotifications(page = uiState.page + 1) }) { Text("下一页") }
@@ -493,13 +500,13 @@ private fun InboxFilters(
                 Box(Modifier.weight(1f)) {
                     GlassChoicePill(
                         selected = null, emphasized = categoryMenu, compact = true,
-                        modifier = Modifier.semantics {
+                        modifier = Modifier.heightIn(min = 48.dp).semantics {
                             contentDescription = "通知分类"
                             stateDescription = selected.title
                         },
                         onClick = { categoryMenu = !categoryMenu },
                     ) {
-                        Text(selected.title, Modifier.weight(1f, fill = false), maxLines = 1,
+                        Text(selected.title, Modifier.weight(1f, fill = false), maxLines = 2,
                             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                         Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
                     }
@@ -561,6 +568,7 @@ private fun InboxUnreadSwitch(checked: Boolean, enabled: Boolean, onChange: (Boo
 private fun SwipeableNotificationCard(
     notification: NotificationDto,
     compact: Boolean = false,
+    compactTextLines: Int = 2,
     actionsEnabled: Boolean,
     onClick: () -> Unit,
     onMarkAsRead: () -> Boolean,
@@ -686,6 +694,7 @@ private fun SwipeableNotificationCard(
             NotificationCard(
                 notification = notification,
                 compact = compact,
+                compactTextLines = compactTextLines,
                 accessibilityActions = if (actionsEnabled) buildList {
                     if (!notification.isRead) add(CustomAccessibilityAction("标为已读", onMarkAsRead))
                     add(CustomAccessibilityAction("删除通知", onDelete))
@@ -725,6 +734,7 @@ private fun NotificationCard(
     notification: NotificationDto,
     stackExpanded: Boolean? = null,
     compact: Boolean = false,
+    compactTextLines: Int = 2,
     accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
     onClick: () -> Unit = {}
 ) {
@@ -789,7 +799,7 @@ private fun NotificationCard(
                 fontSize = 14.sp,
                 lineHeight = 21.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = if (compact) 2 else Int.MAX_VALUE,
+                maxLines = if (compact) compactTextLines else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface
             )

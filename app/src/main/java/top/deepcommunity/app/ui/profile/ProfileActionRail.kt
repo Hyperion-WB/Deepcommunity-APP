@@ -5,6 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalDensity
+import top.deepcommunity.app.core.common.adaptiveInlineFits
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,17 +45,24 @@ internal fun ProfileActionRail(
     onFollowers: () -> Unit,
     onPrivacy: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.54f)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ProfileRailAction("关注", following ?: "—", Modifier.weight(1f), onFollowing, following != null)
-        ProfileRailSeparator()
-        ProfileRailAction("粉丝", followers ?: "—", Modifier.weight(1f), onFollowers, followers != null)
-        ProfileRailSeparator()
-        ProfileRailAction("隐私与免打扰", null, Modifier.weight(1.65f), onPrivacy)
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+        .background(DeepTheme.extended.surfaceElevated.copy(alpha = 0.54f))) {
+        val inline = adaptiveInlineFits(maxWidth.value, LocalDensity.current.fontScale, labelDp = 188f, fixedDp = 60f)
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ProfileRailAction("关注", following ?: "—", Modifier.weight(1f), onFollowing, following != null)
+                ProfileRailSeparator()
+                ProfileRailAction("粉丝", followers ?: "—", Modifier.weight(1f), onFollowers, followers != null)
+                if (inline) {
+                    ProfileRailSeparator()
+                    ProfileRailAction("隐私与免打扰", null, Modifier.weight(1.65f), onPrivacy)
+                }
+            }
+            if (!inline) {
+                Box(Modifier.fillMaxWidth().height(1.dp).padding(horizontal = 8.dp).background(DeepTheme.extended.border))
+                ProfileRailAction("隐私与免打扰", null, Modifier.fillMaxWidth(), onPrivacy)
+            }
+        }
     }
 }
 

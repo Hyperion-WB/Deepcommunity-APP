@@ -252,7 +252,8 @@ internal fun GlassPagerTabs(
     tabs: List<String>,
     pagerState: PagerState,
     modifier: Modifier = Modifier,
-    badges: List<Int> = emptyList()
+    badges: List<Int> = emptyList(),
+    adaptiveLabels: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val motionAllowed = rememberThemeMotionAllowed()
@@ -274,7 +275,8 @@ internal fun GlassPagerTabs(
         },
         modifier = modifier,
         badges = badges,
-        pagerState = pagerState
+        pagerState = pagerState,
+        adaptiveLabels = adaptiveLabels
     )
 }
 
@@ -395,6 +397,7 @@ internal fun GlassTabs(
     pagerState: PagerState? = null,
     farmGlyphs: List<FarmGlyph> = emptyList(),
     themeGlyphs: List<ThemeControlGlyph> = emptyList(),
+    adaptiveLabels: Boolean = false,
 ) {
     require(tabs.size >= 2)
     val scrub = remember { GlassScrub() }
@@ -413,7 +416,7 @@ internal fun GlassTabs(
                 val themeGlyph = themeGlyphs.getOrNull(index)
                 val pressure = if (farmGlyph != null || themeGlyph != null || icons.getOrNull(index) != null) rememberMicroIconPress(source) else null
                 Row(
-                    Modifier.weight(1f).heightIn(min = 40.dp)
+                    Modifier.weight(1f).heightIn(min = if (adaptiveLabels) 48.dp else 40.dp)
                         .selectable(index == selectedIndex, source, indication = null, role = Role.Tab) {
                             haptic.givePulse(if (selectedIndex == index) Pulse.Click else Pulse.Selection)
                             onSelect(index)
@@ -432,7 +435,8 @@ internal fun GlassTabs(
                         MicroIcon(icon, null, Modifier.size(16.dp), ink, pressure, selected = index == selectedIndex)
                     }
                     Text(title, modifier = Modifier.weight(1f, fill = false), fontSize = 13.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = if (adaptiveLabels) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        textAlign = if (adaptiveLabels) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                         fontWeight = FontWeight.SemiBold,
                         color = ink)
                     UnreadCountBadge(badges.getOrNull(index) ?: 0)

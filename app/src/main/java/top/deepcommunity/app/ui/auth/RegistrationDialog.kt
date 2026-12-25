@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import top.deepcommunity.app.core.common.adaptiveInlineFits
+import top.deepcommunity.app.core.common.adaptiveDialogScrollAll
+import top.deepcommunity.app.core.common.adaptiveDialogSpacing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -77,30 +82,47 @@ internal fun RegistrationDialog(
             shape = DeepCorners.Panel,
             tonalElevation = 5.dp,
             color = colors.surface,
-            modifier = Modifier.padding(14.dp).widthIn(max = 480.dp).fillMaxWidth().fillMaxHeight(.92f).imePadding()
+            modifier = Modifier.imePadding().padding(12.dp).widthIn(max = 480.dp).fillMaxWidth().fillMaxHeight(.92f)
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight()) {
+            val font = LocalDensity.current.fontScale
+            val spacing = adaptiveDialogSpacing(maxWidth.value, font)
+            val allScroll = adaptiveDialogScrollAll(maxHeight.value, font)
+            val scroll = rememberScrollState()
+            Column(Modifier.fillMaxWidth().fillMaxHeight()
+                .then(if (allScroll) Modifier.verticalScroll(scroll) else Modifier)
+                .padding(spacing.panelDp.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val header: @Composable (Modifier) -> Unit = { modifier ->
+                    Column(modifier) {
                         Text("注册通行证", style = MaterialTheme.typography.headlineSmall)
                         Text("创建你的深度社区账号", color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = dismiss, enabled = !blocking) { Text("返回登录") }
+                }
+                if (adaptiveInlineFits(maxWidth.value - 2f * spacing.panelDp, font, labelDp = 150f, fixedDp = 96f)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        header(Modifier.weight(1f))
+                        TextButton(onClick = dismiss, enabled = !blocking) { Text("返回登录") }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth()) {
+                        header(Modifier.fillMaxWidth())
+                        TextButton(onClick = dismiss, enabled = !blocking, modifier = Modifier.align(Alignment.End)) { Text("返回登录") }
+                    }
                 }
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    if (allScroll) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     RegistrationField("用户名", ui.username, viewModel::username, ui.mutable,
                         KeyboardType.Text)
                     RegistrationField("邮箱", ui.email, viewModel::email, ui.mutable,
                         KeyboardType.Email)
-                    RegistrationField("密码（8～64 位，字母＋数字）", ui.password, viewModel::password, ui.mutable,
+                    RegistrationField("密码", ui.password, viewModel::password, ui.mutable,
                         KeyboardType.Password, password = true)
                     RegistrationField("再次输入密码", ui.confirmation, viewModel::confirmation, ui.mutable,
                         KeyboardType.Password, password = true)
-                    Text("密码可以包含英文符号，不能包含空格、中文或账号资料。",
+                    Text("密码须为 8～64 位且包含字母和数字，可以包含英文符号，不能包含空格、中文或账号资料。",
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     RegistrationField("邀请码（选填）", ui.inviteCode, viewModel::invite, ui.mutable,
                         KeyboardType.Text)
@@ -152,22 +174,33 @@ internal fun RegistrationDialog(
                                 if (config.configured) {
                                     Text(if (config.required) "需要验证邮箱：完成图形验证码后获取邮件。" else "邮箱验证可选，也可直接完成图形验证后注册。",
                                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.weight(1f)) {
-                                            RegistrationField("6 位邮箱验证码", ui.emailCode, viewModel::code,
-                                                ui.mutable && ui.hasProof, KeyboardType.Number)
+                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                        val field: @Composable (Modifier) -> Unit = { modifier ->
+                                            Box(modifier) { RegistrationField("6 位邮箱验证码", ui.emailCode, viewModel::code,
+                                                ui.mutable && ui.hasProof, KeyboardType.Number) }
                                         }
-                                        TextButton(
-                                            enabled = ui.mutable && ui.cooldownSeconds == 0 &&
-                                                (ui.hasProof || (ui.image != null && ui.answer.length == 5)),
-                                            onClick = if (ui.hasProof) viewModel::prepareResend else viewModel::sendCode,
-                                            modifier = Modifier.heightIn(min = 48.dp)
-                                        ) {
-                                            Text(when {
-                                                ui.cooldownSeconds > 0 -> "${ui.cooldownSeconds}s"
-                                                ui.hasProof -> "重新获取"
-                                                else -> "发送验证码"
-                                            })
+                                        val send: @Composable (Modifier) -> Unit = { modifier ->
+                                            TextButton(
+                                                enabled = ui.mutable && ui.cooldownSeconds == 0 &&
+                                                    (ui.hasProof || (ui.image != null && ui.answer.length == 5)),
+                                                onClick = if (ui.hasProof) viewModel::prepareResend else viewModel::sendCode,
+                                                modifier = modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Text(when {
+                                                    ui.cooldownSeconds > 0 -> "${ui.cooldownSeconds}s"
+                                                    ui.hasProof -> "重新获取"
+                                                    else -> "发送验证码"
+                                                })
+                                            }
+                                        }
+                                        if (adaptiveInlineFits(maxWidth.value, LocalDensity.current.fontScale, labelDp = 166f, fixedDp = 60f)) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                field(Modifier.weight(1f)); send(Modifier)
+                                            }
+                                        } else {
+                                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                field(Modifier.fillMaxWidth()); send(Modifier.align(Alignment.End))
+                                            }
                                         }
                                     }
                                 } else {
@@ -216,6 +249,7 @@ internal fun RegistrationDialog(
                         Text("  正在注册…")
                     } else Text("注册并登录")
                 }
+            }
             }
         }
     }

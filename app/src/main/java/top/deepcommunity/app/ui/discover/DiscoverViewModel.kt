@@ -35,7 +35,9 @@ data class DiscoverUiState(
     val sort: String = "latest",
     val range: String? = null,
     val categoriesError: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val restoredIndex: Int = 0,
+    val restoredOffset: Int = 0,
 )
 
 @HiltViewModel
@@ -54,6 +56,14 @@ class DiscoverViewModel @Inject constructor(
     private data class Criteria(val generation: Long, val category: Int?, val query: String, val sort: String, val range: String?)
     private data class Results(val posts: List<PostItemDto>, val page: Int, val total: Int?, val more: Boolean)
     private val cache = RetainedPageCache<Criteria, Results>()
+    private val anchors = LinkedHashMap<Criteria, Pair<Int, Int>>(4, .75f, true)
+
+    fun recordScrollAnchor(expected: DiscoverUiState, index: Int, offset: Int) {
+        val state = _uiState.value
+        if (!live() || criteria(expected) != criteria(state) || (active(state) && state.posts.isEmpty())) return
+        anchors[criteria(state)] = index.coerceAtLeast(0) to offset.coerceAtLeast(0)
+        while (anchors.size > 5) anchors.remove(anchors.keys.first())
+    }
 
     private fun live() = tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == sessionAtOpen
     private fun criteria(state: DiscoverUiState) = Criteria(sessionAtOpen, state.selectedCategory?.id,
@@ -69,6 +79,7 @@ class DiscoverViewModel @Inject constructor(
                     searchJob?.cancel()
                     categoryJob?.cancel()
                     cache.clear()
+                    anchors.clear()
                     _uiState.value = DiscoverUiState()
                 }
             }
@@ -119,7 +130,10 @@ class DiscoverViewModel @Inject constructor(
         searchJob?.cancel()
         val active = active(state)
         val saved = if (active) cache.get(key, SystemClock.elapsedRealtime()) else null
+        val anchor = if (saved != null || !active) anchors[key] else null
         _uiState.value = state.copy(
+            restoredIndex = anchor?.first?.let { if (saved != null) it.coerceAtMost(saved.posts.size + 1) else it } ?: 0,
+            restoredOffset = anchor?.second ?: 0,
             posts = saved?.posts.orEmpty(), page = saved?.page ?: 0, total = saved?.total, hasMore = saved?.more ?: false,
             isPostsLoading = active && saved == null, errorMessage = null
         )
@@ -129,6 +143,7 @@ class DiscoverViewModel @Inject constructor(
     fun invalidateRemovedPost(id: String) {
         if (!live() || id.isBlank()) return
         cache.clear()
+        anchors.clear()
         val state = _uiState.value
         val contained = state.posts.any { it.id == id }
         ++requestRevision
