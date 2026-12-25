@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -223,8 +224,21 @@ internal fun PostPeekOverlay(host: PostPeekHost) {
     if (!active && progress <= .001f) return
     Box(Modifier.fillMaxSize()) {
         val backdropTap = remember { MutableInteractionSource() }
+        val darkBackdrop = DeepTheme.extended.dark
+        // A soft vignette anchors the preview without sampling or re-blurring
+        // the moving feed. The single existing layer controls its reveal.
+        val backdrop = remember(darkBackdrop) {
+            val edge = if (darkBackdrop) .52f else .34f
+            val center = if (darkBackdrop) .38f else .20f
+            Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = edge),
+                .28f to Color.Black.copy(alpha = center),
+                .72f to Color.Black.copy(alpha = center),
+                1f to Color.Black.copy(alpha = edge),
+            )
+        }
         Box(Modifier.matchParentSize().graphicsLayer { alpha = progress }
-            .background(Color.Black.copy(alpha = if (DeepTheme.extended.dark) .44f else .27f))
+            .background(backdrop)
             .clickable(backdropTap, null, onClickLabel = "关闭帖子预览") { controller.close() })
         var panel by remember { mutableStateOf<Rect?>(null) }
         var frame by remember { mutableStateOf<Rect?>(null) }

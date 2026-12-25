@@ -189,6 +189,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -1337,6 +1338,27 @@ fun ChatScreen(
                 mine = focusMessage.senderId == uiState.currentUserId,
                 modifier = Modifier.fillMaxSize().padding(paddingValues),
                 close = { viewModel.setReplyMessage(null) })
+        }
+        // Soften the boundary between the fixed chat header and reply-focus
+        // backdrop. Only this shallow veil animates; keep the existing blur
+        // radius static rather than recomputing a full-screen blur every frame.
+        val replyVeilColor = MaterialTheme.colorScheme.background
+        Box(Modifier.fillMaxSize().padding(paddingValues)) {
+            AnimatedVisibility(
+                visible = focusMessage != null,
+                modifier = Modifier.align(Alignment.TopCenter),
+                enter = fadeIn(tween(if (allowChatMotion) 180 else 0, easing = DeepMotion.glide)),
+                exit = fadeOut(tween(if (allowChatMotion) 140 else 0, easing = DeepMotion.glide)),
+            ) {
+                Spacer(
+                    Modifier.fillMaxWidth().height(44.dp)
+                        .background(Brush.verticalGradient(
+                            0f to replyVeilColor,
+                            .42f to replyVeilColor.copy(alpha = .55f),
+                            1f to replyVeilColor.copy(alpha = 0f),
+                        ))
+                )
+            }
         }
         }
 
