@@ -18,8 +18,12 @@ data class GroupGalleryItem(
     val status: String,
     val author: String,
     val mine: Boolean = false,
-    val images: List<String> = emptyList()
+    val images: List<String> = emptyList(),
+    val favorited: Boolean = false
 )
 
 @Serializable
 internal data class ArtistReferenceReceipt(@SerialName("reference_id") val referenceId: String)
+
+@Serializable
+internal data class GalleryFavoriteReceipt(val favorited: Boolean)

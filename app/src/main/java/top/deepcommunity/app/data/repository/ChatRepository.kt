@@ -129,8 +129,15 @@ class ChatRepository @Inject constructor(
     internal suspend fun uploadArtistReference(bearer: String, roomId: String, body: RequestBody) =
         signedRequest("参考图上传结果未确认") { signedChat.artistReference(bearer, roomId, body) }
 
-    internal suspend fun getGroupGallery(bearer: String, roomId: String, kind: String, cursor: String?) =
-        signedRequest("群图片暂时无法加载") { signedChat.gallery(bearer, roomId, kind, cursor) }
+    internal suspend fun getGroupGallery(bearer: String, roomId: String, kind: String, cursor: String?,
+        author: String?, dayFrom: String?, dayUntil: String?) =
+        signedRequest("群图片暂时无法加载") { signedChat.gallery(bearer, roomId, kind, cursor, author, dayFrom, dayUntil) }
+
+    internal suspend fun setGroupGalleryFavorite(bearer: String, roomId: String, messageId: String, desired: Boolean) =
+        signedRequest("收藏状态未确认") {
+            if (desired) signedChat.favoriteGalleryImage(bearer, roomId, messageId)
+            else signedChat.unfavoriteGalleryImage(bearer, roomId, messageId)
+        }
 
     internal suspend fun postShareConversations(bearer: String): Resource<List<ConversationDto>> =
         signedRequest("私聊列表加载失败") { signedChat.conversations(bearer) }
@@ -1056,7 +1063,17 @@ internal interface SignedChatApi {
 
     @GET("api/chat/groups/{room_id}/gallery")
     suspend fun gallery(@Header("Authorization") bearer: String, @Path("room_id") roomId: String,
-        @Query("kind") kind: String, @Query("cursor") cursor: String?, @Query("limit") limit: Int = 18): Response<top.deepcommunity.app.data.model.GroupGalleryPage>
+        @Query("kind") kind: String, @Query("cursor") cursor: String?,
+        @Query("author") author: String?, @Query("day_from") dayFrom: String?, @Query("day_until") dayUntil: String?,
+        @Query("limit") limit: Int = 18): Response<top.deepcommunity.app.data.model.GroupGalleryPage>
+
+    @retrofit2.http.PUT("api/chat/groups/{room_id}/gallery/favorites/{message_id}")
+    suspend fun favoriteGalleryImage(@Header("Authorization") bearer: String, @Path("room_id") roomId: String,
+        @Path("message_id") messageId: String): Response<top.deepcommunity.app.data.model.GalleryFavoriteReceipt>
+
+    @retrofit2.http.DELETE("api/chat/groups/{room_id}/gallery/favorites/{message_id}")
+    suspend fun unfavoriteGalleryImage(@Header("Authorization") bearer: String, @Path("room_id") roomId: String,
+        @Path("message_id") messageId: String): Response<top.deepcommunity.app.data.model.GalleryFavoriteReceipt>
 
     @GET("api/chat/conversations")
     suspend fun conversations(@Header("Authorization") bearer: String): Response<List<ConversationDto>>

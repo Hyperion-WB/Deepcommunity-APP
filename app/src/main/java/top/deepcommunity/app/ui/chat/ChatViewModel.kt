@@ -957,12 +957,27 @@ class ChatViewModel @Inject constructor(
         finally { finishSending(key) }
     }
 
-    internal suspend fun galleryPage(kind: String, cursor: String?): Resource<top.deepcommunity.app.data.model.GroupGalleryPage> {
+    internal suspend fun galleryPage(kind: String, cursor: String?, author: String? = null,
+        dayFrom: String? = null, dayUntil: String? = null): Resource<top.deepcommunity.app.data.model.GroupGalleryPage> {
         val bearer = currentBearer() ?: return Resource.Error("请重新登录")
         if (!groupMembership || !_uiState.value.isGroupChat) return Resource.Error("请先加入群聊")
         val epoch = historyEpoch
-        val result = chatRepository.getGroupGallery(bearer, convId, kind, cursor)
+        val result = chatRepository.getGroupGallery(bearer, convId, kind, cursor, author, dayFrom, dayUntil)
         return if (epoch == historyEpoch && sameSession() && groupMembership) result else Resource.Error("群聊已变化")
+    }
+
+    internal suspend fun galleryFavorite(item: top.deepcommunity.app.data.model.GroupGalleryItem, desired: Boolean): Resource<Boolean> {
+        val bearer = currentBearer() ?: return Resource.Error("请重新登录")
+        if (!groupMembership || !_uiState.value.isGroupChat || item.kind != "artist" || item.status != "done" || item.images.isEmpty())
+            return Resource.Error("仅能收藏当前群聊中已完成的 AI 画作")
+        val epoch = historyEpoch
+        val result = chatRepository.setGroupGalleryFavorite(bearer, convId, item.messageId, desired)
+        if (epoch != historyEpoch || !sameSession() || !groupMembership) return Resource.Error("群聊已变化")
+        return when(result) {
+            is Resource.Success -> Resource.Success(result.data.favorited)
+            is Resource.Error -> Resource.Error(result.message)
+            Resource.Loading -> Resource.Error("收藏状态未确认")
+        }
     }
 
     internal fun locateGalleryMessage(id: String) {

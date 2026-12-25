@@ -2,6 +2,8 @@ package top.deepcommunity.app.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -10,6 +12,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.*
@@ -23,8 +27,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
@@ -37,6 +47,19 @@ internal fun galleryImagePath(raw: String): String? =
 
 internal fun galleryThumbnail(path: String): String =
     Constants.BASE_URL.trimEnd('/') + "/api/users/avatar?path=" + URLEncoder.encode(path, "UTF-8") + "&w=320"
+
+internal fun galleryLocalDate(raw: String, zone: ZoneId = ZoneId.systemDefault()): String =
+    runCatching { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(Instant.parse(raw).atZone(zone)) }
+        .getOrDefault("时间未知")
+
+internal data class GalleryFilter(val author: String = "", val from: String = "", val until: String = "") {
+    fun validation(): String? {
+        if (author.length > 64) return "昵称或用户名最多 64 字"
+        val first = if (from.isBlank()) null else (runCatching { LocalDate.parse(from) }.getOrNull() ?: return "开始日期格式为 YYYY-MM-DD")
+        val last = if (until.isBlank()) null else (runCatching { LocalDate.parse(until) }.getOrNull() ?: return "结束日期格式为 YYYY-MM-DD")
+        return if (first != null && last != null && first > last) "开始日期不能晚于结束日期" else null
+    }
+}
 
 private fun galleryStatus(s: String): String = when (s) {
     "queued" -> "排队中"
@@ -60,11 +83,39 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember(viewModel.convId, account) { mutableStateOf<GalleryTile?>(null) }
+    var filtersOpen by remember(viewModel.convId, account) { mutableStateOf(false) }
+    var draft by remember(viewModel.convId, account) { mutableStateOf(GalleryFilter()) }
+    var applied by remember(viewModel.convId, account) { mutableStateOf(GalleryFilter()) }
+    var filterError by remember(viewModel.convId, account) { mutableStateOf<String?>(null) }
+    var favoriteBusy by remember(viewModel.convId, account) { mutableStateOf(setOf<String>()) }
+    var favoriteError by remember(viewModel.convId, account) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun resetPage() {
+        cursors = listOf(null); index = 0; page = GroupGalleryPage(); busy = true; selected = null
+        reload++
+    }
+    fun toggleFavorite(item: GroupGalleryItem) {
+        if (busy || item.messageId in favoriteBusy || item.kind != "artist" || item.status != "done") return
+        favoriteBusy = favoriteBusy + item.messageId
+        favoriteError = null
+        scope.launch {
+            try {
+                when(val result = viewModel.galleryFavorite(item, !item.favorited)) {
+                    is Resource.Success -> {
+                        page = page.copy(items = page.items.map { if(it.messageId==item.messageId) it.copy(favorited=result.data) else it })
+                        if(kind=="favorites" && !result.data) resetPage() else reload++
+                    }
+                    is Resource.Error -> { favoriteError = result.message; reload++ }
+                    Resource.Loading -> { favoriteError = "收藏状态未确认，正在重新查询"; reload++ }
+                }
+            } finally { favoriteBusy = favoriteBusy - item.messageId }
+        }
+    }
     val cursor = cursors.getOrNull(index)
-    LaunchedEffect(viewModel.convId, account, kind, index, cursor, reload, revision) {
+    LaunchedEffect(viewModel.convId, account, kind, index, cursor, reload, revision, applied) {
         busy = true; error = null
         kotlinx.coroutines.delay(150)
-        when (val result = viewModel.galleryPage(kind, cursor)) {
+        when (val result = viewModel.galleryPage(kind, cursor, applied.author.takeIf { it.isNotBlank() }, applied.from.takeIf { it.isNotBlank() }, applied.until.takeIf { it.isNotBlank() })) {
             is Resource.Success -> {
                 page = result.data
                 artistScope = result.data.artistScope
@@ -93,14 +144,21 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
                     GlassIconButton(enabled = !busy, onClick = { reload++ }) { Icon(Icons.Default.Refresh, "刷新图库") }
                     GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "关闭图库") }
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val filters = if (artistScope) listOf("all" to "全部", "chat" to "聊天", "artist" to "AI画作", "mine" to "我的") else listOf("all" to "全部", "chat" to "聊天")
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val filters = if (artistScope) listOf("all" to "全部", "chat" to "聊天", "artist" to "AI画作", "mine" to "我的", "favorites" to "收藏") else listOf("all" to "全部", "chat" to "聊天")
                     filters.forEach { (key,label) ->
                         GlassChoicePill(selected = kind == key, emphasized = kind == key, compact = true, onClick = {
-                            if (kind != key) { kind=key; cursors=listOf(null); index=0; page=GroupGalleryPage(); busy=true; selected=null }
+                            if (kind != key) { kind=key; resetPage() }
                         }) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
                     }
                 }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                    TextButton(onClick={draft=applied;filterError=null;filtersOpen=true}) {
+                        Text(if(applied!=GalleryFilter()) "筛选（已生效）" else "按生成者 / 日期筛选")
+                    }
+                    if(applied!=GalleryFilter()) TextButton(onClick={draft=GalleryFilter();applied=draft;filterError=null;resetPage()}) { Text("清除") }
+                }
+                favoriteError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall,maxLines=2) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (error != null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error.orEmpty()); TextButton(onClick = { reload++ }) { Text("重试") }
@@ -121,10 +179,18 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
                                             color=MaterialTheme.colorScheme.surface.copy(alpha=.88f)) {
                                             Text("AI画作", Modifier.padding(4.dp), style=MaterialTheme.typography.labelSmall)
                                         }
+                                        if (artistScope && tile.item.kind=="artist" && tile.item.status=="done" && tile.path!=null) {
+                                            GlassIconButton(modifier=Modifier.align(Alignment.TopEnd),enabled=!busy && tile.item.messageId !in favoriteBusy,
+                                                onClick={toggleFavorite(tile.item)}) {
+                                                Icon(if(tile.item.favorited) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                                    if(tile.item.favorited) "取消收藏" else "收藏画作",
+                                                    tint=if(tile.item.favorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                            }
+                                        }
                                     }
                                     Text(tile.item.author + if(tile.item.mine) "（我）" else "", maxLines=1, overflow=TextOverflow.Ellipsis,
                                         style=MaterialTheme.typography.labelMedium)
-                                    Text(tile.item.createdAt.take(16).replace('T',' '), maxLines=1, style=MaterialTheme.typography.labelSmall)
+                                    Text(galleryLocalDate(tile.item.createdAt), maxLines=1, style=MaterialTheme.typography.labelSmall)
                                     TextButton(onClick={locate(tile.item.messageId)}, contentPadding=PaddingValues(0.dp)) { Text("定位原消息") }
                                 }
                             }
@@ -141,6 +207,23 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
             }
         }
     }
+    if(filtersOpen) GlassAlertDialog(onDismissRequest={filtersOpen=false},title={Text("筛选群图片")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value=draft.author,onValueChange={if(it.length<=64)draft=draft.copy(author=it)},singleLine=true,
+                label={Text("生成者昵称 / 用户名")},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(value=draft.from,onValueChange={if(it.length<=10)draft=draft.copy(from=it)},singleLine=true,
+                label={Text("开始日期（可选）")},placeholder={Text("2026-12-01")},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(value=draft.until,onValueChange={if(it.length<=10)draft=draft.copy(until=it)},singleLine=true,
+                label={Text("结束日期（可选）")},placeholder={Text("2026-12-25")},modifier=Modifier.fillMaxWidth())
+            Text("日期使用北京时间（包含当天）",style=MaterialTheme.typography.labelSmall)
+            filterError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall) }
+        }},
+        confirmButton={TextButton(onClick={
+            val clean=GalleryFilter(draft.author.trim(),draft.from.trim(),draft.until.trim())
+            filterError=clean.validation()
+            if(filterError==null) { applied=clean; filtersOpen=false; resetPage() }
+        }) { Text("应用筛选") }},
+        dismissButton={TextButton(onClick={filtersOpen=false}){Text("取消")}})
     ImageViewerDialog(imageUrl=selected?.path?.let { Constants.BASE_URL.trimEnd('/') + it },
         onDismissRequest={selected=null},onLocate=selected?.let { target -> { locate(target.item.messageId) } })
 }

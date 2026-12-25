@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import top.deepcommunity.app.core.designsystem.component.GlyphOutlinedButton as OutlinedButton
 import androidx.compose.runtime.*
@@ -25,7 +26,7 @@ internal fun ArtistReferenceDialog(viewModel: ChatViewModel, onDismiss: () -> Un
     val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         if (!busy && it != null) { source=it; error=null }
     }
-    AlertDialog(onDismissRequest={if(!busy) onDismiss()},title={Text("以图生图")},
+    GlassAlertDialog(onDismissRequest={if(!busy) onDismiss()},title={Text("以图生图")},
         text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("只有确认提交后才将参考图和要求发送给画师。PNG、JPEG、WebP，最大 8 MB。")
             source?.let { AsyncImage(model=it,contentDescription="参考图预览",modifier=Modifier.fillMaxWidth().height(136.dp),contentScale=ContentScale.Fit) }
