@@ -1323,6 +1323,14 @@ class ChatViewModel @Inject constructor(
         if (needCatchup) realtimeWakes.trySend(Unit)
     }
 
+    private fun scheduleOutgoingReconcile() {
+        // A write timeout does not by itself revoke the previously verified
+        // room membership. Try to bridge without forcing a second membership
+        // read on the same broken network; socket reconnect still verifies it.
+        permitPausedAttempt = true
+        scheduleChatCatchup()
+    }
+
     private fun scheduleChatCatchup(full: Boolean = false, resume: Boolean = false) {
         if (!sameSession()) return
         if (full || resume) {
@@ -1658,7 +1666,7 @@ class ChatViewModel @Inject constructor(
                     (sent.roomId != null && (!item.group || sent.roomId != convId)) ||
                     (sent.conversationId != null && (item.group || sent.conversationId != convId))) {
                     messageToast("发送回执未确认，待发记录已保留")
-                    if (epoch == historyEpoch) scheduleChatCatchup()
+                    if (epoch == historyEpoch) scheduleOutgoingReconcile()
                     return
                 }
                 if (epoch == historyEpoch) {
@@ -1684,9 +1692,9 @@ class ChatViewModel @Inject constructor(
                 messageToast(result.message)
                 // An ambiguous disconnect may have committed the message.
                 // Reconcile by its original ID; never auto-resend content.
-                if (epoch == historyEpoch) scheduleChatCatchup(resume = true)
+                if (epoch == historyEpoch) scheduleOutgoingReconcile()
             }
-            is Resource.Loading -> if (sameSession() && epoch == historyEpoch) scheduleChatCatchup(resume = true)
+            is Resource.Loading -> if (sameSession() && epoch == historyEpoch) scheduleOutgoingReconcile()
         }
     }
 
