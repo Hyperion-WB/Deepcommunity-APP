@@ -253,7 +253,9 @@ class ChatViewModel @Inject constructor(
         catchupWindow = null
         needCatchup = false
         needFullCatchup = false
-        liveBridgePending = false
+        // A delayed frame from before the server-side clear must not repaint
+        // deleted history. The next wake bridges the cleared server view first.
+        liveBridgePending = true
         resetAutomaticCatchup()
         recallTombstones.clear()
         _uiState.update {
@@ -1391,8 +1393,8 @@ class ChatViewModel @Inject constructor(
         val incoming = added.filter { it.senderId != previous.currentUserId }
         _uiState.update { it.copy(messages = messages, realtimeSync = ChatRealtimeSync.Syncing,
             arrivingMessageIds = (it.arrivingMessageIds + incoming.map { message -> message.id }).takeLastChatArrivals()) }
-        if (incoming.isNotEmpty()) {
-            val previousTail = previous.timelineEdge().tailKey
+        val previousTail = previous.timelineEdge().tailKey
+        if (incoming.isNotEmpty() || previousTail != _uiState.value.timelineEdge().tailKey) {
             viewModelScope.launch { _eventFlow.emit(ChatEvent.TimelineGrew(previousTail, incoming.size)) }
         }
     }
@@ -1476,8 +1478,8 @@ class ChatViewModel @Inject constructor(
                     }
                     // Never clear the pending row before the matching receipt is visible.
                     reconcileOutbox(step.ascending)
-                    if (incoming.isNotEmpty()) {
-                        val previousTail = previous.timelineEdge().tailKey
+                    val previousTail = previous.timelineEdge().tailKey
+                    if (incoming.isNotEmpty() || previousTail != _uiState.value.timelineEdge().tailKey) {
                         viewModelScope.launch { _eventFlow.emit(ChatEvent.TimelineGrew(previousTail, incoming.size)) }
                     }
                     if (!needFullCatchup && (!group || !verifyGroupAfterResume)) liveBridgePending = false
