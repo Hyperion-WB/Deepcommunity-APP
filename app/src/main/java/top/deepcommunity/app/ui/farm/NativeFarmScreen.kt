@@ -329,6 +329,7 @@ private fun GardenFieldBoard(
     motion: Boolean, onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val wave = rememberContentWave(active = motion, contentReady = true, key = plots.firstOrNull()?.zone)
     val shape = RoundedCornerShape(17.dp)
     Column(Modifier.fillMaxWidth().background(colors.surfaceVariant.copy(alpha = .52f), shape)
         .border(1.dp, colors.outlineVariant.copy(alpha = .72f), shape).padding(9.dp),
@@ -345,14 +346,14 @@ private fun GardenFieldBoard(
                 else -> 3
             }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                plots.chunked(columns).forEach { row ->
+                plots.chunked(columns).forEachIndexed { rowIndex, row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        row.forEach { plot ->
+                        row.forEachIndexed { columnIndex, plot ->
                             key(plot.id) {
                                 GardenPlotTile(
                                     plot, farm.catalog[plot.crop]?.name, now, canAct, hasShears,
                                     plot.id in settling, receipt?.timeMs, motion,
-                                    Modifier.weight(1f), onClick = { onSelect(plot.id) }
+                                    Modifier.weight(1f).contentWave(wave, rowIndex * columns + columnIndex), onClick = { onSelect(plot.id) }
                                 )
                             }
                         }
@@ -411,7 +412,7 @@ private fun GardenPlotTile(
             haptic.givePulse(Pulse.Selection)
             onClick()
         }.semantics {
-            stateDescription = listOf(if (harvested) "已收获" else status, *warnings.toTypedArray()).joinToString(" · ")
+            stateDescription = (listOf(if (harvested) "已收获" else status) + warnings).joinToString(" · ")
             contentDescription = "${plot.zone.label} ${plot.number} 号地，$title"
         }.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
