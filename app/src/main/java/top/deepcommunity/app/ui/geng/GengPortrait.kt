@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -50,7 +51,9 @@ private fun loadGengAtlas(context: Context, key: String): ImageBitmap? = synchro
 internal fun GengPortrait(heroId: String, modifier: Modifier = Modifier) {
     val sheet = gengSheet(heroId)
     val app = LocalContext.current.applicationContext
-    val atlas by produceState<Pair<String, ImageBitmap>?>(initialValue = null, key1 = sheet?.asset) {
+    // A tab switch or returning combatant can draw a resident atlas immediately, avoiding a blank frame.
+    val cached = remember(sheet?.asset) { sheet?.let { source -> gengAtlases.get(source.asset)?.let { source.asset to it } } }
+    val atlas by produceState<Pair<String, ImageBitmap>?>(initialValue = cached, key1 = sheet?.asset) {
         if (sheet != null) value = withContext(Dispatchers.IO) {
             loadGengAtlas(app, sheet.asset)?.let { sheet.asset to it }
         }
