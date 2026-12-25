@@ -423,9 +423,9 @@ fun ChatScreen(
     var highlightedMsgId by remember(viewModel.convId) { mutableStateOf<String?>(null) }
     var quoteJump by remember(viewModel.convId) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var liftedMessage by remember(viewModel.convId) { mutableStateOf<LiftedChatMessage?>(null) }
-    var previewChatImageUrl by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf<String?>(null) }
-    var previewChatMessageId by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf<String?>(null) }
-    var previewChatAnchor by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf<(() -> Rect?)?>(null) }
+    var previewChatImageUrl by remember(viewModel.convId,uiState.currentUserId,uiState.viewerAccessGeneration) { mutableStateOf<String?>(null) }
+    var previewChatMessageId by remember(viewModel.convId,uiState.currentUserId,uiState.viewerAccessGeneration) { mutableStateOf<String?>(null) }
+    var previewChatAnchor by remember(viewModel.convId,uiState.currentUserId,uiState.viewerAccessGeneration) { mutableStateOf<(() -> Rect?)?>(null) }
     var showGroupRequestsSheet by remember { mutableStateOf(false) }
     var showAnnouncement by remember { mutableStateOf(false) }
     var showGroupGallery by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf(false) }
@@ -1487,7 +1487,8 @@ fun ChatScreen(
             ArtistReferenceDialog(viewModel, onDismiss={showArtistReference=false})
         }
         if (showGroupGallery && uiState.isGroupChat && uiState.groupAccessNotice == null && uiState.currentUserId != null) {
-            GroupGalleryDialog(viewModel, uiState.chatTitle, uiState.currentUserId, uiState.galleryRevision, onDismiss = { showGroupGallery = false })
+            GroupGalleryDialog(viewModel, uiState.chatTitle, uiState.currentUserId, uiState.galleryRevision,
+                uiState.viewerRecallIds, uiState.viewerRecallRevision, onDismiss = { showGroupGallery = false })
         }
 
         // Only snapshot loaded messages when a viewer is opened; never fetch full images until selected.
@@ -1498,14 +1499,23 @@ fun ChatScreen(
                 val index = messages.indexOfFirst { it.id == selectedId }
                 val isSticker = messages.getOrNull(index)?.msgType == "sticker" || previewChatImageUrl?.contains("/uploads/stickers/") == true
                 if (index < 0 || isSticker) emptyList() else messages.subList((index - 100).coerceAtLeast(0), (index + 101).coerceAtMost(messages.size)).flatMap { msg ->
-                    if (msg.msgType == "sticker" || parseCommunityChatCard(msg.msgType, msg.content, uiState.isGroupChat) != null) emptyList()
+                    if (msg.isRecalled || msg.id in uiState.viewerRecallIds || msg.msgType == "sticker" || parseCommunityChatCard(msg.msgType, msg.content, uiState.isGroupChat) != null) emptyList()
                     else ChatContentParser.parse(msg.content, msg.msgType).imageUrls.map { ChatContentParser.toFullImageUrl(it) }
                         .filterNot { it.contains("/uploads/stickers/") }.map { ViewerMedia(it, msg.id) }
                 }
             }
         }
+        val recalledViewer = previewChatImageUrl != null && viewerRecallAffectsSnapshot(
+            previewChatMessageId, viewerMedia.mapNotNull { it.locateId }, uiState.viewerRecallIds)
+        LaunchedEffect(recalledViewer) {
+            if (recalledViewer) {
+                previewChatImageUrl = null; previewChatAnchor = null; previewChatMessageId = null
+            }
+        }
         // 图片与表情共用看图层，保存/收藏仅由用户在操作菜单中选中。
-        ImageViewerDialog(
+        // Security invalidation disposes the old frozen viewer immediately, not
+        // after a dismissal animation that could still show a recalled page.
+        if (!recalledViewer) ImageViewerDialog(
             imageUrl = previewChatImageUrl,
             motionAnchor = previewChatAnchor,
             onAddToMyStickers = uiState.currentUserId?.let { viewModel::collectSticker },
