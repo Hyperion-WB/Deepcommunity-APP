@@ -183,8 +183,8 @@ class NativeFarmViewModel @Inject constructor(
 
     fun batchCare(action: String) {
         val data = ui.value.farm ?: return
-        val key = when (action) { "water" -> "watering_can_level"; "debug" -> "sprayer_level"; else -> return }
-        if ((data.state.tools[key] ?: 0) >= 3) request { api.batch(FarmBatchRequest(action)) }
+        val tool = FarmQuickCare.fromWire(action) ?: return
+        if (data.quickCareAvailability(tool).available) request { api.batch(FarmBatchRequest(tool.wire)) }
     }
 
     internal fun applySupply(plotId: Int, choice: PlotSupply) {
@@ -201,7 +201,10 @@ class NativeFarmViewModel @Inject constructor(
         request { api.plot(FarmPlotRequest("shovel", plot.id, plot.crop, plantedAt = plantedAt)) }
     }
 
-    fun grandpa() = request { api.grandpa() }
+    fun grandpa() {
+        val data = ui.value.farm ?: return
+        if (data.state.grandpaDay != data.world.day) request { api.grandpa() }
+    }
 
     fun beginBatchSowing(zone: FarmZone) {
         val state = mutable.value

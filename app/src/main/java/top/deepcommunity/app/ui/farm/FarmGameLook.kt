@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,12 +57,12 @@ internal fun FarmGameScaffold(
         if (plain) FarmGameLook(true, outer.background, outer.surface, outer.outlineVariant,
             outer.surfaceVariant, outer.primary, outer.surfaceVariant, outer.primary,
             outer.secondary, outer.surfaceVariant, outer.outline, outer.surface)
-        else if (dark) FarmGameLook(false, Color(0xFF121915), Color(0xFF222C23), Color(0xFF52664B),
-            Color(0xFF28382B), Color(0xFFA5C79B), Color(0xFF425D3D), Color(0xFF83AE62),
-            Color(0xFFE6C27B), Color(0xFF334F56), Color(0xFF816344), Color(0xFF614B35))
-        else FarmGameLook(false, Color(0xFFF3F1E3), Color(0xFFFFF9E7), Color(0xFFB9C3A0),
-            Color(0xFFDFE7CB), Color(0xFF355B39), Color(0xFF91AE66), Color(0xFF477843),
-            Color(0xFFD7973C), Color(0xFFB5DBDA), Color(0xFFBC8554), Color(0xFF9D714C))
+        else if (dark) FarmGameLook(false, Color(0xFF102319), Color(0xFF24392A), Color(0xFF648252),
+            Color(0xFF354D35), Color(0xFFB9E58F), Color(0xFF5B8747), Color(0xFF96C768),
+            Color(0xFFF1C66E), Color(0xFF406B70), Color(0xFFBA8755), Color(0xFF79563A))
+        else FarmGameLook(false, Color(0xFFE9F0D8), Color(0xFFFFF7DB), Color(0xFF83A469),
+            Color(0xFFD4E6B9), Color(0xFF2E653A), Color(0xFF86B64E), Color(0xFF40813B),
+            Color(0xFFE1A342), Color(0xFFAEDCE8), Color(0xFFC98B56), Color(0xFFA47547))
     }
     val gameColors = if (plain) outer else outer.copy(
         background = look.ground, surface = look.paper, surfaceVariant = look.board,
@@ -81,14 +83,19 @@ internal fun FarmGameScaffold(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     GlassBackButton(onClick = onBack)
                     Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleLarge)
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
                         subtitle?.takeIf { it.isNotBlank() }?.let {
                             Text(it, style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    GlyphTextButton(onClick = onPlainChanged, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text(if (plain) "田园" else "简洁")
+                    // Show the *active* presentation, not the destination. A
+                    // previous screenshot labelled 田园 while actually in 简洁.
+                    GlyphFilledTonalButton(onClick = onPlainChanged, contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.semantics {
+                            stateDescription = if (plain) "当前简洁模式，点击切换田园模式" else "当前田园模式，点击切换简洁模式"
+                        }) {
+                        Text(if (plain) "简洁模式" else "田园模式", color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                     GlyphTextButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 6.dp)) {
                         FarmActionIcon(FarmGlyph.Refresh, Modifier.size(20.dp), description = "刷新菜园")
