@@ -181,8 +181,8 @@ internal fun TabletWorkspace(
                     val revealPane = split && !masterIsPrimary
                     Box(Modifier.fillMaxSize().then(if (revealPane && allowMotion) Modifier.drawWithContent {
                         val p = reveal.value.coerceIn(0f, 1f)
-                        if (rtl) clipRect(left = size.width * (1f - p)) { drawContent() }
-                        else clipRect(right = size.width * p) { drawContent() }
+                        if (rtl) clipRect(left = size.width * (1f - p)) { this@drawWithContent.drawContent() }
+                        else clipRect(right = size.width * p) { this@drawWithContent.drawContent() }
                     } else Modifier).graphicsLayer {
                         val p = if (revealPane && allowMotion) reveal.value else 1f
                         alpha = .58f + .42f * p
