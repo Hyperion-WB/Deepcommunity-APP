@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
+import top.deepcommunity.app.core.designsystem.component.viewportEdgeFeather
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -207,15 +208,23 @@ fun ProfileScreen(
 
     val profileListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f)
         .coerceIn(280f, 640f).dp
+    val profileScrollState = rememberLazyListState()
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         LazyColumn(
+            state = profileScrollState,
             modifier = Modifier
                 .fillMaxSize()
                 .communityCanvas()
-                .padding(paddingValues),
+                .padding(paddingValues)
+                .viewportEdgeFeather(
+                    topDepth = 24.dp,
+                    showTop = { profileScrollState.canScrollBackward },
+                    bottomDepth = 30.dp,
+                    showBottom = { profileScrollState.canScrollForward },
+                ),
             contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
