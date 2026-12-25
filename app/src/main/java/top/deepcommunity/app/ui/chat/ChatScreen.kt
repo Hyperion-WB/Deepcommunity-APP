@@ -423,6 +423,10 @@ fun ChatScreen(
     var showGroupRequestsSheet by remember { mutableStateOf(false) }
     var showAnnouncement by remember { mutableStateOf(false) }
     var showGroupGallery by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf(false) }
+    var showArtistReference by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf(false) }
+    LaunchedEffect(viewModel.convId,uiState.isGroupChat,uiState.currentUserId) {
+        if(uiState.isGroupChat && viewModel.convId == "0c47e3f2-9449-4da2-86be-57dd20b0fcc9") viewModel.ensureArtistProfile()
+    }
     var showGroupManagement by remember { mutableStateOf(false) }
     var showGroupLevels by remember(viewModel) { mutableStateOf(false) }
     var showGroupCheckinSettings by remember(viewModel) { mutableStateOf(false) }
@@ -975,6 +979,13 @@ fun ChatScreen(
                     onSelectAll = { if (mentionAll.status is MentionAllStatus.Available) chooseMention(MENTION_ALL_NAME) },
                     onRetryAll = mentionAll.retry
                 )
+                if (uiState.isGroupChat && uiState.artistProfile?.let { it.enabled && it.intentEnabled && it.imageToImageEnabled } == true) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.End) {
+                        TextButton(enabled = !uiState.isUploadingImage && !uiState.isSending,onClick={keyboard?.hide();showArtistReference=true}) {
+                            Icon(Icons.Outlined.Image,null,Modifier.size(16.dp)); Spacer(Modifier.size(4.dp)); Text("参考图绘制")
+                        }
+                    }
+                }
                 GlassComposer(
                     text = uiState.inputText,
                     onTextChange = viewModel::onInputTextChange,
@@ -1427,6 +1438,10 @@ fun ChatScreen(
 
         liftedMessage?.let { LiftedChatMessageOverlay(it, onDismiss = { liftedMessage = null }) }
 
+        if (showArtistReference && uiState.isGroupChat && uiState.groupAccessNotice==null && uiState.currentUserId!=null &&
+            uiState.artistProfile?.let { it.enabled && it.intentEnabled && it.imageToImageEnabled }==true) {
+            ArtistReferenceDialog(viewModel, onDismiss={showArtistReference=false})
+        }
         if (showGroupGallery && uiState.isGroupChat && uiState.groupAccessNotice == null && uiState.currentUserId != null) {
             GroupGalleryDialog(viewModel, uiState.chatTitle, uiState.currentUserId, uiState.galleryRevision, onDismiss = { showGroupGallery = false })
         }

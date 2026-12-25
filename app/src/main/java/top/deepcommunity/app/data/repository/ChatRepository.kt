@@ -126,6 +126,9 @@ class ChatRepository @Inject constructor(
             if (queued.group) signedChat.sendGroup(bearer, convId, body) else signedChat.sendDirect(bearer, convId, body)
         }
 
+    internal suspend fun uploadArtistReference(bearer: String, roomId: String, body: RequestBody) =
+        signedRequest("参考图上传结果未确认") { signedChat.artistReference(bearer, roomId, body) }
+
     internal suspend fun getGroupGallery(bearer: String, roomId: String, kind: String, cursor: String?) =
         signedRequest("群图片暂时无法加载") { signedChat.gallery(bearer, roomId, kind, cursor) }
 
@@ -1047,6 +1050,10 @@ internal interface SignedGroupDiceApi {
 }
 
 internal interface SignedChatApi {
+    @POST("api/ai/artist/reference")
+    suspend fun artistReference(@Header("Authorization") bearer: String, @Query("room_id") roomId: String,
+        @Body body: RequestBody): Response<top.deepcommunity.app.data.model.ArtistReferenceReceipt>
+
     @GET("api/chat/groups/{room_id}/gallery")
     suspend fun gallery(@Header("Authorization") bearer: String, @Path("room_id") roomId: String,
         @Query("kind") kind: String, @Query("cursor") cursor: String?, @Query("limit") limit: Int = 18): Response<top.deepcommunity.app.data.model.GroupGalleryPage>

@@ -891,6 +891,72 @@ class ChatViewModel @Inject constructor(
         _uiState.update { if (it.mentionToPosition == id) it.copy(mentionToPosition = null) else it }
     }
 
+    /** Explicit reference upload + standalone request. The private token never enters disk outbox or draft. */
+    internal suspend fun submitArtistReference(source: Uri, prompt: String): String? {
+        val key = workKey ?: return "请先登录"
+        val bearer = currentBearer() ?: return "请重新登录"
+        val state = _uiState.value
+        val profile = state.artistProfile?.takeIf { it.enabled && it.intentEnabled && it.imageToImageEnabled }
+            ?: return "画师参考图功能未开启"
+        val nickname=profile.nickname?.takeIf { it.isNotBlank() } ?: return "画师暂不可用"
+        val artistId=profile.id ?: return "画师暂不可用"
+        if (!groupMembership || !state.isGroupChat || state.isSending || state.isUploadingImage || !chatWork.reserve(key)) return "群聊或发送状态已变化"
+        val epoch = historyEpoch
+        val requestText = prompt.trim()
+        fun valid() = epoch == historyEpoch && sameSession() && groupMembership && _uiState.value.isGroupChat
+        try {
+            if (requestText.isEmpty() || requestText.length > 400) return "请输入 1–400 字的绘画要求"
+            _uiState.update { it.copy(isUploadingImage = true) }
+            val payload = withContext(Dispatchers.IO) {
+                val resolver = context.contentResolver
+                val type = resolver.getType(source)?.lowercase()?.takeIf { it in setOf("image/png","image/jpeg","image/webp") }
+                    ?: throw java.io.IOException("请选择 PNG、JPEG 或 WebP 图片")
+                val bytes = resolver.openInputStream(source)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(16_384)
+                    while (true) {
+                        val size = input.read(buffer)
+                        if (size < 0) break
+                        if (out.size() + size > 8 * 1024 * 1024) throw java.io.IOException("参考图不能超过 8 MB")
+                        out.write(buffer,0,size)
+                    }
+                    out.toByteArray()
+                } ?: throw java.io.IOException("无法读取参考图")
+                if(bytes.isEmpty()) throw java.io.IOException("图片为空")
+                type to bytes
+            }
+            if (!valid()) return "账号或群聊已变化，未发送"
+            val body=object : RequestBody() {
+                override fun contentType()=payload.first.toMediaTypeOrNull()
+                override fun contentLength()=payload.second.size.toLong()
+                override fun isOneShot()=true
+                override fun writeTo(sink: BufferedSink) { sink.write(payload.second) }
+            }
+            val ref = when(val uploaded=chatRepository.uploadArtistReference(bearer,convId,body)) {
+                is Resource.Success -> uploaded.data.referenceId
+                is Resource.Error -> return uploaded.message
+                Resource.Loading -> return "参考图上传结果未确认"
+            }
+            if (!valid() || !runCatching { UUID.fromString(ref).toString().equals(ref,true) }.getOrDefault(false)) return "参考图回执无效，未发送"
+            val mention=top.deepcommunity.app.core.common.botMentionHandle(top.deepcommunity.app.core.common.ARTIST_USERNAME,nickname,true,
+                state.groupMembers.filter { it.userId!=artistId }.flatMap { listOf(it.username,it.displayName) })
+            val item=queued("@"+mention+" "+requestText+"\n[参考图:"+ref+"]",null,true,"参考图")
+            _uiState.update { it.copy(isSending = true,activeSendId=item.clientId) }
+            return when(val sent=chatRepository.sendQueued(convId,bearer,item)) {
+                is Resource.Success -> if (valid() && sent.data.senderId==key.account && sent.data.roomId==convId) {
+                    scheduleChatCatchup()
+                    artistProfileAt=0L
+                    ensureArtistProfile()
+                    null
+                } else "发送回执未确认，请先查看群消息"
+                is Resource.Error -> "消息未确认，请先检查群记录，避免重复生成"
+                Resource.Loading -> "消息未确认，请先检查群记录"
+            }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { return "参考图不可读取、超过 8 MB 或格式不支持" }
+        finally { finishSending(key) }
+    }
+
     internal suspend fun galleryPage(kind: String, cursor: String?): Resource<top.deepcommunity.app.data.model.GroupGalleryPage> {
         val bearer = currentBearer() ?: return Resource.Error("请重新登录")
         if (!groupMembership || !_uiState.value.isGroupChat) return Resource.Error("请先加入群聊")

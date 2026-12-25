@@ -20,3 +20,6 @@ data class GroupGalleryItem(
     val mine: Boolean = false,
     val images: List<String> = emptyList()
 )
+
+@Serializable
+internal data class ArtistReferenceReceipt(@SerialName("reference_id") val referenceId: String)
