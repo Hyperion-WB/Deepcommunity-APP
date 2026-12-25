@@ -238,7 +238,7 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
                                 BackgroundGroupChecks.setEnabled(context, value)
                                 localBackground = BackgroundGroupChecks.enabled(context)
                             }
-                            NoticeFootnote("系统有空时合并补查，可能延迟，不显示消息内容。")
+                            NoticeFootnote("系统有空时合并补查，可能延迟；仅能确认未读数时不显示消息内容。")
                             if (!systemNotifications) {
                                 Text("系统通知已关闭", style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.error)

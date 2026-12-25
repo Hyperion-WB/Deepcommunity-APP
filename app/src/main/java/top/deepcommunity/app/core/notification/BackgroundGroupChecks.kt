@@ -178,8 +178,22 @@ class BackgroundGroupJob : JobService() {
             val previous = BackgroundGroupChecks.previous(context, owner)
             val recentLive = BackgroundGroupChecks.hadRecentLive(context, owner)
             val suppress = quiet || !settings.mentions || !settings.farm
+            val action = backgroundGroupAction(previous, total, suppress, recentLive)
+            val room = if (action == InboxAction.ANNOUNCE && NoticePreviewPreference.enabled(context))
+                newestBackgroundRoom(groups, muted) else null
+            // The aggregate has no authenticated exact message payload. On a
+            // genuine new alert only, verify one latest row, with a short
+            // deadline. Any mismatch or transport error preserves count-only.
+            val detail = if (room != null && active()) try {
+                withTimeoutOrNull(1_800) {
+                    services.chat().getGroupMessages(room.id, page = 1, size = 1).bodyIfOk()
+                        ?.singleOrNull()?.let { backgroundGroupPreview(room, it, owner) }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null } else null
+            if (!active() || !DeepNotificationHelper.canNotify(context) || foreground()) return@withContext
             BackgroundGroupChecks.remember(context, owner, total)
-            DeepNotificationHelper.syncGroupChats(context, total, backgroundGroupAction(previous, total, suppress, recentLive))
+            DeepNotificationHelper.syncGroupChats(context, total, action, detail, noticeOwner(owner))
         }
     }
 

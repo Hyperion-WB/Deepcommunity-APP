@@ -4,6 +4,8 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import top.deepcommunity.app.data.model.NotificationDto
+import top.deepcommunity.app.data.model.ChatMessageDto
+import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.model.UserNoticePreferences
 
 class NoticePreviewPolicyTest {
@@ -76,5 +78,23 @@ class NoticePreviewPolicyTest {
         assertEquals(64, noticeOwner("user_a")!!.length)
         assertNotEquals(noticeOwner("user_a"), noticeOwner("user_b"))
         assertNull(noticeOwner("path/secret"))
+    }
+
+    @Test fun backgroundShowsOnlyMatchingLatestEligibleMessage() {
+        val latest = "2026-12-25T08:00:00Z"
+        val room = GroupRoomDto("room", "D友大家庭", isMember = true, unreadCount = 2,
+            lastMessageAt = latest)
+        val newerMuted = room.copy(id = "muted", lastMessageAt = "2026-12-25T08:00:01Z")
+        val public = room.copy(id = "public", isMember = false)
+        assertEquals(room, newestBackgroundRoom(listOf(room, newerMuted, public), setOf("muted")))
+        val row = ChatMessageDto("message", roomId = "room", senderId = "peer", senderNickname = "D小妹",
+            content = "早安", createdAt = latest)
+        assertEquals("D小妹：早安", backgroundGroupPreview(room, row, "me")?.text)
+        assertNull(backgroundGroupPreview(room, row.copy(senderId = "me"), "me"))
+        assertNull(backgroundGroupPreview(room, row.copy(isRecalled = true), "me"))
+        assertNull(backgroundGroupPreview(room, row.copy(createdAt = "2026-12-25T08:00:01Z"), "me"))
+        assertNull(backgroundGroupPreview(room, row.copy(roomId = "other"), "me"))
+        assertNull(backgroundGroupPreview(room, row.copy(msgType = "farm_fireworks"), "me"))
+        assertNull(backgroundGroupPreview(room.copy(isMember = false), row, "me"))
     }
 }
