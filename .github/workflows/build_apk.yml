@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.21", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
+    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.22", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -44,17 +44,17 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.21'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.22'"
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Copy debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.21'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.22'"
         run: |
           mkdir -p output_apk
           cp app/build/outputs/apk/debug/app-debug.apk output_apk/DeepCommunity-debug.apk
 
       - name: Upload debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.21'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.22'"
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-APK
@@ -76,7 +76,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.21'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.22'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -91,7 +91,7 @@ jobs:
             echo "The APK version and release tag must match."
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/heads/release/android-2.3.21 && "$version" != "2.3.21" ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/android-2.3.22 && "$version" != "2.3.22" ]]; then
             echo "The APK version and one-time release branch must match."
             exit 1
           fi
@@ -127,7 +127,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.21'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.22'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -137,7 +137,7 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.21'
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.22'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -161,8 +161,8 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
-          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.21 ]]; then
-            tag=v2.3.21
+          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.22 ]]; then
+            tag=v2.3.22
           else
             echo "This ref is not authorized to publish."
             exit 1
@@ -202,13 +202,13 @@ jobs:
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### 深度社区 Android 2.3.21
+            ### 深度社区 Android 2.3.22
 
-            - 群聊：实时图库更新，撤回后及时关闭旧图片预览；绘图参考图入口收进单行，减少聊天空间占用。
-            - 图片浏览：双击缩放、双指缩放、左右翻页及下滑收起，保留自然缓动。
-            - 通知：支持系统通知内快捷回复、Android 标准绘图任务实况（可选开启，实际胶囊效果由系统决定）。
-            - 小屏与大字号布局适配、收藏夹选择、发现页位置恢复、分级触感和全局交互优化。
-            - 菜园农具、一键操作和地点弹窗修复；底部导航收起与展开动画、游戏交互及弱网恢复优化。
+            - 原生平板工作区：主动展开、收起群聊及文章双栏，拖动分隔线自由调宽，松手平滑吸附。
+            - 平板专属左侧导航、内容联动选中、右栏转场和预览动效；适配横竖屏、系统分屏和较大字号。
+            - 设置、全站搜索、群公告、点赞列表在大窗口采用独立侧边滑入面板，小型确认弹窗保持居中。
+            - 象棋、五子棋棋盘与操作区分离，摸鱼大作战及边境当铺适配侧边工作区；旋转保留所在页及滚动位置。
+            - 共享会话列表位置及当前草稿保留，手机继续使用原有布局与动效，菜园规则和云存档不变。
 
             在 Assets 直接下载 DeepCommunity.apk，无需解压。
           draft: false
