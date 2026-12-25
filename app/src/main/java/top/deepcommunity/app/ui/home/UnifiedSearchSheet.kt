@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,7 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
-import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassOperationSheet
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.stableSheetBodyDp
@@ -48,16 +49,19 @@ internal fun UnifiedSearchSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val bodyHeight = stableSheetBodyDp(LocalConfiguration.current.screenHeightDp, .83f, 280, 760).dp
-    GlassBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    val resultScroll = key(state.kind, state.query) { rememberLazyListState() }
+    val contextScroll = key(state.context?.hit?.id) { rememberLazyListState() }
+    GlassOperationSheet(title = "全站搜索", onDismissRequest = onDismiss, sheetState = sheetState) { expanded, closeThen ->
         // Pin the same native sheet anchor while results, errors or context
         // load. height() still accepts the actual sheet's keyboard constraints.
-        Column(Modifier.fillMaxWidth().height(bodyHeight).navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxWidth().then(if (expanded) Modifier.fillMaxHeight() else Modifier.height(bodyHeight))
+            .navigationBarsPadding().padding(horizontal = 16.dp)) {
             val context = state.context
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(if (context == null) "全站搜索" else "消息上下文",
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                TextButton(onClick = { closeThen {} }) { Text("关闭") }
             }
             if (context != null) {
                 Text(context.hit.title, style = MaterialTheme.typography.titleMedium,
@@ -69,7 +73,7 @@ internal fun UnifiedSearchSheet(
                     }
                 }
                 key(context.hit.id) {
-                    FeatheredLazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    FeatheredLazyColumn(state = contextScroll, modifier = Modifier.fillMaxWidth().weight(1f)) {
                         if (context.loading) item { SearchWaiting() }
                         context.error?.let { message -> item { Text(message, Modifier.padding(12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant) } }
@@ -112,7 +116,7 @@ internal fun UnifiedSearchSheet(
                     }
                 }
                 key(state.kind, state.query) {
-                    FeatheredLazyColumn(state = rememberLazyListState(),
+                    FeatheredLazyColumn(state = resultScroll,
                         modifier = Modifier.fillMaxWidth().weight(1f)) {
                         if (state.page == 0 && !state.loading && state.error == null) item {
                             Text("输入至少两个字符，选择分类后搜索。", Modifier.padding(vertical = 16.dp),

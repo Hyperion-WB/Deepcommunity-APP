@@ -3,6 +3,7 @@ package top.deepcommunity.app.ui.chat
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -14,6 +15,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -143,7 +146,16 @@ fun ConversationListScreen(
     var showDiscovery by remember(generation, signedIn) { mutableStateOf(false) }
     val adminScope = rememberVerifiedMobileAdminScope(enabled = signedIn, surface = "group-list")
     var showAllGroups by remember(generation, adminScope) { mutableStateOf(false) }
-    var filter by rememberSaveable(generation, signedIn) { mutableStateOf(ConversationFilter.All) }
+    val preserveTabletList = LocalTabletWindow.current.split && signedIn
+    var filter by rememberSaveable(generation, signedIn) {
+        mutableStateOf(if (preserveTabletList) viewModel.tabletListFilter(generation) ?: ConversationFilter.All else ConversationFilter.All)
+    }
+    LaunchedEffect(viewModel, generation, preserveTabletList) {
+        if (preserveTabletList) {
+            viewModel.tabletListFilter(generation)?.let { filter = it }
+            snapshotFlow { filter }.collect { viewModel.rememberTabletListFilter(generation, it) }
+        }
+    }
     val showMentions = filter == ConversationFilter.Mentions && signedIn
     val allowMotion = rememberThemeMotionAllowed()
     val filterReveal = remember { Animatable(1f) }
@@ -163,10 +175,10 @@ fun ConversationListScreen(
     LaunchedEffect(generation, signedIn) { settings.refresh() }
     // Retain independent anchors across pager recompositions, loading and
     // returning from a conversation, even if a branch is temporarily empty.
-    val privateList = rememberLazyListState()
-    val groupList = rememberLazyListState()
-    val unreadPrivateList = rememberLazyListState()
-    val unreadGroupList = rememberLazyListState()
+    val privateList = rememberTabletConversationList(viewModel, generation, 0, preserveTabletList)
+    val groupList = rememberTabletConversationList(viewModel, generation, 1, preserveTabletList)
+    val unreadPrivateList = rememberTabletConversationList(viewModel, generation, 2, preserveTabletList)
+    val unreadGroupList = rememberTabletConversationList(viewModel, generation, 3, preserveTabletList)
     val unreadOnly = filter == ConversationFilter.Unread
     val pagerState = rememberPagerState(initialPage = if (startInGroups) 1 else uiState.selectedTab) { 2 }
     LaunchedEffect(openGroupChats) {
@@ -329,6 +341,27 @@ fun ConversationListScreen(
             }) else null,
         )
     }
+}
+
+/** Separate lazy owners for the landing page and the detail sidebar, shared
+ * only through a small settled-position anchor. No UI instance is mounted twice. */
+@Composable
+private fun rememberTabletConversationList(
+    viewModel: ConversationListViewModel, generation: Long, key: Int, enabled: Boolean,
+): LazyListState {
+    val restored = if (enabled) viewModel.tabletListAnchor(generation, key) else null
+    val state = rememberLazyListState(restored?.first ?: 0, restored?.second ?: 0)
+    LaunchedEffect(viewModel, generation, key, enabled) {
+        if (!enabled) return@LaunchedEffect
+        viewModel.tabletListAnchor(generation, key)?.let { state.requestScrollToItem(it.first, it.second) }
+        snapshotFlow {
+            if (state.layoutInfo.totalItemsCount > 0 && !state.isScrollInProgress)
+                state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset else null
+        }.collect { anchor ->
+            if (anchor != null) viewModel.rememberTabletListAnchor(generation, key, anchor.first, anchor.second)
+        }
+    }
+    return state
 }
 
 internal enum class ConversationHeaderActions {
@@ -566,7 +599,8 @@ private fun PrivateChatList(
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
                         onClick = { onConversationClick(conv.id) },
-                        chosen = conv.id == selectedId
+                        chosen = conv.id == selectedId,
+                        animateSelection = selectedId != null
                     )
                     ConversationRowMenu(
                         expanded = menu == key,
@@ -634,7 +668,8 @@ private fun GroupChatList(
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
                         onClick = { onGroupClick(group.id) },
-                        chosen = group.id == selectedId
+                        chosen = group.id == selectedId,
+                        animateSelection = selectedId != null
                     )
                     ConversationRowMenu(
                         expanded = menu == key,
@@ -687,8 +722,16 @@ private fun ConversationItemCard(
     muted: Boolean,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
-    chosen: Boolean = false
+    chosen: Boolean = false,
+    animateSelection: Boolean = false
 ) {
+    val selectionMotion = rememberThemeMotionAllowed()
+    val selectedTint = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
+    val selectionFill = if (animateSelection) {
+        val tint by animateColorAsState(selectedTint, tween(if (selectionMotion) 220 else 0, easing = DeepMotion.sceneReveal),
+            label = "tablet-conversation-selection")
+        tint
+    } else selectedTint
     val preview = remember(conversation.lastMessage, conversation.lastMessagePreview) {
         latestDirectPreview(conversation)
     }
@@ -699,9 +742,8 @@ private fun ConversationItemCard(
             .fillMaxWidth()
             .conversationPress(onClick, onLongClick)
             .communityRow()
-            .then(if (chosen) Modifier.clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = .11f))
-                .semantics { selected = true } else Modifier)
+            .then(if (animateSelection || chosen) Modifier.clip(RoundedCornerShape(16.dp))
+                .background(selectionFill).semantics { selected = chosen } else Modifier)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -742,16 +784,23 @@ private fun GroupItemCard(
     muted: Boolean,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
-    chosen: Boolean = false
+    chosen: Boolean = false,
+    animateSelection: Boolean = false
 ) {
+    val selectionMotion = rememberThemeMotionAllowed()
+    val selectedTint = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
+    val selectionFill = if (animateSelection) {
+        val tint by animateColorAsState(selectedTint, tween(if (selectionMotion) 220 else 0, easing = DeepMotion.sceneReveal),
+            label = "tablet-conversation-selection")
+        tint
+    } else selectedTint
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .conversationPress(onClick, onLongClick)
             .communityRow()
-            .then(if (chosen) Modifier.clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = .11f))
-                .semantics { selected = true } else Modifier)
+            .then(if (animateSelection || chosen) Modifier.clip(RoundedCornerShape(16.dp))
+                .background(selectionFill).semantics { selected = chosen } else Modifier)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

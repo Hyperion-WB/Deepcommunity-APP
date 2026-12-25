@@ -95,6 +95,34 @@ class ConversationListViewModel @Inject constructor(
     private var stateSession = session.chatSessionGeneration.value
     private var loadedPrivateList = false
     private var loadedGroupList = false
+    // Tablet master-list continuity is UI-only and kept entirely in this account-scoped VM.
+    private var tabletAnchorGeneration = Long.MIN_VALUE
+    private val tabletAnchors = mutableMapOf<Int, Pair<Int, Int>>()
+    private var tabletFilter: ConversationFilter? = null
+
+    private fun tabletAnchorsCurrent(generation: Long): Boolean {
+        if (!current(generation)) return false
+        if (tabletAnchorGeneration != generation) {
+            tabletAnchorGeneration = generation
+            tabletAnchors.clear()
+            tabletFilter = null
+        }
+        return true
+    }
+
+    internal fun tabletListAnchor(generation: Long, key: Int): Pair<Int, Int>? =
+        if (tabletAnchorsCurrent(generation)) tabletAnchors[key] else null
+
+    internal fun rememberTabletListAnchor(generation: Long, key: Int, index: Int, offset: Int) {
+        if (tabletAnchorsCurrent(generation) && key in 0..3) tabletAnchors[key] = index.coerceAtLeast(0) to offset.coerceAtLeast(0)
+    }
+
+    internal fun tabletListFilter(generation: Long): ConversationFilter? =
+        if (tabletAnchorsCurrent(generation)) tabletFilter else null
+
+    internal fun rememberTabletListFilter(generation: Long, filter: ConversationFilter) {
+        if (tabletAnchorsCurrent(generation)) tabletFilter = filter
+    }
 
     init {
         viewModelScope.launch {
@@ -121,6 +149,9 @@ class ConversationListViewModel @Inject constructor(
                     if (generation != stateSession || !signedIn) {
                         stateSession = generation
                         recentReads.clear()
+                        tabletAnchors.clear()
+                        tabletFilter = null
+                        tabletAnchorGeneration = generation
                         loadedPrivateList = false
                         loadedGroupList = false
                         _uiState.value = ConversationListUiState()

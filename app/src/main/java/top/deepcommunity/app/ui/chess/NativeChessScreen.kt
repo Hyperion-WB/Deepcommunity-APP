@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -112,6 +113,28 @@ private fun chessPalette(kind: ChessKind): ChessPalette {
     }
 }
 
+/** In-memory presentation state scoped to the authenticated navigation ViewModel. */
+internal class ChessWorkspaceUi {
+    var query by mutableStateOf("")
+    val lobby = ChessKind.entries.associateWith { LazyListState(0, 0) }
+    val standings = LazyListState(0, 0)
+    private var matchId: String? = null
+    var phoneScroll = ScrollState(0)
+        private set
+    var boardScroll = ScrollState(0)
+        private set
+    var panelScroll = ScrollState(0)
+        private set
+    fun openMatch(id: String) {
+        if (matchId == id) return
+        matchId = id
+        phoneScroll = ScrollState(0)
+        boardScroll = ScrollState(0)
+        panelScroll = ScrollState(0)
+    }
+    fun clearMatch() { matchId = null }
+}
+
 @Composable
 internal fun NativeChessScreen(
     onBack: () -> Unit,
@@ -121,11 +144,9 @@ internal fun NativeChessScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var initialOpened by remember(initialMatchId) { mutableStateOf(false) }
     LaunchedEffect(initialMatchId, active, lifecycle) {
         if (active) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (validChessId(initialMatchId) && !initialOpened) {
-                initialOpened = true
+            if (validChessId(initialMatchId) && vm.consumeInitialLink(initialMatchId!!)) {
                 vm.open(initialMatchId!!)
             } else vm.refresh()
             while (true) {
@@ -140,14 +161,15 @@ internal fun NativeChessScreen(
     val standings = state.standings
     val kind = match?.kind ?: state.kind
     val palette = chessPalette(kind)
-    var query by remember(owner) { mutableStateOf("") }
+    val workspace = vm.workspace
+    val query = workspace.query
     var invite by remember(owner, state.kind) { mutableStateOf<Pair<String, String>?>(null) }
     var resign by remember(owner, match?.id) { mutableStateOf(false) }
     val canWrite = active && owner != null && !state.busy && !state.stale
     // A temporary match/standings destination must not throw the player back
     // to the top of a long lobby history. No previous account shares this state.
-    val lobbyScroll = remember(owner) { ChessKind.entries.associateWith { LazyListState(0, 0) } }
-    val standingsScroll = remember(owner) { LazyListState(0, 0) }
+    val lobbyScroll = workspace.lobby
+    val standingsScroll = workspace.standings
     val exit: () -> Unit = {
         if (!state.busy) {
             if (standings != null) vm.closeStandings()
@@ -226,7 +248,7 @@ internal fun NativeChessScreen(
                         item(key = "invite-search") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(query, { query = it.take(64) }, label = { Text("用户名或昵称") },
+                                OutlinedTextField(query, { workspace.query = it.take(64) }, label = { Text("用户名或昵称") },
                                     singleLine = true, modifier = Modifier.weight(1f),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = palette.text, unfocusedTextColor = palette.text,
@@ -275,6 +297,8 @@ internal fun NativeChessScreen(
                 )
             }
             owner != null -> key(match.id, owner) {
+                // Layout-specific scroll anchors survive changes between wide and compact modes.
+                val anchors = remember(workspace, match.id) { workspace.apply { openMatch(match.id) } }
                 var selection by remember(match.sequence) { mutableStateOf<ChessPoint?>(null) }
                 val boardVisible = match.status == "playing" || match.status == "finished"
                 val board: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { limit ->
@@ -321,9 +345,9 @@ internal fun NativeChessScreen(
                         val limit = minOf(620.dp, maxOf(260.dp, (maxHeight - 24.dp) *
                             (match.kind.columns.toFloat() / match.kind.rows)))
                         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Column(Modifier.weight(1.65f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            Column(Modifier.weight(1.65f).fillMaxHeight().verticalScroll(anchors.boardScroll),
                                 horizontalAlignment = Alignment.CenterHorizontally) { board(limit) }
-                            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(anchors.panelScroll),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 ChessMatchHud(match, owner, palette, state.busy, state.stale)
                                 information()
@@ -332,7 +356,7 @@ internal fun NativeChessScreen(
                         }
                     }
                 } else {
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(anchors.phoneScroll)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {

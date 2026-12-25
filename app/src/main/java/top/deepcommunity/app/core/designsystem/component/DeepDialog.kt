@@ -2,6 +2,8 @@ package top.deepcommunity.app.core.designsystem.component
 
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -20,6 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,11 +34,14 @@ import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -42,6 +50,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 
 /**
  * 液态极简玻璃质感确认弹窗
@@ -61,6 +72,9 @@ fun DeepConfirmDialog(
     onDismiss: () -> Unit = onDismissRequest
 ) {
     val dangerColor = Color(0xFFFF3B30)
+    val profile = LocalTabletWindow.current
+    val tablet = if (profile.widthDp > 0f) profile.medium else LocalConfiguration.current.screenWidthDp >= 600
+    val motion = rememberThemeMotionAllowed() && tablet
 
     Dialog(
         onDismissRequest = {
@@ -72,14 +86,29 @@ fun DeepConfirmDialog(
             usePlatformDefaultWidth = false
         )
     ) {
+        // A confirmation remains a compact centered window on a tablet; it
+        // must not become a full-width strip. Only its face moves on entry.
+        val entry = remember { Animatable(if (motion) 0f else 1f) }
+        LaunchedEffect(motion) {
+            if (motion) entry.animateTo(1f, tween(275, easing = DeepMotion.modalLift))
+            else entry.snapTo(1f)
+        }
         Box(
             modifier = Modifier
+                .then(if (tablet) Modifier.widthIn(max = 520.dp) else Modifier)
                 .fillMaxWidth()
                 .padding(horizontal = 32.dp),
             contentAlignment = Alignment.Center
         ) {
             GlassBox(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(if (tablet) Modifier.graphicsLayer {
+                    val p = entry.value.coerceIn(0f, 1f)
+                    val scale = .975f + .025f * p
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = (1f - p) * 8.dp.toPx()
+                    alpha = .78f + .22f * p
+                } else Modifier),
                 shape = DeepCorners.Panel,
                 backgroundColor = readableGlassPanelColor(),
                 elevation = 20.dp
@@ -131,7 +160,8 @@ fun DeepConfirmDialog(
                         color = DeepTheme.extended.textSecondary,
                         textAlign = TextAlign.Center,
                         lineHeight = 19.sp,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.then(if (tablet) Modifier.weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 4.dp)
                     )
 
                     Spacer(modifier = Modifier.height(24.dp))
@@ -221,18 +251,34 @@ fun DeepActionDialog(
     actions: List<DialogActionItem>,
     cancelText: String = "取消"
 ) {
+    val profile = LocalTabletWindow.current
+    val tablet = if (profile.widthDp > 0f) profile.medium else LocalConfiguration.current.screenWidthDp >= 600
+    val motion = rememberThemeMotionAllowed() && tablet
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val entry = remember { Animatable(if (motion) 0f else 1f) }
+        LaunchedEffect(motion) {
+            if (motion) entry.animateTo(1f, tween(275, easing = DeepMotion.modalLift))
+            else entry.snapTo(1f)
+        }
         Box(
             modifier = Modifier
+                .then(if (tablet) Modifier.widthIn(max = 520.dp) else Modifier)
                 .fillMaxWidth()
                 .padding(horizontal = 32.dp),
             contentAlignment = Alignment.Center
         ) {
             GlassBox(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(if (tablet) Modifier.graphicsLayer {
+                    val p = entry.value.coerceIn(0f, 1f)
+                    val scale = .975f + .025f * p
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = (1f - p) * 8.dp.toPx()
+                    alpha = .78f + .22f * p
+                } else Modifier),
                 shape = DeepCorners.Panel,
                 backgroundColor = readableGlassPanelColor(),
                 elevation = 20.dp
@@ -265,7 +311,8 @@ fun DeepActionDialog(
 
                     // 动作项列表
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(if (tablet) Modifier.weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()) else Modifier),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         actions.forEach { action ->

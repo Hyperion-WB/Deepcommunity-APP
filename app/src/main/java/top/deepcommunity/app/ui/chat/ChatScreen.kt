@@ -115,6 +115,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
+import top.deepcommunity.app.ui.navigation.TabletMasterToggleButton
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
@@ -739,6 +740,7 @@ fun ChatScreen(
                         )
                     }
 
+                    TabletMasterToggleButton()
                     GlassIconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
                         Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
                     }

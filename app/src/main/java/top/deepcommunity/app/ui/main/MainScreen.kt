@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.widthIn
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import top.deepcommunity.app.ui.navigation.TabletMainRail
 import top.deepcommunity.app.ui.navigation.TabletEmptyConversation
+import top.deepcommunity.app.ui.navigation.TabletWorkspace
+import top.deepcommunity.app.ui.navigation.TabletPaneKind
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import top.deepcommunity.app.core.designsystem.component.DockVisibilityFrame
@@ -279,18 +281,22 @@ fun MainScreen(
                                 onSearchBook = { id -> onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.BookLookup.createRoute(id)) },
                                 onSearchChat = onNavigateToChatDetail
                             )
-                            MainTab.CHAT -> Row(Modifier.fillMaxSize()) {
-                                Box(if (tablet.split) Modifier.width(tablet.masterWidth.dp).fillMaxHeight()
-                                    else Modifier.weight(1f).fillMaxHeight()) {
+                            MainTab.CHAT -> TabletWorkspace(
+                                showMaster = tablet.split,
+                                masterWidth = tablet.masterWidth,
+                                paneKind = TabletPaneKind.Chat,
+                                masterIsPrimary = true,
+                                masterStateKey = chatAccount.toString(),
+                                master = {
                                     ConversationListScreen(
                                         onConversationClick = onNavigateToChatDetail,
                                         viewModel = conversationViewModel,
                                         openGroupChats = openGroupChats,
                                         groupChatsHandled = groupChatsHandled
                                     )
-                                }
-                                if (tablet.split) Box(Modifier.weight(1f).fillMaxHeight()) { TabletEmptyConversation() }
-                            }
+                                },
+                                detail = { TabletEmptyConversation() },
+                            )
                             MainTab.CREATE -> {} // 浮动发帖按钮
                             MainTab.NOTIFICATION -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                 Box(Modifier.widthIn(max = if (tablet.medium) 920.dp else 1000.dp).fillMaxSize()) {

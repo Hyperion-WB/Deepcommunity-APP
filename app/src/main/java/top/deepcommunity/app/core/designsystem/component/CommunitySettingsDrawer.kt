@@ -110,45 +110,27 @@ fun CommunitySettingsDrawer(
     val motion = rememberThemeMotionAllowed()
     val context = LocalContext.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
     val checkUpdates = LocalCheckUpdates.current
     val adminProof = rememberVerifiedMobileAdmin(enabled = true, surface = "community-settings")
     val settingsScroll = rememberLazyListState()
     val paletteScroll = rememberLazyGridState()
     var choosingColor by rememberSaveable { mutableStateOf(false) }
-    var closing by remember { mutableStateOf(false) }
     var bodyReady by remember { mutableStateOf(false) }
     val bodyOpacity = animateFloatAsState(if (bodyReady) 1f else 0f,
         if (motion) tween(165, easing = DeepMotion.glide) else snap(), label = "settings-open-ink")
 
-    // Do not navigate through a moving dialog or enqueue a second route on a double tap.
-    fun closeThen(action: () -> Unit = {}) {
-        if (closing) return
-        closing = true
-        scope.launch {
-            try {
-                sheet.hide()
-                if (!sheet.isVisible) {
-                    onCloseDrawer()
-                    action()
-                }
-            } finally {
-                closing = false
-            }
-        }
-    }
-
-    GlassBottomSheet(onDismissRequest = onCloseDrawer, sheetState = sheet) {
+    GlassOperationSheet(title = "社区设置", onDismissRequest = onCloseDrawer,
+        sheetState = sheet, animatePhoneDismiss = true) { expanded, closeThen ->
         LaunchedEffect(sheet) { awaitGlassShell(); bodyReady = true }
         BackHandler(enabled = choosingColor) { choosingColor = false }
         // Leave a clear scrim region above the sheet, also on shorter displays.
         // Both pages share this viewport so the native bottom anchor stays put.
-        Column(modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding()) {
+        Column(modifier.fillMaxWidth().fillMaxHeight(if (expanded) 1f else .72f).navigationBarsPadding()) {
             SettingsHeader(
                 choosingColor = choosingColor,
                 adminProof = adminProof,
                 onBack = { choosingColor = false },
-                onClose = { closeThen() },
+                onClose = { closeThen {} },
                 onCheckUpdates = { closeThen(checkUpdates) },
                 onOpenWorkbench = { closeThen { onNavigateRoute(Screen.AdminWorkspace.route) } },
             )

@@ -5,7 +5,7 @@ import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
-import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassOperationSheet
 import top.deepcommunity.app.core.designsystem.component.stableSheetBodyDp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -67,8 +67,9 @@ internal fun GroupAnnouncementSheet(
     val announcementList = rememberLazyListState()
     val bodyHeight = stableSheetBodyDp(LocalConfiguration.current.screenHeightDp, .78f, 240, 660).dp
     LaunchedEffect(selected?.id) { if (selected != null) announcementList.scrollToItem(0) }
-    GlassBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().height(bodyHeight)
+    GlassOperationSheet(title = "群公告", onDismissRequest = close) { expanded, closeThen ->
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+            .then(if (expanded) Modifier.fillMaxHeight() else Modifier.height(bodyHeight))
             .padding(horizontal = 18.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (editing && canManage) "发布公告" else "群公告", Modifier.weight(1f),
@@ -79,7 +80,7 @@ internal fun GroupAnnouncementSheet(
                     if (canManage) TextButton(enabled = state.pending == null, onClick = { editing = true }) { Text("发布") }
                     TextButton(enabled = !state.loading, onClick = controller::refresh) { Text("刷新") }
                 }
-                TextButton(onClick = close) { Text("关闭") }
+                TextButton(onClick = { closeThen {} }) { Text("关闭") }
             }
             // Leave the loading mark's height constant when it disappears.
             Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {

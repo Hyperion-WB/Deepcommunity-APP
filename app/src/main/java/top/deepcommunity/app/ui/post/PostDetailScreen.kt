@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
+import top.deepcommunity.app.ui.navigation.TabletMasterToggleButton
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
@@ -463,6 +464,8 @@ private fun PostDetailPage(
                     }
 
                     // Keep the same hit target and glyph before article data or ownership resolves.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    TabletMasterToggleButton()
                     Box {
                         GlassIconButton(
                             onClick = { showPostSettings = true },
@@ -481,6 +484,7 @@ private fun PostDetailPage(
                             }
                             GlassContextAction("举报帖子", icon = { Icon(Icons.Outlined.Flag, null) }, separate = mayManagePost, onClick = { showPostSettings = false; showReportPostDialog = true })
                         }
+                    }
                     }
                 }
             },

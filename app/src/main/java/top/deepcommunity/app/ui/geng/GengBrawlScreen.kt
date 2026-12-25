@@ -36,7 +36,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +79,15 @@ internal fun GengBrawlFarmEntry(onOpen: () -> Unit) {
     }
 }
 
+/** Retained only by the navigation ViewModel. No account data or game progress is saved here. */
+internal class GengWorkspaceUi {
+    val sessionKey = java.util.UUID.randomUUID().toString()
+    var page by mutableStateOf<String?>(null)
+    var handbook by mutableStateOf(false)
+    private val scroll = mutableMapOf<String, ScrollState>()
+    fun position(page: String): ScrollState = scroll.getOrPut(page) { ScrollState(0) }
+}
+
 @Composable
 internal fun GengBrawlScreen(
     active: Boolean,
@@ -96,8 +106,9 @@ internal fun GengBrawlScreen(
     var consent by remember(preferenceKey) { mutableStateOf(false) }
     var insufficient by remember(preferenceKey) { mutableStateOf(false) }
     var lastShake by remember(preferenceKey) { mutableStateOf<Long?>(null) }
-    var page by rememberSaveable(initialMailId, opensInbox) { mutableStateOf(if (opensInbox || initialMailId != null) "community" else "campaign") }
-    var handbook by rememberSaveable { mutableStateOf(false) }
+    val workspace = vm.workspace
+    val page = workspace.page ?: if (opensInbox || initialMailId != null) "community" else "campaign"
+    val handbook = workspace.handbook
     var settlementPrompt by remember(owner) { mutableStateOf(false) }
     val offerSettlement = active && owner != null && ui.pending && !ui.busy && !ui.loading &&
         !ui.requiresSignIn && !handbook && !consent && !insufficient
@@ -118,18 +129,18 @@ internal fun GengBrawlScreen(
 
     val motion = rememberThemeMotionAllowed()
     val tablet = LocalTabletWindow.current
-    val tabs = rememberSaveableStateHolder()
+    val tabs = key(workspace.sessionKey) { rememberSaveableStateHolder() }
     GengGameScaffold(
         page = page,
         view = view,
         onBack = onBack,
-        onGuide = { handbook = true },
-        onPage = { page = it },
+        onGuide = { workspace.handbook = true },
+        onPage = { workspace.page = it },
     ) {
             Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
                 animationSpec = tween(if (!motion) 0 else if (tablet.gameWorkspace) 285 else 245, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.glide), label = "game page") { current ->
-                tabs.SaveableStateProvider("$current:${owner ?: "guest"}") {
-                    Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+                tabs.SaveableStateProvider(current) {
+                    Column(Modifier.fillMaxSize().featheredVerticalScroll(workspace.position(current)).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Column(Modifier.widthIn(max = if (tablet.gameWorkspace) 960.dp else 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (view != null) {
@@ -255,7 +266,7 @@ internal fun GengBrawlScreen(
                 }
             }
     }
-    if (handbook) GengHandbook { handbook = false }
+    if (handbook) GengHandbook { workspace.handbook = false }
     if (offerSettlement && settlementPrompt) GengDialog(onDismissRequest = { settlementPrompt = false }) {
         Text("提交结果待核对", style = MaterialTheme.typography.titleLarge)
         Text(if (ui.pendingReconcile)
@@ -280,7 +291,7 @@ internal fun GengBrawlScreen(
     if (insufficient && active) GengDialog(onDismissRequest = { insufficient = false }) {
         Text("泡泡不足", style = MaterialTheme.typography.titleLarge)
         Text("没有消耗泡泡。可以完成每日任务、签到或领取挂机收益。")
-        GengDialogButton("查看每日任务", true, onClick = { insufficient = false; page = "operations" })
+        GengDialogButton("查看每日任务", true, onClick = { insufficient = false; workspace.page = "operations" })
         GengDialogButton("知道了", false, onClick = { insufficient = false })
     }
     }

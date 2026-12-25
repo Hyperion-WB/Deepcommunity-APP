@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
@@ -97,6 +99,7 @@ internal fun AppNavHost(
     resolveComposerShare: (Long, (String) -> Boolean) -> Unit,
 ) {
     InteractionFrames(navController) {
+        val paneSizing = rememberTabletPaneSizing()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val profile = TabletWindowProfile(maxWidth.value, LocalDensity.current.fontScale)
             val active by navController.currentBackStackEntryAsState()
@@ -105,11 +108,20 @@ internal fun AppNavHost(
             val main = remember(entry) { runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull() }
             val previous = navController.previousBackStackEntry
             val source = if (entry != null) entry.savedStateHandle.getStateFlow("tablet_index_origin", "").collectAsState().value else ""
-            val chatMaster = profile.split && route == Screen.ChatDetail.route && main != null
-            val postMaster = profile.split && route == Screen.PostDetail.route && (
+            val chatAvailable = profile.split && route == Screen.ChatDetail.route && main != null
+            val postAvailable = profile.split && route == Screen.PostDetail.route && (
                 previous?.destination?.route == Screen.Discover.route ||
                     (source == "home" && previous?.destination?.route == Screen.Main.route && main != null)
             )
+            var chatExpanded by rememberSaveable(main?.id) { mutableStateOf(true) }
+            var postExpanded by rememberSaveable(main?.id) { mutableStateOf(true) }
+            val chatMaster = chatAvailable && chatExpanded
+            val postMaster = postAvailable && postExpanded
+            val masterControl = when {
+                chatAvailable -> TabletMasterControl(chatExpanded) { chatExpanded = !chatExpanded }
+                postAvailable -> TabletMasterControl(postExpanded) { postExpanded = !postExpanded }
+                else -> null
+            }
             fun selectChat(id: String, mentionId: String? = null) {
                 if (entry == null || navController.currentBackStackEntry != entry) return
                 if (entry.arguments?.getString("convId") == id && mentionId == null) return
@@ -127,10 +139,13 @@ internal fun AppNavHost(
                 }
                 if (source == "home") navController.currentBackStackEntry?.savedStateHandle?.set("tablet_index_origin", "home")
             }
-            CompositionLocalProvider(LocalTabletWindow provides profile) {
+            CompositionLocalProvider(LocalTabletWindow provides profile, LocalTabletPaneSizing provides paneSizing,
+                LocalTabletMasterControl provides masterControl) {
                 TabletWorkspace(
                     showMaster = chatMaster || postMaster,
                     masterWidth = profile.masterWidth,
+                    paneKind = if (postAvailable) TabletPaneKind.Article else TabletPaneKind.Chat,
+                    masterStateKey = main?.id ?: "signed-out",
                     master = {
                         if (chatMaster && main != null) {
                             val conversations: ConversationListViewModel = hiltViewModel(main)
