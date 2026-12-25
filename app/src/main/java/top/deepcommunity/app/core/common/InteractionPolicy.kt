@@ -2,18 +2,33 @@ package top.deepcommunity.app.core.common
 
 internal enum class Pulse { Click, Hold, Selection, Threshold, Tick, ToggleOn, ToggleOff, Confirm, Reject }
 
-/** Shared across controls on the same view. Fast drags should feel like detents,
- * not a continuous buzz; don't stack a click on a just-crossed boundary. */
+/** One view shares feedback across sheet, tabs and controls. A scrub's
+ * continuous ticks are bounded, but an intentional action or receipt never
+ * disappears behind a preceding weak vibration. */
 internal class PulseGate {
-    private var last = -100L
+    private var last: Pulse? = null
+    private var lastAt = 0L
+
     fun take(pulse: Pulse, now: Long): Boolean {
-        val gap = when (pulse) {
-            Pulse.Tick -> 34L
-            Pulse.Selection, Pulse.Threshold, Pulse.ToggleOn, Pulse.ToggleOff -> 45L
-            else -> 55L
+        val preceding = last
+        val elapsed = if (preceding == null || now < lastAt) Long.MAX_VALUE else now - lastAt
+        val suppressed = when {
+            // During scrubs, frequent ticks should be discrete detents, not a buzz.
+            pulse == Pulse.Tick -> elapsed < 48L
+            // Releasing a scrub at its last detent shouldn't vibrate twice.
+            pulse == Pulse.Selection && preceding == Pulse.Tick -> elapsed < 48L
+            // Some touch implementations issue click on the tail of long-press.
+            pulse == Pulse.Click && (preceding == Pulse.Hold || preceding == Pulse.Threshold) -> elapsed < 45L
+            // Only deduplicate identical pulses; keep separate, deliberate actions.
+            pulse == preceding -> elapsed < when (pulse) {
+                Pulse.Confirm, Pulse.Reject, Pulse.Hold -> 36L
+                else -> 24L
+            }
+            else -> false
         }
-        if (now - last < gap) return false
-        last = now
+        if (suppressed) return false
+        last = pulse
+        lastAt = now
         return true
     }
 }
@@ -23,8 +38,9 @@ internal class PulseGate {
 internal class GestureThresholdLatch(private val rearmAt: Float = .78f) {
     private var armed = true
     fun cross(progress: Float): Boolean {
+        if (!progress.isFinite()) return false
         if (progress <= rearmAt) armed = true
-        if (progress < 1f || !armed || !progress.isFinite()) return false
+        if (progress < 1f || !armed) return false
         armed = false
         return true
     }
