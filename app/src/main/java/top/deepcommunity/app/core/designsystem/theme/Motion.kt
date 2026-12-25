@@ -13,8 +13,8 @@ object DeepMotion {
     internal val glide = CubicBezierEasing(.24f, .57f, .26f, 1f)
     internal val sceneReveal = CubicBezierEasing(.32f, .04f, .24f, 1f)
     // A continuous arrival, rather than a dark frame flashing before the content.
-    internal const val tabTravelMillis = 330
-    internal const val tabArrivalAlpha = .66f
+    internal const val tabTravelMillis = 310
+    internal const val tabArrivalAlpha = .46f
     // Modal lifting has a soft takeoff, then a long decelerating tail.
     internal val modalLift = CubicBezierEasing(.23f, .49f, .22f, 1f)
     internal val modalSettle = CubicBezierEasing(.25f, .48f, .28f, 1f)
