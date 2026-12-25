@@ -21,6 +21,24 @@ object DeepMotion {
     internal const val peekInMillis = 420
     internal const val peekOutMillis = 285
 
+    // A critical-damping rail-to-orb morph does not overshoot the clipped
+    // silhouette. Reversing a scroll reseeds the same spring with its live
+    // velocity rather than starting a new crossfade.
+    fun dockSettle(collapsing: Boolean): SpringSpec<Float> = spring(
+        dampingRatio = 1f,
+        stiffness = if (collapsing) 205f else 235f,
+        visibilityThreshold = .001f
+    )
+
+    // Article keyboard/scroll chrome follows the same decelerating family.
+    fun scrollChrome(hiding: Boolean): SpringSpec<Float> = spring(
+        dampingRatio = 1f,
+        stiffness = if (hiding) 320f else 285f,
+        visibilityThreshold = .001f
+    )
+
+    internal const val pagerTravelMillis = 270
+
     // A tight press and a softer release. Use graphicsLayer so touch bounds stay fixed.
     fun press(pressed: Boolean): SpringSpec<Float> = spring(
         dampingRatio = if (pressed) 0.95f else 0.86f,

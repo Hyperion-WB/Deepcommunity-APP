@@ -16,9 +16,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 /** Pointer position is read during draw. Only intent and crossings recompose. */
 internal class GlassScrub {
@@ -174,7 +175,7 @@ internal fun Modifier.glassGesture(
     }
 }
 
-private val glide = CubicBezierEasing(0.21f, 0.7f, 0.24f, 1f)
+private val glide = DeepMotion.glide
 
 /** Read position and spring velocity during drawing. Neither pointer movement
  * nor the changing stretch of the lens should recompose the destination. */
@@ -194,6 +195,7 @@ internal fun rememberGlassPosition(
     liquidTravel: Boolean = false
 ): GlassPosition {
     val landing = scrub.landing
+    val motionAllowed = rememberThemeMotionAllowed()
     if (pagerState != null) {
         // A plain tap must not launch an independent lens animation before
         // animateScrollToPage begins. Source position directly from the pager.
@@ -216,19 +218,20 @@ internal fun rememberGlassPosition(
     val frames = LocalFrameVotes.current
     val dragging by remember(scrub) { derivedStateOf { scrub.finger != null } }
     val target = if (followPress && scrub.held && !dragging) scrub.preview ?: selected else selected
-    LaunchedEffect(landing, target, dragging) {
+    LaunchedEffect(landing, target, dragging, motionAllowed) {
         // The finger already drives drawing. Never start a hidden animation
         // on every crossing; the only handoff is the exact release point.
         if (dragging) return@LaunchedEffect
         if (settled.value != target.toFloat()) {
-            frames.duringMotion {
+            if (!motionAllowed) settled.snapTo(target.toFloat())
+            else frames.duringMotion {
                 if (liquidTravel) {
                     settled.animateTo(target.toFloat(), spring(
-                        dampingRatio = .73f, stiffness = if (scrub.held) 1060f else 745f,
+                        dampingRatio = .88f, stiffness = if (scrub.held) 650f else 410f,
                         visibilityThreshold = .001f
                     ))
                 } else {
-                    settled.animateTo(target.toFloat(), tween(if (scrub.held) 110 else 155, easing = glide))
+                    settled.animateTo(target.toFloat(), tween(if (scrub.held) 145 else 215, easing = glide))
                 }
             }
         }
@@ -252,6 +255,7 @@ internal fun GlassPagerTabs(
     badges: List<Int> = emptyList()
 ) {
     val scope = rememberCoroutineScope()
+    val motionAllowed = rememberThemeMotionAllowed()
     val frames = LocalFrameVotes.current
     LaunchedEffect(pagerState, frames) {
         frames?.watchMotion(snapshotFlow { pagerState.isScrollInProgress })
@@ -261,7 +265,11 @@ internal fun GlassPagerTabs(
         selectedIndex = pagerState.currentPage,
         onSelect = { index ->
             if (index != pagerState.targetPage || (!pagerState.isScrollInProgress && index != pagerState.currentPage)) {
-                scope.launch { pagerState.animateScrollToPage(index, animationSpec = tween(190, easing = glide)) }
+                scope.launch {
+                    if (motionAllowed) pagerState.animateScrollToPage(index,
+                        animationSpec = tween(DeepMotion.pagerTravelMillis, easing = glide))
+                    else pagerState.scrollToPage(index)
+                }
             }
         },
         modifier = modifier,
@@ -287,10 +295,12 @@ internal fun Modifier.glassSelection(
     val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val accent = MaterialTheme.colorScheme.primary
     val accentGlow = DeepTheme.extended.interactionGlow
+    val motionAllowed = rememberThemeMotionAllowed()
     val lift by animateFloatAsState(
         if (scrub.held) 1f else 0f,
-        if (visibility != null) spring(dampingRatio = .65f, stiffness = if (scrub.held) 1190f else 695f)
-        else tween(if (scrub.held) 95 else 165, easing = glide), label = "glass-lift"
+        if (!motionAllowed) snap()
+        else if (visibility != null) spring(dampingRatio = .85f, stiffness = if (scrub.held) 740f else 450f)
+        else tween(if (scrub.held) 135 else 215, easing = glide), label = "glass-lift"
     )
     val position = rememberGlassPosition(scrub, selected, pagerState, liquidTravel = visibility != null)
     val feedback = LocalHapticFeedback.current
@@ -335,7 +345,7 @@ internal fun Modifier.glassSelection(
             // As the active lens meets the outer ball, blend its edge
             // into that one surface instead of leaving two concentric rims.
             val contraction = compact?.value ?: 0f
-            val opacity = 1f - contraction * contraction
+            val opacity = dockLensOpacity(contraction)
             if (opacity <= 0f) return@onDrawBehind
             val raised = lift.coerceIn(0f, 1f)
             val bounds = lensBounds(position(), count, rtl, size.width, size.height, inset, raised,

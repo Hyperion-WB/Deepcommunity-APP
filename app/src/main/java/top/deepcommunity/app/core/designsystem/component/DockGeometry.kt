@@ -44,6 +44,43 @@ internal fun dockOrbExposure(compact: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
+/** A smooth, bounded phase ramp, shared by the retained glyphs and the
+ * selection lens. No visibility threshold may cut a layer halfway through. */
+internal fun dockPhase(value: Float, start: Float, end: Float): Float {
+    val t = if (value.isFinite()) ((value - start) / (end - start)).coerceIn(0f, 1f) else 0f
+    return t * t * (3f - 2f * t)
+}
+
+internal data class DockContentPose(
+    val labelAlpha: Float,
+    val inactiveAlpha: Float,
+    val inactiveScale: Float,
+    val selectedScale: Float,
+    val glyphLift: Float,
+    val lensOpacity: Float
+)
+
+/** One physical spring supplies this phase in both directions. Labels fold
+ * away first; the remaining symbols follow the contracting silhouette and
+ * dissolve gently, while the selected glyph stays present at every frame. */
+internal fun dockLabelAlpha(compact: Float): Float = 1f - dockPhase(compact, .06f, .68f)
+internal fun dockInactiveAlpha(compact: Float): Float = 1f - dockPhase(compact, .13f, .84f)
+internal fun dockInactiveScale(compact: Float): Float = 1f - .24f * (1f - dockInactiveAlpha(compact))
+internal fun dockSelectedScale(compact: Float): Float = 1f + .05f * dockPhase(compact, .24f, 1f)
+internal fun dockGlyphLift(compact: Float): Float = dockPhase(compact, 0f, .94f)
+internal fun dockGlyphTravel(height: Int, glyphHeight: Int, glyphTop: Int): Float =
+    (height - glyphHeight) * .5f - glyphTop
+internal fun dockLensOpacity(compact: Float): Float = 1f - dockPhase(compact, .36f, .97f)
+
+internal fun dockContentPose(compact: Float): DockContentPose = DockContentPose(
+    labelAlpha = dockLabelAlpha(compact),
+    inactiveAlpha = dockInactiveAlpha(compact),
+    inactiveScale = dockInactiveScale(compact),
+    selectedScale = dockSelectedScale(compact),
+    glyphLift = dockGlyphLift(compact),
+    lensOpacity = dockLensOpacity(compact)
+)
+
 /** During a morph the visible surface only expands, never activates a
  * partially hidden tab, the compose action, or Home's refresh-on-reselect. */
 internal fun dockTabsEnabled(minimized: Boolean, compact: Float) =
