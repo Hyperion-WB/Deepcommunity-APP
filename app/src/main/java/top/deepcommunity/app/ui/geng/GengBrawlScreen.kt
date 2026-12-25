@@ -5,6 +5,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -125,9 +131,12 @@ internal fun GengBrawlScreen(
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Column(Modifier.widthIn(max = 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (view != null) {
-                                // Reserve status space instead of inserting/removing a row for every request.
-                                Row(Modifier.fillMaxWidth().heightIn(min = 38.dp),
-                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                val colors = MaterialTheme.colorScheme
+                                // One stable, compact network HUD. The retry control remains visible after dismissing the prompt.
+                                Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(if (ui.pending) colors.errorContainer else colors.surfaceVariant.copy(alpha = .4f))
+                                    .padding(start = 8.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (ui.loading || ui.busy) QuietActivityDots(true)
                                     Text(when {
                                         ui.busy -> "同步操作结果…"
@@ -135,14 +144,21 @@ internal fun GengBrawlScreen(
                                         ui.pending -> "操作待核对"
                                         else -> ui.message ?: "云存档已连接"
                                     }, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                                        minLines = 2)
+                                        color = if (ui.pending) colors.onErrorContainer else colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall, minLines = 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (ui.pending) androidx.compose.foundation.layout.Box(
+                                        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp))
+                                            .clickable(enabled = offerSettlement, role = Role.Button) { settlementPrompt = true }
+                                            .padding(horizontal = 8.dp).testTag("geng-reconcile"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("立即核对", fontWeight = FontWeight.Bold, color = colors.onErrorContainer)
+                                    }
                                 }
                             }
                             if (view != null) ui.error?.let { error ->
                                 Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
-                                if (ui.pending) DeepButton("核对上次操作", { settlementPrompt = true }, enabled = !ui.busy && !ui.loading && !ui.requiresSignIn)
-                                else DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
+                                if (!ui.pending) DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
                             }
                             val edit = canAct && current == page
                             when {
@@ -292,8 +308,7 @@ internal fun GengGameScaffold(
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).testTag("geng-tabs"),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (view != null) GengWalletBar(view)
-                GengChoices(linkedMapOf("campaign" to "战斗", "team" to "阵容", "recruit" to "招募",
-                    "operations" to "经营", "community" to "社区"), page, onPage)
+                GengNavigation(page, onPage)
             }
             content()
         }
@@ -313,8 +328,8 @@ private fun GengRecruitCard(result: GengRecruitResult, modifier: Modifier = Modi
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(result.rarity, color = accent, style = MaterialTheme.typography.labelMedium)
-            GengPortrait(heroId = result.id, modifier = Modifier.size(43.dp))
+            Text(result.rarity, color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black)
+            GengPortrait(heroId = result.id, modifier = Modifier.size(63.dp))
             Text(result.name ?: result.id, style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (result.isNew) "新伙伴" else "碎片 +${result.shards}",
