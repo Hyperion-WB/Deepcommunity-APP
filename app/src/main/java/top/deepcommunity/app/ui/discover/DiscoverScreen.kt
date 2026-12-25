@@ -31,6 +31,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.FilterChip
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.foundation.lazy.items
@@ -100,11 +104,31 @@ fun DiscoverScreen(
     onPostClick: (String) -> Unit = {},
     onNavigateRoute: (String) -> Unit = {},
     onOpenWebPage: (url: String, title: String) -> Unit = { _, _ -> },
-    viewModel: DiscoverViewModel = hiltViewModel()
+    viewModel: DiscoverViewModel = hiltViewModel(),
+    removedPostId: String = "",
+    removedPostHandled: (String) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     val uiState by viewModel.uiState.collectAsState()
-    val searchWave = rememberContentWave(true, uiState.posts.isNotEmpty())
+    // A retained list is already visible on return; don't replay its arrival wave.
+    val animateInitialResults = remember { uiState.posts.isEmpty() }
+    val searchWave = rememberContentWave(animateInitialResults, uiState.posts.isNotEmpty())
+    val listState = rememberLazyListState()
+    val location = listOf(uiState.selectedCategory?.id?.toString().orEmpty(),
+        uiState.searchQuery.trim(), uiState.sort, uiState.range.orEmpty())
+    var previousLocation by remember { mutableStateOf(location) }
+    LaunchedEffect(location) {
+        if (previousLocation != location) {
+            listState.requestScrollToItem(0)
+            previousLocation = location
+        }
+    }
+    LaunchedEffect(removedPostId) {
+        if (removedPostId.isNotBlank()) {
+            viewModel.invalidateRemovedPost(removedPostId)
+            removedPostHandled(removedPostId)
+        }
+    }
     val isFiltering = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null
 
     Column(
@@ -145,6 +169,7 @@ fun DiscoverScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         FeatheredLazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -138,7 +138,7 @@ fun ProfileScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, viewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.loadCheckinStatus()
+            viewModel.ensureCheckinStatus()
             while (true) {
                 delay(siteMidnightDelay())
                 viewModel.loadCheckinStatus()
@@ -173,7 +173,7 @@ fun ProfileScreen(
     // A successful page change gets a fresh inner viewport; loading/error
     // never advances the page and therefore never moves the current scroll.
     val postsPosition = androidx.compose.runtime.key(accountId, uiState.postsPage) { rememberLazyListState() }
-    val collectionsPosition = rememberLazyListState()
+    val collectionsPosition = androidx.compose.runtime.key(accountId) { rememberLazyListState() }
     var followListTab by remember { mutableStateOf<Int?>(null) }
     var showPrivacyDndSheet by remember { mutableStateOf(false) }
     var selectedOtherUserId by remember { mutableStateOf<String?>(null) }
@@ -189,8 +189,8 @@ fun ProfileScreen(
     LaunchedEffect(pagerState, viewModel, shelfViewModel, accountId) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
             when (page) {
-                0 -> viewModel.refreshMyPosts()
-                1 -> shelfViewModel?.refreshCollections()
+                0 -> viewModel.ensureMyPosts()
+                1 -> shelfViewModel?.ensureCollections()
                 2 -> shelfViewModel?.ensureSeriesLoaded()
                 else -> Unit
             }
@@ -208,7 +208,7 @@ fun ProfileScreen(
 
     val profileListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f)
         .coerceIn(280f, 640f).dp
-    val profileScrollState = rememberLazyListState()
+    val profileScrollState = androidx.compose.runtime.key(accountId) { rememberLazyListState() }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background

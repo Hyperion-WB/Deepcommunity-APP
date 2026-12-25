@@ -1,6 +1,7 @@
 package top.deepcommunity.app.ui.home
 
 import top.deepcommunity.app.core.common.mergeUnique
+import top.deepcommunity.app.core.common.retainedPageAfterRemoval
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -63,6 +64,7 @@ class HomeViewModel @Inject constructor(
 
     private var currentPage = 0
     private val feedCache = HomeFeedCache<PostItemDto>()
+    private val handledRemovals = LinkedHashSet<String>()
     private val feedOrder = HomeFeedRequestOrder()
     private var activeFeedKey: HomeFeedKey? = null
     private var observedGeneration = session.chatSessionGeneration.value
@@ -99,6 +101,7 @@ class HomeViewModel @Inject constructor(
                     announcementJob?.cancel()
                     categoriesJob?.cancel()
                     feedCache.clear()
+                    handledRemovals.clear()
                     activeFeedKey = null
                     currentPage = 0
                     failedRefresh = false
@@ -331,6 +334,24 @@ class HomeViewModel @Inject constructor(
 
     fun clearSearchHistory() {
         searchHistoryManager.clearHistory()
+    }
+
+    fun invalidateRemovedPost(id: String) {
+        if (id.isBlank() || !session.isLoggedIn.value || observedGeneration != session.chatSessionGeneration.value) return
+        if (!handledRemovals.add(id)) return
+        if (handledRemovals.size > 64) handledRemovals.remove(handledRemovals.first())
+        val state = _uiState.value
+        val contained = state.posts.any { it.id == id }
+        feedCache.clear()
+        if (!contained && postsJob?.isActive != true) return
+        feedOrder.next()
+        postsJob?.cancel()
+        currentPage = retainedPageAfterRemoval(currentPage, contained)
+        _uiState.update { it.copy(posts = it.posts.filterNot { post -> post.id == id },
+            isLoading = false, isLoadingMore = false, isRefreshing = false, errorMessage = null) }
+        // A delete must not scroll a returned viewport to the top. Revisit one
+        // overlapping offset page on future pagination instead of skipping a row.
+        if (_uiState.value.posts.isEmpty() && !state.isEndReached) loadPosts(isRefresh = true)
     }
 
     fun refresh() {

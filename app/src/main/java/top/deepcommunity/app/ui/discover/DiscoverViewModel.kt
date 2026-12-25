@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.discover
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -10,7 +11,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.common.RetainedPageCache
+import top.deepcommunity.app.core.common.retainedPageAfterRemoval
+import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.model.CategoryDto
 import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.repository.PostRepository
@@ -34,24 +40,50 @@ data class DiscoverUiState(
 
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
-    private val postRepository: PostRepository
+    private val postRepository: PostRepository,
+    private val tokens: TokenManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var categoryJob: Job? = null
+    private var requestRevision = 0L
+    private val sessionAtOpen = tokens.chatSessionGeneration.value
+    private data class Criteria(val generation: Long, val category: Int?, val query: String, val sort: String, val range: String?)
+    private data class Results(val posts: List<PostItemDto>, val page: Int, val total: Int?, val more: Boolean)
+    private val cache = RetainedPageCache<Criteria, Results>()
+
+    private fun live() = tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == sessionAtOpen
+    private fun criteria(state: DiscoverUiState) = Criteria(sessionAtOpen, state.selectedCategory?.id,
+        state.searchQuery.trim(), state.sort, state.range)
+    private fun active(state: DiscoverUiState) = state.searchQuery.isNotBlank() || state.selectedCategory != null
 
     init {
         loadCategories()
+        viewModelScope.launch {
+            tokens.chatSessionGeneration.collect {
+                if (!live()) {
+                    ++requestRevision
+                    searchJob?.cancel()
+                    categoryJob?.cancel()
+                    cache.clear()
+                    _uiState.value = DiscoverUiState()
+                }
+            }
+        }
     }
 
     fun loadCategories() {
-        viewModelScope.launch {
+        if (!live() || categoryJob?.isActive == true) return
+        categoryJob = viewModelScope.launch {
             postRepository.getCategories().collect { result ->
+                currentCoroutineContext().ensureActive()
+                if (!live()) return@collect
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isLoading = true, categoriesError = null) }
-                    is Resource.Success -> _uiState.update { it.copy(categories = result.data, isLoading = false) }
+                    is Resource.Success -> _uiState.update { it.copy(categories = result.data, isLoading = false, categoriesError = null) }
                     is Resource.Error -> _uiState.update { it.copy(isLoading = false, categoriesError = result.message) }
                 }
             }
@@ -75,39 +107,69 @@ class DiscoverViewModel @Inject constructor(
     ))
 
     private fun start(state: DiscoverUiState, debounce: Boolean = false) {
+        if (!live()) return
+        val key = criteria(state)
+        if (key == criteria(_uiState.value)) {
+            // Typing whitespace or tapping an already-selected chip must not
+            // cancel the request or drop the list and its restored position.
+            _uiState.update { it.copy(searchQuery = state.searchQuery, selectedCategory = state.selectedCategory) }
+            return
+        }
+        ++requestRevision
         searchJob?.cancel()
-        val active = state.searchQuery.isNotBlank() || state.selectedCategory != null
+        val active = active(state)
+        val saved = if (active) cache.get(key, SystemClock.elapsedRealtime()) else null
         _uiState.value = state.copy(
-            posts = emptyList(), page = 0, total = null, hasMore = false,
-            isPostsLoading = active, errorMessage = null
+            posts = saved?.posts.orEmpty(), page = saved?.page ?: 0, total = saved?.total, hasMore = saved?.more ?: false,
+            isPostsLoading = active && saved == null, errorMessage = null
         )
-        if (active) fetch(debounce)
+        if (active && saved == null) fetch(debounce)
+    }
+
+    fun invalidateRemovedPost(id: String) {
+        if (!live() || id.isBlank()) return
+        cache.clear()
+        val state = _uiState.value
+        val contained = state.posts.any { it.id == id }
+        ++requestRevision
+        searchJob?.cancel()
+        _uiState.update { it.copy(posts = it.posts.filterNot { row -> row.id == id },
+            page = retainedPageAfterRemoval(it.page, contained),
+            total = it.total?.let { total -> if (contained) (total - 1).coerceAtLeast(0) else total },
+            isPostsLoading = false, errorMessage = null) }
+        // The current data remains on screen. Only restart an interrupted initial
+        // request (or an empty overlapping page); otherwise pagination resumes naturally.
+        if (active(_uiState.value) && _uiState.value.posts.isEmpty() && (state.hasMore || state.isPostsLoading)) fetch(false)
     }
 
     fun loadMore() {
         val state = _uiState.value
-        if (state.isPostsLoading || (!state.hasMore && state.errorMessage == null)) return
+        if (!live() || !active(state) || state.isPostsLoading || (!state.hasMore && state.errorMessage == null)) return
         fetch(false)
     }
 
     private fun fetch(debounce: Boolean) {
+        if (!live()) return
         val state = _uiState.value
+        val key = criteria(state)
+        val revision = ++requestRevision
         val next = state.page + 1
         _uiState.update { it.copy(isPostsLoading = true, errorMessage = null) }
         searchJob = viewModelScope.launch {
             if (debounce) delay(320)
-            postRepository.discover(
-                next, state.selectedCategory?.id, state.searchQuery.trim().ifBlank { null },
-                state.sort, state.range
-            ).collect { result ->
+            postRepository.discover(next, key.category, key.query.ifBlank { null }, key.sort, key.range).collect { result ->
+                currentCoroutineContext().ensureActive()
+                if (!live() || revision != requestRevision || criteria(_uiState.value) != key) return@collect
                 when (result) {
                     is Resource.Loading -> Unit
-                    is Resource.Success -> _uiState.update {
-                        it.copy(
-                            posts = (it.posts + result.data.items).distinctBy { row -> row.id },
-                            page = next, total = result.data.total, hasMore = result.data.hasMore,
-                            isPostsLoading = false
-                        )
+                    is Resource.Success -> {
+                        val rows = (_uiState.value.posts + result.data.items).distinctBy { it.id }
+                        val saved = Results(rows, next, result.data.total, result.data.hasMore)
+                        cache.put(key, saved, rows.size, SystemClock.elapsedRealtime())
+                        _uiState.update {
+                            it.copy(posts = rows, page = next, total = saved.total, hasMore = saved.more,
+                                isPostsLoading = false)
+                        }
                     }
                     is Resource.Error -> _uiState.update {
                         it.copy(isPostsLoading = false, errorMessage = result.message)
