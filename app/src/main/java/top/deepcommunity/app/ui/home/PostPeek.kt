@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -250,6 +251,7 @@ private fun PostPeekPanel(host: PostPeekHost, peek: PostPeekSelection) {
     val motion = rememberThemeMotionAllowed()
     var panel by remember { mutableStateOf<Rect?>(null) }
     val geometryReady = peekGeometryReady(panel)
+    val tablet = LocalTabletWindow.current.medium
     val progress = animateFloatAsState(if (active && geometryReady) 1f else 0f,
         if (motion) tween(if (active) DeepMotion.peekInMillis else DeepMotion.peekOutMillis,
             easing = if (active) DeepMotion.modalLift else DeepMotion.modalSettle) else snap(),
@@ -306,7 +308,7 @@ private fun PostPeekPanel(host: PostPeekHost, peek: PostPeekSelection) {
             contentAlignment = Alignment.Center) {
             val compressed = maxHeight < 345.dp
             val showCover = cover != null && maxWidth >= 278.dp && !compressed
-            Box(Modifier.widthIn(max = 444.dp).fillMaxWidth()
+            Box(Modifier.widthIn(max = if (tablet) 560.dp else 444.dp).fillMaxWidth()
                 // Include space for the shadow in the translucent graphics layer;
                 // otherwise its outline clips and pops in at the final frame.
                 // Measure only the untransformed parent, then inset to the card.

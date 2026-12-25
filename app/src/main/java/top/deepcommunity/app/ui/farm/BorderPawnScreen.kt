@@ -1126,6 +1126,8 @@ private fun PawnHandbook(onClose: () -> Unit) {
     )
     var page by remember { mutableIntStateOf(0) }
     val motion = rememberThemeMotionAllowed()
+    val tablet = LocalTabletWindow.current.medium
+    val tabletTravel = with(LocalDensity.current) { 28.dp.roundToPx() }
     PawnDialog(
         onDismissRequest = onClose,
         title = { Text("当铺手册　${page+1} / ${pages.size}") },
@@ -1133,9 +1135,9 @@ private fun PawnHandbook(onClose: () -> Unit) {
             AnimatedContent(page, transitionSpec = {
                 val direction = if (targetState > initialState) 1 else -1
                 val enter = fadeIn(tween(if (motion) 300 else 0, easing = DeepMotion.glide)) +
-                    slideInHorizontally(tween(if (motion) 300 else 0, easing = DeepMotion.glide)) { if (motion) direction * it / 7 else 0 }
+                    slideInHorizontally(tween(if (motion) 300 else 0, easing = DeepMotion.glide)) { if (motion) direction * (if (tablet) minOf(it / 7, tabletTravel) else it / 7) else 0 }
                 val exit = fadeOut(tween(if (motion) 230 else 0, easing = DeepMotion.glide)) +
-                    slideOutHorizontally(tween(if (motion) 230 else 0, easing = DeepMotion.glide)) { if (motion) -direction * it / 7 else 0 }
+                    slideOutHorizontally(tween(if (motion) 230 else 0, easing = DeepMotion.glide)) { if (motion) -direction * (if (tablet) minOf(it / 7, tabletTravel) else it / 7) else 0 }
                 enter togetherWith exit
             }, label = "pawn-book") { i ->
                 PawnGamePanel(Modifier.heightIn(min = 175.dp), inset = 16) {

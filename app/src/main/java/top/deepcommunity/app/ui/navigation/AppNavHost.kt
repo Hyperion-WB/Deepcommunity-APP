@@ -3,6 +3,11 @@ package top.deepcommunity.app.ui.navigation
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.runtime.mutableStateOf
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -206,6 +211,15 @@ private fun CommunityGraph(
     }
     val allowPageMotion by rememberUpdatedState(rememberThemeMotionAllowed())
     val splitWindow by rememberUpdatedState(LocalTabletWindow.current.split)
+    val tabletWindow by rememberUpdatedState(LocalTabletWindow.current.medium)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val travel by rememberUpdatedState(with(LocalDensity.current) { 18.dp.roundToPx() } * (if (rtl) -1 else 1))
+    fun tabletEnter(back: Boolean = false): EnterTransition =
+        fadeIn(tween(285, easing = DeepMotion.sceneReveal), initialAlpha = .72f) +
+            slideInHorizontally(tween(285, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
+    fun tabletExit(back: Boolean = false): ExitTransition =
+        fadeOut(tween(190, easing = DeepMotion.glide), targetAlpha = .90f) +
+            slideOutHorizontally(tween(190, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
     fun splitTransition(from: NavBackStackEntry, to: NavBackStackEntry): Boolean = splitWindow &&
         (from.destination.route in setOf(Screen.ChatDetail.route, Screen.PostDetail.route) ||
             to.destination.route in setOf(Screen.ChatDetail.route, Screen.PostDetail.route))
@@ -221,28 +235,28 @@ private fun CommunityGraph(
             if (splitTransition(initialState, targetState)) EnterTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
-                pageEnter()
+                if (tabletWindow) tabletEnter() else pageEnter()
             } else EnterTransition.None
         },
         exitTransition = {
             if (splitTransition(initialState, targetState)) ExitTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
-                pageExit()
+                if (tabletWindow) tabletExit() else pageExit()
             } else ExitTransition.None
         },
         popEnterTransition = {
             if (splitTransition(initialState, targetState)) EnterTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
-                pageEnter(back = true)
+                if (tabletWindow) tabletEnter(back = true) else pageEnter(back = true)
             } else EnterTransition.None
         },
         popExitTransition = {
             if (splitTransition(initialState, targetState)) ExitTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
-                pageExit(back = true)
+                if (tabletWindow) tabletExit(back = true) else pageExit(back = true)
             } else ExitTransition.None
         }
     ) {

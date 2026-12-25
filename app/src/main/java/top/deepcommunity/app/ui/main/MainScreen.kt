@@ -170,7 +170,7 @@ fun MainScreen(
         if (!allowTabMotion) tabEntry.snapTo(1f)
         else if (tabEntry.value != 1f) {
             frames.duringMotion {
-                tabEntry.animateTo(1f, tween(DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
+                tabEntry.animateTo(1f, tween(if (tablet.medium) 295 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -230,7 +230,8 @@ fun MainScreen(
             }
         }
     }
-    Row(Modifier.fillMaxSize().communityCanvas().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().communityCanvas().navigationBarsPadding()) {
+    Row(Modifier.fillMaxSize()) {
         if (tablet.rail) {
             val notificationCount by remember(notificationViewModel) {
                 notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
@@ -254,7 +255,7 @@ fun MainScreen(
                 val incoming = if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f
                 val remaining = 1f - incoming
                 alpha = DeepMotion.tabArrivalAlpha + (1f - DeepMotion.tabArrivalAlpha) * incoming
-                val shift = minOf(10.dp.toPx(), size.width * .028f)
+                val shift = minOf((if (tablet.medium) 14.dp else 10.dp).toPx(), size.width * .028f)
                 translationX = (if (rtl) -shift else shift) * entryDirection * remaining
                 translationY = 2.dp.toPx() * remaining
             }) {
@@ -350,8 +351,9 @@ fun MainScreen(
                 visibility = dock
             )
         }
-        PostPeekOverlay(peekHost)
         }
+    }
+    PostPeekOverlay(peekHost)
     }
 
     if (settingsOpen) {

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material3.*
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +55,17 @@ internal fun TabletWorkspace(
 ) {
     Row(modifier.fillMaxSize()) {
         if (showMaster) {
-            Box(Modifier.width(masterWidth.dp).fillMaxHeight().clipToBounds().testTag("tablet-master")) { master() }
+            // Reveal once when the pane appears; selection, unread updates and
+            // keyboard do not re-run the transition or animate measured width.
+            val allowMotion = rememberThemeMotionAllowed()
+            val masterArrival = remember { Animatable(if (allowMotion) 0f else 1f) }
+            LaunchedEffect(allowMotion) {
+                if (allowMotion) masterArrival.animateTo(1f, tween(280, easing = DeepMotion.sceneReveal))
+                else masterArrival.snapTo(1f)
+            }
+            Box(Modifier.width(masterWidth.dp).fillMaxHeight().clipToBounds().testTag("tablet-master")) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = .78f + .22f * masterArrival.value }) { master() }
+            }
             Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
         }
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().testTag("tablet-detail")) { detail() }
@@ -62,12 +75,20 @@ internal fun TabletWorkspace(
 @Composable
 internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composable () -> Unit) {
     val motion = rememberThemeMotionAllowed() && enabled
-    val arrival = remember(key) { Animatable(if (motion) .86f else 1f) }
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val arrival = remember(key) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(key, motion) {
-        if (motion) arrival.animateTo(1f, tween(210, easing = DeepMotion.sceneReveal))
+        if (motion) arrival.animateTo(1f, tween(290, easing = DeepMotion.sceneReveal))
         else arrival.snapTo(1f)
     }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = arrival.value }) { content() }
+    // Fixed compositor travel: do not scale text or the conversation list.
+    // The width and text wrapping remain stable throughout the animation.
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        val progress = if (motion) arrival.value.coerceIn(0f, 1f) else 1f
+        alpha = .74f + .26f * progress
+        translationX = direction * 12.dp.toPx() * (1f - progress)
+        translationY = 3.dp.toPx() * (1f - progress)
+    }) { content() }
 }
 
 @Composable

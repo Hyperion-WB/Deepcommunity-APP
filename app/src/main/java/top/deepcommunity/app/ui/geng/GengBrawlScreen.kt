@@ -127,7 +127,7 @@ internal fun GengBrawlScreen(
         onPage = { page = it },
     ) {
             Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
-                animationSpec = tween(if (motion) 245 else 0, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.glide), label = "game page") { current ->
+                animationSpec = tween(if (!motion) 0 else if (tablet.gameWorkspace) 285 else 245, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.glide), label = "game page") { current ->
                 tabs.SaveableStateProvider("$current:${owner ?: "guest"}") {
                     Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
