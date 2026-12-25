@@ -24,4 +24,14 @@ class PawnGamePresentationTest {
         assertFalse(pawnShelfOccupies(1, 1, 2, 1, true, 2, 1))
         assertFalse(pawnShelfOccupies(1, 1, 0, 1, false, 1, 1))
     }
+    @Test fun shelfMapProjectsOneVisualTilePerRealOccupiedCell() {
+        val crate = PawnPlacedLot("crate",1,0,2,1,false)
+        val rotated = PawnPlacedLot("tall",3,0,2,1,true)
+        val cells = pawnShelfCellMap(5,3,listOf(crate,rotated))
+        assertEquals(setOf(1 to 0,2 to 0,3 to 0,3 to 1),cells.keys)
+        assertEquals(crate,cells[2 to 0])
+        assertEquals(rotated,cells[3 to 1])
+        assertNull(cells[4 to 0])
+        assertEquals(emptyMap<Pair<Int,Int>,PawnPlacedLot>(),pawnShelfCellMap(5,3,emptyList()))
+    }
 }

@@ -25,10 +25,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
-import top.deepcommunity.app.core.designsystem.component.GlyphButton
-import top.deepcommunity.app.core.designsystem.component.GlyphTextButton
-import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 
 private const val AdviceLimit = 5
 internal val PawnAdviceKey = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -69,8 +65,7 @@ internal fun PawnNativeAdvisor(
             history = cloud.appendAdvice(identity, slot, caseId, line)
         }
     }
-    GlassAlertDialog(
-        emphasis = ModalGlassEmphasis.Reading,
+    PawnDialog(
         onDismissRequest = { if (!pending) onDismiss() },
         title = { Text("柜台助手") },
         text = {
@@ -78,10 +73,11 @@ internal fun PawnNativeAdvisor(
                 Modifier.widthIn(max = 480.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                Text(field("title").ifBlank { "当前委托" } + " · 剩余 ${AdviceLimit - history.size} 次建议")
+                PawnSectionTitle("案头咨询")
+                PawnSeal(field("title").ifBlank { "当前委托" } + " · 剩余 ${AdviceLimit - history.size} 次建议")
                 Text("只梳理取舍，不替你定价、交易或揭示还没查到的线索。", style = MaterialTheme.typography.bodySmall)
-                GlyphTextButton(onClick = {
-                    if (pending || !canAsk) return@GlyphTextButton
+                PawnButton("给我一条离线建议", onClick = {
+                    if (pending || !canAsk) return@PawnButton
                     pending = true
                     scope.launch {
                         try {
@@ -95,10 +91,12 @@ internal fun PawnNativeAdvisor(
                         catch (_: Exception) { note = "没有保存本地建议，请重试。" }
                         finally { pending = false }
                     }
-                }, enabled = canAsk) { Text("给我一条离线建议") }
+                }, enabled = canAsk, modifier = Modifier.fillMaxWidth())
                 for (line in history) {
-                    Text(if (line.fromAi) "站内 AI" else "离线建议", style = MaterialTheme.typography.labelSmall)
-                    Text(line.line)
+                    PawnGamePanel {
+                        PawnSeal(if (line.fromAi) "站内 AI" else "离线建议")
+                        Text(line.line, color = PawnInk.Paper)
+                    }
                 }
                 if (history.size < AdviceLimit) {
                     OutlinedTextField(value = text, onValueChange = { text = it.take(160) },
@@ -112,10 +110,10 @@ internal fun PawnNativeAdvisor(
             }
         },
         confirmButton = {
-            if (history.size < AdviceLimit) GlyphButton(
-                enabled = canAsk && consent && text.isNotBlank(), onClick = {
+            if (history.size < AdviceLimit) PawnButton("发送这一条",
+                enabled = canAsk && consent && text.isNotBlank(), prominent = true, onClick = {
                     val question = text.trim()
-                    if (pending || !canAsk || !consent || question.isEmpty()) return@GlyphButton
+                    if (pending || !canAsk || !consent || question.isEmpty()) return@PawnButton
                     pending = true
                     consent = false
                     note = "正在等站内 AI 回复…"
@@ -137,8 +135,8 @@ internal fun PawnNativeAdvisor(
                         finally { pending = false }
                     }
                 },
-            ) { Text("发送这一条") }
+            )
         },
-        dismissButton = { GlyphTextButton(onClick = onDismiss, enabled = !pending) { Text("关闭") } },
+        dismissButton = { PawnButton("关闭", onDismiss, enabled = !pending) },
     )
 }
