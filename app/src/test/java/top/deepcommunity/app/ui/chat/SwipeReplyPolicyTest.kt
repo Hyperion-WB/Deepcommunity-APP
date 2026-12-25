@@ -25,4 +25,13 @@ class SwipeReplyPolicyTest {
         assertFalse(drag.canReply(64f))
         assertEquals(0f, drag.advance(-80f, 64f).shift(64f), 0f)
     }
+    @Test fun regrabKeepsPositionButRequiresNewGestureToReply() {
+        val returning = SwipeReplyDrag.regrab(31f, .5f)
+        assertEquals(31f, returning.visualShift(64f), .001f)
+        assertEquals(.5f, returning.visualProgress(64f), .001f)
+        assertFalse(returning.canReply(64f))
+        assertFalse(returning.advance(40f, 64f).canReply(64f))
+        assertTrue(returning.advance(64f, 64f).canReply(64f))
+        assertEquals(64f, returning.advance(64f, 64f).visualShift(64f), .001f)
+    }
 }

@@ -25,7 +25,10 @@ internal fun chatTrayGeometry(
         !stickerOpen && handoff == ChatTrayHandoff.ToIme -> {
             if (imeTarget == 0 && ime > 0) return ChatTrayGeometry(ime, 0f)
             val progress = if (imeTarget > 0) (ime.toFloat() / imeTarget).coerceIn(0f, 1f) else 0f
-            ChatTrayGeometry(between(picker, imeTarget, progress), 1f - progress)
+            // A quick reversal may happen before the sticker tray reaches full height.
+            // Use the actual reveal fraction rather than jumping to the full panel.
+            val shown = (picker * fraction).roundToInt()
+            ChatTrayGeometry(between(shown, imeTarget, progress), fraction * (1f - progress))
         }
         !stickerOpen && ime > 0 -> ChatTrayGeometry(ime, 0f)
         else -> ChatTrayGeometry(maxOf(ime, (picker * fraction).roundToInt()), fraction)

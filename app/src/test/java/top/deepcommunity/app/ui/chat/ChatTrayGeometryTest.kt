@@ -46,4 +46,12 @@ class ChatTrayGeometryTest {
         assertEquals(ChatTrayGeometry(230, 0f), chatTrayGeometry(230, 0, 0, 0f,
             stickerOpen = false, ChatTrayHandoff.None))
     }
+    @Test fun earlyReversalDoesNotSnapToFullPickerBeforeKeyboardStarts() {
+        val frame = chatTrayGeometry(0, 0, 300, .35f, stickerOpen = false, ChatTrayHandoff.ToIme)
+        assertEquals(105, frame.height)
+        assertEquals(.35f, frame.stickerAlpha, .0001f)
+        val started = chatTrayGeometry(100, 300, 300, .35f, stickerOpen = false, ChatTrayHandoff.ToIme)
+        assertTrue(started.height in 105..300)
+        assertTrue(started.stickerAlpha < .35f)
+    }
 }
