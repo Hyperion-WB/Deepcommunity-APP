@@ -16,6 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -224,11 +227,33 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     }
 }
 
+private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
+
 @Composable internal fun GengCampaignPage(
     ui: GengBrawlUiState, view: GengView, active: Boolean, enabled: Boolean, vm: GengBrawlViewModel,
 ) {
     var mode by rememberSaveable { mutableStateOf("story") }
-    var continuous by remember { mutableStateOf<GengNextRun?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val runGate = remember(lifecycle, ui.accountId) { GengContinuousRunGate() }
+    var continuous by remember(lifecycle, ui.accountId) { mutableStateOf<GengContinuousLease?>(null) }
+    var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    // UpdatedState covers navigation changes even while an older delay is alive.
+    val currentActive by rememberUpdatedState(active)
+    val currentEnabled by rememberUpdatedState(enabled)
+    fun stopContinuous() { runGate.stop(); continuous = null }
+    DisposableEffect(lifecycle, runGate) {
+        val observer = LifecycleEventObserver { _, event ->
+            // ON_PAUSE is synchronous on main, even if a quick resume would
+            // coalesce both state changes before Compose has recomposed.
+            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && event != Lifecycle.Event.ON_PAUSE
+            if (!resumed) stopContinuous()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            runGate.stop() // Never cancel the already-persisted mutation in vm.
+        }
+    }
     var practiceStage by rememberSaveable { mutableStateOf<Int?>(null) }
     var fast by rememberSaveable { mutableStateOf(false) }
     var summaryOnly by rememberSaveable { mutableStateOf(false) }
@@ -236,27 +261,42 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     val m = view.mode.field(mode)
     val motion = rememberThemeMotionAllowed()
     val action: GengAct = vm::action
-    fun startBattle(auto: Boolean = false) {
+    fun startBattle(lease: GengContinuousLease? = null): Boolean {
+        val auto = lease != null
+        if (lease != null && !runGate.permits(
+                lease.ticket, currentActive,
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                currentEnabled && vm.state.value.readyForContinuousBattle(ui.accountId, lease.run.startRevision),
+            )) return false
         val fields = buildJsonObject {
-            put("mode", mode)
+            put("mode", lease?.run?.mode ?: mode)
             if (auto) put("meal", JsonNull)
         }
-        if (auto && mode == "story" && summaryOnly) vm.battleSummary(fields) else action("battle", fields)
+        if (auto && lease?.run?.mode == "story" && summaryOnly) vm.battleSummary(fields) else action("battle", fields)
+        return true
     }
-    LaunchedEffect(active, enabled, ui.busy, ui.error, ui.snapshot?.revision, ui.battle, continuous, motion, fast) {
-        val queue = continuous ?: return@LaunchedEffect
+    // Cancelling this delay/lease only stops future auto-submissions. The
+    // ViewModel writeJob is independent and keeps its persisted request ID.
+    LaunchedEffect(active, resumed, enabled, ui.busy, ui.loading, ui.pending, ui.error,
+        ui.snapshot?.revision, ui.battle, continuous, motion, fast) {
+        val lease = continuous ?: return@LaunchedEffect
+        val queue = lease.run
         when {
-            !active || ui.error != null -> continuous = null
+            !active || !resumed || ui.error != null -> stopContinuous()
             ui.busy || ui.loading || ui.pending || !enabled -> Unit
             (ui.snapshot?.revision ?: 0) <= queue.startRevision -> Unit
             else -> {
                 val next = queue.afterBattle(ui.snapshot, ui.battle)
-                if (next == null) continuous = null else {
+                if (next == null) stopContinuous() else {
                     val playbackMs = if (ui.battle.flag("summaryOnly")) 500L else if (!motion) 850L else
                         (ui.battle.rows("frames").size * if (fast) 90L else 155L).coerceAtLeast(850L)
-                    delay(playbackMs + 150L) // No overlap between the visible playback and the next action.
-                    continuous = next
-                    startBattle(auto = true)
+                    delay(playbackMs + 150L)
+                    // A pause, stop, account change or new run during playback
+                    // may invalidate the old continuation even before recomposition.
+                    if (continuous !== lease) return@LaunchedEffect
+                    val advance = lease.copy(run = next)
+                    if (!startBattle(advance)) stopContinuous()
+                    else continuous = advance
                 }
             }
         }
@@ -264,7 +304,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     LaunchedEffect(active, mode, ui.snapshot?.revision) {
         if (active && mode == "raid") vm.refreshRaid()
     }
-    GengChoices(gengModes, mode) { continuous = null; practiceStage = null; mode = it }
+    GengChoices(gengModes, mode) { stopContinuous(); practiceStage = null; mode = it }
     val stage = m.number("stage")
     val title = when (mode) {
         "story" -> "第 $stage 关"
@@ -304,8 +344,8 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             GengAction("开始战斗", { practiceStage = null; startBattle() }, enabled = enabled && m.flag("available") && raidReady)
 
         } else {
-            GengSmall("连续作战最多还会尝试 ${continuous?.remaining ?: 0} 场，战败或退出时停止。")
-            GengAction("停止连续作战", { continuous = null }, isPrimary = false)
+            GengSmall("连续作战最多还会尝试 ${continuous?.run?.remaining ?: 0} 场，战败、离开或切到后台时停止。")
+            GengAction("停止连续作战", { stopContinuous() }, isPrimary = false)
         }
         val meal = view.farm.rows("choices").find { it.value("id") == view.farm.value("selected") }
         meal?.let { GengSmall("下场料理：${it.value("name")}") }
@@ -346,10 +386,16 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             if (summaryOnly) GengSmall("普通关仅取结算摘要，首领、战败仍保留完整战斗。")
         }
         GengAction(if (mode == "story") "连续推图 · 最多 20 关" else "连续爬塔 · 最多 20 层", {
-            practiceStage = null
-            continuous = GengNextRun(mode, view.revision, 20)
-            startBattle(auto = true)
-        }, enabled = enabled && m.flag("available"), isPrimary = false)
+            if (continuous == null) {
+                val ticket = runGate.begin(currentActive,
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                if (ticket != null) {
+                    practiceStage = null
+                    val first = GengContinuousLease(GengNextRun(mode, view.revision, 20), ticket)
+                    if (startBattle(first)) continuous = first else stopContinuous()
+                }
+            }
+        }, enabled = enabled && resumed && active && m.flag("available"), isPrimary = false)
         val sweepReady = if (mode == "tower") !view.daily.flag("towerSweep") else view.wallet.sweeps > 0
         GengAction("扫荡", { action("sweep", buildJsonObject { put("mode", mode) }) },
             enabled = enabled && stage > 1 && sweepReady, isPrimary = false)
