@@ -21,6 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -129,9 +133,56 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     }
 }
 
+/** The game wallet is a fixed HUD rather than a line of wrapping page text. */
 @Composable internal fun GengWalletBar(view: GengView) {
     val w = view.wallet
-    GengSmall("铜币 ${w.coins}   ·   经验 ${w.experience}   ·   泡泡 ${w.tickets}   ·   白玉 ${w.gems}")
+    val colors = MaterialTheme.colorScheme
+    val resources = listOf("铜币" to w.coins, "经验" to w.experience, "泡泡" to w.tickets, "白玉" to w.gems)
+    val accents = listOf(colors.tertiary, colors.primary, colors.secondary, colors.onSurface)
+    Row(Modifier.fillMaxWidth().testTag("geng-wallet"), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        resources.forEachIndexed { i, (name, amount) ->
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceVariant.copy(alpha = .55f)).padding(horizontal = 4.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(name, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
+                Text(amount.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                    color = accents[i], maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Compact native game navigation. On unusually narrow or enlarged text screens keep all
+ * destinations accessible by scrolling rather than reducing hit targets. */
+@Composable internal fun GengNavigation(page: String, onPage: (String) -> Unit) {
+    val choices = listOf("campaign" to "战斗", "team" to "阵容", "recruit" to "招募",
+        "operations" to "经营", "community" to "社区")
+    val colors = MaterialTheme.colorScheme
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val equal = maxWidth >= 250.dp && fontScale <= 1.25f
+        Row(Modifier.fillMaxWidth().then(if (equal) Modifier else Modifier.horizontalScroll(rememberScrollState())),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            choices.forEach { (key, label) ->
+                val chosen = page == key
+                val shape = RoundedCornerShape(9.dp)
+                Column(Modifier.then(if (equal) Modifier.weight(1f) else Modifier.widthIn(min = 62.dp))
+                    .heightIn(min = 48.dp).clip(shape)
+                    .background(if (chosen) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .35f))
+                    .clickable(role = Role.Tab) { onPage(key) }
+                    .semantics { selected = chosen }.testTag("geng-nav-$key")
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text(label, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                        color = if (chosen) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1)
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.size(width = 18.dp, height = 3.dp).clip(RoundedCornerShape(2.dp))
+                        .background(if (chosen) colors.primary else Color.Transparent))
+                }
+            }
+        }
+    }
 }
 
 @Composable internal fun GengCampaignPage(
@@ -146,7 +197,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     val m = view.mode.field(mode)
     val motion = rememberThemeMotionAllowed()
     val action: GengAct = vm::action
-    fun battle(auto: Boolean = false) {
+    fun startBattle(auto: Boolean = false) {
         val fields = buildJsonObject {
             put("mode", mode)
             if (auto) put("meal", JsonNull)
@@ -166,7 +217,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                         (ui.battle.rows("frames").size * if (fast) 90L else 155L).coerceAtLeast(850L)
                     delay(playbackMs + 150L) // No overlap between the visible playback and the next action.
                     continuous = next
-                    battle(auto = true)
+                    startBattle(auto = true)
                 }
             }
         }
@@ -183,7 +234,23 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         "raid" -> "本周全站首领"
         else -> "第 $stage 阶段"
     }
-    GengCard(title, listOf(m.value("chapterName"), m.gengIdentity("attempts")?.let { "今日剩余 $it 次" }.orEmpty()).filter(String::isNotBlank).joinToString(" · ")) {
+    val chapter = m.value("chapterName")
+    val attempts = m.gengIdentity("attempts")?.let { "今日剩余 $it 次" }.orEmpty()
+    val palette = MaterialTheme.colorScheme
+    // Stage header and first action stay above the arena even on short portrait screens.
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(palette.surfaceVariant.copy(alpha = .55f))
+        .padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (chapter.isNotBlank()) GengSmall(chapter)
+                if (attempts.isNotBlank()) GengSmall(attempts)
+            }
+            if (mode == "story" || mode == "tower") Text(
+                if (stage > 0 && stage % 10 == 0) "首领" else "冒险",
+                color = palette.onTertiaryContainer, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(palette.tertiaryContainer).padding(7.dp))
+        }
         if (mode == "arena") GengSmall("对手为电脑，不消耗社区金币。")
         if (mode == "raid") ui.raid?.let {
             GengSmall("全站剩余生命 ${it.remainingHp} / ${it.maxHp} · 已造成 ${it.damage} 伤害")
@@ -192,21 +259,8 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         if (view.team.none { it != null }) GengSmall("还没有上阵角色。先到「阵容」安排队伍。")
         val raidReady = ui.raid?.remainingHp?.let { it > 0 } ?: true
         if (continuous == null) {
-            DeepButton("开始战斗", { practiceStage = null; battle() }, enabled = enabled && m.flag("available") && raidReady)
-            if (mode in setOf("story", "tower")) {
-                if (mode == "story") {
-                    GengChoices(linkedMapOf("full" to "观战", "summary" to "只看结果"),
-                        if (summaryOnly) "summary" else "full") { summaryOnly = it == "summary" }
-                    if (summaryOnly) GengSmall("普通关仅取结算摘要，首领、战败仍保留完整战斗。")
-                }
-                DeepButton(if (mode == "story") "连续推图 · 最多 20 关" else "连续爬塔 · 最多 20 层", {
-                    practiceStage = null
-                    continuous = GengNextRun(mode, view.revision, 20)
-                    battle(auto = true)
-                }, enabled = enabled && m.flag("available"), isPrimary = false)
-                val sweepReady = if (mode == "tower") !view.daily.flag("towerSweep") else view.wallet.sweeps > 0
-                DeepButton("扫荡", { action("sweep", buildJsonObject { put("mode", mode) }) }, enabled = enabled && stage > 1 && sweepReady, isPrimary = false)
-            }
+            DeepButton("开始战斗", { practiceStage = null; startBattle() }, enabled = enabled && m.flag("available") && raidReady)
+
         } else {
             GengSmall("连续作战最多还会尝试 ${continuous?.remaining ?: 0} 场，战败或退出时停止。")
             DeepButton("停止连续作战", { continuous = null }, isPrimary = false)
@@ -240,6 +294,21 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 GengSmall(fact.hint)
             }
         }
+    }
+    if (continuous == null && mode in setOf("story", "tower")) GengCard("作战指令", "每次作战都在服务器逐关结算。") {
+        if (mode == "story") {
+            GengChoices(linkedMapOf("full" to "观战", "summary" to "只看结果"),
+                if (summaryOnly) "summary" else "full") { summaryOnly = it == "summary" }
+            if (summaryOnly) GengSmall("普通关仅取结算摘要，首领、战败仍保留完整战斗。")
+        }
+        DeepButton(if (mode == "story") "连续推图 · 最多 20 关" else "连续爬塔 · 最多 20 层", {
+            practiceStage = null
+            continuous = GengNextRun(mode, view.revision, 20)
+            startBattle(auto = true)
+        }, enabled = enabled && m.flag("available"), isPrimary = false)
+        val sweepReady = if (mode == "tower") !view.daily.flag("towerSweep") else view.wallet.sweeps > 0
+        DeepButton("扫荡", { action("sweep", buildJsonObject { put("mode", mode) }) },
+            enabled = enabled && stage > 1 && sweepReady, isPrimary = false)
     }
     if (mode == "story") {
         val first = if (stage <= 0) 1 else ((stage - 1) / 10) * 10 + 1
@@ -277,22 +346,42 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     val frame = frames.getOrNull(index)
     val cue = remember(frame) { frame.combatCue() }
     val art = rememberGengYard()
-    GengCard("战斗现场", if (battle == null) "布阵完成后开战，逐回合查看双方状态。" else
-        "第 ${frame?.number("round") ?: battle.number("rounds")} 回合 · ${battle.value("enemyName")}") {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).testTag("geng-battle-arena")) {
-            art?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = .68f) }
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .58f)).padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val colors = MaterialTheme.colorScheme
+    val arenaShape = RoundedCornerShape(13.dp)
+    Column(Modifier.fillMaxWidth().clip(arenaShape).background(colors.surfaceVariant.copy(alpha = .4f)),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("战斗现场", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val round = frame?.number("round") ?: battle.number("rounds")
+            Text(if (battle == null) "备战" else "回合 $round", style = MaterialTheme.typography.labelMedium,
+                color = colors.onPrimaryContainer, modifier = Modifier.clip(RoundedCornerShape(5.dp))
+                    .background(colors.primaryContainer).padding(horizontal = 6.dp, vertical = 4.dp))
+        }
+        Box(Modifier.fillMaxWidth().clip(arenaShape).testTag("geng-battle-arena")) {
+            art?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+                colors.surface.copy(alpha = .78f), colors.surface.copy(alpha = .42f), colors.surface.copy(alpha = .78f))))
+                .padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 // Four fixed rows retain their geometry before the first round, for missing/dead slots,
                 // and after settlement. Signed server cue slots identify the actual attack, not guessed heroes.
                 GengBattleLine("敌方 · 后排", 2..4, -1, frame.array("foe"), emptyList(), cue)
                 GengBattleLine("敌方 · 前排", 0..1, -1, frame.array("foe"), emptyList(), cue)
-                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HorizontalDivider(Modifier.weight(1f), color = colors.outline)
+                    Text("VS", fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurface)
+                    HorizontalDivider(Modifier.weight(1f), color = colors.outline)
+                }
                 GengBattleLine("我方 · 前排", 0..1, 1, frame.array("player"), if (frame == null) view.teamMembers else emptyList(), cue)
                 GengBattleLine("我方 · 后排", 2..4, 1, frame.array("player"), if (frame == null) view.teamMembers else emptyList(), cue)
             }
         }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (frames.isNotEmpty() && index < frames.lastIndex) {
+            LinearProgressIndicator(progress = { ((index + 1).toFloat() / frames.size.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(3.dp).testTag("geng-replay-progress"))
+
             val line = battle.labels("log").getOrNull(frame.number("logIndex") - 1).orEmpty()
             Text(line.ifBlank { "双方准备就绪" }, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
@@ -313,6 +402,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 DeepButton(if (logs) "收起战报" else "展开战报", { logs = !logs }, isPrimary = false)
                 if (logs) it.labels("log").takeLast(30).forEach { line -> GengSmall(line) }
             }
+        } ?: GengSmall("安排阵容后开始战斗，逐回合查看状态。")
         }
     }
 }
@@ -325,11 +415,12 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     preview: List<GengHero?>,
     cue: GengCombatCue?,
 ) {
-    GengSmall(label)
     val colors = MaterialTheme.colorScheme
+    Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+        color = if (side < 0) colors.error else colors.primary, maxLines = 1)
     // Fallback glyph metrics (Chinese, numbers, em-dash) vary at large font scales.
     // Reserve one calculated text line exactly, so changing labels cannot move the arena.
-    val lineHeight = 20.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val lineHeight = 18.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         slots.forEach { index ->
             val actor = party.getOrNull(index) as? JsonObject
@@ -353,13 +444,20 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 else -> colors.outlineVariant
             }
             Column(Modifier.weight(1f).clip(DeepCorners.Media)
-                .background(color.copy(alpha = if (attacking || targeted) .17f else .04f))
-                .border(1.dp, color.copy(alpha = if (attacking || targeted || shield > 0) .75f else .12f), DeepCorners.Media)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .background(colors.surface.copy(alpha = .68f))
+                .border(1.dp, color.copy(alpha = if (attacking || targeted || shield > 0) .85f else .17f), DeepCorners.Media)
+                .padding(horizontal = 4.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                // Scale only the sprite on a real server cue; arena geometry and hit boxes never move.
+                val spriteScale by animateFloatAsState(
+                    if (attacking) 1.10f else if (targeted) .94f else 1f,
+                    tween(if (motion) 100 else 0), label = "battle sprite")
+                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
                     if (actor != null) GengBattlePortrait(actor.value("id"), name, actor.value("role"),
-                        Modifier.matchParentSize().graphicsLayer { alpha = if (hpValue > 0) 1f else .42f })
+                        Modifier.matchParentSize().graphicsLayer {
+                            scaleX = spriteScale; scaleY = spriteScale
+                            alpha = if (hpValue > 0) 1f else .42f
+                        })
                     else if (hero != null) GengPortrait(hero.id, Modifier.matchParentSize())
                     else Text("·", style = MaterialTheme.typography.titleLarge, color = colors.outline)
                     if (attacking) Canvas(Modifier.align(Alignment.TopEnd).size(15.dp)) {
@@ -375,7 +473,8 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
                     Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                LinearProgressIndicator(progress = { hp }, modifier = Modifier.fillMaxWidth().height(4.dp), color = colors.primary)
+                LinearProgressIndicator(progress = { hp }, modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = if (side < 0) colors.error else colors.primary, trackColor = colors.outlineVariant)
                 Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
                     Text(if (actor != null || hero != null) "$hpValue/$maxHp" else "—",
                         style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -390,7 +489,9 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                         attacking -> "攻击"
                         actor != null && hpValue == 0 -> "退场"
                         else -> "—"
-                    }, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }, style = MaterialTheme.typography.labelSmall,
+                        color = if (!attacking && !targeted && shield == 0) colors.onSurfaceVariant else color,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -546,13 +647,14 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             }
         }
         if (hero.upgradeCost.gengPoints().isNotEmpty()) GengSmall("升 1 级：${hero.upgradeCost.gengPoints()}")
-        DeepButton("升 1 级", { apply("upgrade") }, enabled = enabled && hero.canUpgrade)
         val batch = hero.affordableUpgradeBatch(view.wallet)
-        batch?.let {
-            GengSmall("连升 ${it.count} 级至 Lv.${it.targetLevel} · ${it.cost.gengPoints()}")
+        // One server-authoritative batch, never ten independent mutations.
+        batch?.let { GengSmall("连升 ${it.count} 级至 Lv.${it.targetLevel} · ${it.cost.gengPoints()}") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DeepButton("升 1 级", { apply("upgrade") }, Modifier.weight(1f), enabled = enabled && hero.canUpgrade, isPrimary = false)
+            DeepButton("连升 10 级", { apply("upgrade", levels = 10) }, Modifier.weight(1.25f),
+                enabled = enabled && batch != null)
         }
-        DeepButton(if (batch != null && batch.count < 10) "连升 10 级（可升 ${batch.count} 级）" else "连升 10 级",
-            { apply("upgrade", levels = 10) }, enabled = enabled && batch != null, isPrimary = false)
         GengSmall("专属碎片 ${hero.shards}/${hero.starCost} · 万能碎碎 ${view.wallet.fragments}")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DeepButton("升星", { apply("star") }, Modifier.weight(1f), enabled && hero.canStar, isPrimary = false)
