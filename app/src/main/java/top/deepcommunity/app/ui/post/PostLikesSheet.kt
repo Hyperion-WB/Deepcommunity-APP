@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
-import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.GlassOperationSheet
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.stableSheetBodyDp
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
@@ -42,16 +43,18 @@ internal fun PostLikesSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val bodyHeight = stableSheetBodyDp(LocalConfiguration.current.screenHeightDp, .68f, 240, 620).dp
-    GlassBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth().height(bodyHeight).navigationBarsPadding().padding(horizontal = 16.dp)) {
+    val listState = rememberLazyListState()
+    GlassOperationSheet(title = "点赞列表", onDismissRequest = onDismiss, sheetState = sheetState) { expanded, closeThen ->
+        Column(Modifier.fillMaxWidth().then(if (expanded) Modifier.fillMaxHeight() else Modifier.height(bodyHeight))
+            .navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("点赞列表", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                TextButton(onClick = { closeThen {} }) { Text("关闭") }
             }
             Text("仅文章作者可查看", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FeatheredLazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxWidth().weight(1f)) {
+            FeatheredLazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(state.rows, key = { it.username }) { liker ->
                     val name = liker.nickname?.takeIf(String::isNotBlank) ?: liker.username
                     Row(Modifier.fillMaxWidth().clickable { onUser(liker.username) }.padding(vertical = 10.dp),
