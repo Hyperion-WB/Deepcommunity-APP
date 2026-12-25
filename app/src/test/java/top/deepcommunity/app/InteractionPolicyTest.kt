@@ -32,22 +32,29 @@ class InteractionPolicyTest {
         val gate = PulseGate()
         assertTrue(gate.take(Pulse.Tick, 0L))
         assertFalse(gate.take(Pulse.Tick, 10L))
-        assertTrue(gate.take(Pulse.Tick, 34L))
-        assertFalse(gate.take(Pulse.Selection, 48L))
-        assertTrue(gate.take(Pulse.Selection, 79L))
-        assertFalse(gate.take(Pulse.ToggleOn, 95L))
-        assertTrue(gate.take(Pulse.ToggleOff, 124L))
-        assertFalse(gate.take(Pulse.Click, 178L))
-        assertTrue(gate.take(Pulse.Click, 179L))
+        assertTrue(gate.take(Pulse.Tick, 48L))
+        assertFalse(gate.take(Pulse.Selection, 62L))
+        assertTrue(gate.take(Pulse.Selection, 96L))
+        assertFalse(gate.take(Pulse.Selection, 104L))
+        assertTrue(gate.take(Pulse.Selection, 120L))
+        assertTrue(gate.take(Pulse.Click, 121L))
+        assertFalse(gate.take(Pulse.Click, 130L))
+        assertTrue(gate.take(Pulse.Click, 145L))
     }
 
-    @Test fun aMutationReceiptDoesNotStackOnAnImmediateDetentOrAnotherReceipt() {
+    @Test fun mutationAndHoldFeedbackSurviveWeakDetentsWithoutDuplicateBuzz() {
         val gate = PulseGate()
         assertTrue(gate.take(Pulse.Tick, 100L))
-        assertFalse(gate.take(Pulse.Confirm, 130L))
-        assertTrue(gate.take(Pulse.Confirm, 155L))
-        assertFalse(gate.take(Pulse.Reject, 170L))
-        assertTrue(gate.take(Pulse.Reject, 210L))
+        assertTrue(gate.take(Pulse.Confirm, 105L))
+        assertFalse(gate.take(Pulse.Confirm, 112L))
+        assertFalse(gate.take(Pulse.Tick, 130L))
+        assertTrue(gate.take(Pulse.Reject, 140L))
+        assertTrue(gate.take(Pulse.Hold, 145L))
+        assertFalse(gate.take(Pulse.Click, 156L))
+        assertTrue(gate.take(Pulse.Click, 190L))
+        assertTrue(gate.take(Pulse.ToggleOn, 191L))
+        assertTrue(gate.take(Pulse.ToggleOff, 195L))
+        assertTrue(gate.take(Pulse.Click, 1L)) // monotonic clock restart
     }
 
     @Test fun aDeliberateClickUsesOnlyOneSuccessfulTouchChannel() {
@@ -72,6 +79,7 @@ class InteractionPolicyTest {
         val latch = GestureThresholdLatch()
         assertFalse(latch.cross(.92f))
         assertTrue(latch.cross(1.03f))
+        assertFalse(latch.cross(Float.NEGATIVE_INFINITY))
         assertFalse(latch.cross(.96f))
         assertFalse(latch.cross(1.08f))
         assertFalse(latch.cross(.76f))

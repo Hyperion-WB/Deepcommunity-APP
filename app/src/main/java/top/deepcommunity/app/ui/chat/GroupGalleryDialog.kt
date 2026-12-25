@@ -38,6 +38,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
+import top.deepcommunity.app.core.designsystem.component.ViewerMedia
 import top.deepcommunity.app.data.model.GroupGalleryItem
 import top.deepcommunity.app.data.model.GroupGalleryPage
 
@@ -80,8 +81,8 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
     var page by remember(viewModel.convId, account) { mutableStateOf(GroupGalleryPage()) }
     var artistScope by remember(viewModel.convId, account) { mutableStateOf(false) }
     var reload by remember(viewModel.convId, account) { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember(viewModel.convId, account) { mutableStateOf(true) }
+    var error by remember(viewModel.convId, account) { mutableStateOf<String?>(null) }
     var selected by remember(viewModel.convId, account) { mutableStateOf<GalleryTile?>(null) }
     var filtersOpen by remember(viewModel.convId, account) { mutableStateOf(false) }
     var draft by remember(viewModel.convId, account) { mutableStateOf(GalleryFilter()) }
@@ -112,19 +113,30 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
         }
     }
     val cursor = cursors.getOrNull(index)
-    LaunchedEffect(viewModel.convId, account, kind, index, cursor, reload, revision, applied) {
-        busy = true; error = null
-        kotlinx.coroutines.delay(150)
-        when (val result = viewModel.galleryPage(kind, cursor, applied.author.takeIf { it.isNotBlank() }, applied.from.takeIf { it.isNotBlank() }, applied.until.takeIf { it.isNotBlank() })) {
-            is Resource.Success -> {
-                page = result.data
-                artistScope = result.data.artistScope
-                if (selected?.let { target -> page.items.none { it.messageId == target.item.messageId && target.path != null && target.path in it.images } } == true) selected = null
+    val foreground by viewModel.routeActive.collectAsState()
+    val latestRevision by rememberUpdatedState(revision)
+    // Only a different query / identity cancels the current request. New
+    // media or manual refresh marks a conflated trailing read instead.
+    LaunchedEffect(viewModel.convId, account, kind, index, cursor, applied, foreground) {
+        if (!foreground || account == null) return@LaunchedEffect
+        snapshotFlow { reload to latestRevision }.collectGalleryRefreshes {
+            busy = true; error = null
+            when (val result = viewModel.galleryPage(kind, cursor, applied.author.takeIf { it.isNotBlank() }, applied.from.takeIf { it.isNotBlank() }, applied.until.takeIf { it.isNotBlank() })) {
+                is Resource.Success -> {
+                    page = result.data
+                    artistScope = result.data.artistScope
+                    if (selected?.let { target -> page.items.none { it.messageId == target.item.messageId && target.path != null && target.path in it.images } } == true) selected = null
+                }
+                is Resource.Error -> {
+                    // Fail closed on an unverified account/membership response;
+                    // don't leave readable old images behind the error.
+                    page = GroupGalleryPage(); selected = null
+                    error = result.message
+                }
+                Resource.Loading -> { page = GroupGalleryPage(); selected = null; error = "图片暂不可用" }
             }
-            is Resource.Error -> error = result.message
-            Resource.Loading -> error = "图片暂不可用"
+            busy = false
         }
-        busy = false
     }
     val tiles = remember(page) { page.items.flatMap { item ->
         val valid = item.images.mapNotNull(::galleryImagePath).distinct()
@@ -224,6 +236,10 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
             if(filterError==null) { applied=clean; filtersOpen=false; resetPage() }
         }) { Text("应用筛选") }},
         dismissButton={TextButton(onClick={filtersOpen=false}){Text("取消")}})
+    val viewerMedia = remember(selected) { if (selected == null) emptyList() else tiles.mapNotNull { tile ->
+        tile.path?.let { ViewerMedia(Constants.BASE_URL.trimEnd('/') + it, tile.item.messageId) }
+    } }
     ImageViewerDialog(imageUrl=selected?.path?.let { Constants.BASE_URL.trimEnd('/') + it },
-        onDismissRequest={selected=null},onLocate=selected?.let { target -> { locate(target.item.messageId) } })
+        media=viewerMedia, initialLocateId=selected?.item?.messageId, onLocateMedia=::locate,
+        onDismissRequest={selected=null})
 }

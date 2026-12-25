@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import top.deepcommunity.app.core.common.adaptiveInlineFits
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -168,7 +169,8 @@ fun LoginScreen(
         ) {
             val density = LocalDensity.current
             val metrics = loginLayout(maxWidth.value, maxHeight.value, density.fontScale)
-            val inlineActions = maxWidth >= 360.dp && density.fontScale <= 1.15f
+            val panelWidth = minOf(maxWidth.value, 460f) - 2f * (metrics.edgeDp + metrics.paneDp)
+            val inlineActions = adaptiveInlineFits(panelWidth, density.fontScale, labelDp = 244f, fixedDp = 24f)
             val scroll = rememberScrollState()
             // A single hardware/battery capability check, shared with the small emblem.
             val emblemScene = if (Build.VERSION.SDK_INT >= 33) rememberDockBackdrop() else null

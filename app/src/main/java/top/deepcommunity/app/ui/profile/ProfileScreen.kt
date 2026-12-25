@@ -28,6 +28,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.widthIn
+import top.deepcommunity.app.core.common.adaptiveDialogSpacing
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.draw.scale
@@ -251,7 +255,8 @@ fun ProfileScreen(
             item(key = "profile-segments") {
                 GlassPagerTabs(
                     tabs = listOf("我的动态", "我的收藏", "我的专栏"),
-                    pagerState = pagerState
+                    pagerState = pagerState,
+                    adaptiveLabels = true
                 )
             }
 
@@ -573,7 +578,7 @@ private fun CompactProfileCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
-                        maxLines = 1,
+                        maxLines = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (user != null) {
@@ -714,29 +719,29 @@ private fun EditProfileDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit
 ) {
-    var nickname by remember { mutableStateOf(currentNickname) }
-    var bio by remember { mutableStateOf(currentBio) }
+    var nickname by rememberSaveable { mutableStateOf(currentNickname) }
+    var bio by rememberSaveable { mutableStateOf(currentBio) }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 28.dp),
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth().imePadding(),
             contentAlignment = Alignment.Center
         ) {
+            val spacing = adaptiveDialogSpacing(maxWidth.value, LocalDensity.current.fontScale)
             GlassBox(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.padding(horizontal = spacing.edgeDp.dp).widthIn(max = 480.dp)
+                    .fillMaxWidth().heightIn(max = maxHeight),
                 shape = RoundedCornerShape(24.dp),
                 backgroundColor = DeepTheme.extended.surfaceElevated,
                 elevation = 20.dp
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(22.dp)
+                        .fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(spacing.panelDp.dp)
                 ) {
                     Text(
                         text = "修改个人资料",
@@ -797,10 +802,11 @@ private fun EditProfileDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .border(1.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                                .clickable(enabled = !isUpdating, onClick = onDismiss),
+                                .clickable(enabled = !isUpdating, onClick = onDismiss)
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -817,7 +823,8 @@ private fun EditProfileDialog(
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.primary)
-                                .clickable(enabled = !isUpdating) { onConfirm(nickname, bio) },
+                                .clickable(enabled = !isUpdating) { onConfirm(nickname, bio) }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isUpdating) {

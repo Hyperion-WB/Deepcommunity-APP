@@ -157,6 +157,11 @@ class ChatViewModel @Inject constructor(
     private var automaticCatchupJob: kotlinx.coroutines.Job? = null
     private var directPeerSnapshot: top.deepcommunity.app.data.model.ConversationDto? = null
     private val realtimeWakes = Channel<Unit>(Channel.CONFLATED)
+    private val _routeActive = MutableStateFlow(false)
+    internal val routeActive: StateFlow<Boolean> = _routeActive.asStateFlow()
+    private var routeWasActive = false
+    private var bridgeVisibilityGeneration = 0L
+    private val galleryChanges = GalleryRealtimeChanges()
     private val recallTombstones = LinkedHashSet<Pair<Boolean, String>>()
     private var draftReady = false
     private var draftRevision = 0L
@@ -185,6 +190,7 @@ class ChatViewModel @Inject constructor(
                 if (!sameSession) {
                     artistProfileJob?.cancel(); artistUpdates.clear(); artistProfileAt = 0L
                     automaticCatchupJob?.cancel()
+                    galleryChanges.clear()
                     historyEpoch++
                     historyReady = false
                     directPeerSnapshot = null
@@ -305,7 +311,7 @@ class ChatViewModel @Inject constructor(
 
     internal fun setGroupAlertFocus(focused: Boolean) =
         groupAlerts.setFocus(this, convId.takeIf {
-            focused && sameSession() && _uiState.value.realtimeSync == ChatRealtimeSync.Idle &&
+            focused && _routeActive.value && !liveBridgePending && sameSession() && _uiState.value.realtimeSync == ChatRealtimeSync.Idle &&
                 (confirmedServerTail == _uiState.value.messages.lastOrNull()?.id)
         })
 
@@ -518,8 +524,10 @@ class ChatViewModel @Inject constructor(
 
     // 消息撤回
     fun recallMessage(message: ChatMessageDto) {
+        val group = _uiState.value.isGroupChat
+        val epoch = historyEpoch
         viewModelScope.launch {
-            val flow = if (_uiState.value.isGroupChat) {
+            val flow = if (group) {
                 chatRepository.recallGroupMessage(convId, message.id)
             } else {
                 chatRepository.recallMessage(message.id)
@@ -528,11 +536,8 @@ class ChatViewModel @Inject constructor(
                 when (result) {
                     is Resource.Loading -> {}
                     is Resource.Success -> {
-                        // 本地乐观更新为已撤回
-                        val updatedList = _uiState.value.messages.map {
-                            if (it.id == message.id) it.copy(isRecalled = true) else it
-                        }
-                        _uiState.update { it.copy(messages = updatedList) }
+                        if (!sameSession() || epoch != historyEpoch) return@collect
+                        applyRealtimeRecall(group, message.id)
                         _eventFlow.emit(ChatEvent.ShowToast("已撤回一条消息"))
                     }
                     is Resource.Error -> {
@@ -895,7 +900,7 @@ class ChatViewModel @Inject constructor(
     internal suspend fun confirmVisibleTail(id: String) {
         val state = _uiState.value
         val last = state.messages.lastOrNull() ?: return
-        if (!sameSession() || last.id != id || confirmedTail == id || state.isLoading ||
+        if (!_routeActive.value || liveBridgePending || !sameSession() || last.id != id || confirmedTail == id || state.isLoading ||
             state.viewingMentionHistory || state.mentionToPosition != null ||
             state.realtimeSync != ChatRealtimeSync.Idle || confirmedServerTail != id) return
         val epoch = historyEpoch
@@ -1140,6 +1145,7 @@ class ChatViewModel @Inject constructor(
     private fun clearUnreadableGroup(message: String) {
         knownGroup = true
         groupMembership = false
+        galleryChanges.clear()
         artistProfileJob?.cancel(); artistUpdates.clear(); artistProfileAt=0L
         historyReady = false
         _uiState.update { it.copy(chatTitle = "群聊", groupAccessNotice = message, isGroupChat = false,
@@ -1269,8 +1275,9 @@ class ChatViewModel @Inject constructor(
                         val resolved = newerArtistContent(artistUpdates[update.id],update.content) ?: return@collect
                         artistUpdates[update.id]=resolved
                         if(artistUpdates.size>128) artistUpdates.remove(artistUpdates.keys.first())
+                        val galleryChanged = galleryChanges.observeArtist(update.id, resolved)
                         _uiState.update { state -> state.copy(
-                            galleryRevision=state.galleryRevision+1,
+                            galleryRevision=state.galleryRevision + if (galleryChanged) 1 else 0,
                             messages=state.messages.map { row -> if(row.id==update.id) rememberRecall(true,row) else row },
                             replyingToMessage=state.replyingToMessage?.let { if(it.id==update.id) rememberRecall(true,it) else it }
                         ) }
@@ -1278,22 +1285,12 @@ class ChatViewModel @Inject constructor(
                     }
                     val recalled = signal.recallId
                     if (recalled != null) {
-                        if(signal.group && groupMembership) _uiState.update { it.copy(galleryRevision=it.galleryRevision+1) }
-                        recallTombstones.add(signal.group to recalled)
-                        if (recallTombstones.size > 1024) recallTombstones.remove(recallTombstones.first())
-                        if (knownGroup == signal.group) {
-                            _uiState.update { state ->
-                                val existing = state.messages.firstOrNull { it.id == recalled && !it.isRecalled }
-                                if (existing == null) state else state.copy(
-                                    messages = state.messages.map { if (it.id == recalled) it.recalled() else it },
-                                    replyingToMessage = state.replyingToMessage?.let {
-                                        if (it.id == recalled) it.recalled() else it
-                                    }
-                                )
-                            }
-                        }
+                        applyRealtimeRecall(signal.group, recalled)
                     } else {
-                        signal.message?.let { paintLiveMessage(signal.group, it) }
+                        signal.message?.let { row ->
+                            if (signal.group && groupMembership) recordGalleryRows(listOf(row))
+                            if (_routeActive.value) paintLiveMessage(signal.group, row)
+                        }
                         // Even when the row is already visible, HTTP is the
                         // only authority to bridge gaps and confirm read tail.
                         scheduleChatCatchup()
@@ -1306,12 +1303,42 @@ class ChatViewModel @Inject constructor(
                 // Coalesce a short burst before one authoritative read.
                 delay(280)
                 val status = _uiState.value.realtimeSync
-                if (!sameSession() || !historyReady || !needCatchup || status == ChatRealtimeSync.Reload ||
-                    (!permitPausedAttempt && (status == ChatRealtimeSync.Continue || status == ChatRealtimeSync.Retry))) continue
+                if (!sameSession() || !historyReady || !needCatchup || !chatBridgeCanRun(
+                        _routeActive.value, _uiState.value.viewingMentionHistory, status, permitPausedAttempt)) continue
                 permitPausedAttempt = false
                 needCatchup = false
                 syncChatWindow()
             }
+        }
+    }
+
+    private fun recordGalleryRows(rows: List<ChatMessageDto>, previous: List<ChatMessageDto> = emptyList()) {
+        val old = previous.associateBy { it.id }
+        var changed = false
+        for (row in rows) {
+            if ((true to row.id) in recallTombstones) continue
+            val prior = old[row.id]
+            if (row.isRecalled) {
+                if (prior != null && !prior.isRecalled && galleryChanges.observeRecall(row.id)) changed = true
+            } else if (prior == null || prior.msgType != row.msgType || prior.content != row.content) {
+                if (galleryChanges.observe(row)) changed = true
+            }
+        }
+        if (changed) _uiState.update { it.copy(galleryRevision = it.galleryRevision + 1) }
+    }
+
+    private fun applyRealtimeRecall(group: Boolean, id: String) {
+        recallTombstones.add(group to id)
+        if (recallTombstones.size > 1024) recallTombstones.remove(recallTombstones.first())
+        // A recalled ordinary request can also invalidate its linked AI artwork.
+        // Do not guess relevance from message type alone.
+        val changed = group && groupMembership && galleryChanges.observeRecall(id)
+        _uiState.update { state ->
+            state.copy(
+                galleryRevision = state.galleryRevision + if (changed) 1 else 0,
+                messages = if (knownGroup == group) state.messages.map { if (it.id == id) it.recalled() else it } else state.messages,
+                replyingToMessage = state.replyingToMessage?.let { if (knownGroup == group && it.id == id) it.recalled() else it }
+            )
         }
     }
 
@@ -1320,7 +1347,7 @@ class ChatViewModel @Inject constructor(
         historyReady = true
         if (!needFullCatchup) liveBridgePending = false
         reconcileOutbox(rows)
-        if (needCatchup) realtimeWakes.trySend(Unit)
+        if (needCatchup && _routeActive.value) realtimeWakes.trySend(Unit)
     }
 
     private fun scheduleOutgoingReconcile() {
@@ -1341,7 +1368,7 @@ class ChatViewModel @Inject constructor(
         needFullCatchup = needFullCatchup || full
         verifyGroupAfterResume = verifyGroupAfterResume || full || resume
         permitPausedAttempt = permitPausedAttempt || resume
-        realtimeWakes.trySend(Unit)
+        if (_routeActive.value) realtimeWakes.trySend(Unit)
     }
 
     private fun resetAutomaticCatchup() {
@@ -1352,6 +1379,10 @@ class ChatViewModel @Inject constructor(
 
     private fun queueAutomaticCatchup(epoch: Long, delayMs: Long) {
         automaticCatchupJob?.cancel()
+        if (!_routeActive.value) {
+            needCatchup = true
+            return
+        }
         automaticCatchupJob = viewModelScope.launch {
             delay(delayMs)
             if (!sameSession() || epoch != historyEpoch || !historyReady ||
@@ -1359,7 +1390,7 @@ class ChatViewModel @Inject constructor(
                 _uiState.value.realtimeSync == ChatRealtimeSync.Reload) return@launch
             permitPausedAttempt = true
             needCatchup = true
-            realtimeWakes.trySend(Unit)
+            if (_routeActive.value) realtimeWakes.trySend(Unit)
         }
     }
 
@@ -1409,13 +1440,43 @@ class ChatViewModel @Inject constructor(
 
     fun resumeChatCatchup() = scheduleChatCatchup(resume = true)
 
-    internal fun recheckGroupAfterForeground() {
-        if (knownGroup != true) return
+    /** Route visibility, not application-wide socket lifetime. Keep security
+     * events and actual send receipts live, but don't drive hidden history reads. */
+    internal fun setChatRouteActive(active: Boolean) {
+        if (_routeActive.value == active) return
+        _routeActive.value = active
+        if (!active) {
+            bridgeVisibilityGeneration++
+            resetAutomaticCatchup()
+            liveBridgePending = true
+            needCatchup = true
+            return
+        }
+        if (!sameSession()) return
+        val returning = routeWasActive
+        routeWasActive = true
         if (_uiState.value.viewingMentionHistory) {
-            val bearer = currentBearer() ?: return
-            val epoch = historyEpoch
-            viewModelScope.launch { verifyGroupAccess(epoch, bearer) }
-        } else if (historyReady) scheduleChatCatchup(resume = true)
+            if (knownGroup == true && returning) {
+                val bearer = currentBearer() ?: return
+                val epoch = historyEpoch
+                viewModelScope.launch {
+                    if (verifyGroupAccess(epoch, bearer) != null && epoch == historyEpoch && sameSession()) {
+                        _uiState.update { it.copy(galleryRevision = it.galleryRevision + 1) }
+                    }
+                }
+            }
+            return // Keep the historical anchor; user can explicitly return to latest.
+        }
+        if (returning && historyReady && _uiState.value.realtimeSync != ChatRealtimeSync.Reload) {
+            // Resume from the trusted tail. A reconnect already requests a
+            // full bridge; preserve that intent when discarding an old cursor.
+            needFullCatchup = needFullCatchup || catchupWindow?.let { it.boundary != confirmedServerTail } == true
+            catchupWindow = null
+            _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Syncing) }
+            scheduleChatCatchup(resume = true)
+        } else if (returning && _uiState.value.realtimeSync != ChatRealtimeSync.Reload) {
+            scheduleChatCatchup(resume = true)
+        } else if (needCatchup) realtimeWakes.trySend(Unit)
     }
 
     fun showLatestFromMention() {
@@ -1444,12 +1505,21 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun syncChatWindow() {
+        if (!_routeActive.value) { needCatchup = true; return }
         val epoch = historyEpoch
         val group = knownGroup ?: return
+        val visibility = bridgeVisibilityGeneration
         if (group && (!groupMembership || verifyGroupAfterResume)) {
             val bearer = currentBearer() ?: return
             verifyGroupAfterResume = false
             if (verifyGroupAccess(epoch, bearer) == null) return
+            if (epoch != historyEpoch || !sameSession()) return
+            _uiState.update { it.copy(galleryRevision = it.galleryRevision + 1) }
+        }
+        if (!_routeActive.value || visibility != bridgeVisibilityGeneration) {
+            needCatchup = true
+            if (_routeActive.value) realtimeWakes.trySend(Unit)
+            return
         }
         var work = catchupWindow ?: ChatCatchupWindow(
             boundary = if (needFullCatchup) _uiState.value.messages.firstOrNull()?.id else confirmedServerTail
@@ -1457,9 +1527,23 @@ class ChatViewModel @Inject constructor(
         if (catchupWindow == null) needFullCatchup = false
         _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Syncing) }
         repeat(4) {
+            if (!_routeActive.value || visibility != bridgeVisibilityGeneration) {
+                needFullCatchup = needFullCatchup || work.boundary != confirmedServerTail
+                needCatchup = true
+                if (_routeActive.value) realtimeWakes.trySend(Unit)
+                return
+            }
             val bearer = currentBearer() ?: return
             val page = chatRepository.chatHistoryPage(convId, group, bearer, work.cursor)
             if (!sameSession() || epoch != historyEpoch) return
+            if (visibility != bridgeVisibilityGeneration) {
+                // Do not advance a boundary across a hidden interval, or
+                // acknowledge a pending send before its receipt is visible.
+                needFullCatchup = needFullCatchup || work.boundary != confirmedServerTail
+                needCatchup = true
+                if (_routeActive.value) realtimeWakes.trySend(Unit)
+                return
+            }
             if (page == null || !pageMatchesConversation(group, page.ascending)) {
                 catchupWindow = work
                 _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Retry) }
@@ -1480,6 +1564,10 @@ class ChatViewModel @Inject constructor(
                     val previous = _uiState.value
                     val (messages, added) = mergeConversationMessages(previous.messages, step.ascending, group)
                     val incoming = added.filter { it.senderId != previous.currentUserId }
+                    if (group) {
+                        val bridgedIds = step.ascending.mapTo(HashSet()) { it.id }
+                        recordGalleryRows(messages.filter { it.id in bridgedIds }, previous.messages)
+                    }
                     _uiState.update { state ->
                         state.copy(messages = messages, realtimeSync = ChatRealtimeSync.Idle,
                             arrivingMessageIds = (state.arrivingMessageIds + incoming.map { it.id }).takeLastChatArrivals())
@@ -1487,10 +1575,10 @@ class ChatViewModel @Inject constructor(
                     // Never clear the pending row before the matching receipt is visible.
                     reconcileOutbox(step.ascending)
                     val previousTail = previous.timelineEdge().tailKey
-                    if (incoming.isNotEmpty() || previousTail != _uiState.value.timelineEdge().tailKey) {
+                    if (_routeActive.value && (incoming.isNotEmpty() || previousTail != _uiState.value.timelineEdge().tailKey)) {
                         viewModelScope.launch { _eventFlow.emit(ChatEvent.TimelineGrew(previousTail, incoming.size)) }
                     }
-                    if (!needFullCatchup && (!group || !verifyGroupAfterResume)) liveBridgePending = false
+                    if (_routeActive.value && !needFullCatchup && (!group || !verifyGroupAfterResume)) liveBridgePending = false
                     val visibleTail = messages.lastOrNull()?.id
                     if (needFullCatchup || needCatchup) {
                         scheduleChatCatchup()
@@ -1670,6 +1758,7 @@ class ChatViewModel @Inject constructor(
                     return
                 }
                 if (epoch == historyEpoch) {
+                    if (item.group && groupMembership) recordGalleryRows(listOf(sent))
                     // Publish before the disk await. The timeline suppresses this pending twin
                     // and retains its key, whether the HTTP receipt or catch-up arrived first.
                     _uiState.update { state ->

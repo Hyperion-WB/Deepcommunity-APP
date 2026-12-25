@@ -133,6 +133,8 @@ import coil.request.ImageRequest
 import coil.request.repeatCount
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
+import top.deepcommunity.app.core.designsystem.component.ViewerMedia
+import top.deepcommunity.app.core.designsystem.component.ArticleContent
 import top.deepcommunity.app.core.designsystem.component.ArticleBlockView
 import top.deepcommunity.app.core.designsystem.component.ArticleParser
 import top.deepcommunity.app.core.designsystem.component.rememberArticleBlocks
@@ -217,6 +219,10 @@ internal fun PostDetailScreen(
         )
         // Validation, upload and submission errors must stay above the keyboard.
         if (writing) SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+    }
+    uiState.collectionPicker?.let { picker ->
+        ArticleCollectionPicker(picker, uiState.post?.isCollected == true, viewModel::chooseCollectionFolder,
+            viewModel::refreshCollectionPicker, viewModel::closeCollectionPicker)
     }
 }
 
@@ -748,8 +754,13 @@ private fun PostDetailPage(
         if (!writing && showingComments) SnackbarHost(snackbarHostState, Modifier.align(Alignment.TopCenter).statusBarsPadding())
 
         // 行业级全功能沉浸式大图浏览器（捏合缩放/双击放大/下拉阻尼退出/长按或一键保存到本地相册）
+        val viewerMedia = remember(previewImageUrl) {
+            if (previewImageUrl == null) emptyList() else (article.orEmpty().mapNotNull { (it.content as? ArticleContent.Picture)?.url } +
+                post?.imageUrls.orEmpty().mapNotNull(ArticleParser::webUrl)).distinct().map { ViewerMedia(it) }
+        }
         ImageViewerDialog(
             imageUrl = previewImageUrl,
+            media = viewerMedia,
             onDismissRequest = { previewImageUrl = null }
         )
 

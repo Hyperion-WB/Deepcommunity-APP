@@ -30,6 +30,7 @@ import top.deepcommunity.app.data.api.SeriesChapterId
 import top.deepcommunity.app.data.api.SeriesName
 import top.deepcommunity.app.data.api.SeriesOrder
 import top.deepcommunity.app.data.model.PostItemDto
+import top.deepcommunity.app.data.repository.PostCollectionRepository
 
 private const val SERIES_PAGE_SIZE = 20
 
@@ -51,13 +52,15 @@ internal data class OwnShelfState(
 
 @HiltViewModel
 class OwnShelfViewModel @Inject constructor(
-    retrofit: Retrofit, private val json: Json, private val tokens: TokenManager
+    retrofit: Retrofit, private val json: Json, private val tokens: TokenManager,
+    private val postCollections: PostCollectionRepository
 ) : ViewModel() {
     private val api = retrofit.create(OwnShelfApi::class.java)
     private val _state = MutableStateFlow(OwnShelfState())
     internal val state = _state.asStateFlow()
     private var loadedSeriesPages = 0
     private var collectionsReadAt: Long? = null
+    private var externalCollectionRefresh = false
     private val generation = tokens.chatSessionGeneration.value
     private fun live() = tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == generation
 
@@ -67,8 +70,19 @@ class OwnShelfViewModel @Inject constructor(
                 if (!live()) {
                     loadedSeriesPages = 0
                     collectionsReadAt = null
+                    externalCollectionRefresh = false
                     _state.value = OwnShelfState()
                 }
+            }
+        }
+        viewModelScope.launch {
+            postCollections.changes.collect { change ->
+                if (!live() || change.generation != generation) return@collect
+                collectionsReadAt = null
+                externalCollectionRefresh = true
+                val now = _state.value
+                if ((now.posts != null || now.folders != null) && !now.loadingCollections && !now.saving)
+                    refreshCollections()
             }
         }
     }
@@ -82,6 +96,7 @@ class OwnShelfViewModel @Inject constructor(
 
     internal fun refreshCollections(afterWrite: Boolean = false) {
         if (!live() || _state.value.loadingCollections || (_state.value.saving && !afterWrite)) return
+        externalCollectionRefresh = false
         _state.update { it.copy(loadingCollections = true, collectionError = null) }
         viewModelScope.launch {
             val posts = async { capture { api.collections().bodyOrFail().distinctBy(PostItemDto::id) } }
@@ -89,6 +104,13 @@ class OwnShelfViewModel @Inject constructor(
             val p = posts.await()
             val f = folders.await()
             if (!live()) return@launch
+            if (externalCollectionRefresh) {
+                // A collection changed during this read. Keep the old cards in
+                // place and run one trailing fetch; never mark stale data fresh.
+                _state.update { it.copy(loadingCollections = false) }
+                refreshCollections(afterWrite = true)
+                return@launch
+            }
             if (p.isSuccess && f.isSuccess) collectionsReadAt = SystemClock.elapsedRealtime()
             _state.update { before ->
                 before.copy(
@@ -297,7 +319,12 @@ class OwnShelfViewModel @Inject constructor(
                 _state.update { it.copy(actionError = failure?.detail ?: "${fallback}，请重试。") }
                 if (failure?.code == 409) onConflict()
             } finally {
-                if (live()) _state.update { it.copy(saving = false) }
+                if (live()) {
+                    _state.update { it.copy(saving = false) }
+                    val now = _state.value
+                    if (externalCollectionRefresh && !now.loadingCollections && (now.posts != null || now.folders != null))
+                        refreshCollections()
+                }
             }
         }
     }

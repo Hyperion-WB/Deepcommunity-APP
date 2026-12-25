@@ -17,6 +17,13 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -33,7 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -64,11 +70,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.ImageLoader
+import coil.imageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -81,47 +86,64 @@ import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.data.model.commentImagePath
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import java.io.IOException
-import kotlin.math.roundToInt
 import kotlin.math.abs
 
 /**
  * 行业顶级沉浸式图片浏览器组件
  * 支持双指缩放、双击放大、下拉退出；长按或点顶部操作只打开菜单。
  */
+data class ViewerMedia(val url: String, val locateId: String? = null)
+
 @Composable
 fun ImageViewerDialog(
     imageUrl: String?,
     motionAnchor: (() -> Rect?)? = null,
     onAddToMyStickers: ((String) -> Unit)? = null,
     onLocate: (() -> Unit)? = null,
+    media: List<ViewerMedia> = emptyList(),
+    initialLocateId: String? = null,
+    onLocateMedia: ((String) -> Unit)? = null,
     onDismissRequest: () -> Unit
 ) {
     if (imageUrl.isNullOrBlank()) return
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val fullUrl = if (imageUrl.startsWith("http")) imageUrl else Constants.BASE_URL.trimEnd('/') + "/" + imageUrl.trimStart('/')
+    val pages = remember(imageUrl, initialLocateId) {
+        val normalized = media.map { it.copy(url = viewerFullUrl(it.url)) }.distinct()
+        val selected = ViewerMedia(viewerFullUrl(imageUrl), initialLocateId)
+        normalized.takeIf { selected in it } ?: listOf(selected)
+    }
+    val initialPage = remember(pages, imageUrl, initialLocateId) { pages.indexOf(ViewerMedia(viewerFullUrl(imageUrl), initialLocateId)).coerceAtLeast(0) }
+    var page by remember(pages, initialPage) { androidx.compose.runtime.mutableIntStateOf(initialPage) }
+    val fullUrl = pages[page].url
+    var dragX by remember(imageUrl) { mutableFloatStateOf(0f) }
+    var paging by remember(imageUrl) { mutableStateOf(false) }
+    val locateCurrent by rememberUpdatedState(onLocateMedia)
 
-    var scale by remember(fullUrl) { mutableFloatStateOf(1f) }
-    var offset by remember(fullUrl) { mutableStateOf(Offset.Zero) }
-    var dragY by remember(fullUrl) { mutableFloatStateOf(0f) }
-    var viewport by remember(fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
-    var source by remember(fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
-    var motionJob by remember(fullUrl) { mutableStateOf<Job?>(null) }
-    var actions by remember(fullUrl) { mutableStateOf(MediaViewerActions()) }
+    var scale by remember(page, fullUrl) { mutableFloatStateOf(1f) }
+    var offset by remember(page, fullUrl) { mutableStateOf(Offset.Zero) }
+    var dragY by remember(imageUrl) { mutableFloatStateOf(0f) }
+    var viewport by remember(imageUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
+    var source by remember(page, fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
+    var loadFailed by remember(page, fullUrl) { mutableStateOf(false) }
+    var loaded by remember(page, fullUrl) { mutableStateOf(false) }
+    var motionJob by remember(imageUrl) { mutableStateOf<Job?>(null) }
+    var actions by remember(page, fullUrl) { mutableStateOf(MediaViewerActions()) }
     val addToStickers by rememberUpdatedState(onAddToMyStickers)
     val stickerAllowed = addToStickers != null && fullUrl.commentImagePath() != null
-    var closing by remember(fullUrl) { mutableStateOf(false) }
+    var closing by remember(imageUrl) { mutableStateOf(false) }
     val dismiss by rememberUpdatedState(onDismissRequest)
     val motion by rememberUpdatedState(rememberThemeMotionAllowed())
     val shared = motionAnchor != null && motion
-    var screenOrigin by remember(fullUrl) { mutableStateOf(Offset.Unspecified) }
-    var transitionAnchor by remember(fullUrl) { mutableStateOf(if (shared) motionAnchor?.invoke() else null) }
-    val transfer = remember(fullUrl) { Animatable(if (shared) 0f else 1f) }
-    LaunchedEffect(shared, screenOrigin != Offset.Unspecified, source.width > 0f) {
-        if (!shared) transfer.snapTo(1f)
+    var screenOrigin by remember(imageUrl) { mutableStateOf(Offset.Unspecified) }
+    var transitionAnchor by remember(imageUrl) { mutableStateOf(if (shared) motionAnchor?.invoke() else null) }
+    val transfer = remember(imageUrl) { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(motion, shared, screenOrigin != Offset.Unspecified, source.width > 0f) {
+        if (!motion) transfer.snapTo(1f)
+        else if (!shared && !closing) transfer.animateTo(1f, tween(260, easing = DeepMotion.glide))
         else if (!closing && screenOrigin != Offset.Unspecified && source.width > 0f && transfer.value < 1f) {
-            transfer.animateTo(1f, tween(255))
+            transfer.animateTo(1f, tween(325, easing = DeepMotion.glide))
         }
     }
     LaunchedEffect(shared) {
@@ -134,7 +156,7 @@ fun ImageViewerDialog(
         }
     }
     fun openActions() {
-        if (!closing) actions = actions.open()
+        if (!closing && !paging) actions = actions.open()
     }
     fun chooseAction(choice: MediaViewerChoice) {
         if (closing) return
@@ -151,19 +173,18 @@ fun ImageViewerDialog(
     }
     fun closeViewer() {
         if (closing) return
-        if (!shared) { dismiss(); return }
+        if (!motion) { dismiss(); return }
         closing = true
         motionJob?.cancel()
-        transitionAnchor = if (screenOrigin != Offset.Unspecified) motionAnchor?.invoke() else null
+        transitionAnchor = if (shared && page == initialPage && dragY == 0f && screenOrigin != Offset.Unspecified) motionAnchor?.invoke() else null
         motionJob = coroutineScope.launch {
-            transfer.animateTo(0f, tween(if (transitionAnchor != null) 215 else 135))
+            transfer.animateTo(0f, tween(if (transitionAnchor != null) 300 else 230, easing = DeepMotion.glide))
             dismiss()
         }
     }
     fun constrain(candidate: ViewerPoint, nextScale: Float): Offset =
         restrictViewerPan(candidate, viewport, source, nextScale).let { Offset(it.x, it.y) }
     fun settleDrag(close: Boolean) {
-        if (close && shared) { closeViewer(); return }
         motionJob?.cancel()
         if (close) closing = true
         if (!motion) {
@@ -172,10 +193,35 @@ fun ImageViewerDialog(
             return
         }
         motionJob = coroutineScope.launch {
-            Animatable(dragY).animateTo(if (close) viewport.height else 0f, tween(if (close) 160 else 220)) {
+            Animatable(dragY).animateTo(if (close) viewport.height else 0f, if (close) tween(285, easing = DeepMotion.glide) else spring(dampingRatio = .85f, stiffness = 340f)) {
                 dragY = value
             }
             if (close) dismiss()
+        }
+    }
+
+    fun switchPage(direction: Int) {
+        val next = page + direction
+        if (closing || paging || actions.showMenu || actions.saving || next !in pages.indices) return
+        motionJob?.cancel()
+        if (!motion) { dragX = 0f; page = next; return }
+        paging = true
+        motionJob = coroutineScope.launch {
+            try {
+                Animatable(dragX).animateTo(-direction * viewport.width, tween(205, easing = DeepMotion.glide)) { dragX = value }
+                // Only the selected image is loaded. Nearby originals are not pre-fetched.
+                dragX = direction * viewport.width
+                transitionAnchor = null
+                page = next
+                Animatable(dragX).animateTo(0f, spring(dampingRatio = .91f, stiffness = 360f)) { dragX = value }
+            } finally { dragX = 0f; paging = false }
+        }
+    }
+    fun settlePage() {
+        motionJob?.cancel()
+        if (!motion) { dragX = 0f; return }
+        motionJob = coroutineScope.launch {
+            Animatable(dragX).animateTo(0f, spring(dampingRatio = .85f, stiffness = 340f)) { dragX = value }
         }
     }
 
@@ -188,7 +234,7 @@ fun ImageViewerDialog(
         )
     ) {
         val viewerView = LocalView.current
-        if (shared) SideEffect {
+        SideEffect {
             (viewerView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
         }
         Box(
@@ -200,6 +246,12 @@ fun ImageViewerDialog(
                     screenOrigin = it.positionInWindow() + Offset((screen[0] - window[0]).toFloat(), (screen[1] - window[1]).toFloat())
                 } else Modifier)
                 .graphicsLayer { clip = true }
+                .semantics {
+                    customActions = buildList {
+                        if (page > 0) add(CustomAccessibilityAction("上一张图片") { switchPage(-1); true })
+                        if (page < pages.lastIndex) add(CustomAccessibilityAction("下一张图片") { switchPage(1); true })
+                    }
+                }
                 .onSizeChanged {
                     viewport = ViewerSize(it.width.toFloat(), it.height.toFloat())
                     offset = constrain(ViewerPoint(offset.x, offset.y), scale)
@@ -209,10 +261,10 @@ fun ImageViewerDialog(
                     val progress = dragY / viewport.height.coerceAtLeast(1f)
                     drawRect(Color.Black.copy(alpha = (1f - progress).coerceIn(0f, 1f) * transfer.value))
                 }
-                .pointerInput(fullUrl) {
+                .pointerInput(page, fullUrl) {
                     detectTapGestures(
                         onDoubleTap = { tap ->
-                            if (!closing && !actions.showMenu && dragY == 0f) {
+                            if (!closing && !paging && !actions.showMenu && dragY == 0f && dragX == 0f) {
                                 motionJob?.cancel()
                                 val target = if (scale > 1.05f) 1f else 2.5f
                                 val origin = ViewerPoint(offset.x, offset.y)
@@ -224,13 +276,13 @@ fun ImageViewerDialog(
                                 }
                                 if (motion) {
                                     motionJob = coroutineScope.launch {
-                                        Animatable(initial).animateTo(target, tween(205)) { applyZoom(value) }
+                                        Animatable(initial).animateTo(target, tween(315, easing = DeepMotion.glide)) { applyZoom(value) }
                                     }
                                 } else applyZoom(target)
                             }
                         },
                         onLongPress = { press ->
-                            if (dragY == 0f && isOnViewerMedia(
+                            if (!paging && dragX == 0f && dragY == 0f && isOnViewerMedia(
                                     ViewerPoint(press.x, press.y), viewport, source,
                                     ViewerPoint(offset.x, offset.y), scale,
                                 )) openActions()
@@ -239,38 +291,46 @@ fun ImageViewerDialog(
                             val fitted = fitViewerImage(viewport, source)
                             val outside = abs(tap.x - viewport.width / 2f) > fitted.width / 2f ||
                                 abs(tap.y - viewport.height / 2f) > fitted.height / 2f
-                            if (outside && scale <= 1.01f && dragY == 0f && !closing && !actions.showMenu) closeViewer()
+                            if (outside && scale <= 1.01f && dragY == 0f && dragX == 0f && !closing && !paging && !actions.showMenu) closeViewer()
                         }
                     )
                 }
-                .pointerInput(fullUrl) {
+                .pointerInput(page, fullUrl) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
                         var hadPinch = false
-                        var mode = 0 // undecided, pan/zoom, or downward dismiss
+                        var mode = 0 // undecided, pan/zoom, down-dismiss, horizontal paging, ignored
                         var accumulated = Offset.Zero
                         do {
                             val event = awaitPointerEvent()
+                            event.changes.firstOrNull { it.id == down.id }?.let { velocity.addPosition(it.uptimeMillis, it.position) }
                             val pointers = event.changes.count { it.pressed }
                             if (pointers == 0) {
-                                if (mode == 2 && !closing) settleDrag(dragY >= (viewport.height * .18f).coerceAtLeast(112.dp.toPx()))
+                                val speed = velocity.calculateVelocity()
+                                if (mode == 2 && !closing) settleDrag(viewerDragCommits(dragY, speed.y, viewport.height, 112.dp.toPx(), 900.dp.toPx()))
+                                if (mode == 3 && !closing) {
+                                    val direction = if (dragX < 0f) 1 else -1
+                                    if (page + direction in pages.indices && viewerDragCommits(abs(dragX), -direction * speed.x, viewport.width, 70.dp.toPx(), 900.dp.toPx())) switchPage(direction)
+                                    else settlePage()
+                                }
                                 break
                             }
-                            if (closing || actions.showMenu) continue
+                            if (closing || paging || actions.showMenu || actions.saving || transfer.value < .98f) continue
                             val movement = event.calculatePan()
                             if (pointers > 1) {
                                 hadPinch = true
                                 if (mode != 1) {
                                     motionJob?.cancel()
                                     dragY = 0f
+                                    dragX = 0f
                                     mode = 1
                                 }
                             } else if (mode == 0 && !hadPinch) {
                                 accumulated += movement
                                 if (accumulated.getDistance() > viewConfiguration.touchSlop) {
                                     motionJob?.cancel()
-                                    mode = if (scale > 1.01f) 1
-                                        else if (accumulated.y > abs(accumulated.x)) 2 else -1
+                                    mode = viewerGestureMode(scale, accumulated.x, accumulated.y, pages.size > 1)
                                 }
                             }
                             if (mode == 1) {
@@ -283,7 +343,13 @@ fun ImageViewerDialog(
                                     ViewerPoint(movement.x, movement.y), next / scale), next)
                                 scale = next
                             } else if (mode == 2) {
-                                dragY = (dragY + movement.y * .78f).coerceAtLeast(0f)
+                                dragY = (dragY + movement.y).coerceIn(0f, viewport.height)
+                            } else if (mode == 3) {
+                                // At either edge provide resistance, rather than flipping to a nonexistent image.
+                                val candidate = dragX + movement.x
+                                dragX = if ((candidate > 0f && page == 0) || (candidate < 0f && page == pages.lastIndex))
+                                    (dragX + movement.x * .28f).coerceIn(-viewport.width * .18f, viewport.width * .18f)
+                                else candidate.coerceIn(-viewport.width, viewport.width)
                             }
                             if (mode != 0) event.changes.forEach { it.consume() }
                         } while (true)
@@ -294,7 +360,6 @@ fun ImageViewerDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset { IntOffset(0, dragY.roundToInt()) }
                     .graphicsLayer {
                         val anchor = transitionAnchor
                         val fitted = fitViewerImage(viewport, source)
@@ -304,30 +369,38 @@ fun ImageViewerDialog(
                             val startScale = minOf(anchor.width / fitted.width, anchor.height / fitted.height).coerceIn(.015f, 1f)
                             scaleX = scale * fraction + startScale * towardAnchor
                             scaleY = scaleX
-                            translationX = offset.x * fraction + (anchor.center.x - screenOrigin.x - viewport.width / 2f) * towardAnchor
-                            translationY = offset.y * fraction + (anchor.center.y - screenOrigin.y - viewport.height / 2f - dragY) * towardAnchor
+                            translationX = dragX + offset.x * fraction + (anchor.center.x - screenOrigin.x - viewport.width / 2f) * towardAnchor
+                            translationY = dragY * fraction + offset.y * fraction + (anchor.center.y - screenOrigin.y - viewport.height / 2f) * towardAnchor
                             alpha = (fraction * 8f).coerceIn(0f, 1f)
                         } else {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
+                            val shrink = if (motion) (1f - dragY / viewport.height.coerceAtLeast(1f) * .22f).coerceIn(.78f, 1f) else 1f
+                            scaleX = scale * shrink
+                            scaleY = scale * shrink
+                            translationX = offset.x + dragX
+                            translationY = offset.y + dragY
                             alpha = fraction
                         }
                     },
                 contentAlignment = Alignment.Center
             ) {
-                AsyncImage(
+                key(page, fullUrl) { AsyncImage(
                     model = fullUrl,
                     contentDescription = "查看大图",
                     contentScale = ContentScale.Fit,
+                    onError = { loadFailed = true },
                     onSuccess = {
+                        loadFailed = false
+                        loaded = true
                         val drawable = it.result.drawable
                         source = ViewerSize(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
                         offset = constrain(ViewerPoint(offset.x, offset.y), scale)
                     },
                     modifier = Modifier.fillMaxSize()
-                )
+                ) }
+                if (!loaded) {
+                    if (loadFailed) Text("图片加载失败", color = Color.White.copy(alpha = .8f))
+                    else GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(28.dp), color = Color.White)
+                }
             }
 
             // 顶部液态毛玻璃浮动操作条
@@ -335,7 +408,7 @@ fun ImageViewerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .graphicsLayer { alpha = transfer.value }
+                    .graphicsLayer { alpha = transfer.value * (1f - dragY / viewport.height.coerceAtLeast(1f)).coerceIn(0f, 1f) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -358,9 +431,10 @@ fun ImageViewerDialog(
                     }
                 }
 
-                if(onLocate!=null) {
+                if (pages.size > 1) Text("${page + 1} / ${pages.size}", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                if(onLocate!=null || (locateCurrent != null && pages[page].locateId != null)) {
                     Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha=0.2f)),contentAlignment=Alignment.Center) {
-                        GlassIconButton(onClick={ if(!closing) onLocate() }) {
+                        GlassIconButton(onClick={ if(!closing && !paging) { val id = pages[page].locateId; if (id != null && locateCurrent != null) locateCurrent?.invoke(id) else onLocate?.invoke() } }) {
                             Icon(Icons.Outlined.MyLocation, contentDescription="定位到聊天记录", tint=Color.White,modifier=Modifier.size(20.dp))
                         }
                     }
@@ -422,8 +496,8 @@ fun ImageViewerDialog(
 private suspend fun saveImageToGallery(context: Context, imageUrl: String) {
     val status = try {
         withContext(Dispatchers.IO) {
-            val loader = ImageLoader(context)
-            val request = ImageRequest.Builder(context).data(imageUrl).allowHardware(false).build()
+            val loader = context.imageLoader
+            val request = ImageRequest.Builder(context).data(imageUrl).size(coil.size.Size.ORIGINAL).allowHardware(false).build()
             val result = (loader.execute(request) as? SuccessResult)?.drawable
             val bitmap = (result as? BitmapDrawable)?.bitmap
                 ?: return@withContext "保存失败：无法解析图片"
@@ -465,3 +539,5 @@ private suspend fun saveImageToGallery(context: Context, imageUrl: String) {
     }
     Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
 }
+
+private fun viewerFullUrl(raw: String): String = if (raw.startsWith("http")) raw else Constants.BASE_URL.trimEnd('/') + "/" + raw.trimStart('/')

@@ -33,6 +33,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalHapticFeedback
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -187,6 +190,7 @@ internal val GengButtonShape = RoundedCornerShape(7.dp)
     enabled: Boolean = true, isPrimary: Boolean = true
 ) {
     val c = MaterialTheme.colorScheme
+    val feedback = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val motion = rememberThemeMotionAllowed()
@@ -201,7 +205,11 @@ internal val GengButtonShape = RoundedCornerShape(7.dp)
     val ink = if (enabled && isPrimary) Color(0xFF3A2712) else c.onSurfaceVariant
     Box(modifier.fillMaxWidth().heightIn(min = 44.dp)
         .clip(GengButtonShape).clickable(interactionSource = interaction, indication = null,
-            enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+            enabled = enabled, role = Role.Button, onClick = {
+                // A touch click acknowledges the control, not a successful cloud mutation.
+                feedback.givePulse(Pulse.Click)
+                onClick()
+            }), contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().graphicsLayer { scaleX = press.value; scaleY = press.value }
             .background(Brush.verticalGradient(listOf(top, bottom)), GengButtonShape)
             .border(1.dp, if (enabled && isPrimary) c.primary else c.outlineVariant, GengButtonShape)

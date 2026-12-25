@@ -236,7 +236,7 @@ private fun SettingsHeader(
             Text(
                 text = if (choosingColor) DeepTheme.extended.preset.title else "deepcommunity.top",
                 fontSize = 11.sp,
-                maxLines = 1,
+                maxLines = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 color = DeepTheme.extended.textTertiary
             )
@@ -244,8 +244,6 @@ private fun SettingsHeader(
         // One fixed target regardless of permission, with the role-only choice confined to a popup.
         if (!choosingColor) {
             SettingsMoreMenu(adminProof, onCheckUpdates, onOpenWorkbench)
-        } else {
-            Spacer(Modifier.size(48.dp))
         }
         GlassIconButton(onClick = onClose) {
             ComposerToolGlyph(ComposerGlyph.Close, "关闭设置", Modifier.size(21.dp))
@@ -324,6 +322,7 @@ private fun SettingsList(
             GlassTabs(
                 tabs = listOf("系统", "浅色", "深色"),
                 themeGlyphs = ThemeControlGlyph.entries,
+                adaptiveLabels = true,
                 selectedIndex = modes.indexOf(currentThemeMode),
                 onSelect = { if (modes[it] != currentThemeMode) ThemeManager.setThemeMode(context, modes[it]) }
             )
