@@ -150,6 +150,12 @@ class ChatViewModel @Inject constructor(
     private var needFullCatchup = false
     private var needCatchup = false
     private var permitPausedAttempt = false
+    // A newly opened socket or foreground resume must bridge the trusted tail
+    // before painting any live rows. Normal connected arrivals can paint first.
+    private var liveBridgePending = false
+    private var automaticCatchupAttempts = 0
+    private var automaticCatchupJob: kotlinx.coroutines.Job? = null
+    private var directPeerSnapshot: top.deepcommunity.app.data.model.ConversationDto? = null
     private val realtimeWakes = Channel<Unit>(Channel.CONFLATED)
     private val recallTombstones = LinkedHashSet<Pair<Boolean, String>>()
     private var draftReady = false
@@ -178,13 +184,18 @@ class ChatViewModel @Inject constructor(
             }.collect { sameSession ->
                 if (!sameSession) {
                     artistProfileJob?.cancel(); artistUpdates.clear(); artistProfileAt = 0L
+                    automaticCatchupJob?.cancel()
+                    historyEpoch++
+                    historyReady = false
+                    directPeerSnapshot = null
+                    groupMembership = false
                     _uiState.value.photoDraft?.ownedEditFile?.delete()
                     _uiState.update {
                         it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(), artistProfile = null,
-                            messages = if (it.isGroupChat) emptyList() else it.messages,
+                            messages = emptyList(),
                             isGroupChat = false,
                             groupAccessNotice = if (knownGroup == true) "登录状态已变化，请返回会话列表。" else it.groupAccessNotice,
-                            isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null,
+                            isLoading = false, isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null,
                             mentionToPosition = null, viewingMentionHistory = false)
                     }
                 }
@@ -240,6 +251,12 @@ class ChatViewModel @Inject constructor(
         confirmedServerTail = null
         historyReady = true
         catchupWindow = null
+        needCatchup = false
+        needFullCatchup = false
+        // A delayed frame from before the server-side clear must not repaint
+        // deleted history. The next wake bridges the cleared server view first.
+        liveBridgePending = true
+        resetAutomaticCatchup()
         recallTombstones.clear()
         _uiState.update {
             it.copy(messages = emptyList(), currentPage = 1, hasMoreHistory = false,
@@ -1009,10 +1026,14 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             checkUnreadForConversation()
             chatRepository.getMessages(convId, page = 1, size = 50).collect { result ->
-                if (epoch != historyEpoch) return@collect
+                if (epoch != historyEpoch || !sameSession()) return@collect
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isLoading = true) }
                     is Resource.Success -> {
+                        if (!pageMatchesConversation(false, result.data)) {
+                            _uiState.update { it.copy(isLoading = false, realtimeSync = ChatRealtimeSync.Reload) }
+                            return@collect
+                        }
                         rememberConversationKind(false)
                         _uiState.update {
                             it.copy(
@@ -1132,9 +1153,10 @@ class ChatViewModel @Inject constructor(
         val epoch = historyEpoch
         viewModelScope.launch {
             chatRepository.getConversations().collect { res ->
-                if (epoch != historyEpoch) return@collect
+                if (epoch != historyEpoch || !sameSession()) return@collect
                 if (res is Resource.Success) {
                     val c = res.data.find { it.id == convId }
+                    if (c != null) directPeerSnapshot = c
                     if (c != null && c.unreadCount > 0 && _uiState.value.unreadAtEntry == 0) {
                         _uiState.update { it.copy(unreadAtEntry = c.unreadCount) }
                     }
@@ -1226,6 +1248,18 @@ class ChatViewModel @Inject constructor(
                 .flowOn(Dispatchers.Default).collect { signal ->
                     if (!sameSession() || signal.conversation != convId ||
                         (knownGroup != null && knownGroup != signal.group)) return@collect
+                    if (signal.groupRevoked) {
+                        // Site frames are directed to the member's own devices
+                        // (or all former members after room closure).
+                        historyEpoch++
+                        catchupWindow = null
+                        needCatchup = false
+                        needFullCatchup = false
+                        liveBridgePending = true
+                        resetAutomaticCatchup()
+                        clearUnreadableGroup("该群不可用，或当前账号尚未加入。")
+                        return@collect
+                    }
                     signal.artistFeedback?.let { feedback ->
                         if(groupMembership && _uiState.value.isGroupChat) _eventFlow.emit(ChatEvent.ShowToast(feedback))
                         return@collect
@@ -1258,12 +1292,19 @@ class ChatViewModel @Inject constructor(
                                 )
                             }
                         }
-                    } else scheduleChatCatchup()
+                    } else {
+                        signal.message?.let { paintLiveMessage(signal.group, it) }
+                        // Even when the row is already visible, HTTP is the
+                        // only authority to bridge gaps and confirm read tail.
+                        scheduleChatCatchup()
+                    }
                 }
         }
         viewModelScope.launch {
             for (ignored in realtimeWakes) {
-                delay(145)
+                // Direct socket paint needs no HTTP round trip for motion.
+                // Coalesce a short burst before one authoritative read.
+                delay(280)
                 val status = _uiState.value.realtimeSync
                 if (!sameSession() || !historyReady || !needCatchup || status == ChatRealtimeSync.Reload ||
                     (!permitPausedAttempt && (status == ChatRealtimeSync.Continue || status == ChatRealtimeSync.Retry))) continue
@@ -1277,16 +1318,93 @@ class ChatViewModel @Inject constructor(
     private fun initialServerPage(rows: List<ChatMessageDto>) {
         confirmedServerTail = rows.lastOrNull()?.id
         historyReady = true
+        if (!needFullCatchup) liveBridgePending = false
         reconcileOutbox(rows)
         if (needCatchup) realtimeWakes.trySend(Unit)
     }
 
+    private fun scheduleOutgoingReconcile() {
+        // A write timeout does not by itself revoke the previously verified
+        // room membership. Try to bridge without forcing a second membership
+        // read on the same broken network; socket reconnect still verifies it.
+        permitPausedAttempt = true
+        scheduleChatCatchup()
+    }
+
     private fun scheduleChatCatchup(full: Boolean = false, resume: Boolean = false) {
+        if (!sameSession()) return
+        if (full || resume) {
+            liveBridgePending = true
+            resetAutomaticCatchup()
+        }
         needCatchup = true
         needFullCatchup = needFullCatchup || full
         verifyGroupAfterResume = verifyGroupAfterResume || full || resume
         permitPausedAttempt = permitPausedAttempt || resume
         realtimeWakes.trySend(Unit)
+    }
+
+    private fun resetAutomaticCatchup() {
+        automaticCatchupJob?.cancel()
+        automaticCatchupJob = null
+        automaticCatchupAttempts = 0
+    }
+
+    private fun queueAutomaticCatchup(epoch: Long, delayMs: Long) {
+        automaticCatchupJob?.cancel()
+        automaticCatchupJob = viewModelScope.launch {
+            delay(delayMs)
+            if (!sameSession() || epoch != historyEpoch || !historyReady ||
+                _uiState.value.viewingMentionHistory ||
+                _uiState.value.realtimeSync == ChatRealtimeSync.Reload) return@launch
+            permitPausedAttempt = true
+            needCatchup = true
+            realtimeWakes.trySend(Unit)
+        }
+    }
+
+    private fun retryBridgeSoon(epoch: Long) {
+        val wait = chatBridgeRetryDelay(automaticCatchupAttempts) ?: return
+        automaticCatchupAttempts++
+        queueAutomaticCatchup(epoch, wait)
+    }
+
+    /** Authoritative socket rows paint immediately in an established timeline.
+     * No read acknowledgement, durable outbox removal or trusted-boundary
+     * advancement happens here; the bridged HTTP page does that. */
+    private fun paintLiveMessage(group: Boolean, frame: ChatMessageDto) {
+        if (!sameSession() || knownGroup != group || (group && !groupMembership) ||
+            !pageMatchesConversation(group, listOf(frame))) return
+        val previous = _uiState.value
+        if (!canPaintLiveMessage(historyReady, liveBridgePending || catchupWindow != null,
+                previous.viewingMentionHistory || previous.mentionToPosition != null,
+                previous.realtimeSync)) return
+        if (previous.messages.any {
+            it.id == frame.id || (frame.senderId == previous.currentUserId &&
+                frame.clientMsgId != null && it.senderId == frame.senderId &&
+                it.clientMsgId == frame.clientMsgId)
+        }) return
+        // Private broadcasts omit sender profile metadata. Reuse only a
+        // server-confirmed peer/profile belonging to this same sender.
+        val row = if (!group) {
+            val prior = previous.messages.lastOrNull { it.senderId == frame.senderId }
+            val peer = directPeerSnapshot?.takeIf {
+                it.peerUserId == frame.senderId || it.targetUser?.id == frame.senderId
+            }
+            frame.copy(sender = frame.sender ?: prior?.sender ?: peer?.targetUser,
+                senderUsername = frame.senderUsername ?: prior?.senderUsername ?: peer?.peerUsername,
+                senderNickname = frame.senderNickname ?: prior?.senderNickname ?: peer?.peerNickname,
+                senderAvatar = frame.senderAvatar ?: prior?.senderAvatar ?: peer?.peerAvatar)
+        } else frame
+        val (messages, added) = mergeConversationMessages(previous.messages, listOf(row), group)
+        if (added.isEmpty()) return
+        val incoming = added.filter { it.senderId != previous.currentUserId }
+        _uiState.update { it.copy(messages = messages, realtimeSync = ChatRealtimeSync.Syncing,
+            arrivingMessageIds = (it.arrivingMessageIds + incoming.map { message -> message.id }).takeLastChatArrivals()) }
+        val previousTail = previous.timelineEdge().tailKey
+        if (incoming.isNotEmpty() || previousTail != _uiState.value.timelineEdge().tailKey) {
+            viewModelScope.launch { _eventFlow.emit(ChatEvent.TimelineGrew(previousTail, incoming.size)) }
+        }
     }
 
     fun resumeChatCatchup() = scheduleChatCatchup(resume = true)
@@ -1311,7 +1429,10 @@ class ChatViewModel @Inject constructor(
         confirmedServerTail = null
         confirmedTail = null
         catchupWindow = null
+        needCatchup = false
         needFullCatchup = false
+        liveBridgePending = true
+        resetAutomaticCatchup()
         _uiState.update {
             it.copy(messages = emptyList(), isLoading = true, isLoadingOlder = false,
                 isJumpingToUnread = false, hasMoreHistory = true, currentPage = 1,
@@ -1342,12 +1463,14 @@ class ChatViewModel @Inject constructor(
             if (page == null || !pageMatchesConversation(group, page.ascending)) {
                 catchupWindow = work
                 _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Retry) }
+                retryBridgeSoon(epoch)
                 return
             }
             when (val step = work.advance(page, ChatMessageDto::id)) {
                 is ChatCatchupStep.More -> { work = step.resume; catchupWindow = work }
                 ChatCatchupStep.CannotBridge -> {
                     catchupWindow = null
+                    automaticCatchupJob?.cancel()
                     _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Reload) }
                     return
                 }
@@ -1363,16 +1486,29 @@ class ChatViewModel @Inject constructor(
                     }
                     // Never clear the pending row before the matching receipt is visible.
                     reconcileOutbox(step.ascending)
-                    if (incoming.isNotEmpty()) {
-                        val previousTail = previous.timelineEdge().tailKey
+                    val previousTail = previous.timelineEdge().tailKey
+                    if (incoming.isNotEmpty() || previousTail != _uiState.value.timelineEdge().tailKey) {
                         viewModelScope.launch { _eventFlow.emit(ChatEvent.TimelineGrew(previousTail, incoming.size)) }
                     }
-                    if (needFullCatchup || needCatchup) scheduleChatCatchup()
+                    if (!needFullCatchup && (!group || !verifyGroupAfterResume)) liveBridgePending = false
+                    val visibleTail = messages.lastOrNull()?.id
+                    if (needFullCatchup || needCatchup) {
+                        scheduleChatCatchup()
+                    } else if (visibleTail != confirmedServerTail) {
+                        // A snapshot taken just before the latest receipt
+                        // may not include it yet. Bounded retry, never rewind
+                        // the visible row or mark it read prematurely.
+                        _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Retry) }
+                        retryBridgeSoon(epoch)
+                    } else resetAutomaticCatchup()
                     return
                 }
             }
         }
         _uiState.update { it.copy(realtimeSync = ChatRealtimeSync.Continue) }
+        // The window already enforces a 15-page hard bound. Continue the
+        // same bridge in a later turn without a manual tap per four pages.
+        queueAutomaticCatchup(epoch, 220L)
     }
 
     private fun pageMatchesConversation(group: Boolean, rows: List<ChatMessageDto>) =
@@ -1530,6 +1666,7 @@ class ChatViewModel @Inject constructor(
                     (sent.roomId != null && (!item.group || sent.roomId != convId)) ||
                     (sent.conversationId != null && (item.group || sent.conversationId != convId))) {
                     messageToast("发送回执未确认，待发记录已保留")
+                    if (epoch == historyEpoch) scheduleOutgoingReconcile()
                     return
                 }
                 if (epoch == historyEpoch) {
@@ -1539,9 +1676,12 @@ class ChatViewModel @Inject constructor(
                         val existing = state.messages.indexOfFirst {
                             it.id == sent.id || (it.senderId == key.account && it.clientMsgId == item.clientId)
                         }
-                        if (existing < 0) state.copy(messages = state.messages + sent.copy(clientMsgId = item.clientId))
-                        else if (state.messages[existing].clientMsgId == null) state.copy(messages = state.messages.mapIndexed { i, row ->
-                            if (i == existing) row.copy(clientMsgId = item.clientId) else row
+                        if (existing < 0) {
+                            val (merged, _) = mergeConversationMessages(state.messages,
+                                listOf(sent.copy(clientMsgId = item.clientId)), item.group)
+                            state.copy(messages = merged)
+                        } else if (state.messages[existing].clientMsgId == null) state.copy(messages = state.messages.mapIndexed { i, row ->
+                            if (i == existing) rememberRecall(item.group, row.copy(clientMsgId = item.clientId)) else row
                         }) else state
                     }
                 }
@@ -1550,8 +1690,11 @@ class ChatViewModel @Inject constructor(
             }
             is Resource.Error -> if (sameSession() && _uiState.value.queuedMessages.any { it.clientId == item.clientId }) {
                 messageToast(result.message)
+                // An ambiguous disconnect may have committed the message.
+                // Reconcile by its original ID; never auto-resend content.
+                if (epoch == historyEpoch) scheduleOutgoingReconcile()
             }
-            is Resource.Loading -> Unit
+            is Resource.Loading -> if (sameSession() && epoch == historyEpoch) scheduleOutgoingReconcile()
         }
     }
 

@@ -83,7 +83,7 @@ class GroupChatAlerts @Inject constructor(
             socket.incomingMessages.onSubscription {
                 if (activeSession()) socket.connect()
             }.mapNotNull { raw ->
-                if (raw.contains("\"room_id\"")) groupSignal(raw) else null
+                if (raw.contains("\"room_id\"")) groupSignal(raw, NoticePreviewPreference.enabled(context)) else null
             }.flowOn(Dispatchers.Default).collect { event ->
                 if (!activeSession()) return@collect
                 if (event is GroupSignal.Arrived &&
@@ -112,18 +112,27 @@ class GroupChatAlerts @Inject constructor(
                             val account = profile.await() ?: return@coroutineScope null
                             knownUser = account.id
                             val mutedIds = muted.await()?.groups?.toSet() ?: return@coroutineScope null
-                            val groups = rooms.await()?.filter { it.isMember }
-                                ?.associate { it.id to it.unreadCount.coerceAtLeast(0) } ?: return@coroutineScope null
+                            val memberRooms = rooms.await()?.filter { it.isMember } ?: return@coroutineScope null
+                            val groups = memberRooms.associate { it.id to it.unreadCount.coerceAtLeast(0) }
                             signals.reconcile(batch, groups, mutedIds, account.id,
                                 account.dndEnabled == true || account.notificationPrefs.quietAt(LocalTime.now(siteZone)),
-                                account.notificationPrefs, focus?.second)
+                                account.notificationPrefs, focus?.second, memberRooms.associate { it.id to it.name })
                         }
                     }
                     if (eligible != null && activeSession()) {
                         if (eligible.action == InboxAction.ANNOUNCE) {
                             knownUser?.let { BackgroundGroupChecks.recordLive(context, it, eligible.count) }
                         }
-                        DeepNotificationHelper.syncGroupChats(context, eligible.count, eligible.action)
+                        val preview = eligible.preview?.takeIf { card ->
+                            card.anchor?.let(signals::stillVisible) == true
+                        }
+                        // A confirmed read/recall may have arrived during the
+                        // reconciliation suspension. Never restore its preview.
+                        val currentCount = signals.count
+                        val action = if (currentCount == 0) InboxAction.CANCEL
+                            else if (currentCount != eligible.count) InboxAction.SYNC_ACTIVE else eligible.action
+                        DeepNotificationHelper.syncGroupChats(context, currentCount, action,
+                            preview?.takeIf { action == InboxAction.ANNOUNCE }, noticeOwner(knownUser))
                     }
                     kotlinx.coroutines.delay(9_050)
                 }

@@ -26,3 +26,12 @@ internal fun followsComposerTouch(
 ): Boolean = !longPress && dx.isFinite() && dy.isFinite() &&
     !(consumed && (abs(dx) > slop || abs(dy) > slop)) &&
     !(abs(dy) > slop && abs(dy) > abs(dx))
+
+/** A downward gesture must stay close to vertical, and never win over a
+ * selection or horizontal edit. Coordinates are in the same pixel space. */
+internal fun followsComposerDismissDirection(dx: Float, dy: Float, slop: Float): Boolean =
+    dx.isFinite() && dy.isFinite() && dy >= -slop &&
+        (abs(dx) <= slop || dy >= abs(dx) * 1.2f)
+
+internal fun composerDismissReached(dx: Float, dy: Float, threshold: Float): Boolean =
+    dx.isFinite() && dy.isFinite() && dy >= threshold && dy >= abs(dx) * 1.2f

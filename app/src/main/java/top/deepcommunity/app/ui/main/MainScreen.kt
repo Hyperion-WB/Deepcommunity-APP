@@ -60,6 +60,7 @@ import top.deepcommunity.app.ui.chat.ConversationListScreen
 import top.deepcommunity.app.ui.chat.ConversationListViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.ui.home.HomeScreen
+import top.deepcommunity.app.ui.home.HomeViewModel
 import top.deepcommunity.app.ui.notification.NotificationScreen
 import top.deepcommunity.app.ui.notification.InboxCategory
 import top.deepcommunity.app.ui.notification.openTarget
@@ -94,8 +95,9 @@ fun MainScreen(
     val dock = rememberDockVisibility(currentTab)
     var homeRefreshTrigger by remember { mutableStateOf(0L) }
 
-    LaunchedEffect(removedPostId) {
-        if (removedPostId.isNotBlank()) homeRefreshTrigger = System.currentTimeMillis()
+    val homeViewModel: HomeViewModel = hiltViewModel()
+    LaunchedEffect(removedPostId, homeViewModel) {
+        if (removedPostId.isNotBlank()) homeViewModel.invalidateRemovedPost(removedPostId)
     }
     val chatPreferences = remember(context.applicationContext) {
         dagger.hilt.android.EntryPointAccessors.fromApplication(
@@ -113,6 +115,15 @@ fun MainScreen(
         conversationViewModel.bindForeground(appLifecycle)
     }
     val tabState = rememberSaveableStateHolder()
+    var stateOwner by rememberSaveable { mutableStateOf(chatAccount) }
+    LaunchedEffect(chatAccount) {
+        if (stateOwner != chatAccount) {
+            MainTab.entries.forEach { tabState.removeState("$stateOwner:${it.name}") }
+            stateOwner = chatAccount
+            currentTab = MainTab.HOME
+            settingsOpen = false
+        }
+    }
     // Animate one incoming page once per destination, not whenever its data
     // refreshes. The canvas and glass dock are outside that animation.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -220,7 +231,7 @@ fun MainScreen(
                 translationY = 2.dp.toPx() * remaining
             }) {
                 CompositionLocalProvider(LocalPostPeek provides peekHost) {
-                    tabState.SaveableStateProvider(currentTab.name) {
+                    tabState.SaveableStateProvider("$chatAccount:${currentTab.name}") {
                         when (currentTab) {
                             MainTab.HOME -> HomeScreen(
                                 onPostClick = onNavigateToPostDetail,
@@ -231,6 +242,7 @@ fun MainScreen(
                                     onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.WebsiteQrLogin.route)
                                 },
                                 refreshTrigger = homeRefreshTrigger,
+                                viewModel = homeViewModel,
                                 onSearchBook = { id -> onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.BookLookup.createRoute(id)) },
                                 onSearchChat = onNavigateToChatDetail
                             )

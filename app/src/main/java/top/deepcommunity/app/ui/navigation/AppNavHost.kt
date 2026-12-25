@@ -300,6 +300,8 @@ private fun CommunityGraph(
                             if (navController.currentBackStackEntry == entry) {
                                 runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull()
                                     ?.savedStateHandle?.set("removed_post", postId)
+                                navController.previousBackStackEntry?.takeIf { it.destination.route == Screen.Discover.route }
+                                    ?.savedStateHandle?.set("removed_discover_post", postId)
                                 navController.popBackStack()
                             }
                         },
@@ -401,8 +403,11 @@ private fun CommunityGraph(
         }
 
         // 发现与百宝箱页面
-        destination(Screen.Discover.route) {
+        destination(Screen.Discover.route) { entry ->
+            val removed by entry.savedStateHandle.getStateFlow("removed_discover_post", "").collectAsState()
             DiscoverScreen(
+                removedPostId = removed,
+                removedPostHandled = { if (entry.savedStateHandle.get<String>("removed_discover_post") == it) entry.savedStateHandle["removed_discover_post"] = "" },
                 onBackClick = { navController.popBackStack() },
                 onPostClick = { postId ->
                     navController.navigate(Screen.PostDetail.createRoute(postId))

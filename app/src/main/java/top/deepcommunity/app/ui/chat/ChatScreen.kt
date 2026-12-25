@@ -817,10 +817,10 @@ fun ChatScreen(
                 if (reply != null) SideEffect { outgoingReply = reply }
                 AnimatedVisibility(
                     visible = reply != null,
-                    enter = fadeIn(androidx.compose.animation.core.tween(130)) +
-                        expandVertically(androidx.compose.animation.core.tween(180, easing = DeepMotion.glide), expandFrom = Alignment.Bottom),
-                    exit = fadeOut(androidx.compose.animation.core.tween(100)) +
-                        shrinkVertically(androidx.compose.animation.core.tween(145, easing = DeepMotion.glide), shrinkTowards = Alignment.Bottom)
+                    enter = fadeIn(tween(if (allowChatMotion) 225 else 0, easing = DeepMotion.glide)) +
+                        expandVertically(tween(if (allowChatMotion) 290 else 0, easing = DeepMotion.glide), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(tween(if (allowChatMotion) 185 else 0, easing = DeepMotion.glide)) +
+                        shrinkVertically(tween(if (allowChatMotion) 250 else 0, easing = DeepMotion.glide), shrinkTowards = Alignment.Bottom)
                 ) {
                     val replyMsg = reply ?: outgoingReply
                     if (replyMsg != null) {
@@ -999,7 +999,7 @@ fun ChatScreen(
                                 val ime = trayInsets.current()
                                 keyboard?.hide()
                                 if (ime > 0) ChatTrayHandoff.FromIme(ime) else ChatTrayHandoff.None
-                            } else if (composerFocused) ChatTrayHandoff.ToIme else ChatTrayHandoff.None
+                            } else if (trayHandoff == ChatTrayHandoff.ToIme) ChatTrayHandoff.ToIme else ChatTrayHandoff.None
                             viewModel.toggleStickerPanel(open)
                         }
                     },
@@ -1012,7 +1012,11 @@ fun ChatScreen(
                         draftField = field
                         if (field.text != viewModel.uiState.value.inputText) viewModel.onInputTextChange(field.text)
                     },
-                    onEditingChange = { composerFocused = it }
+                    onEditingChange = { composerFocused = it },
+                    onKeyboardRequested = {
+                        if (viewModel.uiState.value.showStickerPanel) trayHandoff = ChatTrayHandoff.ToIme
+                    },
+                    dismissOnDownDrag = true
                 )
 
                 ChatComposerTray(
@@ -1153,7 +1157,7 @@ fun ChatScreen(
                         }
                     }
                     Box((if (!replyReveal && allowChatMotion && msg.id in uiState.arrivingMessageIds)
-                        Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(135), placementSpec = null, fadeOutSpec = null)
+                        Modifier.animateItem(fadeInSpec = tween(220, easing = DeepMotion.glide), placementSpec = null, fadeOutSpec = null)
                     else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
                         message = visibleMessage,
@@ -1211,7 +1215,10 @@ fun ChatScreen(
                                 replyDestination = null
                                 replyFocusId = msg.id
                             }
-                            if (uiState.showStickerPanel) viewModel.toggleStickerPanel(false)
+                            if (viewModel.uiState.value.showStickerPanel) {
+                                trayHandoff = ChatTrayHandoff.ToIme
+                                viewModel.toggleStickerPanel(false)
+                            }
                             viewModel.setReplyMessage(msg)
                             replyFocusRequest++
                         },
@@ -1250,7 +1257,7 @@ fun ChatScreen(
                 }
                 items(visibleQueue, key = { pendingTimelineKey(it.clientId) }, contentType = { "outbox" }) { item ->
                     Box(if (allowChatMotion && uiState.activeSendId == item.clientId)
-                        Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(135), placementSpec = null, fadeOutSpec = null)
+                        Modifier.animateItem(fadeInSpec = tween(220, easing = DeepMotion.glide), placementSpec = null, fadeOutSpec = null)
                     else Modifier) {
                     ChatQueuedRow(
                         item = item,
@@ -1329,15 +1336,25 @@ fun ChatScreen(
             }
         }
 
-        if (focusMessage != null) {
-            val snippet = remember(focusMessage) {
-                val parsed = ChatContentParser.parse(focusMessage.content, focusMessage.msgType)
-                parsed.envelope?.preview ?: ChatContentParser.formatReplySnippet(null, focusMessage.content)
+        var outgoingFocus by remember(viewModel) { mutableStateOf(focusMessage) }
+        if (focusMessage != null) SideEffect { outgoingFocus = focusMessage }
+        AnimatedVisibility(
+            visible = focusMessage != null,
+            modifier = Modifier.fillMaxSize().padding(paddingValues),
+            enter = fadeIn(tween(if (allowChatMotion) 220 else 0, easing = DeepMotion.glide)),
+            exit = fadeOut(tween(if (allowChatMotion) 245 else 0, easing = DeepMotion.glide)),
+        ) {
+            val focused = focusMessage ?: outgoingFocus
+            if (focused != null) {
+                val snippet = remember(focused) {
+                    val parsed = ChatContentParser.parse(focused.content, focused.msgType)
+                    parsed.envelope?.preview ?: ChatContentParser.formatReplySnippet(null, focused.content)
+                }
+                ReplyFocusPanel(focused.displayName, focused.finalAvatarUrl, snippet,
+                    mine = focused.senderId == uiState.currentUserId,
+                    modifier = Modifier.fillMaxSize(),
+                    close = { if (focusMessage != null) viewModel.setReplyMessage(null) })
             }
-            ReplyFocusPanel(focusMessage.displayName, focusMessage.finalAvatarUrl, snippet,
-                mine = focusMessage.senderId == uiState.currentUserId,
-                modifier = Modifier.fillMaxSize().padding(paddingValues),
-                close = { viewModel.setReplyMessage(null) })
         }
         // Soften the boundary between the fixed chat header and reply-focus
         // backdrop. Only this shallow veil animates; keep the existing blur
@@ -1347,8 +1364,8 @@ fun ChatScreen(
             AnimatedVisibility(
                 visible = focusMessage != null,
                 modifier = Modifier.align(Alignment.TopCenter),
-                enter = fadeIn(tween(if (allowChatMotion) 180 else 0, easing = DeepMotion.glide)),
-                exit = fadeOut(tween(if (allowChatMotion) 140 else 0, easing = DeepMotion.glide)),
+                enter = fadeIn(tween(if (allowChatMotion) 245 else 0, easing = DeepMotion.glide)),
+                exit = fadeOut(tween(if (allowChatMotion) 205 else 0, easing = DeepMotion.glide)),
             ) {
                 Spacer(
                     Modifier.fillMaxWidth().height(44.dp)

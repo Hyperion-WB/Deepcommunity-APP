@@ -108,6 +108,19 @@ class ChatRepository @Inject constructor(
         ).build().create(SignedChatApi::class.java)
     }
 
+    // Explicit message IDs make a user retry safe. Do not let OkHttp
+    // invisibly retry a write when the response may have been lost.
+    private val signedMessageChat by lazy {
+        retrofit.newBuilder().client(client.newBuilder()
+            .apply { interceptors().clear(); networkInterceptors().clear() }
+            .authenticator(Authenticator.NONE)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()).build().create(SignedChatApi::class.java)
+    }
+
     private val signedDice by lazy {
         retrofit.newBuilder().client(client.newBuilder()
             .apply { interceptors().clear(); networkInterceptors().clear() }
@@ -123,7 +136,8 @@ class ChatRepository @Inject constructor(
     internal suspend fun sendQueued(convId: String, bearer: String, queued: ChatQueuedMessage): Resource<ChatMessageDto> =
         signedRequest("消息未确认") {
             val body = SendMessageRequest(queued.content, queued.clientId, queued.replyId)
-            if (queued.group) signedChat.sendGroup(bearer, convId, body) else signedChat.sendDirect(bearer, convId, body)
+            if (queued.group) signedMessageChat.sendGroup(bearer, convId, body)
+            else signedMessageChat.sendDirect(bearer, convId, body)
         }
 
     internal suspend fun uploadArtistReference(bearer: String, roomId: String, body: RequestBody) =

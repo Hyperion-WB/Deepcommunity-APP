@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.profile
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -16,6 +17,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import retrofit2.Response
 import retrofit2.Retrofit
+import top.deepcommunity.app.core.common.retainedReadFresh
+import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.api.CollectionFolderDto
 import top.deepcommunity.app.data.api.CollectionGroup
 import top.deepcommunity.app.data.api.FolderMerge
@@ -47,20 +50,46 @@ internal data class OwnShelfState(
 )
 
 @HiltViewModel
-class OwnShelfViewModel @Inject constructor(retrofit: Retrofit, private val json: Json) : ViewModel() {
+class OwnShelfViewModel @Inject constructor(
+    retrofit: Retrofit, private val json: Json, private val tokens: TokenManager
+) : ViewModel() {
     private val api = retrofit.create(OwnShelfApi::class.java)
     private val _state = MutableStateFlow(OwnShelfState())
     internal val state = _state.asStateFlow()
     private var loadedSeriesPages = 0
+    private var collectionsReadAt: Long? = null
+    private val generation = tokens.chatSessionGeneration.value
+    private fun live() = tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == generation
+
+    init {
+        viewModelScope.launch {
+            tokens.chatSessionGeneration.collect {
+                if (!live()) {
+                    loadedSeriesPages = 0
+                    collectionsReadAt = null
+                    _state.value = OwnShelfState()
+                }
+            }
+        }
+    }
+
+    internal fun ensureCollections() {
+        val state = _state.value
+        if (state.posts != null && state.folders != null && state.collectionError == null &&
+            retainedReadFresh(SystemClock.elapsedRealtime(), collectionsReadAt)) return
+        refreshCollections()
+    }
 
     internal fun refreshCollections(afterWrite: Boolean = false) {
-        if (_state.value.loadingCollections || (_state.value.saving && !afterWrite)) return
+        if (!live() || _state.value.loadingCollections || (_state.value.saving && !afterWrite)) return
         _state.update { it.copy(loadingCollections = true, collectionError = null) }
         viewModelScope.launch {
             val posts = async { capture { api.collections().bodyOrFail().distinctBy(PostItemDto::id) } }
             val folders = async { capture { api.folders().bodyOrFail() } }
             val p = posts.await()
             val f = folders.await()
+            if (!live()) return@launch
+            if (p.isSuccess && f.isSuccess) collectionsReadAt = SystemClock.elapsedRealtime()
             _state.update { before ->
                 before.copy(
                     posts = p.getOrNull() ?: before.posts,
@@ -122,12 +151,12 @@ class OwnShelfViewModel @Inject constructor(retrofit: Retrofit, private val json
     }
 
     internal fun ensureSeriesLoaded() {
-        if (_state.value.series == null) loadSeries()
+        if (live() && _state.value.series == null) loadSeries()
     }
 
     internal fun loadSeries(reset: Boolean = false, afterWrite: Boolean = false) {
         val current = _state.value
-        if (current.loadingSeries || (current.saving && !afterWrite) ||
+        if (!live() || current.loadingSeries || (current.saving && !afterWrite) ||
             (!reset && loadedSeriesPages > 0 && !current.hasMoreSeries)) return
         _state.update { it.copy(loadingSeries = true, seriesError = null) }
         val start = if (reset) 1 else loadedSeriesPages + 1
@@ -146,6 +175,7 @@ class OwnShelfViewModel @Inject constructor(retrofit: Retrofit, private val json
                 }
                 Triple(items, lastCount == SERIES_PAGE_SIZE, lastPage)
             }
+            if (!live()) return@launch
             if (result.isSuccess) {
                 val (newRows, hasMore, page) = result.getOrThrow()
                 loadedSeriesPages = page
@@ -160,10 +190,11 @@ class OwnShelfViewModel @Inject constructor(retrofit: Retrofit, private val json
     }
 
     internal fun loadPublished() {
-        if (_state.value.loadingPublished) return
+        if (!live() || _state.value.loadingPublished) return
         _state.update { it.copy(loadingPublished = true, published = null, publishedError = null) }
         viewModelScope.launch {
             val result = capture { api.publishedPosts().bodyOrFail().distinctBy(PostItemDto::id) }
+            if (!live()) return@launch
             _state.update {
                 it.copy(
                     published = result.getOrNull(),
@@ -249,26 +280,30 @@ class OwnShelfViewModel @Inject constructor(retrofit: Retrofit, private val json
         block: suspend () -> Unit,
     ) {
         val current = _state.value
-        if (current.saving || current.loadingCollections || current.loadingSeries) return
+        if (!live() || current.saving || current.loadingCollections || current.loadingSeries) return
         _state.update { it.copy(saving = true, actionError = null) }
         viewModelScope.launch {
             try {
                 block()
+                if (!live()) return@launch
+                collectionsReadAt = null
                 afterSuccess()
                 done()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (err: Exception) {
+                if (!live()) return@launch
                 val failure = err as? ShelfHttpError
                 _state.update { it.copy(actionError = failure?.detail ?: "${fallback}，请重试。") }
                 if (failure?.code == 409) onConflict()
             } finally {
-                _state.update { it.copy(saving = false) }
+                if (live()) _state.update { it.copy(saving = false) }
             }
         }
     }
 
     private fun <T> Response<T>.bodyOrFail(): T {
+        if (!live()) throw CancellationException("Account changed")
         if (isSuccessful) body()?.let { return it }
         val detail = errorBody()?.use { body ->
             try {

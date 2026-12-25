@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.deepcommunity.app.core.designsystem.component.composerStretch
 import top.deepcommunity.app.core.designsystem.component.followsComposerTouch
+import top.deepcommunity.app.core.designsystem.component.followsComposerDismissDirection
+import top.deepcommunity.app.core.designsystem.component.composerDismissReached
 
 class ComposerStretchTest {
     @Test fun fingerPullIsSymmetricAndSoftensBeforeTheEdge() {
@@ -42,5 +44,15 @@ class ComposerStretchTest {
         assertFalse(followsComposerTouch(-12f, 0f, 8f, consumed = true, longPress = false))
         assertFalse(followsComposerTouch(1f, 0f, 8f, consumed = false, longPress = true))
         assertFalse(followsComposerTouch(Float.NaN, 0f, 8f, consumed = false, longPress = false))
+    }
+    @Test fun dismissRequiresRealDownwardTravelNotATapOrHorizontalEdit() {
+        assertTrue(followsComposerDismissDirection(2f, 6f, 8f))
+        assertTrue(followsComposerDismissDirection(10f, 40f, 8f))
+        assertFalse(followsComposerDismissDirection(18f, 6f, 8f))
+        assertFalse(followsComposerDismissDirection(0f, -14f, 8f))
+        assertFalse(composerDismissReached(0f, 20f, 42f))
+        assertFalse(composerDismissReached(45f, 42f, 42f))
+        assertFalse(composerDismissReached(0f, -50f, 42f))
+        assertTrue(composerDismissReached(12f, 48f, 42f))
     }
 }

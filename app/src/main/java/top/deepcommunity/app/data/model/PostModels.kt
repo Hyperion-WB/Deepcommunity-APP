@@ -380,7 +380,10 @@ data class NotificationDto(
     @SerialName("created_at")
     val createdAt: String,
     @SerialName("group_total") val groupTotal: Int = 1,
-    @SerialName("group_unread_count") val groupUnreadCount: Int = if (isRead) 0 else 1
+    @SerialName("group_unread_count") val groupUnreadCount: Int = if (isRead) 0 else 1,
+    @SerialName("sender_username") val senderUsername: String? = null,
+    @SerialName("sender_nickname") val senderNickname: String? = null,
+    @SerialName("sender_avatar") val senderAvatar: String? = null
 ) {
     // The server partitions by action, target, local day and (for farm visits) time gap.
     val isStack: Boolean get() = groupTotal > 1

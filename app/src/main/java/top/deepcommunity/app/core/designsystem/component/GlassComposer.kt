@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.composerCanSend
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 /** One optical surface behind all three native composers. The comment page
  * can supply a sample; chat uses the same local light field without replaying
@@ -104,7 +106,9 @@ internal fun GlassComposer(
     textFieldValue: TextFieldValue? = null,
     onTextFieldValueChange: ((TextFieldValue) -> Unit)? = null,
     onEditingChange: ((Boolean) -> Unit)? = null,
-    focusRequest: Int = 0
+    focusRequest: Int = 0,
+    onKeyboardRequested: (() -> Unit)? = null,
+    dismissOnDownDrag: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -118,6 +122,15 @@ internal fun GlassComposer(
     val contact = remember { ComposerContact() }
     val allowMotion = rememberComposerMotionPolicy()
     var editing by remember { mutableStateOf(false) }
+    val accessibility = LocalView.current.context.getSystemService(AccessibilityManager::class.java)
+    val dismissInput by rememberUpdatedState<(() -> Unit)?>(
+        if (dismissOnDownDrag && (editing || panelOpen) && accessibility?.isTouchExplorationEnabled != true) ({
+            requestedKeyboard = false
+            keyboard?.hide()
+            focus.clearFocus()
+            if (panelOpen) onPanelChange(false)
+        }) else null
+    )
     val bottomAir = 10.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var sendSequence by remember { mutableIntStateOf(0) }
@@ -136,6 +149,7 @@ internal fun GlassComposer(
         if (focusRequest != handledFocus && !panelOpen) {
             handledFocus = focusRequest
             withFrameNanos { }
+            onKeyboardRequested?.invoke()
             requester.requestFocus()
             keyboard?.show()
         }
@@ -155,7 +169,7 @@ internal fun GlassComposer(
         onPanelChange(false)
     }
     Box(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = bottomAir), contentAlignment = Alignment.Center) {
-        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().observeContact(contact, allowMotion)) {
+        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().observeContact(contact, allowMotion) { dismissInput }) {
             ComposerSurface(Modifier.matchParentSize(), contact, backdrop, navInset + bottomAir, editing || panelOpen)
             Row(
                 Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 4.dp, vertical = 3.dp),
@@ -168,6 +182,7 @@ internal fun GlassComposer(
                         // An explicit switch to stickers replaces the IME, never the draft.
                         if (panelOpen) {
                             requestedKeyboard = true
+                            onKeyboardRequested?.invoke()
                             // If the field acquires focus now, the parent's tray handoff
                             // reserves its existing space until the IME is actually visible.
                             requester.requestFocus()
@@ -213,7 +228,10 @@ internal fun GlassComposer(
                             editing = focused
                             onEditingChange?.invoke(focused)
                         }
-                        if (focused && panelOpen) onPanelChange(false)
+                        if (focused && panelOpen) {
+                            onKeyboardRequested?.invoke()
+                            onPanelChange(false)
+                        }
                     }
                     .onPreviewKeyEvent { event ->
                         // Plain Enter remains a newline. One key-up per chord avoids key-repeat sends.
@@ -243,16 +261,21 @@ internal fun GlassComposer(
                     )
                 }
                 val sendTint = DeepTheme.accentBrush
-                val sendAvailability by animateFloatAsState(
-                    if (ready) 1f else 0f, tween(145), label = "composer-fill"
+                val sendAvailability = animateFloatAsState(
+                    if (ready) 1f else 0f,
+                    tween(if (allowMotion()) 220 else 0, easing = DeepMotion.glide),
+                    label = "composer-fill"
                 )
                 ComposerAction(onClick = { send() }, allowMotion = allowMotion, enabled = ready,
                     showPressFace = false) {
                     val flightActive = remember(sendFlight) { derivedStateOf { sendFlight.value > 0f } }
                     val retainsInk = ready || sending || flightActive.value
-                    Box(Modifier.size(38.dp).background(colors.onSurface.copy(alpha = .08f), CircleShape)
-                        .background(sendTint, CircleShape, alpha = if (retainsInk) 1f else sendAvailability.coerceIn(0f, 1f)),
+                    Box(Modifier.size(38.dp).background(colors.onSurface.copy(alpha = .08f), CircleShape),
                         contentAlignment = Alignment.Center) {
+                        // Only the optical fill moves, never recompose the input row each frame.
+                        Box(Modifier.matchParentSize().graphicsLayer {
+                            alpha = if (ready || sending || flightActive.value) 1f else sendAvailability.value.coerceIn(0f, 1f)
+                        }.background(sendTint, CircleShape))
                         ComposerSendFeedback(sending, sendFlight,
                             if (retainsInk) colors.onPrimary else DeepTheme.extended.textTertiary, Modifier.size(21.dp))
                     }
@@ -271,13 +294,14 @@ private class ComposerContact {
 @Composable
 private fun rememberComposerMotionPolicy(): () -> Boolean {
     val host = LocalView.current
+    val themeMotion by rememberUpdatedState(rememberThemeMotionAllowed())
     return remember(host) {
         val context = host.context
         val power = context.getSystemService(PowerManager::class.java)
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
         val lowRam = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
         val allowed = {
-            !lowRam && host.isHardwareAccelerated && ValueAnimator.areAnimatorsEnabled() &&
+            themeMotion && !lowRam && host.isHardwareAccelerated && ValueAnimator.areAnimatorsEnabled() &&
                 power?.isPowerSaveMode != true && accessibility?.isTouchExplorationEnabled != true
         }
         allowed
@@ -286,25 +310,55 @@ private fun rememberComposerMotionPolicy(): () -> Boolean {
 
 /** Observe at the parent without taking any events from BasicTextField or the
  * three buttons. On Final, the child has already made its selection/scroll decision. */
-private fun Modifier.observeContact(contact: ComposerContact, allowMotion: () -> Boolean): Modifier =
-    pointerInput(contact, allowMotion) {
+private fun Modifier.observeContact(
+    contact: ComposerContact, allowMotion: () -> Boolean,
+    dismissInput: () -> (() -> Unit)?
+): Modifier = pointerInput(contact, allowMotion) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (down.type != PointerType.Touch || !allowMotion()) return@awaitEachGesture
+            if (down.type != PointerType.Touch) return@awaitEachGesture
+            var optical = allowMotion()
+            // Do not steal selected text, scrolling, buttons or accessibility gestures.
+            // Only recognize a currently active input's unclaimed single-finger down drag.
+            var dismissCandidate = dismissInput() != null
+            if (!optical && !dismissCandidate) return@awaitEachGesture
             val width = size.width.coerceAtLeast(1).toFloat()
             val slop = viewConfiguration.touchSlop
-            contact.pull = Offset.Zero
-            contact.lightX = (down.position.x / width).coerceIn(0f, 1f)
-            contact.down = true
+            val dismissThreshold = 42.dp.toPx().coerceAtLeast(slop * 2f)
+            if (optical) {
+                contact.pull = Offset.Zero
+                contact.lightX = (down.position.x / width).coerceIn(0f, 1f)
+                contact.down = true
+            }
+            var committed = false
             try {
                 while (true) {
                     val point = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull() ?: break
-                    if (point.id != down.id || !point.pressed) break
+                    if (point.id != down.id) break
                     val delta = point.position - down.position
-                    if (!followsComposerTouch(delta.x, delta.y, slop, point.isConsumed,
-                            point.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis)) break
-                    contact.pull = delta / density
-                    contact.lightX = (point.position.x / width).coerceIn(0f, 1f)
+                    val moved = kotlin.math.abs(delta.x) > slop || kotlin.math.abs(delta.y) > slop
+                    val longPress = point.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                    if (dismissCandidate && !committed && (longPress || (point.isConsumed && moved) ||
+                            !followsComposerDismissDirection(delta.x, delta.y, slop))) dismissCandidate = false
+                    if (dismissCandidate && point.pressed && composerDismissReached(delta.x, delta.y, dismissThreshold)) {
+                        committed = true
+                        point.consume()
+                    }
+                    if (!point.pressed) {
+                        if (committed && dismissCandidate && composerDismissReached(delta.x, delta.y, dismissThreshold)) {
+                            dismissInput()?.invoke()
+                        }
+                        break
+                    }
+                    if (optical && !followsComposerTouch(delta.x, delta.y, slop, point.isConsumed, longPress)) {
+                        optical = false
+                        contact.down = false
+                    }
+                    if (optical) {
+                        contact.pull = delta / density
+                        contact.lightX = (point.position.x / width).coerceIn(0f, 1f)
+                    }
+                    if (!optical && !dismissCandidate) break
                 }
             } finally {
                 // Keep the last displacement while the spring returns it to zero.
@@ -324,7 +378,8 @@ private fun ComposerSurface(
     val held = contact.down
     val pressure = animateFloatAsState(
         if (held) 1f else 0f,
-        if (held) tween(95) else spring(dampingRatio = .67f, stiffness = 470f, visibilityThreshold = .002f),
+        if (held) tween(150, easing = DeepMotion.glide)
+        else spring(dampingRatio = .86f, stiffness = 390f, visibilityThreshold = .002f),
         label = "composer-surface"
     )
     val accent = MaterialTheme.colorScheme.primary

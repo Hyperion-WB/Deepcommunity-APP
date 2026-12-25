@@ -1,6 +1,7 @@
 package top.deepcommunity.app.ui.profile
 
 import android.content.Context
+import android.os.SystemClock
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,6 +22,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.common.retainedReadFresh
 import top.deepcommunity.app.data.model.AchievementDto
 import top.deepcommunity.app.data.model.BlockedUserDto
 import top.deepcommunity.app.data.model.CheckinStatusDetailDto
@@ -76,6 +78,10 @@ class ProfileViewModel @Inject constructor(
     private var clockDay = siteCheckinDay()
     private var serverDay: String? = null
     private var statusJob: Job? = null
+    private var profileJob: Job? = null
+    private var achievementsJob: Job? = null
+    private var statusReadAt: Long? = null
+    private var postsReadAt: Long? = null
     private var postsJob: Job? = null
     private var postsLoadRevision = 0L
     private var checkinWorkRevision = 0L
@@ -98,11 +104,14 @@ class ProfileViewModel @Inject constructor(
             tokens.chatSessionGeneration.collect { generation ->
                 if (generation != sessionAtOpen) {
                     postsJob?.cancel()
-                    _uiState.update {
-                        it.copy(myPosts = emptyList(), postsAccount = null, postsPage = 1,
-                            postsPageCount = null, postsHasNext = false, postsLoaded = false,
-                            postsPendingPage = null, postsFailedPage = null)
-                    }
+                    statusJob?.cancel()
+                    profileJob?.cancel()
+                    achievementsJob?.cancel()
+                    ++postsLoadRevision
+                    ++checkinWorkRevision
+                    statusReadAt = null
+                    postsReadAt = null
+                    _uiState.value = ProfileUiState()
                 }
             }
         }
@@ -127,11 +136,19 @@ class ProfileViewModel @Inject constructor(
         val account = _uiState.value.user?.id ?: return
         if (!sameCheckinAccount(account)) return
         postsJob?.cancel()
+        postsReadAt = null
         _uiState.update { old -> old.copy(
             myPosts = old.myPosts.filterNot { it.id == id },
             postsPendingPage = null,
             postsFailedPage = null,
         ) }
+        refreshMyPosts()
+    }
+
+    fun ensureMyPosts() {
+        val state = _uiState.value
+        if (state.postsAccount == state.user?.id && state.postsLoaded && state.postsFailedPage == null &&
+            retainedReadFresh(SystemClock.elapsedRealtime(), postsReadAt)) return
         refreshMyPosts()
     }
 
@@ -179,6 +196,7 @@ class ProfileViewModel @Inject constructor(
                         if (response.items.any { it.authorId != null && it.authorId != account }) {
                             return@update old.copy(postsPendingPage = null, postsFailedPage = page)
                         }
+                        postsReadAt = SystemClock.elapsedRealtime()
                         val isNext = old.postsLoaded && page == old.postsPage + 1
                         val repeatedPage = response.pageCount == null && response.items.isNotEmpty() &&
                             response.items.map { it.id } == old.myPosts.map { it.id }
@@ -293,9 +311,11 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun refreshProfile() {
-        viewModelScope.launch {
+        if (!tokens.isLoggedIn.value || tokens.chatSessionGeneration.value != sessionAtOpen) return
+        profileJob?.cancel()
+        profileJob = viewModelScope.launch {
             authRepository.fetchCurrentUser().collect { result ->
-                if (result is Resource.Success) {
+                if (result is Resource.Success && tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == sessionAtOpen) {
                     val before = _uiState.value.user?.id
                     _uiState.update { it.copy(user = result.data) }
                     if (before == null) loadCheckinStatus()
@@ -349,12 +369,19 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun ensureCheckinStatus() {
+        if (siteCheckinDay() == clockDay && !_uiState.value.checkinError &&
+            retainedReadFresh(SystemClock.elapsedRealtime(), statusReadAt)) return
+        loadCheckinStatus()
+    }
+
     fun loadCheckinStatus() {
         val id = _uiState.value.user?.id ?: return
         if (!sameCheckinAccount(id) || _uiState.value.isCheckingIn || statusJob?.isActive == true) return
         val requestedOn = siteCheckinDay()
         if (requestedOn != clockDay) {
             clockDay = requestedOn
+            statusReadAt = null
             serverDay = null
             val cached = prefs.getString(id, null) == requestedOn
             _uiState.update { it.copy(checkinKnown = cached, isCheckedIn = cached, checkinError = false) }
@@ -372,6 +399,7 @@ class ProfileViewModel @Inject constructor(
             when (response) {
                 is Resource.Success -> {
                     val confirmedOn = verifiedCheckinDay(response.data.today, requestedOn)
+                    statusReadAt = SystemClock.elapsedRealtime()
                     renderConfirmedCheckin(id, confirmedOn, response.data.checkedToday)
                     _uiState.update { it.copy(checkinStatus = response.data) }
                 }
@@ -397,9 +425,10 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun loadAchievements() {
-        viewModelScope.launch {
+        if (!tokens.isLoggedIn.value || tokens.chatSessionGeneration.value != sessionAtOpen || achievementsJob?.isActive == true) return
+        achievementsJob = viewModelScope.launch {
             userRepository.getMyAchievements().collect { result ->
-                if (result is Resource.Success) {
+                if (result is Resource.Success && tokens.isLoggedIn.value && tokens.chatSessionGeneration.value == sessionAtOpen) {
                     _uiState.update { it.copy(achievements = result.data) }
                 }
             }

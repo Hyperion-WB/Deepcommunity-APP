@@ -12,6 +12,9 @@ import top.deepcommunity.app.ui.chat.ChatHistoryCursor
 import top.deepcommunity.app.ui.chat.ChatHistoryPage
 import top.deepcommunity.app.ui.chat.ChatOrder
 import top.deepcommunity.app.ui.chat.ChatRealtimeWire
+import top.deepcommunity.app.ui.chat.ChatRealtimeSync
+import top.deepcommunity.app.ui.chat.canPaintLiveMessage
+import top.deepcommunity.app.ui.chat.chatBridgeRetryDelay
 import top.deepcommunity.app.ui.chat.mergeLiveChat
 import top.deepcommunity.app.ui.chat.olderChatCursor
 import top.deepcommunity.app.ui.chat.parseChatRealtime
@@ -27,6 +30,69 @@ class ChatRealtimePolicyTest {
         assertNull(parseChatRealtime("""{"type":"group_recall","room_id":"room"}"""))
         assertNull(parseChatRealtime("""{"type":"typing","conversation_id":"dm"}"""))
         assertNull(parseChatRealtime("""not JSON"""))
+    }
+
+    @Test fun completeBroadcastPaintsCanonicalRowWithoutWaitingForHistory() {
+        val wire = parseChatRealtime("""{"type":"group_msg","room_id":"room","msg_id":"m","sender_id":"u","sender_nickname":"D友","content":"hello","msg_type":"text","seq_id":23,"created_at":"2026-12-25T03:04:05+00:00","client_msg_id":"request","reply_to_id":"before","reply_sender":"小D","reply_snippet":"reply"}""")!!
+        val row = wire.message!!
+        assertEquals("room", row.roomId)
+        assertEquals("m", row.id)
+        assertEquals("u", row.senderId)
+        assertEquals("D友", row.displayName)
+        assertEquals("request", row.clientMsgId)
+        assertEquals("before", row.effectiveReplyId)
+        assertEquals("reply", row.replySnippet)
+        assertEquals(23L, row.seqId)
+        val dm = parseChatRealtime("""{"type":"new_msg","conversation_id":"dm","msg_id":"d","sender_id":"u","content":"hi","seq_id":8,"created_at":"2026-12-25T03:04:05+00:00","reply_to_id":null,"reply_sender":null,"reply_snippet":null}""")!!.message!!
+        assertEquals("dm", dm.conversationId)
+        assertEquals("text", dm.msgType)
+        assertEquals("", dm.replySnippet)
+    }
+
+    @Test fun suspiciousIncompleteOrLegacyFramesOnlyRequestHistory() {
+        val base = """{"type":"new_message","conversation_id":"dm","message":{"id":"m","conversation_id":"foreign","sender_id":"u","msg_type":"text","content":"secret","created_at":"2026-12-25T03:04:05+00:00"}}"""
+        assertNull(parseChatRealtime(base)?.message)
+        val valid = base.replace("foreign", "dm")
+        assertEquals("m", parseChatRealtime(valid)?.message?.id)
+        assertNull(parseChatRealtime(valid.replace("2026-12-25T03:04:05+00:00", "invalid"))?.message)
+        assertNull(parseChatRealtime(valid.replace("\\\"sender_id\\\":\\\"u\\\",", ""))?.message)
+        assertTrue(parseChatRealtime("""{"type":"group_kicked","room_id":"room"}""")!!.groupRevoked)
+        assertTrue(parseChatRealtime("""{"type":"group_left","room_id":"room"}""")!!.groupRevoked)
+        assertTrue(parseChatRealtime("""{"type":"group_closed","room_id":"room"}""")!!.groupRevoked)
+    }
+
+    @Test fun directPaintNeverCrossesAnUnverifiedBridgeOrHistoricalAnchor() {
+        assertTrue(canPaintLiveMessage(true, false, false, ChatRealtimeSync.Idle))
+        assertTrue(canPaintLiveMessage(true, false, false, ChatRealtimeSync.Syncing))
+        assertFalse(canPaintLiveMessage(false, false, false, ChatRealtimeSync.Idle))
+        assertFalse(canPaintLiveMessage(true, true, false, ChatRealtimeSync.Syncing))
+        assertFalse(canPaintLiveMessage(true, false, true, ChatRealtimeSync.Idle))
+        for (state in listOf(ChatRealtimeSync.Continue, ChatRealtimeSync.Retry, ChatRealtimeSync.Reload)) {
+            assertFalse(canPaintLiveMessage(true, false, false, state))
+        }
+        assertEquals(650L, chatBridgeRetryDelay(0))
+        assertEquals(1_800L, chatBridgeRetryDelay(1))
+        assertNull(chatBridgeRetryDelay(2))
+    }
+
+    @Test fun immediateFastPathThenHistoryReceiptDoesNotDuplicateArrivalOrRecall() {
+        data class Row(val id: String, val seq: Long, val recalled: Boolean = false)
+        fun order(row: Row) = ChatOrder("2026-12-25T03:04:05+00:00", row.seq, row.id)
+        fun update(before: Row?, incoming: Row) =
+            incoming.copy(recalled = incoming.recalled || before?.recalled == true)
+        val baseline = listOf(Row("one", 1))
+        val (live, arrival) = mergeLiveChat(baseline, listOf(Row("three", 3)), ::order, ::update)
+        assertEquals(listOf("one", "three"), live.map { it.id })
+        assertEquals(listOf("three"), arrival.map { it.id })
+        val (bridged, added) = mergeLiveChat(live, listOf(Row("two", 2), Row("three", 3)), ::order, ::update)
+        assertEquals(listOf("one", "two", "three"), bridged.map { it.id })
+        assertEquals(listOf("two"), added.map { it.id })
+        val (recalled, recallArrivals) = mergeLiveChat(bridged, listOf(Row("three", 3, true)), ::order, ::update)
+        assertTrue(recalled.last().recalled)
+        assertTrue(recallArrivals.isEmpty())
+        val (stale, staleArrivals) = mergeLiveChat(recalled, listOf(Row("three", 3)), ::order, ::update)
+        assertTrue(stale.last().recalled)
+        assertTrue(staleArrivals.isEmpty())
     }
 
     @Test fun olderWireCursorsMatchWebsiteIncludingSameTimestampAndNullLegacySequence() {

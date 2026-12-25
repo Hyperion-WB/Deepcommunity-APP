@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.chat
 
+import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.repeatOnLifecycle
@@ -55,19 +56,22 @@ data class ConversationListUiState(
     // that aggregate may still be cached for five seconds after a read.
     val effectiveTotalUnread: Int get() = privateUnreadCount + groupUnreadCount
 
-    internal fun unreadOutsideMute(isMuted: (ConversationKey) -> Boolean): Int =
+    internal fun unreadTabCounts(isMuted: (ConversationKey) -> Boolean): List<Int> = listOf(
         conversations.filterNot { isMuted(ConversationKey(ConversationKind.DIRECT, it.id)) }
-            .sumOf { it.unreadCount.coerceAtLeast(0) } +
-            groups.filter { it.isMember && !isMuted(ConversationKey(ConversationKind.GROUP, it.id)) }
-                .sumOf { it.unreadCount.coerceAtLeast(0) }
+            .sumOf { it.unreadCount.coerceAtLeast(0) },
+        groups.filter { it.isMember && !isMuted(ConversationKey(ConversationKind.GROUP, it.id)) }
+            .sumOf { it.unreadCount.coerceAtLeast(0) }
+    )
+
+    internal fun unreadOutsideMute(isMuted: (ConversationKey) -> Boolean): Int = unreadTabCounts(isMuted).sum()
 
     internal fun afterRead(read: ConfirmedRead): ConversationListUiState = if (read.group) {
         copy(groups = groups.map {
-            if (it.unreadCount > 0 && read.covers(it.id, true, it.lastMessageAt)) it.copy(unreadCount = 0, unreadMentionCount = 0) else it
+            if ((it.unreadCount > 0 || it.unreadMentionCount > 0) && read.covers(it.id, true, it.lastMessageAt ?: it.lastMessage?.createdAt)) it.copy(unreadCount = 0, unreadMentionCount = 0) else it
         })
     } else {
         copy(conversations = conversations.map {
-            if (it.unreadCount > 0 && read.covers(it.id, false, it.lastMessageAt)) it.copy(unreadCount = 0) else it
+            if (it.unreadCount > 0 && read.covers(it.id, false, it.lastMessageAt ?: it.lastMessage?.createdAt)) it.copy(unreadCount = 0) else it
         })
     }
 }
@@ -87,6 +91,7 @@ class ConversationListViewModel @Inject constructor(
     private var foregroundLifecycle: Lifecycle? = null
     private var foregroundJob: Job? = null
     private var readGeneration = 0L
+    private val recentReads = RecentConversationReads()
     private var stateSession = session.chatSessionGeneration.value
     private var loadedPrivateList = false
     private var loadedGroupList = false
@@ -96,6 +101,7 @@ class ConversationListViewModel @Inject constructor(
             chatRepository.confirmedReads.collect { read ->
                 if (current(stateSession)) {
                     readGeneration++
+                    recentReads.record(read, SystemClock.elapsedRealtime())
                     _uiState.update { it.afterRead(read) }
                 }
             }
@@ -114,6 +120,7 @@ class ConversationListViewModel @Inject constructor(
                 }.collectLatest { (signedIn, generation) ->
                     if (generation != stateSession || !signedIn) {
                         stateSession = generation
+                        recentReads.clear()
                         loadedPrivateList = false
                         loadedGroupList = false
                         _uiState.value = ConversationListUiState()
@@ -180,12 +187,12 @@ class ConversationListViewModel @Inject constructor(
                 _uiState.update { old ->
                     val reportDirect = !loadedPrivateList || old.isRefreshing
                     val reportGroup = !loadedGroupList || old.isRefreshing
-                    old.copy(
+                    recentReads.applyTo(old.copy(
                         conversations = if (direct is Resource.Success) direct.data else old.conversations,
                         groups = if (groups is Resource.Success) groups.data else old.groups,
                         errorMessage = (direct as? Resource.Error)?.message?.takeIf { reportDirect }
                             ?: (groups as? Resource.Error)?.message?.takeIf { reportGroup }
-                    )
+                    ), SystemClock.elapsedRealtime())
                 }
                 loadedPrivateList = loadedPrivateList || direct is Resource.Success
                 loadedGroupList = loadedGroupList || groups is Resource.Success
@@ -203,4 +210,45 @@ class ConversationListViewModel @Inject constructor(
         } catch (_: Exception) {
             Resource.Error("刷新失败")
         }
+}
+
+
+/** Guard against a stale server list response arriving promptly after a read.
+ * Keep only short-lived, session-local watermarks. Newer or ambiguous message
+ * timestamps bypass the guard instead of silently hiding real unread messages. */
+internal class RecentConversationReads(private val ttlMs: Long = 30_000) {
+    private data class Stamp(val read: ConfirmedRead, val expiresAt: Long)
+    private val entries = linkedMapOf<ConversationKey, Stamp>()
+
+    fun record(read: ConfirmedRead, now: Long) {
+        prune(now)
+        val key = ConversationKey(if (read.group) ConversationKind.GROUP else ConversationKind.DIRECT, read.id)
+        val previous = entries[key]?.read
+        if (previous != null && previous.covers(read.id, read.group, read.through)) return
+        entries.remove(key)
+        entries[key] = Stamp(read, now + ttlMs)
+        if (entries.size > 128) entries.remove(entries.keys.first())
+    }
+
+    fun applyTo(state: ConversationListUiState, now: Long): ConversationListUiState {
+        prune(now)
+        if (entries.isEmpty()) return state
+        return state.copy(
+            conversations = state.conversations.map { row ->
+                val latest = row.lastMessageAt ?: row.lastMessage?.createdAt
+                val read = entries[ConversationKey(ConversationKind.DIRECT, row.id)]?.read
+                if (!latest.isNullOrBlank() && read?.covers(row.id, false, latest) == true)
+                    row.copy(unreadCount = 0) else row
+            },
+            groups = state.groups.map { row ->
+                val latest = row.lastMessageAt ?: row.lastMessage?.createdAt
+                val read = entries[ConversationKey(ConversationKind.GROUP, row.id)]?.read
+                if (!latest.isNullOrBlank() && read?.covers(row.id, true, latest) == true)
+                    row.copy(unreadCount = 0, unreadMentionCount = 0) else row
+            }
+        )
+    }
+
+    fun clear() = entries.clear()
+    private fun prune(now: Long) { entries.values.removeAll { it.expiresAt <= now } }
 }

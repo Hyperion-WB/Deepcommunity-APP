@@ -10,15 +10,21 @@ import androidx.compose.animation.core.spring
  * 彻底告别生硬线性，全面采用物理手感弹簧（Spring）
  */
 object DeepMotion {
-    internal val glide = CubicBezierEasing(0.22f, 0.72f, 0.26f, 1f)
+    internal val glide = CubicBezierEasing(.24f, .57f, .26f, 1f)
     internal val sceneReveal = CubicBezierEasing(.32f, .04f, .24f, 1f)
-    internal const val tabTravelMillis = 285
-    internal const val tabArrivalAlpha = .34f
+    // A continuous arrival, rather than a dark frame flashing before the content.
+    internal const val tabTravelMillis = 330
+    internal const val tabArrivalAlpha = .66f
+    // Modal lifting has a soft takeoff, then a long decelerating tail.
+    internal val modalLift = CubicBezierEasing(.23f, .49f, .22f, 1f)
+    internal val modalSettle = CubicBezierEasing(.25f, .48f, .28f, 1f)
+    internal const val peekInMillis = 420
+    internal const val peekOutMillis = 285
 
     // A tight press and a softer release. Use graphicsLayer so touch bounds stay fixed.
     fun press(pressed: Boolean): SpringSpec<Float> = spring(
-        dampingRatio = if (pressed) 0.96f else 0.78f,
-        stiffness = if (pressed) 1440f else 640f,
+        dampingRatio = if (pressed) 0.95f else 0.86f,
+        stiffness = if (pressed) 1160f else 480f,
         visibilityThreshold = 0.001f
     )
 

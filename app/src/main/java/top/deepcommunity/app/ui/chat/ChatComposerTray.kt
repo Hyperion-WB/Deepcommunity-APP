@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 internal class ChatTrayInsets(
     private val ime: WindowInsets,
@@ -73,10 +74,11 @@ internal fun ChatComposerTray(
         latestFinished.value()
     }
 
+    val motionAllowed = rememberThemeMotionAllowed()
     val mounted = open || returningToIme
     val transition = updateTransition(mounted, label = "chat-input-tray")
     val reveal = transition.animateFloat(
-        transitionSpec = { tween(if (targetState) 190 else 160, easing = DeepMotion.glide) },
+        transitionSpec = { tween(if (!motionAllowed) 0 else if (targetState) 280 else 230, easing = DeepMotion.glide) },
         label = "chat-sticker-reveal"
     ) { if (it) 1f else 0f }
     Layout(

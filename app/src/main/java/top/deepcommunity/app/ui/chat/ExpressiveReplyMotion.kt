@@ -66,7 +66,7 @@ internal fun rememberReplyArrivalModifier(id: String, fresh: Boolean, mine: Bool
     val ink = remember(id) { Animatable(0f) }
     LaunchedEffect(id) {
         memory.claim(id)
-        ink.animateTo(1f, tween(265, easing = DeepMotion.glide))
+        ink.animateTo(1f, tween(330, easing = DeepMotion.glide))
     }
     return Modifier.graphicsLayer {
         val rest = 1f - ink.value
@@ -81,12 +81,11 @@ internal fun rememberReplyArrivalModifier(id: String, fresh: Boolean, mine: Bool
 @Composable
 internal fun ReplyFocusPanel(name: String, avatar: String?, preview: String, mine: Boolean, modifier: Modifier, close: () -> Unit) {
     val ink = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { ink.animateTo(1f, tween(190, easing = DeepMotion.glide)) }
+    LaunchedEffect(Unit) { ink.animateTo(1f, tween(300, easing = DeepMotion.glide)) }
     val latestClose by rememberUpdatedState(close)
     val colors = MaterialTheme.colorScheme
     Box(modifier) {
         Box(Modifier.fillMaxSize()
-            .graphicsLayer { alpha = ink.value }
             .background(colors.surface.copy(alpha = .76f))
             .pointerInput(Unit) { detectTapGestures(onTap = { latestClose() }) })
         Column(Modifier.align(Alignment.TopCenter).padding(top = 18.dp).graphicsLayer {
@@ -135,7 +134,7 @@ internal fun ReplyTransferLayer(epoch: Int, origin: Rect?, destination: Rect?, m
                 if (target == null) delay(16)
             }
         }
-        if (target != null) p.animateTo(1f, tween(235, easing = DeepMotion.glide))
+        if (target != null) p.animateTo(1f, tween(330, easing = DeepMotion.glide))
     }
     val fill = MaterialTheme.colorScheme.primaryContainer
     val edge = MaterialTheme.colorScheme.primary

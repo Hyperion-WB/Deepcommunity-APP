@@ -1,7 +1,7 @@
 package top.deepcommunity.app.ui.chat
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -32,7 +32,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 /** Horizontal touch slop leaves vertical timeline scrolling and child taps alone. */
@@ -65,7 +64,9 @@ internal fun SwipeReplySurface(
             settle.snapTo(1f)
             dragging = false
             if (shouldReply) reply()
-            if (allowMotion) settle.animateTo(0f, tween(235, easing = DeepMotion.glide))
+            // The critically damped spring returns naturally without a rigid end stop.
+            if (allowMotion) settle.animateTo(0f, spring(dampingRatio = .96f,
+                stiffness = 360f, visibilityThreshold = .001f))
             else settle.snapTo(0f)
             drag = SwipeReplyDrag()
         }
@@ -74,9 +75,14 @@ internal fun SwipeReplySurface(
         modifier = Modifier.pointerInput(key, direction, threshold, haptic) {
             detectHorizontalDragGestures(
                 onDragStart = {
+                    val returning = if (dragging) 1f else settle.value.coerceIn(0f, 1f)
+                    val current = SwipeReplyDrag.regrab(
+                        drag.visualShift(threshold) * returning,
+                        drag.visualProgress(threshold) * returning,
+                    )
                     settleJob?.cancel()
+                    drag = current
                     dragging = true
-                    drag = SwipeReplyDrag()
                 },
                 onHorizontalDrag = { change, amount ->
                     change.consume()
@@ -92,14 +98,14 @@ internal fun SwipeReplySurface(
         val indicatorSide = if (own) Alignment.CenterEnd else Alignment.CenterStart
         Box(
             Modifier.align(indicatorSide).size(32.dp).graphicsLayer {
-                val progress = drag.progress(threshold) * if (dragging) 1f else settle.value
+                val progress = drag.visualProgress(threshold) * if (dragging) 1f else settle.value.coerceIn(0f, 1f)
                 val eased = progress * progress * (3f - 2f * progress)
                 alpha = eased
                 translationX = direction * (2.dp.toPx() + 3.dp.toPx() * eased)
                 scaleX = .76f + .24f * eased
                 scaleY = scaleX
             }.drawBehind {
-                val progress = drag.progress(threshold) * if (dragging) 1f else settle.value
+                val progress = drag.visualProgress(threshold) * if (dragging) 1f else settle.value.coerceIn(0f, 1f)
                 drawCircle(ringFill)
                 if (progress > 0f) {
                     drawCircle(ringInk, alpha = if (progress >= 1f) .22f else .09f)
@@ -120,7 +126,7 @@ internal fun SwipeReplySurface(
                 Modifier.size(17.dp), tint = colors.onSurface)
         }
         content(Modifier.graphicsLayer {
-            translationX = direction * drag.shift(threshold) * if (dragging) 1f else settle.value
+            translationX = direction * drag.visualShift(threshold) * if (dragging) 1f else settle.value.coerceIn(0f, 1f)
         })
     }
 }

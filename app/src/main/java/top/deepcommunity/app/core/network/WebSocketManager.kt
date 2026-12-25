@@ -19,6 +19,8 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import top.deepcommunity.app.core.common.Constants
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,7 +36,13 @@ class WebSocketManager @Inject constructor(
     private var active = false
     private var heartbeat: Job? = null
     private var retry: Job? = null
-    private var retryMs = 3_000L
+    private var retryMs = 750L
+
+    // Protocol ping detects half-open connections even if no chat traffic
+    // arrives. Keep the application's existing JSON heartbeat for presence.
+    private val socketClient by lazy {
+        okHttpClient.newBuilder().pingInterval(20, TimeUnit.SECONDS).build()
+    }
 
     private var ordinal = 0L
     private val _openedConnections = MutableStateFlow<ChatSocketOpened?>(null)
@@ -57,7 +65,7 @@ class WebSocketManager @Inject constructor(
             .url(Constants.WS_URL)
             .header("Sec-WebSocket-Protocol", "access_token, $token")
             .build()
-        socket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+        socket = socketClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = opened(webSocket, generation)
 
             override fun onMessage(webSocket: WebSocket, text: String) = received(webSocket, generation, text)
@@ -74,7 +82,7 @@ class WebSocketManager @Inject constructor(
         if (socket !== connection || !active || !tokenManager.isLoggedIn.value ||
             tokenManager.chatSessionGeneration.value != generation) return
         _openedConnections.value = ChatSocketOpened(generation, ++ordinal)
-        retryMs = 3_000L
+        retryMs = 750L
         heartbeat?.cancel()
         // Only the existing socket heartbeat, not HTTP background polling.
         heartbeat = scope.launch {
@@ -98,11 +106,12 @@ class WebSocketManager @Inject constructor(
     private fun lost(connection: WebSocket) {
         if (socket !== connection) return
         socket = null
+        _openedConnections.value = null
         heartbeat?.cancel()
         heartbeat = null
         if (!active || !tokenManager.isLoggedIn.value || retry != null) return
-        val wait = retryMs
-        retryMs = (retryMs * 2).coerceAtMost(60_000)
+        val wait = retryMs + Random.nextLong(0L, 251L)
+        retryMs = (retryMs * 2).coerceAtMost(45_000)
         retry = scope.launch {
             delay(wait)
             synchronized(this@WebSocketManager) {
@@ -121,7 +130,7 @@ class WebSocketManager @Inject constructor(
         heartbeat = null
         retry?.cancel()
         retry = null
-        retryMs = 3_000L
+        retryMs = 750L
         val previous = socket
         socket = null
         _openedConnections.value = null
