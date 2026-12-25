@@ -430,6 +430,8 @@ fun ChatScreen(
     var showAnnouncement by remember { mutableStateOf(false) }
     var showGroupGallery by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf(false) }
     var showArtistReference by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf(false) }
+    val artistReferenceAvailable = uiState.isGroupChat && uiState.currentUserId != null &&
+        uiState.groupAccessNotice == null && uiState.artistProfile?.let { it.enabled && it.intentEnabled && it.imageToImageEnabled } == true
     LaunchedEffect(viewModel.convId,uiState.isGroupChat,uiState.currentUserId) {
         if(uiState.isGroupChat && viewModel.convId == "0c47e3f2-9449-4da2-86be-57dd20b0fcc9") viewModel.ensureArtistProfile()
     }
@@ -899,8 +901,8 @@ fun ChatScreen(
                 if (uiState.isGroupChat) {
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)) {
                         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                        val iconOnly = maxWidth < 296.dp || fontScale > 1.32f ||
-                            (gameToResume != null && (maxWidth < 390.dp || fontScale > 1.12f))
+                        val iconOnly = groupComposerIconOnly(maxWidth.value, fontScale, gameToResume != null, artistReferenceAvailable)
+                        val resumeIconOnly = artistReferenceAvailable && (maxWidth < 340.dp || fontScale > 1.5f)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -923,6 +925,22 @@ fun ChatScreen(
                                 showLabel = !iconOnly, loading = uiState.isRollingDice,
                                 onClick = { viewModel.rollDice() },
                             )
+                            if (artistReferenceAvailable) {
+                                // Same existing command strip: reference upload never adds a second row.
+                                GlassIconButton(
+                                    enabled = !uiState.isUploadingImage && !uiState.isSending,
+                                    onClick = { keyboard?.hide(); showArtistReference = true },
+                                ) {
+                                    Box(Modifier.size(25.dp)) {
+                                        Icon(Icons.Outlined.Image, contentDescription = "参考图绘制（以图生图）",
+                                            modifier = Modifier.align(Alignment.BottomStart).size(21.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null,
+                                            modifier = Modifier.align(Alignment.TopEnd).size(12.dp)
+                                                .background(MaterialTheme.colorScheme.surface, CircleShape),
+                                            tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
                             Spacer(Modifier.weight(1f))
                             val activeGame = groupGameHints.firstOrNull()
                             if (gameToResume != null) {
@@ -943,10 +961,10 @@ fun ChatScreen(
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = label, modifier = Modifier.size(16.dp),
                                         tint = MaterialTheme.colorScheme.primary)
-                                    Text(if (iconOnly) "续玩" else "继续游戏", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    if (!resumeIconOnly) Text(if (iconOnly) "续玩" else "继续游戏", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 }
                             }
-                            val compactInteraction = gameToResume != null && iconOnly
+                            val compactInteraction = iconOnly && (gameToResume != null || artistReferenceAvailable)
                             GlassChoicePill(selected = null, emphasized = showGroupActivities || activeGame != null,
                                 modifier = if (compactInteraction) Modifier.semantics { contentDescription = "群互动" } else Modifier,
                                 compact = compactInteraction, onClick = { showGroupActivities = true }) {
@@ -985,13 +1003,6 @@ fun ChatScreen(
                     onSelectAll = { if (mentionAll.status is MentionAllStatus.Available) chooseMention(MENTION_ALL_NAME) },
                     onRetryAll = mentionAll.retry
                 )
-                if (uiState.isGroupChat && uiState.artistProfile?.let { it.enabled && it.intentEnabled && it.imageToImageEnabled } == true) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.End) {
-                        TextButton(enabled = !uiState.isUploadingImage && !uiState.isSending,onClick={keyboard?.hide();showArtistReference=true}) {
-                            Icon(Icons.Outlined.Image,null,Modifier.size(16.dp)); Spacer(Modifier.size(4.dp)); Text("参考图绘制")
-                        }
-                    }
-                }
                 GlassComposer(
                     text = uiState.inputText,
                     onTextChange = viewModel::onInputTextChange,
@@ -1482,8 +1493,7 @@ fun ChatScreen(
 
         liftedMessage?.let { LiftedChatMessageOverlay(it, onDismiss = { liftedMessage = null }) }
 
-        if (showArtistReference && uiState.isGroupChat && uiState.groupAccessNotice==null && uiState.currentUserId!=null &&
-            uiState.artistProfile?.let { it.enabled && it.intentEnabled && it.imageToImageEnabled }==true) {
+        if (showArtistReference && artistReferenceAvailable) {
             ArtistReferenceDialog(viewModel, onDismiss={showArtistReference=false})
         }
         if (showGroupGallery && uiState.isGroupChat && uiState.groupAccessNotice == null && uiState.currentUserId != null) {
@@ -2909,3 +2919,11 @@ private fun GroupInfoSheetContent(
         )
     }
 }
+
+
+/** Compact command-strip labels before the optional 48dp art action can squeeze adjacent buttons.
+ * Width is the actual available strip (after lateral insets), not the device display width. */
+internal fun groupComposerIconOnly(widthDp: Float, fontScale: Float, hasResume: Boolean, hasReference: Boolean): Boolean =
+    widthDp < 296f || fontScale > 1.32f ||
+        (hasResume && (widthDp < 390f || fontScale > 1.12f)) ||
+        (hasReference && (widthDp < (if (hasResume) 480f else 360f) || fontScale > 1.12f))
