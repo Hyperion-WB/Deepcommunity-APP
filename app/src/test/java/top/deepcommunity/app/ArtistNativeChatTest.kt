@@ -6,6 +6,8 @@ import org.junit.Test
 import top.deepcommunity.app.core.common.*
 import top.deepcommunity.app.ui.chat.parseChatRealtime
 import top.deepcommunity.app.ui.chat.latestGroupPreview
+import top.deepcommunity.app.ui.chat.timelineMediaUrl
+import top.deepcommunity.app.ui.chat.galleryThumbnail
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 import top.deepcommunity.app.data.model.ArtistProfileDto
@@ -23,6 +25,30 @@ class ArtistNativeChatTest {
         assertEquals("",parsed.pureText)
         assertEquals("[图片]",artistPreview(done))
         assertEquals("[图片]",ChatContentParser.formatReplySnippet(done,isGroup=true))
+    }
+    @Test fun deliveredArtworkMentionsExactRequesterAndOriginalHasNoBrokenImage() {
+        val origin="11111111-aaaa-4444-8888-111111111111"
+        val result="22222222-bbbb-4444-8888-222222222222"
+        val requester="33333333-cccc-4444-8888-333333333333"
+        val completed="""{"status":"done","revision":5,"image_url":null,"result_message_id":"$result","text":"画作已发送到群聊最新消息。"}"""
+        val card="""{"status":"done","revision":1,"image_url":"/uploads/qa/drawing.webp","result_of":"$origin","requester_name":"小甲","requester_id":"$requester"}"""
+        val original=ChatContentParser.parse(completed,ARTIST_MESSAGE_TYPE)
+        assertEquals("画作已发送到群聊最新消息。",original.pureText)
+        assertTrue(original.imageUrls.isEmpty())
+        assertEquals("[绘图完成]",artistPreview(completed))
+        val parsed=ChatContentParser.parse(card,ARTIST_MESSAGE_TYPE)
+        assertEquals("@小甲",parsed.pureText)
+        assertEquals(listOf("https://deepcommunity.top/uploads/qa/drawing.webp"),parsed.imageUrls)
+        assertFalse(parsed.drawStandaloneMedia)
+        assertEquals("[图片]",artistPreview(card))
+    }
+    @Test fun firstPartyTimelineUsesSharedThumbButAnimationsKeepOriginal() {
+        val original="https://deepcommunity.top/uploads/qa/drawing.webp"
+        assertEquals(galleryThumbnail("/uploads/qa/drawing.webp"),timelineMediaUrl(original))
+        assertEquals("https://deepcommunity.top/uploads/qa/a.gif",timelineMediaUrl("https://deepcommunity.top/uploads/qa/a.gif"))
+        assertEquals("https://deepcommunity.top/uploads/stickers/a.webp",timelineMediaUrl("https://deepcommunity.top/uploads/stickers/a.webp"))
+        assertEquals(original,timelineMediaUrl(original,true))
+        assertEquals("https://evil.invalid/uploads/qa/drawing.webp",timelineMediaUrl("https://evil.invalid/uploads/qa/drawing.webp"))
     }
     @Test fun malformedOrExternalArtworkNeverLeaksRawContent() {
         for (url in listOf("https://evil.invalid/uploads/x.webp","//evil.invalid/uploads/x.png","/uploads/../private/x.webp","/uploads/x.html")) {

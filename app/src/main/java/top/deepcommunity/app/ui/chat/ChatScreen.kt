@@ -857,7 +857,7 @@ fun ChatScreen(
                                 if (parsed.imageUrls.isNotEmpty()) {
                                     val firstThumb = ChatContentParser.toFullImageUrl(parsed.imageUrls.first())
                                     AsyncImage(
-                                        model = firstThumb,
+                                        model = timelineMediaUrl(firstThumb,replyMsg.msgType=="sticker"),
                                         contentDescription = null,
                                         modifier = Modifier
                                             .size(24.dp)

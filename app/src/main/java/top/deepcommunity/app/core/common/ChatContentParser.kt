@@ -43,7 +43,7 @@ object ChatContentParser {
             val url = artist?.imageUrl
             return ParsedChatContent(
                 pureText = artist?.text ?: "绘图状态暂不可用",
-                imageUrls = listOfNotNull(url), isPureImage = url != null,
+                imageUrls = listOfNotNull(url), isPureImage = url != null && artist?.text.isNullOrBlank(),
                 isDice = false, isCheckin = false
             )
         }

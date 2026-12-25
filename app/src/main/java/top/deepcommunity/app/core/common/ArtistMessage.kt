@@ -2,6 +2,7 @@ package top.deepcommunity.app.core.common
 
 import java.net.URI
 import java.time.Instant
+import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -12,15 +13,22 @@ internal const val ARTIST_MESSAGE_TYPE = "bot_artist"
 internal const val ARTIST_USERNAME = "ai_artist_fdd705fd"
 internal const val COMPANION_USERNAME = "ai_companion"
 
-internal data class ArtistMessageState(val status: String, val revision: Int, val imageUrl: String?, val expired: Boolean) {
+internal data class ArtistMessageState(
+    val status: String, val revision: Int, val imageUrl: String?, val expired: Boolean,
+    val resultMessageId: String? = null, val resultOf: String? = null,
+    val requesterId: String? = null, val requesterName: String? = null
+) {
     val preview: String get() = when {
         status == "done" && imageUrl != null -> "[图片]"
+        status == "done" && resultMessageId != null -> "[绘图完成]"
         status == "done" -> "[图片不可预览]"
         status == "failed" || expired -> "[绘图未完成]"
         else -> "[绘图中]"
     }
     val text: String get() = when {
+        status == "done" && imageUrl != null && resultOf != null && requesterId != null && requesterName != null -> "@"+requesterName
         status == "done" && imageUrl != null -> ""
+        status == "done" && resultMessageId != null -> "画作已发送到群聊最新消息。"
         status == "done" -> "图片无法预览"
         status == "failed" || expired -> "本次绘图未完成，请稍后重试。"
         status == "queued" -> "正在排队，等待画师领取…"
@@ -56,9 +64,18 @@ internal fun parseArtistMessage(content: String, now: Instant = Instant.now()): 
     val status = field("status")?.takeIf { it in artistStates } ?: return null
     val revision = (obj["revision"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: return null
     val expiry = field("expires_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    fun uuid(key: String): String? = field(key)?.takeIf { raw ->
+        runCatching { UUID.fromString(raw).toString().equals(raw, ignoreCase=true) }.getOrDefault(false)
+    }
+    val resultId = uuid("result_message_id")
+    val resultOf = uuid("result_of")
+    val requester = uuid("requester_id")
+    val requesterName = field("requester_name")?.replace(Regex("[\\r\\n\\t]")," ")?.trim()
+        ?.takeIf { it.isNotBlank() && it.length <= 128 }
     return ArtistMessageState(status,revision,
         if (status == "done") safeArtistImage(field("image_url")) else null,
-        status !in setOf("done","failed") && expiry?.let { !it.isAfter(now) } == true)
+        status !in setOf("done","failed") && expiry?.let { !it.isAfter(now) } == true,
+        resultMessageId=resultId, resultOf=resultOf, requesterId=requester, requesterName=requesterName)
 }
 
 internal fun artistPreview(content: String): String = parseArtistMessage(content)?.preview

@@ -37,7 +37,26 @@ import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import coil.request.repeatCount
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import java.net.URI
+import top.deepcommunity.app.core.common.Constants
+
 import top.deepcommunity.app.data.model.commentImagePath
+
+/** Use the same bounded HTTP thumbnail as the gallery. GIFs/stickers stay on their
+ * animation path and third-party URLs are never sent to the thumbnail endpoint. */
+internal fun timelineMediaUrl(raw: String, sticker: Boolean = false): String {
+    if(sticker) return raw
+    val path = runCatching {
+        val base = URI(Constants.BASE_URL)
+        val url = base.resolve(URI(raw))
+        url.rawPath?.takeIf {
+            url.scheme == base.scheme && url.host.equals(base.host,true) &&
+            url.port == base.port && url.userInfo == null && url.rawFragment == null
+        }
+    }.getOrNull() ?: return raw
+    if(path.endsWith(".gif",true) || path.startsWith("/uploads/stickers/",true)) return raw
+    return galleryImagePath(path)?.let(::galleryThumbnail) ?: raw
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -74,8 +93,9 @@ internal fun ChatTimelineMedia(
     val density = LocalDensity.current
     val decodeWidth = with(density) { frame.widthDp.dp.roundToPx().coerceAtLeast(1) }
     val decodeHeight = with(density) { frame.heightDp.dp.roundToPx().coerceAtLeast(1) }
-    val request = remember(context, fullUrl, animate, decodeWidth, decodeHeight) {
-        ImageRequest.Builder(context).data(fullUrl).crossfade(false).apply {
+    val mediaUrl = remember(fullUrl,sticker) { timelineMediaUrl(fullUrl,sticker) }
+    val request = remember(context, mediaUrl, animate, decodeWidth, decodeHeight) {
+        ImageRequest.Builder(context).data(mediaUrl).crossfade(false).apply {
             if (animate) size(480).decoderFactory(ImageDecoderDecoder.Factory()).repeatCount(1)
             else size(decodeWidth, decodeHeight)
         }.build()
