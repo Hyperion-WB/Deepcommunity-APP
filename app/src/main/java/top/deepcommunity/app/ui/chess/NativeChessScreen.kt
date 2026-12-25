@@ -276,19 +276,17 @@ internal fun NativeChessScreen(
             }
             owner != null -> key(match.id, owner) {
                 var selection by remember(match.sequence) { mutableStateOf<ChessPoint?>(null) }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChessMatchHud(match, owner, palette, state.busy, state.stale)
-                    if (match.status == "playing" || match.status == "finished") {
-                        NativeChessBoard(match, owner, selection, canWrite && match.canMove(owner), palette) { point ->
+                val boardVisible = match.status == "playing" || match.status == "finished"
+                val board: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { limit ->
+                    NativeChessBoard(match, owner, selection, canWrite && match.canMove(owner), palette, maxBoardWidth = limit) { point ->
                             if (match.kind == ChessKind.Gomoku) {
                                 if (point !in match.cells) vm.move(point, null)
                             } else if (match.belongs(point, owner)) selection = if (selection == point) null else point
                             else selection?.let { start -> vm.move(point, start) }
                         }
-                        if (match.status == "playing") Text(
+                }
+                val information: @Composable () -> Unit = {
+                    if (match.status == "playing") Text(
                             when {
                                 state.stale -> "请同步棋局后继续，当前棋盘为只读。"
                                 state.busy -> "正在确认本次操作…"
@@ -301,7 +299,6 @@ internal fun NativeChessScreen(
                             color = palette.muted,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp)
                         )
-                    }
                     when (match.status) {
                         "finished" -> ChessResult(match, owner, palette)
                         "pending" -> ChessInvitation(match, owner, palette)
@@ -314,8 +311,37 @@ internal fun NativeChessScreen(
                         }, color = palette.muted, style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                ChessMatchDock(match, owner, palette, canWrite, !state.busy,
+                val controls: @Composable () -> Unit = {
+                    ChessMatchDock(match, owner, palette, canWrite, !state.busy,
                     control = vm::control, draw = vm::draw, onResign = { resign = true }, onLobby = vm::closeMatch)
+                }
+                val tablet = top.deepcommunity.app.ui.navigation.LocalTabletWindow.current
+                if (tablet.gameWorkspace && boardVisible) {
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+                        val limit = minOf(620.dp, maxOf(260.dp, (maxHeight - 24.dp) *
+                            (match.kind.columns.toFloat() / match.kind.rows)))
+                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Column(Modifier.weight(1.65f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                                horizontalAlignment = Alignment.CenterHorizontally) { board(limit) }
+                            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ChessMatchHud(match, owner, palette, state.busy, state.stale)
+                                information()
+                                controls()
+                            }
+                        }
+                    }
+                } else {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChessMatchHud(match, owner, palette, state.busy, state.stale)
+                        if (boardVisible) board(520.dp)
+                        information()
+                    }
+                    controls()
+                }
             }
             else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("请先登录社区", color = palette.muted)
@@ -703,7 +729,7 @@ private fun DrawScope.drawStone(xy: Offset, r: Float, white: Boolean) {
 
 @Composable
 private fun NativeChessBoard(game: NativeChessMatch, owner: String, selected: ChessPoint?, enabled: Boolean,
-    p: ChessPalette, onPoint: (ChessPoint) -> Unit) {
+    p: ChessPalette, maxBoardWidth: androidx.compose.ui.unit.Dp = 520.dp, onPoint: (ChessPoint) -> Unit) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; isFakeBoldText = true } }
     val action by rememberUpdatedState(onPoint)
     val kind = game.kind
@@ -723,7 +749,7 @@ private fun NativeChessBoard(game: NativeChessMatch, owner: String, selected: Ch
         } else arrival.snapTo(1f)
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(13.dp))
+        Box(Modifier.widthIn(max = maxBoardWidth).fillMaxWidth().clip(RoundedCornerShape(13.dp))
             .background(Brush.verticalGradient(listOf(p.rimLight, p.rim)))
             .border(1.dp, p.rimLight, RoundedCornerShape(13.dp)).padding(5.dp)) {
             Canvas(Modifier.fillMaxWidth().aspectRatio(kind.columns.toFloat()/kind.rows)

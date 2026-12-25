@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -115,6 +117,7 @@ internal fun GengBrawlScreen(
     }
 
     val motion = rememberThemeMotionAllowed()
+    val tablet = LocalTabletWindow.current
     val tabs = rememberSaveableStateHolder()
     GengGameScaffold(
         page = page,
@@ -128,7 +131,7 @@ internal fun GengBrawlScreen(
                 tabs.SaveableStateProvider("$current:${owner ?: "guest"}") {
                     Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Column(Modifier.widthIn(max = 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.widthIn(max = if (tablet.gameWorkspace) 960.dp else 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (view != null) {
                                 val colors = MaterialTheme.colorScheme
                                 // One stable, compact network HUD. The retry control remains visible after dismissing the prompt.
@@ -296,10 +299,11 @@ internal fun GengGameScaffold(
     GengGameTheme {
         val c = MaterialTheme.colorScheme
         val destination = gengDestinations.firstOrNull { it.key == page } ?: gengDestinations.first()
+        val wide = LocalTabletWindow.current.gameWorkspace
         Column(Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(c.surfaceVariant, c.background, c.background)))
             .statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+            Row(Modifier.widthIn(max = if (wide) 1160.dp else 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GengPlate(Modifier.size(46.dp).clickable(role = Role.Button, onClickLabel = "返回社区", onClick = onBack)) {
                     GengMark(GengIcon.Back, Modifier.align(Alignment.Center).size(23.dp), c.onSurface)
@@ -320,12 +324,33 @@ internal fun GengGameScaffold(
                     }
                 }
             }
-            if (view != null) Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            if (view != null) Column(Modifier.widthIn(max = if (wide) 1160.dp else 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 GengWalletBar(view)
             }
-            Column(Modifier.weight(1f).fillMaxWidth().testTag("geng-content"),
-                horizontalAlignment = Alignment.CenterHorizontally) { content() }
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().background(c.surface)
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (wide) {
+                    Column(Modifier.width(156.dp).fillMaxHeight().background(c.surface)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 9.dp, vertical = 10.dp)
+                        .testTag("geng-tabs"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("作战指挥台", color = c.secondary, style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(4.dp))
+                        gengDestinations.forEach { item ->
+                            val label = when (item.key) {
+                                "campaign" -> "主线作战"
+                                "team" -> "队伍养成"
+                                "operations" -> "日常作业"
+                                "recruit" -> "招募伙伴"
+                                "community" -> "社区与邮件"
+                                else -> item.chapter
+                            }
+                            GengAction(label, { onPage(item.key) }, Modifier.fillMaxWidth(), isPrimary = item.key == page)
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().testTag("geng-content"),
+                    horizontalAlignment = Alignment.CenterHorizontally) { content() }
+            }
+            if (!wide) Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().background(c.surface)
                 .padding(horizontal = 7.dp, vertical = 5.dp).testTag("geng-tabs")) {
                 GengNavigation(page, onPage)
             }

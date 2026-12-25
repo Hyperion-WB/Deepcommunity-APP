@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.foundation.lazy.grid.GridCells
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
@@ -156,7 +157,9 @@ fun HomeScreen(
             previousFeedLocation = feedLocationKey
         }
     }
-    var compactFeed by rememberSaveable { mutableStateOf(false) }
+    val tablet = LocalTabletWindow.current
+    var feedLayoutOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val compactFeed = feedLayoutOverride ?: tablet.medium
     var allowPaging by remember { mutableStateOf(true) }
     val allowFeedMotion = rememberThemeMotionAllowed()
     val density = LocalDensity.current
@@ -174,7 +177,7 @@ fun HomeScreen(
             listState.requestScrollToItem(first, anchoredOffset)
         }
         allowPaging = false
-        compactFeed = next
+        feedLayoutOverride = next
     }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -209,7 +212,7 @@ fun HomeScreen(
     }
 
     Box(Modifier.fillMaxSize().communityCanvas(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 760.dp).fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.widthIn(max = if (tablet.medium) 1100.dp else 760.dp).fillMaxSize().statusBarsPadding()) {
             HomeChrome(
                 searching = uiState.isSearchActive,
                 openSettings = onOpenDrawer,

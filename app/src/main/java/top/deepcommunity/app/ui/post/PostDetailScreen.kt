@@ -68,6 +68,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
@@ -202,7 +204,9 @@ internal fun PostDetailScreen(
     }
     // The editor is a sibling, not Scaffold's bottom bar. IME, sticker drawer and
     // multiline growth never change the reading viewport or its trailing padding.
-    Box(Modifier.fillMaxSize()) {
+    val tablet = LocalTabletWindow.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = if (tablet.medium) 920.dp else 1600.dp).fillMaxSize()) {
         PostDetailPage(uiState, viewModel, snackbar, writing, composerMotion, onBackClick, heroPreview, onWrite = { writing = true })
         ArticleCommentEditor(
             visible = writing,
@@ -219,6 +223,7 @@ internal fun PostDetailScreen(
         )
         // Validation, upload and submission errors must stay above the keyboard.
         if (writing) SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+        }
     }
     uiState.collectionPicker?.let { picker ->
         ArticleCollectionPicker(picker, uiState.post?.isCollected == true, viewModel::chooseCollectionFolder,

@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import top.deepcommunity.app.core.common.Pulse
@@ -122,7 +123,8 @@ fun ConversationListScreen(
     openGroupChats: Boolean = false,
     groupChatsHandled: () -> Unit = {},
     startInGroups: Boolean = false,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    selectedConversationId: String? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val appContext = LocalContext.current.applicationContext
@@ -289,7 +291,8 @@ fun ConversationListScreen(
                                 menu = pageMenu,
                                 openMenu = openMenu,
                                 dismissMenu = dismissMenu,
-                                onConversationClick = onConversationClick
+                                onConversationClick = onConversationClick,
+                                selectedId = selectedConversationId
                             )
                             1 -> GroupChatList(
                                 groups = groups,
@@ -302,7 +305,8 @@ fun ConversationListScreen(
                                 menu = pageMenu,
                                 openMenu = openMenu,
                                 dismissMenu = dismissMenu,
-                                onGroupClick = onConversationClick
+                                onGroupClick = onConversationClick,
+                                selectedId = selectedConversationId
                             )
                         }
                     }
@@ -526,7 +530,8 @@ private fun PrivateChatList(
     menu: ConversationKey?,
     openMenu: (ConversationKey) -> Unit,
     dismissMenu: () -> Unit,
-    onConversationClick: (String) -> Unit
+    onConversationClick: (String) -> Unit,
+    selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
     if (isLoading && conversations.isEmpty()) {
@@ -560,7 +565,8 @@ private fun PrivateChatList(
                         pinned = pinned,
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
-                        onClick = { onConversationClick(conv.id) }
+                        onClick = { onConversationClick(conv.id) },
+                        chosen = conv.id == selectedId
                     )
                     ConversationRowMenu(
                         expanded = menu == key,
@@ -592,7 +598,8 @@ private fun GroupChatList(
     menu: ConversationKey?,
     openMenu: (ConversationKey) -> Unit,
     dismissMenu: () -> Unit,
-    onGroupClick: (String) -> Unit
+    onGroupClick: (String) -> Unit,
+    selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
     if (isLoading && groups.isEmpty()) {
@@ -626,7 +633,8 @@ private fun GroupChatList(
                         pinned = pinned,
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
-                        onClick = { onGroupClick(group.id) }
+                        onClick = { onGroupClick(group.id) },
+                        chosen = group.id == selectedId
                     )
                     ConversationRowMenu(
                         expanded = menu == key,
@@ -678,7 +686,8 @@ private fun ConversationItemCard(
     pinned: Boolean,
     muted: Boolean,
     onLongClick: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    chosen: Boolean = false
 ) {
     val preview = remember(conversation.lastMessage, conversation.lastMessagePreview) {
         latestDirectPreview(conversation)
@@ -690,6 +699,9 @@ private fun ConversationItemCard(
             .fillMaxWidth()
             .conversationPress(onClick, onLongClick)
             .communityRow()
+            .then(if (chosen) Modifier.clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = .11f))
+                .semantics { selected = true } else Modifier)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -729,13 +741,17 @@ private fun GroupItemCard(
     pinned: Boolean,
     muted: Boolean,
     onLongClick: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    chosen: Boolean = false
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .conversationPress(onClick, onLongClick)
             .communityRow()
+            .then(if (chosen) Modifier.clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = .11f))
+                .semantics { selected = true } else Modifier)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

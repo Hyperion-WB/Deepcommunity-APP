@@ -13,6 +13,10 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -55,6 +59,8 @@ import top.deepcommunity.app.ui.chat.ConversationListViewModel
 import top.deepcommunity.app.ui.chat.HistorySearchScreen
 import top.deepcommunity.app.ui.common.WebViewScreen
 import top.deepcommunity.app.ui.discover.DiscoverScreen
+import top.deepcommunity.app.ui.discover.DiscoverViewModel
+import top.deepcommunity.app.ui.home.HomeViewModel
 import top.deepcommunity.app.ui.farm.NativeFarmScreen
 import top.deepcommunity.app.ui.chess.NativeChessScreen
 import top.deepcommunity.app.ui.geng.GengBrawlScreen
@@ -86,8 +92,80 @@ internal fun AppNavHost(
     resolveComposerShare: (Long, (String) -> Boolean) -> Unit,
 ) {
     InteractionFrames(navController) {
-        SharedTransitionLayout(Modifier.fillMaxSize()) {
-            CommunityGraph(navController, startDestination, this, appLifecycle, composerShare, resolveComposerShare)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val profile = TabletWindowProfile(maxWidth.value, LocalDensity.current.fontScale)
+            val active by navController.currentBackStackEntryAsState()
+            val entry = active
+            val route = entry?.destination?.route
+            val main = remember(entry) { runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull() }
+            val previous = navController.previousBackStackEntry
+            val source = if (entry != null) entry.savedStateHandle.getStateFlow("tablet_index_origin", "").collectAsState().value else ""
+            val chatMaster = profile.split && route == Screen.ChatDetail.route && main != null
+            val postMaster = profile.split && route == Screen.PostDetail.route && (
+                previous?.destination?.route == Screen.Discover.route ||
+                    (source == "home" && previous?.destination?.route == Screen.Main.route && main != null)
+            )
+            fun selectChat(id: String, mentionId: String? = null) {
+                if (entry == null || navController.currentBackStackEntry != entry) return
+                if (entry.arguments?.getString("convId") == id && mentionId == null) return
+                navController.navigate(Screen.ChatDetail.createRoute(id, mentionId)) {
+                    popUpTo(entry.destination.id) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+            fun selectPost(id: String) {
+                if (entry == null || navController.currentBackStackEntry != entry ||
+                    entry.arguments?.getString("postId") == id) return
+                navController.navigate(Screen.PostDetail.createRoute(id)) {
+                    popUpTo(entry.destination.id) { inclusive = true }
+                    launchSingleTop = true
+                }
+                if (source == "home") navController.currentBackStackEntry?.savedStateHandle?.set("tablet_index_origin", "home")
+            }
+            CompositionLocalProvider(LocalTabletWindow provides profile) {
+                TabletWorkspace(
+                    showMaster = chatMaster || postMaster,
+                    masterWidth = profile.masterWidth,
+                    master = {
+                        if (chatMaster && main != null) {
+                            val conversations: ConversationListViewModel = hiltViewModel(main)
+                            val state by conversations.uiState.collectAsState()
+                            val selected = entry?.arguments?.getString("convId").orEmpty()
+                            CompositionLocalProvider(LocalMentionNavigation provides { room, message -> selectChat(room, message) }) {
+                                Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+                                    ConversationListScreen(
+                                        viewModel = conversations,
+                                        startInGroups = state.groups.any { it.id == selected },
+                                        selectedConversationId = selected,
+                                        onConversationClick = { selectChat(it) },
+                                        onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                                    )
+                                }
+                            }
+                        } else if (postMaster) {
+                            val selected = entry?.arguments?.getString("postId").orEmpty()
+                            val back = { if (navController.currentBackStackEntry == entry) navController.popBackStack(); Unit }
+                            if (previous?.destination?.route == Screen.Discover.route) {
+                                val vm: DiscoverViewModel = hiltViewModel(previous!!)
+                                val state by vm.uiState.collectAsState()
+                                TabletPostIndex(state.posts, selected, state.isPostsLoading, state.hasMore, state.errorMessage,
+                                    back, ::selectPost, vm::loadMore)
+                            } else if (main != null) {
+                                val vm: HomeViewModel = hiltViewModel(main)
+                                val state by vm.uiState.collectAsState()
+                                TabletPostIndex(state.posts, selected, state.isLoading || state.isLoadingMore, !state.isEndReached,
+                                    state.errorMessage, back, ::selectPost,
+                                    { if (state.errorMessage != null) vm.refresh() else vm.loadNextPage() })
+                            }
+                        }
+                    },
+                    detail = {
+                        SharedTransitionLayout(Modifier.fillMaxSize()) {
+                            CommunityGraph(navController, startDestination, this, appLifecycle, composerShare, resolveComposerShare)
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -127,6 +205,10 @@ private fun CommunityGraph(
             post.arguments?.getString("commentId").isNullOrBlank()
     }
     val allowPageMotion by rememberUpdatedState(rememberThemeMotionAllowed())
+    val splitWindow by rememberUpdatedState(LocalTabletWindow.current.split)
+    fun splitTransition(from: NavBackStackEntry, to: NavBackStackEntry): Boolean = splitWindow &&
+        (from.destination.route in setOf(Screen.ChatDetail.route, Screen.PostDetail.route) ||
+            to.destination.route in setOf(Screen.ChatDetail.route, Screen.PostDetail.route))
     fun openMention(entry: NavBackStackEntry, roomId: String, messageId: String) {
         if (navController.currentBackStackEntry == entry) {
             navController.navigate(Screen.ChatDetail.createRoute(roomId, messageId)) { launchSingleTop = true }
@@ -136,24 +218,28 @@ private fun CommunityGraph(
         navController = navController,
         startDestination = startDestination,
         enterTransition = {
+            if (splitTransition(initialState, targetState)) EnterTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageEnter()
             } else EnterTransition.None
         },
         exitTransition = {
+            if (splitTransition(initialState, targetState)) ExitTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageExit()
             } else ExitTransition.None
         },
         popEnterTransition = {
+            if (splitTransition(initialState, targetState)) EnterTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageEnter(back = true)
             } else EnterTransition.None
         },
         popExitTransition = {
+            if (splitTransition(initialState, targetState)) ExitTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 pageExit(back = true)
@@ -177,7 +263,7 @@ private fun CommunityGraph(
             val groupChats by entry.savedStateHandle.getStateFlow(DeepNotificationHelper.REQUEST_GROUP_CHATS, false).collectAsState()
             val chats by entry.savedStateHandle.getStateFlow(REQUEST_CHAT_TAB, false).collectAsState()
             val removedPostId by entry.savedStateHandle.getStateFlow("removed_post", "").collectAsState()
-            val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) { hero.value = it } else null
+            val postMotion = if (allowPageMotion && !splitWindow) PostCardMotionScope(sharedScope, this) { hero.value = it } else null
             CompositionLocalProvider(
                 LocalPostCardMotion provides postMotion,
                 LocalMentionNavigation provides { room, message -> openMention(entry, room, message) }
@@ -195,6 +281,12 @@ private fun CommunityGraph(
                     onNavigateToPostDetail = { postId ->
                         if (navController.currentBackStackEntry == entry) {
                             navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
+                        }
+                    },
+                    onFeedPostClick = { postId ->
+                        if (navController.currentBackStackEntry == entry) {
+                            navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
+                            navController.currentBackStackEntry?.savedStateHandle?.set("tablet_index_origin", "home")
                         }
                     },
                     onOpenIdentityDraft = { draftId ->
@@ -290,11 +382,11 @@ private fun CommunityGraph(
             )
         ) { entry ->
             val postId = entry.arguments?.getString("postId").orEmpty()
-            val postMotion = if (allowPageMotion) PostCardMotionScope(sharedScope, this) else null
+            val postMotion = if (allowPageMotion && !splitWindow) PostCardMotionScope(sharedScope, this) else null
             CompositionLocalProvider(LocalPostCardMotion provides postMotion) {
-                val preview = hero.value?.takeIf { it.id == postId && entry.arguments?.getString("commentId").isNullOrBlank() }
+                val preview = hero.value?.takeIf { !splitWindow && it.id == postId && entry.arguments?.getString("commentId").isNullOrBlank() }
                 Box(Modifier.fillMaxSize().then(if (preview?.cover != null) Modifier.postCardSharedMotion(postId) else Modifier)) {
-                    PostDetailScreen(
+                    TabletDetailArrival(entry, splitWindow) { PostDetailScreen(
                         heroPreview = preview,
                         onPostRemoved = {
                             if (navController.currentBackStackEntry == entry) {
@@ -308,7 +400,7 @@ private fun CommunityGraph(
                         onBackClick = {
                             if (navController.currentBackStackEntry == entry) navController.popBackStack()
                         }
-                    )
+                    ) }
                 }
             }
         }
@@ -555,7 +647,7 @@ private fun CommunityGraph(
         ) { entry ->
             val main = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
             val conversationList: ConversationListViewModel = hiltViewModel(main)
-            ChatScreen(
+            TabletDetailArrival(entry, splitWindow) { ChatScreen(
                 lifecycle = entry.lifecycle,
                 onGroupsChanged = conversationList::refreshAll,
                 onPostClick = { postId ->
@@ -575,7 +667,7 @@ private fun CommunityGraph(
                         }
                     }
                 }
-            )
+            ) }
         }
 
         // 内置认证同步网页容器

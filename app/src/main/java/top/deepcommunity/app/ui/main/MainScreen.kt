@@ -35,6 +35,13 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
+import top.deepcommunity.app.ui.navigation.TabletMainRail
+import top.deepcommunity.app.ui.navigation.TabletEmptyConversation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import top.deepcommunity.app.core.designsystem.component.DockVisibilityFrame
@@ -86,9 +93,11 @@ fun MainScreen(
     onOpenIdentityDraft: ((String) -> Unit)? = null,
     removedPostId: String = "",
     removedPostHandled: (String) -> Unit = {},
+    onFeedPostClick: (String) -> Unit = onNavigateToPostDetail,
     onLogoutSuccess: () -> Unit
 ) {
     val context = LocalContext.current
+    val tablet = LocalTabletWindow.current
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     val backdrop = rememberDockBackdrop()
@@ -195,6 +204,7 @@ fun MainScreen(
 
     val peekController = remember { PostPeekController() }
     val peekNavigate = rememberUpdatedState(onNavigateToPostDetail)
+    val peekFeedNavigate = rememberUpdatedState(onFeedPostClick)
     val peekHero = rememberUpdatedState(LocalPostCardMotion.current)
     val peekHost = remember(peekController) {
         PostPeekHost(peekController) { selection ->
@@ -204,23 +214,41 @@ fun MainScreen(
                     peekHero.value?.capture?.invoke(PostHeroPreview(post.id, post.title, postPeekCover(post)))
                 }
                 peekController.clear()
-                peekNavigate.value(selection.post.id)
+                if (selection.home) peekFeedNavigate.value(selection.post.id) else peekNavigate.value(selection.post.id)
             }
         }
     }
     LaunchedEffect(currentTab, settingsOpen) { peekController.clear() }
     val previewBehind = if (peekController.selection != null) Modifier.clearAndSetSemantics {} else Modifier
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .communityCanvas()
-            .navigationBarsPadding()
-    ) {
+    val selectMainTab: (MainTab) -> Unit = { tab ->
+        if (tab != MainTab.CREATE) {
+            if (currentTab == MainTab.HOME && tab == MainTab.HOME) homeRefreshTrigger = System.currentTimeMillis()
+            if (tab != currentTab) {
+                entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
+                currentTab = tab
+            }
+        }
+    }
+    Row(Modifier.fillMaxSize().communityCanvas().navigationBarsPadding()) {
+        if (tablet.rail) {
+            val notificationCount by remember(notificationViewModel) {
+                notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
+            }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
+            val chatList by conversationViewModel.uiState.collectAsState()
+            val preferences by chatPreferences.state.collectAsState()
+            val mutes = preferences.mutes.takeIf { chatSignedIn && preferences.session == chatAccount }
+            val conversationCount = remember(chatList, chatSignedIn, mutes) {
+                if (chatSignedIn && mutes != null) chatList.unreadOutsideMute { mutes.contains(it) } else 0
+            }
+            TabletMainRail(currentTab, conversationCount, notificationCount, selectMainTab,
+                onNavigateToCreatePost, Modifier.then(previewBehind))
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
         Box(
             // Keep the scene capture anchored to the screen. Only the page moves;
             // the dock and its optical material keep the same coordinates.
-            Modifier.fillMaxSize().then(previewBehind).nestedScroll(dock).dockSource(backdrop)
+            Modifier.fillMaxSize().then(previewBehind).then(if (tablet.rail) Modifier else Modifier.nestedScroll(dock).dockSource(backdrop))
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer {
                 val incoming = if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f
@@ -234,7 +262,11 @@ fun MainScreen(
                     tabState.SaveableStateProvider("$chatAccount:${currentTab.name}") {
                         when (currentTab) {
                             MainTab.HOME -> HomeScreen(
-                                onPostClick = onNavigateToPostDetail,
+                                onPostClick = { id ->
+                                    val feed = homeViewModel.uiState.value
+                                    if (!feed.isSearchActive && feed.posts.any { it.id == id }) onFeedPostClick(id)
+                                    else onNavigateToPostDetail(id)
+                                },
                                 onOpenDrawer = { settingsOpen = true },
                                 settingsOpen = settingsOpen,
                                 onOpenDiscover = onNavigateToDiscover,
@@ -246,14 +278,22 @@ fun MainScreen(
                                 onSearchBook = { id -> onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.BookLookup.createRoute(id)) },
                                 onSearchChat = onNavigateToChatDetail
                             )
-                            MainTab.CHAT -> ConversationListScreen(
-                                onConversationClick = onNavigateToChatDetail,
-                                viewModel = conversationViewModel,
-                                openGroupChats = openGroupChats,
-                                groupChatsHandled = groupChatsHandled
-                            )
+                            MainTab.CHAT -> Row(Modifier.fillMaxSize()) {
+                                Box(if (tablet.split) Modifier.width(tablet.masterWidth.dp).fillMaxHeight()
+                                    else Modifier.weight(1f).fillMaxHeight()) {
+                                    ConversationListScreen(
+                                        onConversationClick = onNavigateToChatDetail,
+                                        viewModel = conversationViewModel,
+                                        openGroupChats = openGroupChats,
+                                        groupChatsHandled = groupChatsHandled
+                                    )
+                                }
+                                if (tablet.split) Box(Modifier.weight(1f).fillMaxHeight()) { TabletEmptyConversation() }
+                            }
                             MainTab.CREATE -> {} // 浮动发帖按钮
-                            MainTab.NOTIFICATION -> NotificationScreen(
+                            MainTab.NOTIFICATION -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                Box(Modifier.widthIn(max = if (tablet.medium) 920.dp else 1000.dp).fillMaxSize()) {
+                                NotificationScreen(
                                 viewModel = notificationViewModel,
                                 onNotificationClick = {
                                     if (it.actionType in setOf("artist_done", "artist_failed")) {
@@ -271,7 +311,10 @@ fun MainScreen(
                                     )
                                 }
                             )
-                            MainTab.PROFILE -> ProfileScreen(
+                                }
+                            }
+                            MainTab.PROFILE -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                Box(Modifier.widthIn(max = if (tablet.medium) 1000.dp else 1200.dp).fillMaxSize()) { ProfileScreen(
                                 onLogoutSuccess = onLogoutSuccess,
                                 onPostClick = onNavigateToPostDetail,
                                 onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },
@@ -279,13 +322,14 @@ fun MainScreen(
                                 onOpenIdentityDraft = onOpenIdentityDraft,
                                 removedPostId = removedPostId,
                                 removedPostHandled = removedPostHandled,
-                            )
+                            ) }
+                            }
                         }
                     }
                 }
             }
         }
-        DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter).then(previewBehind)) {
+        if (!tablet.rail) DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter).then(previewBehind)) {
             // Badge updates invalidate only the dock, not the page or its view models.
             val notificationCount by remember(notificationViewModel) {
                 notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
@@ -301,23 +345,13 @@ fun MainScreen(
                 backdrop = backdrop,
                 unreadMessageCount = conversationCount,
                 unreadNotificationCount = notificationCount,
-                onTabSelected = { tab ->
-                    if (tab != MainTab.CREATE) {
-                        if (currentTab == MainTab.HOME && tab == MainTab.HOME) {
-                            // 再次点击首页主图/Tab，回到顶部并强制刷新
-                            homeRefreshTrigger = System.currentTimeMillis()
-                        }
-                        if (tab != currentTab) {
-                            entryDirection = if (tab.ordinal > currentTab.ordinal) 1f else -1f
-                            currentTab = tab
-                        }
-                    }
-                },
+                onTabSelected = selectMainTab,
                 onCreateClick = onNavigateToCreatePost,
                 visibility = dock
             )
         }
         PostPeekOverlay(peekHost)
+        }
     }
 
     if (settingsOpen) {

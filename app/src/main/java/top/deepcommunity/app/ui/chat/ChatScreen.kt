@@ -114,6 +114,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyVerticalGrid
@@ -1861,6 +1862,7 @@ private fun ChatMessageBubble(
         if (communityCard == null) parseBotInfoCard(message.msgType, message.content) else null
     }
     val standaloneMedia = parsed.drawStandaloneMedia && communityCard == null
+    val tabletBubble = LocalTabletWindow.current.medium
     val themedOwn = themedOutgoingChat(parsed, isMe)
     val receivedFill = DeepTheme.extended.surfaceElevated
 
@@ -2013,7 +2015,7 @@ private fun ChatMessageBubble(
                 val longPressAction by rememberUpdatedState(::openLongPress)
                 Column(
                     modifier = slide
-                        .widthIn(max = 280.dp)
+                        .widthIn(max = if (tabletBubble && !standaloneMedia) 420.dp else 280.dp)
                         // Capture the finished bubble, including its fill and original clipping.
                         .then(if (onLiftedMenu != null) Modifier.drawWithContent {
                             if (capturing) {
@@ -2095,7 +2097,7 @@ private fun ChatMessageBubble(
                         val pressure = rememberMicroIconPress(cardSource)
                         val normal = communityCardMode == CommunityCardMode.Normal
                         val plain = communityCardMode == CommunityCardMode.Plain
-                        Column(Modifier.widthIn(min = if (plain) 0.dp else 145.dp, max = 260.dp)) {
+                        Column(Modifier.widthIn(min = if (plain) 0.dp else 145.dp, max = if (tabletBubble) 340.dp else 260.dp)) {
                             Row(
                                 Modifier.heightIn(min = 48.dp).combinedClickable(
                                     interactionSource = cardSource, indication = null,
@@ -2123,7 +2125,7 @@ private fun ChatMessageBubble(
                     } else if (parsed.farmBulletin != null) {
                         val bulletin = parsed.farmBulletin
                         val ink = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                        Column(Modifier.widthIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(Modifier.widthIn(max = if (tabletBubble) 340.dp else 260.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(bulletin.title, color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             bulletin.body?.let {
                                 if (communityCardMode == CommunityCardMode.Plain) {

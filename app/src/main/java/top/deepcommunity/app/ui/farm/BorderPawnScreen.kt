@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -482,6 +484,7 @@ internal fun PawnGameShell(
     canOpenStorage: Boolean, onPane: (String) -> Unit, travelReady: Boolean = controlsReady,
     content: @Composable () -> Unit,
 ) {
+    val wide = LocalTabletWindow.current.gameWorkspace
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PawnInk.Night, PawnInk.Harbor, PawnInk.Night)))
         .statusBarsPadding().navigationBarsPadding()) {
         // Native game chrome rather than the community header. The physical dock
@@ -507,8 +510,23 @@ internal fun PawnGameShell(
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(PawnInk.Edge))
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-        if (shop && controlsReady) {
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            if (wide && shop && controlsReady) {
+                Column(Modifier.width(154.dp).fillMaxHeight().background(PawnInk.Night)
+                    .verticalScroll(rememberScrollState()).padding(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("当铺工作台", color = PawnInk.Gold, style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(vertical = 6.dp))
+                    quickShopPanes.forEach { (id, label) ->
+                        PawnButton(label, { onPane(id) }, Modifier.fillMaxWidth(), enabled = !busy, selected = id == currentPane)
+                    }
+                }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(PawnInk.Edge))
+            }
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = if (wide) 1060.dp else 1400.dp).fillMaxSize()) { content() }
+            }
+        }
+        if (!wide && shop && controlsReady) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(PawnInk.Edge))
             Row(Modifier.fillMaxWidth().background(PawnInk.Night).padding(horizontal = 8.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
