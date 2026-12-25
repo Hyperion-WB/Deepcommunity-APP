@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -92,28 +93,39 @@ internal fun LiquidDialog(
         val density = LocalDensity.current
         val radius = with(density) { LiquidDialogCorner.toPx() }
         val blurRadius = with(density) { 19.dp.roundToPx() }.coerceIn(18, 62)
-        val nativeBlur = rememberNativeDialogBlur(window, radius, blurRadius)
         val entry = remember { Animatable(if (motion) 0f else 1f) }
+        var entered by remember { mutableStateOf(!motion) }
         LaunchedEffect(motion) {
-            if (motion) entry.animateTo(1f, tween(245, easing = DeepMotion.glide))
+            if (motion) entry.animateTo(1f, tween(dialogEnterMillis(motion), easing = DeepMotion.glide))
             else entry.snapTo(1f)
+            entered = true
         }
+        // Native blur is a fixed window outline, not a transformable surface.
+        // Let the same fallback face finish its small entrance on every device,
+        // then enable supported cross-window blur once. The support callback
+        // can no longer snap the dialog's scale or position mid-animation.
+        val nativeBlur = rememberNativeDialogBlur(window, radius, blurRadius, entered)
         val shape = RoundedCornerShape(LiquidDialogCorner)
         val face = themedGlassBody(GlassPlane.Panel, dark)
-            .copy(alpha = liquidDialogFaceOpacity(dark, nativeBlur, emphasis))
+        val faceOpacity = animateFloatAsState(
+            targetValue = liquidDialogFaceOpacity(dark, nativeBlur, emphasis),
+            animationSpec = tween(dialogBlurBlendMillis(motion, nativeBlur), easing = DeepMotion.glide),
+            label = "dialog-material-blend",
+        )
         val panelWidth = (LocalConfiguration.current.screenWidthDp - 40).coerceIn(1, 420).dp
         Box(Modifier.width(panelWidth)) {
             Column(
                 Modifier.fillMaxWidth().graphicsLayer {
                     val p = entry.value
-                    // Keep the blur outline fixed to the actual dialog bounds.
-                    // The tiny transform only participates in the fallback.
-                    val zoom = if (nativeBlur) 1f else .962f + .038f * p
+                    // The exact same small, decelerating motion throughout;
+                    // native blur starts only once p is 1.
+                    val zoom = .962f + .038f * p
                     scaleX = zoom
                     scaleY = zoom
-                    translationY = if (nativeBlur) 0f else (1f - p) * 10.dp.toPx()
+                    translationY = (1f - p) * 10.dp.toPx()
                     alpha = p
-                }.clip(shape).themeChangeBlend(sheet = true).background(face)
+                }.clip(shape).themeChangeBlend(sheet = true)
+                    .drawBehind { drawRect(face.copy(alpha = faceOpacity.value)) }
                     .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = if (dark) .96f else .68f)
                     .liquidDialogRim(dark)
                     .padding(horizontal = 19.dp, vertical = 18.dp),
@@ -124,8 +136,8 @@ internal fun LiquidDialog(
 }
 
 @Composable
-private fun rememberNativeDialogBlur(window: Window?, radius: Float, blurRadius: Int): Boolean {
-    if (window == null || Build.VERSION.SDK_INT < 31) return false
+private fun rememberNativeDialogBlur(window: Window?, radius: Float, blurRadius: Int, settled: Boolean): Boolean {
+    if (!settled || window == null || Build.VERSION.SDK_INT < 31) return false
     var on by remember(window) { mutableStateOf(false) }
     DisposableEffect(window, radius, blurRadius) {
         val restore = configureDialogBlur(window, radius, blurRadius) { on = it }

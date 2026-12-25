@@ -3,13 +3,12 @@ package top.deepcommunity.app.core.designsystem.component
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -36,7 +35,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -75,6 +73,8 @@ import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.common.LocalFrameVotes
 import top.deepcommunity.app.core.common.watchMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import kotlin.math.roundToInt
 
 enum class MainTab { HOME, CHAT, CREATE, NOTIFICATION, PROFILE }
@@ -86,6 +86,18 @@ private data class DockMask(val right: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val radius = minOf(right, size.height) * .5f
         return Outline.Rounded(RoundRect(0f, 0f, right, size.height, CornerRadius(radius)))
+    }
+}
+
+/** The row keeps its measured layout while the optical shell contracts.
+ * Clipping to the actual shared window prevents tiny faded symbols from
+ * floating outside the glass, especially at the far physical edge. */
+private data class DockContentMask(val visibleWidth: Float, val visibleHeight: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val width = visibleWidth.coerceIn(0f, size.width)
+        val height = visibleHeight.coerceIn(0f, size.height)
+        val top = (size.height - height) * .5f
+        return Outline.Rounded(RoundRect(0f, top, width, top + height, CornerRadius(minOf(width, height) * .5f)))
     }
 }
 
@@ -105,18 +117,20 @@ internal fun GlassFloatingNavigationBar(
     onCreateClick: () -> Unit = {}
 ) {
     val scrub = remember { GlassScrub() }
+    val allowMotion = rememberThemeMotionAllowed()
     // Crossing the independent create button should not flash the old tab.
     val highlighted = if (scrub.held) scrub.preview else currentTab.ordinal
     val pressure = animateFloatAsState(
         if (scrub.held) 1f else 0f,
-        spring(dampingRatio = .64f, stiffness = if (scrub.held) 915f else 610f), label = "dock-pressure"
+        if (allowMotion) spring(dampingRatio = .84f, stiffness = if (scrub.held) 760f else 490f)
+        else snap(), label = "dock-pressure"
     )
     val frames = LocalFrameVotes.current
     val minimized = visibility.hidden
     val motion = animateFloatAsState(
         if (minimized) 1f else 0f,
-        spring(dampingRatio = if (minimized) .82f else .77f, stiffness = if (minimized) 480f else 415f),
-        visibilityThreshold = .0005f, label = "dock-to-ball"
+        if (allowMotion) DeepMotion.dockSettle(minimized) else snap(),
+        visibilityThreshold = .001f, label = "dock-to-ball"
     )
     // One reversible spring. Read every pixel of it in placement / drawing;
     // only handoff between the two sets of semantics needs a recomposition.
@@ -134,7 +148,7 @@ internal fun GlassFloatingNavigationBar(
     val ballGlyphPress = rememberMicroIconPress(expandSource)
     val pressingBall by expandSource.collectIsPressedAsState()
     val pulse = animateFloatAsState(if (pressingBall) 1f else 0f,
-        spring(dampingRatio = .62f, stiffness = 860f), label = "dock-ball-touch")
+        if (allowMotion) spring(dampingRatio = .86f, stiffness = 560f) else snap(), label = "dock-ball-touch")
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -235,7 +249,15 @@ internal fun GlassFloatingNavigationBar(
         )
         val selected = currentTab.ordinal
         Layout(
-            modifier = Modifier.fillMaxWidth().zIndex(1f).padding(5.dp)
+            modifier = Modifier.fillMaxWidth().zIndex(1f).graphicsLayer {
+                val t = compact.value
+                // Do not clip the raised selection during an ordinary scrub.
+                if (t > .005f) {
+                    val shell = dockSurface(size.width, size.height, DockBallSize.toPx(), t)
+                    shape = DockContentMask(shell.width, shell.height)
+                    clip = true
+                } else clip = false
+            }.padding(5.dp)
                 .then(if (tabsEnabled) Modifier else Modifier.clearAndSetSemantics { })
                 .glassSelection(
                     selected = selected,
@@ -287,9 +309,12 @@ internal fun GlassFloatingNavigationBar(
                     item.placeWithLayer(left, (height - item.height) / 2, if (current) 1f else 0f) {
                         val t = compact.value
                         translationX = offset * t
-                        // Fade inactive symbols before their paths converge.
-                        // Only one persistent icon and its real badge remain.
-                        if (!current) alpha = (1f - 3.25f * t).coerceIn(0f, 1f)
+                        val zoom = if (current) dockSelectedScale(t) else dockInactiveScale(t)
+                        scaleX = zoom
+                        scaleY = zoom
+                        // The selected glyph and its actual badge survive the
+                        // entire reversible morph. Others dissolve as they converge.
+                        alpha = if (current) 1f else dockInactiveAlpha(t)
                     }
                 }
             }
@@ -344,6 +369,7 @@ private fun DockAction(
     onClick: () -> Unit
 ) {
     val feedback = LocalHapticFeedback.current
+    val allowMotion = rememberThemeMotionAllowed()
     val source = remember { MutableInteractionSource() }
     val actionPress = rememberMicroIconPress(source, enabled)
     val glyphPress = remember(actionPress, compactPress) {
@@ -351,7 +377,7 @@ private fun DockAction(
     }
     val color by androidx.compose.animation.animateColorAsState(
         if (highlighted) accent else MaterialTheme.colorScheme.onSurface,
-        tween(210, easing = glyphEasing), label = "dock-label-ink"
+        if (allowMotion) tween(240, easing = DeepMotion.glide) else snap(), label = "dock-label-ink"
     )
     val composeFace = if (compose) {
         val face = DeepTheme.accentBrush
@@ -370,30 +396,44 @@ private fun DockAction(
     } else {
         Modifier.selectable(selected, source, indication = null, role = Role.Tab, onClick = click)
     }
-    Column(
+    Layout(
         modifier = Modifier.heightIn(min = 54.dp).then(action).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
-    ) {
-        BadgedBox(
-            modifier = Modifier.graphicsLayer {
-                // Move the whole icon/badge unit to the optical centre as the
-                // label fades. Retain the text node for keyboard / TalkBack.
-                translationY = (14.sp.toPx() + 2.dp.toPx()) * .5f * compact.value
-            },
-            badge = { UnreadCountBadge(count) }
-        ) {
-            DockGlyph(tab, highlighted, if (compose) MaterialTheme.colorScheme.onPrimary else color,
-                accent, glyphPress, Modifier.size(24.dp).then(composeFace))
+        content = {
+            BadgedBox(badge = { UnreadCountBadge(count) }) {
+                DockGlyph(tab, highlighted, if (compose) MaterialTheme.colorScheme.onPrimary else color,
+                    accent, glyphPress, Modifier.size(24.dp).then(composeFace))
+            }
+            Text(
+                text = label, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                fontSize = 11.sp, lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
-        Text(
-            modifier = Modifier.graphicsLayer {
-                alpha = (1f - compact.value * 3f).coerceIn(0f, 1f)
-                translationY = 2.dp.toPx() * compact.value
-            },
-            text = label, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-            fontSize = 11.sp, lineHeight = 14.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+    ) { children, constraints ->
+        // The real measured label (including font scale) sets the icon's
+        // travel. The retained glyph is exactly centred in the final orb,
+        // rather than relying on an estimated font-height translation.
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val glyph = children[0].measure(loose)
+        val caption = children[1].measure(loose)
+        val gap = 2.dp.roundToPx()
+        val total = glyph.height + gap + caption.height
+        val width = constraints.maxWidth
+        val height = total.coerceIn(constraints.minHeight, constraints.maxHeight)
+        val top = ((height - total) / 2).coerceAtLeast(0)
+        val lift = dockGlyphTravel(height, glyph.height, top)
+        layout(width, height) {
+            glyph.placeWithLayer((width - glyph.width) / 2, top) {
+                translationY = lift * dockGlyphLift(compact.value)
+            }
+            caption.placeWithLayer((width - caption.width) / 2, top + glyph.height + gap) {
+                val t = compact.value
+                val opacity = dockLabelAlpha(t)
+                alpha = opacity
+                translationY = 4.dp.toPx() * (1f - opacity)
+                scaleX = 1f - .08f * (1f - opacity)
+                scaleY = scaleX
+            }
+        }
     }
 }

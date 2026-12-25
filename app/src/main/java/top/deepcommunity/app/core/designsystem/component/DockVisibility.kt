@@ -2,10 +2,8 @@ package top.deepcommunity.app.core.designsystem.component
 
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
@@ -28,6 +26,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import kotlin.math.abs
 
 internal class DockVisibility(
@@ -103,10 +103,10 @@ internal fun DockVisibilityFrame(
     }
     // The article composer continues to slide away and return after idle.
     val hidden = state.hidden
+    val motionAllowed = rememberThemeMotionAllowed()
     val shift by animateFloatAsState(
         if (hidden) 1f else 0f,
-        animationSpec = if (hidden) tween(145, easing = FastOutLinearInEasing)
-            else tween(185, easing = LinearOutSlowInEasing),
+        animationSpec = if (motionAllowed) DeepMotion.scrollChrome(hidden) else snap(),
         label = "dock-visibility"
     )
     if (hidden) {
@@ -120,7 +120,7 @@ internal fun DockVisibilityFrame(
         }
     }
     Box(modifier.clipToBounds()) {
-        Box(Modifier.graphicsLayer { translationY = size.height * shift }
+        Box(Modifier.graphicsLayer { translationY = size.height * shift.coerceIn(0f, 1f) }
             .onFocusChanged { state.focus(it.hasFocus) }.focusGroup()) {
             content()
         }

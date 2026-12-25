@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
@@ -50,6 +51,8 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.LocalThemeTransition
 
 private val MenuShape = RoundedCornerShape(22.dp)
 
@@ -139,9 +142,10 @@ internal fun GlassContextAction(
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     val glyphPress = rememberMicroIconPress(interaction)
-    val active by animateFloatAsState(
+    val motion = LocalThemeTransition.current != null
+    val active = animateFloatAsState(
         targetValue = if (pressed || focused) 1f else 0f,
-        animationSpec = tween(if (pressed) 90 else 145),
+        animationSpec = tween(if (!motion) 0 else if (pressed) 145 else 225, easing = DeepMotion.glide),
         label = "glass-menu-selection"
     )
     val ink = if (destructive) colors.error else colors.onSurface
@@ -165,9 +169,13 @@ internal fun GlassContextAction(
         },
         onClick = onClick,
         modifier = Modifier.padding(horizontal = 6.dp).clip(DeepCorners.Control)
-            .background((if (destructive) colors.error else neutral).copy(
-                alpha = active * if (dark) .16f else .085f
-            )),
+            .drawBehind {
+                // A highlight is only paint; keep menu measurement and item
+                // content completely out of the per-frame press state.
+                drawRect((if (destructive) colors.error else neutral).copy(
+                    alpha = active.value * if (dark) .16f else .085f
+                ))
+            },
         contentPadding = PaddingValues(horizontal = 8.dp),
         colors = MenuDefaults.itemColors(textColor = ink, leadingIconColor = ink),
         interactionSource = interaction

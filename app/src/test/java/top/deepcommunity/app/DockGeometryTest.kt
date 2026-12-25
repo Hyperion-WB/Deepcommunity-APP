@@ -17,6 +17,8 @@ import top.deepcommunity.app.core.designsystem.component.dockScrollDelta
 import top.deepcommunity.app.core.designsystem.component.dockMorph
 import top.deepcommunity.app.core.designsystem.component.dockLeft
 import top.deepcommunity.app.core.designsystem.component.dockTabsEnabled
+import top.deepcommunity.app.core.designsystem.component.dockContentPose
+import top.deepcommunity.app.core.designsystem.component.dockGlyphTravel
 import top.deepcommunity.app.core.designsystem.component.lensBounds
 
 class DockGeometryTest {
@@ -193,6 +195,52 @@ class DockGeometryTest {
                     }
                     previous = glass.width
                 }
+            }
+        }
+    }
+
+    @Test fun dockContentMorphUsesContinuousStagedExposureInBothDirections() {
+        val expanded = dockContentPose(0f)
+        val ball = dockContentPose(1f)
+        assertEquals(1f, expanded.labelAlpha, 0f)
+        assertEquals(1f, expanded.inactiveAlpha, 0f)
+        assertEquals(1f, expanded.inactiveScale, 0f)
+        assertEquals(1f, expanded.lensOpacity, 0f)
+        assertEquals(0f, expanded.glyphLift, 0f)
+        assertEquals(0f, ball.labelAlpha, 0f)
+        assertEquals(0f, ball.inactiveAlpha, 0f)
+        assertEquals(0f, ball.lensOpacity, 0f)
+        assertEquals(1f, ball.glyphLift, 0f)
+        assertTrue(ball.selectedScale in 1f..1.06f)
+        var previous = expanded
+        for (step in 1..200) {
+            val phase = step / 200f
+            val pose = dockContentPose(phase)
+            assertTrue(pose.labelAlpha <= previous.labelAlpha + .00001f)
+            assertTrue(pose.inactiveAlpha <= previous.inactiveAlpha + .00001f)
+            assertTrue(pose.inactiveAlpha + .00001f >= pose.labelAlpha)
+            assertTrue(pose.lensOpacity <= previous.lensOpacity + .00001f)
+            assertTrue(pose.glyphLift >= previous.glyphLift - .00001f)
+            assertTrue(previous.labelAlpha - pose.labelAlpha < .02f)
+            assertTrue(previous.inactiveAlpha - pose.inactiveAlpha < .02f)
+            assertTrue(pose.glyphLift - previous.glyphLift < .02f)
+            previous = pose
+        }
+        // At the old cut-off (roughly 1/3), other symbols are still visibly
+        // travelling. A genuine reversal follows the exact same phase.
+        assertTrue(dockContentPose(.34f).inactiveAlpha > .7f)
+        assertTrue(dockContentPose(.34f).labelAlpha > .45f)
+        assertEquals(expanded, dockContentPose(-.05f))
+        assertEquals(ball, dockContentPose(1.05f))
+        assertEquals(expanded, dockContentPose(Float.NaN))
+    }
+
+    @Test fun measuredGlyphCentresPreciselyForLargeFontsAndTallRails() {
+        for (height in listOf(46, 54, 76, 88, 112)) {
+            for (glyph in listOf(24, 30, 36)) {
+                val top = (height - glyph - 17).coerceAtLeast(0) / 2
+                val travel = dockGlyphTravel(height, glyph, top)
+                assertEquals(height * .5f, top + glyph * .5f + travel, 0f)
             }
         }
     }

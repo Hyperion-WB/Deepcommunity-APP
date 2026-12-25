@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -30,6 +30,7 @@ import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassSearchField
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import top.deepcommunity.app.core.designsystem.component.stableSheetBodyDp
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import top.deepcommunity.app.data.model.UnifiedSearchHit
 
@@ -46,9 +47,11 @@ internal fun UnifiedSearchSheet(
     onBackToResults: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.83f).coerceAtLeast(280f).dp
+    val bodyHeight = stableSheetBodyDp(LocalConfiguration.current.screenHeightDp, .83f, 280, 760).dp
     GlassBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).navigationBarsPadding().padding(horizontal = 16.dp)) {
+        // Pin the same native sheet anchor while results, errors or context
+        // load. height() still accepts the actual sheet's keyboard constraints.
+        Column(Modifier.fillMaxWidth().height(bodyHeight).navigationBarsPadding().padding(horizontal = 16.dp)) {
             val context = state.context
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
@@ -66,7 +69,7 @@ internal fun UnifiedSearchSheet(
                     }
                 }
                 key(context.hit.id) {
-                    FeatheredLazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    FeatheredLazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxWidth().weight(1f)) {
                         if (context.loading) item { SearchWaiting() }
                         context.error?.let { message -> item { Text(message, Modifier.padding(12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant) } }
@@ -110,7 +113,7 @@ internal fun UnifiedSearchSheet(
                 }
                 key(state.kind, state.query) {
                     FeatheredLazyColumn(state = rememberLazyListState(),
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        modifier = Modifier.fillMaxWidth().weight(1f)) {
                         if (state.page == 0 && !state.loading && state.error == null) item {
                             Text("输入至少两个字符，选择分类后搜索。", Modifier.padding(vertical = 16.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)

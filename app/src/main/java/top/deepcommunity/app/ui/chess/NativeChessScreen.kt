@@ -11,6 +11,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -140,6 +144,10 @@ internal fun NativeChessScreen(
     var invite by remember(owner, state.kind) { mutableStateOf<Pair<String, String>?>(null) }
     var resign by remember(owner, match?.id) { mutableStateOf(false) }
     val canWrite = active && owner != null && !state.busy && !state.stale
+    // A temporary match/standings destination must not throw the player back
+    // to the top of a long lobby history. No previous account shares this state.
+    val lobbyScroll = remember(owner) { ChessKind.entries.associateWith { LazyListState(0, 0) } }
+    val standingsScroll = remember(owner) { LazyListState(0, 0) }
     val exit: () -> Unit = {
         if (!state.busy) {
             if (standings != null) vm.closeStandings()
@@ -178,65 +186,93 @@ internal fun NativeChessScreen(
             }
         }
         when {
-            standings != null -> key("standings") {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ChessStandings(standings, palette)
-                    ChessAction("返回棋馆", palette, vm::closeStandings, primary = false, modifier = Modifier.fillMaxWidth())
+            standings != null -> key("standings", owner) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(),
+                    state = standingsScroll,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chessStandingItems(standings, palette)
+                    item(key = "standings-back") {
+                        ChessAction("返回棋馆", palette, vm::closeStandings, primary = false, modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
             match == null -> key("lobby", owner, kind) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    ChessKindSwitch(kind, palette, enabled = !state.busy && state.queue != "searching",
-                        onSelect = vm::kind)
-                    ChessHero(kind, palette, searching = state.queue == "searching", loading = state.busy)
-                    ChessAction(if (state.queue == "searching") "取消匹配" else "开始匹配",
-                        palette, { vm.queue(state.queue != "searching") },
-                        enabled = canWrite, primary = state.queue != "searching", modifier = Modifier.fillMaxWidth())
-                    ChessSectionTitle("邀请好友", "指定棋友 · 直接对局", palette)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(query, { query = it.take(64) }, label = { Text("用户名或昵称") },
-                            singleLine = true, modifier = Modifier.weight(1f),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = palette.text, unfocusedTextColor = palette.text,
-                                focusedBorderColor = palette.accent, unfocusedBorderColor = palette.line,
-                                focusedLabelColor = palette.accent, unfocusedLabelColor = palette.muted,
-                                cursorColor = palette.accent
-                            ), shape = RoundedCornerShape(12.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                if (owner != null && !state.busy && query.isNotBlank()) vm.search(query)
-                            }))
-                        ChessAction("找棋友", palette, { vm.search(query) },
-                            enabled = owner != null && !state.busy && query.isNotBlank(), primary = false)
-                    }
-                    state.users.forEach { result ->
-                        val id = result.str("user_id") ?: return@forEach
-                        val label = result.str("nickname")?.takeIf { it.isNotBlank() } ?: result.str("username") ?: "棋友"
-                        ChessLobbyRow(label, "邀请对弈", palette, kind, enabled = canWrite) { invite = id to label }
-                    }
-                    ChessSectionTitle("我的棋局", "恢复对局 · 查看战绩", palette)
-                    val games = state.items.filter { it.kind == kind }
-                    if (games.isEmpty()) Text(if (state.busy) "正在同步棋局…" else "尚无此类型的棋局",
-                        style = MaterialTheme.typography.bodyMedium, color = palette.muted,
-                        modifier = Modifier.padding(vertical = 6.dp))
-                    games.forEach { game ->
-                        val peer = owner?.let { game.displayName(game.rival(it), "棋友") } ?: "棋友"
-                        val action = when (game.status) {
-                            "playing" -> "恢复对局"
-                            "pending" -> if (game.invitee == owner) "查看邀请" else "待对方接受"
-                            "finished" -> "查看结果"
-                            else -> "查看棋局"
+                ChessLobbyListLayout(
+                    state = lobbyScroll.getValue(kind),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    rankEntry = {
+                        ChessAction("查看本赛季排行榜", palette, vm::standings,
+                            enabled = owner != null && !state.busy, primary = false, modifier = Modifier.fillMaxWidth())
+                    },
+                    beforeRank = {
+                        item(key = "kind") {
+                            ChessKindSwitch(kind, palette, enabled = !state.busy && state.queue != "searching",
+                                onSelect = vm::kind)
                         }
-                        ChessLobbyRow(peer, action, palette, kind, enabled = !state.busy) { vm.open(game.id) }
-                    }
-                    ChessAction("查看本赛季排行榜", palette, vm::standings,
-                        enabled = owner != null && !state.busy, primary = false, modifier = Modifier.fillMaxWidth())
-                }
+                        item(key = "hero") {
+                            ChessHero(kind, palette, searching = state.queue == "searching", loading = state.busy)
+                        }
+                        item(key = "matchmaking") {
+                            ChessAction(if (state.queue == "searching") "取消匹配" else "开始匹配",
+                                palette, { vm.queue(state.queue != "searching") },
+                                enabled = canWrite, primary = state.queue != "searching", modifier = Modifier.fillMaxWidth())
+                        }
+                    },
+                    afterRank = {
+                        item(key = "invite-heading") {
+                            ChessSectionTitle("邀请好友", "指定棋友 · 直接对局", palette)
+                        }
+                        item(key = "invite-search") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(query, { query = it.take(64) }, label = { Text("用户名或昵称") },
+                                    singleLine = true, modifier = Modifier.weight(1f),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.text, unfocusedTextColor = palette.text,
+                                        focusedBorderColor = palette.accent, unfocusedBorderColor = palette.line,
+                                        focusedLabelColor = palette.accent, unfocusedLabelColor = palette.muted,
+                                        cursorColor = palette.accent
+                                    ), shape = RoundedCornerShape(12.dp),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = {
+                                        if (owner != null && !state.busy && query.isNotBlank()) vm.search(query)
+                                    }))
+                                ChessAction("找棋友", palette, { vm.search(query) },
+                                    enabled = owner != null && !state.busy && query.isNotBlank(), primary = false)
+                            }
+                        }
+                        state.users.distinctBy { it.str("user_id") }.forEach { result ->
+                            val id = result.str("user_id") ?: return@forEach
+                            val label = result.str("nickname")?.takeIf { it.isNotBlank() } ?: result.str("username") ?: "棋友"
+                            // Keep each invite target stable even when results reorder.
+                            item(key = "friend:$id") {
+                                ChessLobbyRow(label, "邀请对弈", palette, kind, enabled = canWrite) { invite = id to label }
+                            }
+                        }
+                        item(key = "history-heading") {
+                            ChessSectionTitle("我的棋局", "恢复对局 · 查看战绩", palette)
+                        }
+                        val games = state.items.filter { it.kind == kind }.distinctBy { it.id }
+                        if (games.isEmpty()) item(key = "history-empty") {
+                            Text(if (state.busy) "正在同步棋局…" else "尚无此类型的棋局",
+                                style = MaterialTheme.typography.bodyMedium, color = palette.muted,
+                                modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                        games.forEach { game ->
+                            val peer = owner?.let { game.displayName(game.rival(it), "棋友") } ?: "棋友"
+                            val action = when (game.status) {
+                                "playing" -> "恢复对局"
+                                "pending" -> if (game.invitee == owner) "查看邀请" else "待对方接受"
+                                "finished" -> "查看结果"
+                                else -> "查看棋局"
+                            }
+                            item(key = "match:${game.id}") {
+                                ChessLobbyRow(peer, action, palette, kind, enabled = !state.busy) { vm.open(game.id) }
+                            }
+                        }
+                    },
+                )
             }
             owner != null -> key(match.id, owner) {
                 var selection by remember(match.sequence) { mutableStateOf<ChessPoint?>(null) }
@@ -607,16 +643,40 @@ private fun ChessMatchDock(game: NativeChessMatch, owner: String, p: ChessPalett
     }
 }
 
+/** One shared layout for the chess lobby. Rank remains ahead of potentially
+ * long search/history lists, and only visible rows compose on entry. */
 @Composable
-private fun ChessStandings(data: JsonObject, p: ChessPalette) {
-    ChessSectionTitle("赛季排行榜", data.str("season").orEmpty(), p)
-    data.objects("boards").take(3).forEach { board ->
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+internal fun ChessLobbyListLayout(
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+    rankEntry: @Composable () -> Unit,
+    beforeRank: LazyListScope.() -> Unit,
+    afterRank: LazyListScope.() -> Unit,
+) {
+    LazyColumn(modifier.testTag("chess-lobby-list"),
+        state = state, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        beforeRank()
+        item(key = "rank-entry") { rankEntry() }
+        afterRank()
+    }
+}
+
+private fun LazyListScope.chessStandingItems(data: JsonObject, p: ChessPalette) {
+    item(key = "standings-heading") {
+        ChessSectionTitle("赛季排行榜", data.str("season").orEmpty(), p)
+    }
+    data.objects("boards").take(3).forEachIndexed { boardIndex, board ->
+        item(key = "board:$boardIndex") {
             ChessSectionTitle(board.str("label").orEmpty(),
                 board.integer("my_rank")?.let { "我的排名 · 第 $it 名" } ?: "当前赛季战绩", p)
-            val rows = board.objects("items").take(50)
-            if (rows.isEmpty()) Text("本榜暂无符合条件的棋手。", color = p.muted, style = MaterialTheme.typography.bodyMedium)
-            rows.forEach { rank ->
+        }
+        val rows = board.objects("items").take(50)
+        if (rows.isEmpty()) item(key = "board-empty:$boardIndex") {
+            Text("本榜暂无符合条件的棋手。", color = p.muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        rows.forEachIndexed { index, rank ->
+            item(key = "rank:$boardIndex:${rank.str("user_id").orEmpty()}:$index") {
                 val position = rank.integer("rank")
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (position != null && position in 1..3) p.accent.copy(alpha = .11f) else p.panel.copy(alpha = .56f))

@@ -6,7 +6,10 @@ import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import top.deepcommunity.app.core.designsystem.component.stableSheetBodyDp
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,9 +65,10 @@ internal fun GroupAnnouncementSheet(
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = state.items.firstOrNull { it.id == selection } ?: state.pinned ?: state.items.firstOrNull()
     val announcementList = rememberLazyListState()
+    val bodyHeight = stableSheetBodyDp(LocalConfiguration.current.screenHeightDp, .78f, 240, 660).dp
     LaunchedEffect(selected?.id) { if (selected != null) announcementList.scrollToItem(0) }
     GlassBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().heightIn(max = 660.dp)
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().height(bodyHeight)
             .padding(horizontal = 18.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (editing && canManage) "发布公告" else "群公告", Modifier.weight(1f),
@@ -76,37 +81,46 @@ internal fun GroupAnnouncementSheet(
                 }
                 TextButton(onClick = close) { Text("关闭") }
             }
-            if (state.loading) GlassProgress(Modifier.fillMaxWidth())
+            // Leave the loading mark's height constant when it disappears.
+            Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
+                if (state.loading) GlassProgress(Modifier.fillMaxWidth())
+            }
             state.error?.let { Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
             if (editing && canManage) {
-                OutlinedTextField(
-                    value = state.publishDraft,
-                    onValueChange = controller::editDraft,
-                    label = { Text("公告内容（支持 Markdown）") },
-                    supportingText = { Text("${state.publishDraft.length} / $ANNOUNCEMENT_LIMIT") },
-                    enabled = state.pending != "publish", modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    minLines = 3, maxLines = 7
-                )
-                Button(
-                    enabled = state.pending == null && normalizeAnnouncementDraft(state.publishDraft) != null,
-                    onClick = {
-                        controller.publish(canManage) {
-                            selection = null
-                            editing = false
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.End).padding(top = 5.dp)
-                ) { Text(if (state.pending == "publish") "发布中…" else "发布到本群") }
+                // On a short/keyboard-constrained window keep the publish
+                // control accessible rather than re-anchoring the entire sheet.
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = state.publishDraft,
+                        onValueChange = controller::editDraft,
+                        label = { Text("公告内容（支持 Markdown）") },
+                        supportingText = { Text("${state.publishDraft.length} / $ANNOUNCEMENT_LIMIT") },
+                        enabled = state.pending != "publish", modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        minLines = 3, maxLines = 7
+                    )
+                    Button(
+                        enabled = state.pending == null && normalizeAnnouncementDraft(state.publishDraft) != null,
+                        onClick = {
+                            controller.publish(canManage) {
+                                selection = null
+                                editing = false
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.End).padding(top = 5.dp)
+                    ) { Text(if (state.pending == "publish") "发布中…" else "发布到本群") }
+                }
             } else if (selected == null) {
                 if (!state.loaded && legacyAnnouncement.isNotBlank()) {
-                    FeatheredLazyColumn(contentPadding = PaddingValues(vertical = 14.dp)) {
+                    FeatheredLazyColumn(modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(vertical = 14.dp)) {
                         item { MarkdownContent(markdown = legacyAnnouncement) }
                     }
                 } else if (!state.loading && state.error == null) {
                     Text("暂无群公告", Modifier.padding(vertical = 20.dp))
                 }
             } else {
-                FeatheredLazyColumn(state = announcementList, contentPadding = PaddingValues(bottom = 20.dp),
+                FeatheredLazyColumn(state = announcementList, modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item(key = selected.id + "-body") {
                         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
