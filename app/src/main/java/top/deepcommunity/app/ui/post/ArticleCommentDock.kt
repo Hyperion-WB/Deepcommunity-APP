@@ -178,7 +178,7 @@ internal fun ArticleCommentDock(
                     CountGlyph(Icons.Outlined.ChatBubbleOutline, count, ink, it, accent = IconAccent.Comment)
                 }
                 if (fit.inlineSlots == 4) {
-                    RailButton(if (collectPending) "正在更新收藏" else if (saved) "已收藏，点击取消" else "收藏", Modifier.weight(1f),
+                    RailButton(if (collectPending) "正在更新收藏" else if (saved) "已收藏，管理收藏夹" else "收藏", Modifier.weight(1f),
                         if (writing || collectPending) null else onCollect, pulse = null, selectedState = saved) {
                         CountGlyph(Icons.Outlined.BookmarkBorder, null, if (saved) AccentCollect else ink,
                             it, Icons.Filled.Bookmark, saved, IconAccent.Bookmark)
@@ -197,7 +197,7 @@ internal fun ArticleCommentDock(
                                     icon = { Icon(Icons.Outlined.FavoriteBorder, null) },
                                     onClick = { moreOpen = false; onLike() })
                             }
-                            GlassContextAction(if (collectPending) "正在更新收藏" else if (saved) "取消收藏" else "收藏",
+                            GlassContextAction(if (collectPending) "正在更新收藏" else if (saved) "管理收藏夹" else "收藏到…",
                                 icon = { Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null) },
                                 onClick = { if (!collectPending) { moreOpen = false; onCollect() } })
                             GlassContextAction("分享帖子", icon = { Icon(Icons.Outlined.Share, null) },

@@ -218,6 +218,10 @@ internal fun PostDetailScreen(
         // Validation, upload and submission errors must stay above the keyboard.
         if (writing) SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).statusBarsPadding())
     }
+    uiState.collectionPicker?.let { picker ->
+        ArticleCollectionPicker(picker, uiState.post?.isCollected == true, viewModel::chooseCollectionFolder,
+            viewModel::refreshCollectionPicker, viewModel::closeCollectionPicker)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)

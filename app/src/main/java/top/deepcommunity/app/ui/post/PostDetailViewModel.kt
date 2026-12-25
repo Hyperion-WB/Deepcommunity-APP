@@ -24,6 +24,10 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.network.TokenManager
+import top.deepcommunity.app.data.model.ArticleCollectionPickerState
+import top.deepcommunity.app.data.model.ArticleCollectionTarget
+import top.deepcommunity.app.data.model.ArticleCollectionWrite
+import top.deepcommunity.app.data.model.permits
 import top.deepcommunity.app.data.model.CommentDto
 import top.deepcommunity.app.data.model.CreateCommentRequest
 import top.deepcommunity.app.data.model.OfficialStickerCatalog
@@ -40,6 +44,7 @@ import top.deepcommunity.app.data.repository.ChatRepository
 import top.deepcommunity.app.data.repository.PersonalStickerRepository
 import top.deepcommunity.app.ui.stickers.StickerShelf
 import top.deepcommunity.app.data.repository.PostRepository
+import top.deepcommunity.app.data.repository.PostCollectionRepository
 import top.deepcommunity.app.data.repository.UserRepository
 import java.util.UUID
 import javax.inject.Inject
@@ -58,6 +63,7 @@ data class PostDetailUiState(
     val isVoting: Boolean = false,
     val collectPending: Boolean = false,
     val collectReceipt: Long = 0,
+    val collectionPicker: ArticleCollectionPickerState? = null,
     val isLoading: Boolean = false,
     val isSendingComment: Boolean = false,
     val isUploadingCommentImage: Boolean = false,
@@ -88,6 +94,7 @@ sealed interface PostDetailEvent {
 @HiltViewModel
 class PostDetailViewModel @Inject constructor(
     private val postRepository: PostRepository,
+    private val postCollections: PostCollectionRepository,
     private val chatRepository: ChatRepository,
     stickerRepository: PersonalStickerRepository,
     private val postShareTokens: TokenManager,
@@ -117,6 +124,8 @@ class PostDetailViewModel @Inject constructor(
     private var commentSendJob: kotlinx.coroutines.Job? = null
     private var postLikesJob: kotlinx.coroutines.Job? = null
     private var postLikesTicket = 0L
+    private var collectionJob: kotlinx.coroutines.Job? = null
+    private var collectionRevision = 0L
 
     private val _uiState = MutableStateFlow(PostDetailUiState())
     val uiState: StateFlow<PostDetailUiState> = _uiState.asStateFlow()
@@ -132,7 +141,10 @@ class PostDetailViewModel @Inject constructor(
                 if (!active) {
                     commentSendJob?.cancel()
                     closePostLikes()
-                    _uiState.update { it.copy(commentInput = "", replyingToCommentId = null,
+                    collectionJob?.cancel()
+                    collectionRevision++
+                    _uiState.update { it.copy(collectionPicker = null, collectPending = false,
+                        post = it.post?.copy(isCollected = false, collectionGroupName = null), commentInput = "", replyingToCommentId = null,
                         replyingToAuthorName = null, attachedImageUrl = null, attachedImageKind = null,
                         isSendingComment = false, isUploadingCommentImage = false, showStickerPanel = false) }
                 }
@@ -236,6 +248,7 @@ class PostDetailViewModel @Inject constructor(
 
     fun loadPostDetail() {
         val startingRevision = discussionWriteRevision
+        val startingCollectionRevision = collectionRevision
         viewModelScope.launch {
             postRepository.getPostDetail(postId).collect { result ->
                 when (result) {
@@ -245,7 +258,16 @@ class PostDetailViewModel @Inject constructor(
                         val locallyUpdated = state.post
                         val detail = if (changedAfterFetch && locallyUpdated != null)
                             result.data.copy(commentCount = locallyUpdated.commentCount) else result.data
-                        state.copy(post = detail, isLoading = false)
+                        // A detail read started before a collection receipt cannot
+                        // restore a stale bookmark; the detail endpoint omits folder.
+                        val scoped = if (!sameCommentSession(verifyIdentity = true))
+                            detail.copy(isCollected = false, collectionGroupName = null)
+                        else if (locallyUpdated != null && startingCollectionRevision != collectionRevision)
+                            detail.copy(isCollected = locallyUpdated.isCollected, collectionGroupName = locallyUpdated.collectionGroupName)
+                        else if (detail.isCollected && locallyUpdated?.isCollected == true && detail.collectionGroupName == null)
+                            detail.copy(collectionGroupName = locallyUpdated.collectionGroupName)
+                        else detail
+                        state.copy(post = scoped, isLoading = false)
                     }
                     is Resource.Error -> _uiState.update { it.copy(isLoading = false, errorMessage = result.message) }
                 }
@@ -502,31 +524,103 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
+    private fun collectionSession() = accountAtOpen != null && sameCommentSession(verifyIdentity = true)
+
+    /** Both an empty and a filled bookmark open the same folder picker. The
+     * write itself is only performed from an explicit choice, never a toggle. */
     fun toggleCollect() {
-        val current = _uiState.value
-        val previous = current.post?.isCollected ?: return
-        if (current.collectPending) return
-        _uiState.update { it.copy(collectPending = true) }
-        viewModelScope.launch {
-            try {
-                postRepository.toggleCollect(postId).collect { result ->
-                    when (result) {
-                        is Resource.Success -> {
-                            val confirmed = result.data?.isCollected ?: previous
-                            _uiState.update { state -> state.copy(
-                                post = state.post?.copy(isCollected = confirmed),
-                                collectReceipt = state.collectReceipt + (if (confirmed != previous) 1 else 0)
-                            ) }
-                        }
-                        is Resource.Error -> _eventFlow.emit(PostDetailEvent.ShowToast("收藏失败: ${result.message}"))
-                        else -> Unit
-                    }
-                }
-            } finally {
-                _uiState.update { it.copy(collectPending = false) }
+        if (!collectionSession()) {
+            viewModelScope.launch { _eventFlow.emit(PostDetailEvent.ShowToast("请先登录后收藏。")) }
+            return
+        }
+        if (_uiState.value.post == null || _uiState.value.postRemoved ||
+            _uiState.value.collectionPicker != null || _uiState.value.collectPending) return
+        _uiState.update { it.copy(collectionPicker = ArticleCollectionPickerState()) }
+        refreshCollectionPicker()
+    }
+
+    internal fun closeCollectionPicker() {
+        if (_uiState.value.collectionPicker?.saving == true) return
+        collectionJob?.cancel()
+        _uiState.update { it.copy(collectionPicker = null, collectPending = false) }
+    }
+
+    private fun applyCollectionMembership(folder: String?, receipt: Boolean) {
+        collectionRevision++
+        _uiState.update { state ->
+            val previous = state.post
+            val changed = previous != null &&
+                (previous.isCollected != (folder != null) || previous.collectionGroupName != folder)
+            state.copy(post = previous?.copy(isCollected = folder != null, collectionGroupName = folder),
+                collectReceipt = state.collectReceipt + (if (receipt && changed) 1 else 0))
+        }
+    }
+
+    internal fun refreshCollectionPicker() {
+        val owner = accountAtOpen ?: return
+        val picker = _uiState.value.collectionPicker ?: return
+        if (!collectionSession() || picker.saving || picker.loading) return
+        _uiState.update { it.copy(collectionPicker = picker.copy(loading = true, error = null)) }
+        collectionJob = viewModelScope.launch {
+            val result = postCollections.read(owner, generationAtOpen, postId)
+            if (!collectionSession() || _uiState.value.collectionPicker == null) return@launch
+            if (result == null) {
+                _uiState.update { state -> state.copy(collectionPicker = state.collectionPicker?.copy(
+                    loading = false, error = "收藏状态读取失败，请重试。")) }
+                return@launch
+            }
+            val pendingTarget = _uiState.value.collectionPicker?.uncertain
+            val confirmed = pendingTarget != null && pendingTarget.folder == result.currentFolder
+            applyCollectionMembership(result.currentFolder, receipt = confirmed)
+            if (pendingTarget != null) postCollections.notifyObserved(owner, generationAtOpen, postId)
+            if (confirmed) {
+                _uiState.update { it.copy(collectionPicker = null) }
+                _eventFlow.emit(PostDetailEvent.ShowToast(collectionSuccess(result.currentFolder)))
+            } else {
+                _uiState.update { state -> state.copy(collectionPicker = ArticleCollectionPickerState(
+                    folders = result.folders, currentFolder = result.currentFolder, loaded = true)) }
+                if (pendingTarget != null) _eventFlow.emit(PostDetailEvent.ShowToast("已核对当前收藏状态，请重新选择。"))
             }
         }
     }
+
+    internal fun chooseCollectionFolder(folder: String?) {
+        val owner = accountAtOpen ?: return
+        val picker = _uiState.value.collectionPicker ?: return
+        val target = ArticleCollectionTarget(folder)
+        if (!collectionSession() || _uiState.value.postRemoved || !picker.permits(target)) return
+        _uiState.update { it.copy(collectPending = true, collectionPicker = picker.copy(saving = true, error = null)) }
+        collectionJob = viewModelScope.launch {
+            try {
+                val result = postCollections.write(owner, generationAtOpen, postId, target)
+                if (!collectionSession() || _uiState.value.collectionPicker == null) return@launch
+                when (result) {
+                    is ArticleCollectionWrite.Confirmed -> {
+                        applyCollectionMembership(result.folder, receipt = true)
+                        _uiState.update { it.copy(collectionPicker = null) }
+                        _eventFlow.emit(PostDetailEvent.ShowToast(collectionSuccess(result.folder)))
+                    }
+                    is ArticleCollectionWrite.Rejected -> _uiState.update { state ->
+                        state.copy(collectionPicker = state.collectionPicker?.copy(
+                            saving = false, loaded = false, error = result.message))
+                    }
+                    is ArticleCollectionWrite.Unconfirmed -> {
+                        result.observed?.let { applyCollectionMembership(it.folder, receipt = false) }
+                        _uiState.update { state -> state.copy(collectionPicker = state.collectionPicker?.copy(
+                            saving = false,
+                            currentFolder = result.observed?.folder ?: if (result.observed == null) picker.currentFolder else null,
+                            uncertain = target, error = result.message)) }
+                    }
+                    ArticleCollectionWrite.SessionEnded -> _uiState.update { it.copy(collectionPicker = null) }
+                }
+            } finally {
+                if (collectionSession()) _uiState.update { state -> state.copy(collectPending = false,
+                    collectionPicker = state.collectionPicker?.copy(saving = false)) }
+            }
+        }
+    }
+
+    private fun collectionSuccess(folder: String?) = if (folder == null) "已取消收藏" else "已收藏到「$folder」"
 
     fun setReplyTo(commentId: String, authorName: String) {
         updateCommentDraft {
