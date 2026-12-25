@@ -40,7 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.layout.statusBarsPadding
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
-import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
+import top.deepcommunity.app.core.designsystem.component.viewportEdgeFeather
 import top.deepcommunity.app.core.designsystem.component.communityRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -325,7 +325,12 @@ fun NotificationScreen(
                 }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward }.graphicsLayer {
+                    modifier = Modifier.fillMaxSize().viewportEdgeFeather(
+                        topDepth = 26.dp,
+                        showTop = { listState.canScrollBackward },
+                        bottomDepth = 32.dp,
+                        showBottom = { listState.canScrollForward },
+                    ).graphicsLayer {
                         val amount = reveal.value
                         alpha = amount
                         translationY = 20.dp.toPx() * (1f - amount)

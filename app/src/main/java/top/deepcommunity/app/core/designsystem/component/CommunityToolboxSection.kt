@@ -1,11 +1,15 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
@@ -25,7 +29,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -70,9 +82,16 @@ internal fun CommunityToolboxSection(
             BoxWithConstraints {
                 val columns = if (maxWidth >= 298.dp && LocalDensity.current.fontScale <= 1.3f) 2 else 1
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    dayTools.chunked(columns).forEach { row ->
+                    dayTools.take(4).chunked(columns).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             row.forEach { item -> ToolboxShortcutCard(item, Modifier.weight(1f)) }
+                        }
+                    }
+                    // Keep the established toolbox order (below garden/habits), but
+                    // give the games their own launch art instead of identical utility icons.
+                    dayTools.drop(4).chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            row.forEach { item -> ToolboxGameCard(item, Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -120,3 +139,80 @@ private fun ToolboxShortcutCard(item: ToolboxShortcut, modifier: Modifier) {
     }
 }
 
+
+private enum class ToolboxGameKind(val label: String) {
+    PAWN("经营鉴宝"), BRAWL("收集养成"), CHESS("象棋 · 五子棋")
+}
+
+@Composable
+private fun ToolboxGameCard(item: ToolboxShortcut, modifier: Modifier) {
+    val kind = when (item.name) {
+        "边境当铺" -> ToolboxGameKind.PAWN
+        "摸鱼大作战" -> ToolboxGameKind.BRAWL
+        else -> ToolboxGameKind.CHESS
+    }
+    GlassSettingsSurface(modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 70.dp)
+                .clickable(role = Role.Button, onClick = item.action).padding(horizontal = 8.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ToolboxGameGlyph(kind, Modifier.size(42.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.name, style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(kind.label, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Original, small native canvas emblems. One static layer per launcher, no downloaded assets. */
+@Composable
+private fun ToolboxGameGlyph(kind: ToolboxGameKind, modifier: Modifier) {
+    Canvas(modifier) {
+        val u = size.minDimension / 42f
+        fun at(x: Float, y: Float) = Offset(x * u, y * u)
+        fun extent(w: Float, h: Float) = Size(w * u, h * u)
+        fun tile(c: Color, x: Float, y: Float, w: Float, h: Float, radius: Float = 2f) =
+            drawRoundRect(c, at(x, y), extent(w, h), CornerRadius(radius * u))
+        fun line(c: Color, x: Float, y: Float, endX: Float, endY: Float, width: Float = 1.2f) =
+            drawLine(c, at(x, y), at(endX, endY), strokeWidth = width * u, cap = StrokeCap.Round)
+        when (kind) {
+            ToolboxGameKind.PAWN -> {
+                tile(Color(0xFF594038), 0f, 0f, 42f, 42f, 9f)
+                tile(Color(0xFFC7A072), 9f, 15f, 24f, 19f)
+                tile(Color(0xFFE5BC85), 6f, 10f, 30f, 6f)
+                for (i in 0..4) tile(if (i % 2 == 0) Color(0xFF9B5540) else Color(0xFFF2D4A1), 6f + i * 6f, 12f, 6f, 7f, 1f)
+                tile(Color(0xFF513923), 12f, 23f, 8f, 11f, 1f)
+                tile(Color(0xFFFFDA96), 23f, 22f, 7f, 6f, 1f)
+                line(Color(0xFF513923), 26.5f, 22f, 26.5f, 28f)
+            }
+            ToolboxGameKind.BRAWL -> {
+                tile(Color(0xFF25374D), 0f, 0f, 42f, 42f, 9f)
+                val steel = Color(0xFFE7F0F8); val gold = Color(0xFFE6BB62)
+                line(steel, 10f, 10f, 29f, 29f, 4.5f)
+                line(steel, 32f, 10f, 13f, 29f, 4.5f)
+                line(gold, 24f, 31f, 31f, 24f, 2.5f)
+                line(gold, 11f, 24f, 18f, 31f, 2.5f)
+                line(Color(0xFF9E7149), 29f, 29f, 33f, 33f, 3f)
+                line(Color(0xFF9E7149), 13f, 29f, 9f, 33f, 3f)
+                drawCircle(gold, radius = 2f * u, center = at(21f, 7f))
+            }
+            ToolboxGameKind.CHESS -> {
+                tile(Color(0xFF4C3E32), 0f, 0f, 42f, 42f, 9f)
+                tile(Color(0xFFE0B97D), 6f, 6f, 30f, 30f, 4f)
+                for (i in 0..4) {
+                    val x = 9f + i * 6f
+                    line(Color(0xFF805F39), x, 9f, x, 33f, .75f)
+                    line(Color(0xFF805F39), 9f, x, 33f, x, .75f)
+                }
+                drawCircle(Color(0xFF262932), radius = 4f * u, center = at(15f, 15f))
+                drawCircle(Color(0xFFF9F3DF), radius = 4f * u, center = at(27f, 21f))
+                drawCircle(Color(0xFF262932), radius = 4f * u, center = at(21f, 27f))
+            }
+        }
+    }
+}
