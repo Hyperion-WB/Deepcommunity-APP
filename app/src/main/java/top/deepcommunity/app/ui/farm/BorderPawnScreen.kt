@@ -437,6 +437,19 @@ private fun PawnMenuButton(label: String, selected: Boolean, enabled: Boolean,
     }
 }
 
+// UI-only projections. Actual transactions and valid placements remain checked by PawnNativeRules.
+internal fun pawnQuoteStep(current: Int?, range: IntRange, delta: Int): Int? =
+    if (range.isEmpty()) null else ((current ?: range.first).toLong() + delta.toLong())
+        .coerceIn(range.first.toLong(), range.last.toLong()).toInt()
+
+internal fun pawnShelfOccupies(originX: Int, originY: Int, width: Int, height: Int,
+    rotated: Boolean, x: Int, y: Int): Boolean {
+    val w = if (rotated) height else width
+    val h = if (rotated) width else height
+    return w > 0 && h > 0 && x.toLong() >= originX && x.toLong() < originX.toLong() + w &&
+        y.toLong() >= originY && y.toLong() < originY.toLong() + h
+}
+
 @Composable
 private fun PawnActionDialog(option: JsonObject, onClose: () -> Unit, execute: (JsonObject) -> Unit) {
     val type = option.s("type")
@@ -464,10 +477,10 @@ private fun PawnActionDialog(option: JsonObject, onClose: () -> Unit, execute: (
                     // Convenience controls only change the editable value, never submit a transaction.
                     if (!range.isEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PawnMenuButton("−10", false, true, Modifier.weight(1f)) {
-                            input = ((n ?: range.first).toLong() - 10).coerceIn(range.first.toLong(), range.last.toLong()).toString()
+                            input = pawnQuoteStep(n, range, -10)?.toString() ?: input
                         }
                         PawnMenuButton("+10", false, true, Modifier.weight(1f)) {
-                            input = ((n ?: range.first).toLong() + 10).coerceIn(range.first.toLong(), range.last.toLong()).toString()
+                            input = pawnQuoteStep(n, range, 10)?.toString() ?: input
                         }
                     }
                 }
@@ -828,8 +841,7 @@ private fun PawnShelf(board: JsonObject, stock: List<JsonObject>, busy: Boolean,
                         val pw = (item.s("width").toIntOrNull() ?: 1).coerceIn(1, 6)
                         val ph = (item.s("height").toIntOrNull() ?: 1).coerceIn(1, 3)
                         val turn = p.s("rotated") == "true"
-                        x in px until (px + if (turn) ph else pw) &&
-                            y in py until (py + if (turn) pw else ph)
+                        pawnShelfOccupies(px, py, pw, ph, turn, x, y)
                     }
                     val colors = MaterialTheme.colorScheme
                     val highlighted = placed != null && placed.key == selected
