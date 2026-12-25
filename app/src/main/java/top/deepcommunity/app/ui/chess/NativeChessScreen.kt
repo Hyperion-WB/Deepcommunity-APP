@@ -20,7 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
+import top.deepcommunity.app.core.designsystem.component.GlyphButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -332,7 +332,7 @@ private fun ChessHeader(kind: ChessKind, p: ChessPalette, title: String, subtitl
 private fun ChessAction(text: String, p: ChessPalette, onClick: () -> Unit,
     modifier: Modifier = Modifier, enabled: Boolean = true, primary: Boolean = true, danger: Boolean = false) {
     val ink = if (danger) p.warning else p.text
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp),
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(11.dp),
         border = if (primary) null else BorderStroke(1.dp, if (danger) p.warning.copy(alpha = .5f) else p.line),
         colors = ButtonDefaults.buttonColors(
