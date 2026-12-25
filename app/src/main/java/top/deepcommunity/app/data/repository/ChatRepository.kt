@@ -126,6 +126,9 @@ class ChatRepository @Inject constructor(
             if (queued.group) signedChat.sendGroup(bearer, convId, body) else signedChat.sendDirect(bearer, convId, body)
         }
 
+    internal suspend fun getGroupGallery(bearer: String, roomId: String, kind: String, cursor: String?) =
+        signedRequest("群图片暂时无法加载") { signedChat.gallery(bearer, roomId, kind, cursor) }
+
     internal suspend fun postShareConversations(bearer: String): Resource<List<ConversationDto>> =
         signedRequest("私聊列表加载失败") { signedChat.conversations(bearer) }
 
@@ -1044,6 +1047,10 @@ internal interface SignedGroupDiceApi {
 }
 
 internal interface SignedChatApi {
+    @GET("api/chat/groups/{room_id}/gallery")
+    suspend fun gallery(@Header("Authorization") bearer: String, @Path("room_id") roomId: String,
+        @Query("kind") kind: String, @Query("cursor") cursor: String?, @Query("limit") limit: Int = 18): Response<top.deepcommunity.app.data.model.GroupGalleryPage>
+
     @GET("api/chat/conversations")
     suspend fun conversations(@Header("Authorization") bearer: String): Response<List<ConversationDto>>
 

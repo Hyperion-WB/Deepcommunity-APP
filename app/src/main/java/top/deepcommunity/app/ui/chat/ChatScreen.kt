@@ -76,6 +76,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.animation.animateColorAsState
@@ -421,6 +422,7 @@ fun ChatScreen(
     var previewChatAnchor by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf<(() -> Rect?)?>(null) }
     var showGroupRequestsSheet by remember { mutableStateOf(false) }
     var showAnnouncement by remember { mutableStateOf(false) }
+    var showGroupGallery by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf(false) }
     var showGroupManagement by remember { mutableStateOf(false) }
     var showGroupLevels by remember(viewModel) { mutableStateOf(false) }
     var showGroupCheckinSettings by remember(viewModel) { mutableStateOf(false) }
@@ -728,6 +730,9 @@ fun ChatScreen(
                         Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
                     }
                     if (uiState.isGroupChat) {
+                        GlassIconButton(enabled = !uiState.isLoading && uiState.currentUserId != null, onClick = { showGroupGallery = true }) {
+                            Icon(Icons.Outlined.Image, contentDescription = "群图片图库")
+                        }
                         GlassIconButton(onClick = openAnnouncements) {
                             Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
                         }
@@ -1421,6 +1426,10 @@ fun ChatScreen(
         }
 
         liftedMessage?.let { LiftedChatMessageOverlay(it, onDismiss = { liftedMessage = null }) }
+
+        if (showGroupGallery && uiState.isGroupChat && uiState.groupAccessNotice == null && uiState.currentUserId != null) {
+            GroupGalleryDialog(viewModel, uiState.chatTitle, uiState.currentUserId, uiState.galleryRevision, onDismiss = { showGroupGallery = false })
+        }
 
         // 图片与表情共用看图层，保存/收藏仅由用户在操作菜单中选中。
         ImageViewerDialog(

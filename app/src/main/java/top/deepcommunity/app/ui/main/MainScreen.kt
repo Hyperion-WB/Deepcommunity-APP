@@ -244,7 +244,11 @@ fun MainScreen(
                             MainTab.NOTIFICATION -> NotificationScreen(
                                 viewModel = notificationViewModel,
                                 onNotificationClick = {
-                                    it.openTarget(
+                                    if (it.actionType in setOf("artist_done", "artist_failed")) {
+                                        notificationViewModel.openArtistTarget(it) { room, message ->
+                                            if (currentTab == MainTab.NOTIFICATION) onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.ChatDetail.createRoute(room, message))
+                                        }
+                                    } else it.openTarget(
                                         onNavigateToChatDetail, onNavigateToPostDetail, onNavigateToComment,
                                         onGengMail = { mailId ->
                                             onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.GengBrawl.createRoute(mailId, openInbox = true))

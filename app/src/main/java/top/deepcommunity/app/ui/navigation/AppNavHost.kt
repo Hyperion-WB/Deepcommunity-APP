@@ -245,7 +245,9 @@ private fun CommunityGraph(
                 viewModel = inbox,
                 onBackClick = { navController.popBackStack() },
                 onNotificationClick = { notice ->
-                    notice.openTarget(
+                    if (notice.actionType in setOf("artist_done","artist_failed")) {
+                        inbox.openArtistTarget(notice) { room, message -> openMention(entry, room, message) }
+                    } else notice.openTarget(
                         onChat = { navController.navigate(Screen.ChatDetail.createRoute(it)) },
                         onPost = { navController.navigate(Screen.PostDetail.createRoute(it)) },
                         onComment = { postId, commentId ->

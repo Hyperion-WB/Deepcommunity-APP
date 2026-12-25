@@ -12,7 +12,15 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import top.deepcommunity.app.data.model.ReadNotificationGroup
 
+@kotlinx.serialization.Serializable
+internal data class ArtistNoticeTarget(
+    @kotlinx.serialization.SerialName("room_id") val roomId: String,
+    @kotlinx.serialization.SerialName("message_id") val messageId: String
+)
 internal interface InboxPageReadApi {
+    @retrofit2.http.GET("api/users/me/notifications/{id}/artist-target")
+    suspend fun artistTarget(@Header("Authorization") authorization: String, @Path("id") id: String): Response<ArtistNoticeTarget>
+
     @PUT("api/users/me/notifications/read-group")
     suspend fun readGroup(
         @Header("Authorization") authorization: String,

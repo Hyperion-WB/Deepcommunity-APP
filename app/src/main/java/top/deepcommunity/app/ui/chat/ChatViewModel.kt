@@ -82,6 +82,7 @@ data class ChatUiState(
     val showGroupInfoSheet: Boolean = false,
     val groupMembers: List<GroupMemberDto> = emptyList(),
     val artistProfile: ArtistProfileDto? = null,
+    val galleryRevision: Long = 0L,
     val groupMembersReady: Boolean = false,
     val groupMembersError: Boolean = false,
     val showGroupBadges: Boolean = false,
@@ -890,6 +891,34 @@ class ChatViewModel @Inject constructor(
         _uiState.update { if (it.mentionToPosition == id) it.copy(mentionToPosition = null) else it }
     }
 
+    internal suspend fun galleryPage(kind: String, cursor: String?): Resource<top.deepcommunity.app.data.model.GroupGalleryPage> {
+        val bearer = currentBearer() ?: return Resource.Error("请重新登录")
+        if (!groupMembership || !_uiState.value.isGroupChat) return Resource.Error("请先加入群聊")
+        val epoch = historyEpoch
+        val result = chatRepository.getGroupGallery(bearer, convId, kind, cursor)
+        return if (epoch == historyEpoch && sameSession() && groupMembership) result else Resource.Error("群聊已变化")
+    }
+
+    internal fun locateGalleryMessage(id: String) {
+        if (!sameSession() || !groupMembership || !_uiState.value.isGroupChat) return
+        viewModelScope.launch {
+            val epoch = historyEpoch
+            val bearer = currentBearer() ?: return@launch
+            if (exactMentionInPage(_uiState.value.messages, convId, id, recallTombstones)) {
+                _uiState.update { it.copy(mentionToPosition = id) }
+                return@launch
+            }
+            val page = withTimeoutOrNull(8_000) { findOlderMention(id, bearer, epoch) }
+            if (epoch != historyEpoch || !sameSession() || !groupMembership) return@launch
+            if (page == null || !exactMentionInPage(page.ascending, convId, id, recallTombstones)) {
+                _eventFlow.emit(ChatEvent.ShowToast("原消息已不可见或暂时无法加载"))
+                return@launch
+            }
+            _uiState.update { it.copy(messages = page.ascending.map { row -> rememberRecall(true, row) },
+                mentionToPosition = id, viewingMentionHistory = true, hasMoreHistory = page.hasMore, currentPage = 1) }
+        }
+    }
+
     private fun loadHistory() {
         if (knownGroup == true) {
             loadGroupHistory()
@@ -1126,6 +1155,7 @@ class ChatViewModel @Inject constructor(
                         artistUpdates[update.id]=resolved
                         if(artistUpdates.size>128) artistUpdates.remove(artistUpdates.keys.first())
                         _uiState.update { state -> state.copy(
+                            galleryRevision=state.galleryRevision+1,
                             messages=state.messages.map { row -> if(row.id==update.id) rememberRecall(true,row) else row },
                             replyingToMessage=state.replyingToMessage?.let { if(it.id==update.id) rememberRecall(true,it) else it }
                         ) }
@@ -1133,6 +1163,7 @@ class ChatViewModel @Inject constructor(
                     }
                     val recalled = signal.recallId
                     if (recalled != null) {
+                        if(signal.group && groupMembership) _uiState.update { it.copy(galleryRevision=it.galleryRevision+1) }
                         recallTombstones.add(signal.group to recalled)
                         if (recallTombstones.size > 1024) recallTombstones.remove(recallTombstones.first())
                         if (knownGroup == signal.group) {

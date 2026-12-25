@@ -176,6 +176,25 @@ class NotificationViewModel @Inject constructor(
     private fun sameInboxSession(): Boolean =
         session.isLoggedIn.value && session.chatSessionGeneration.value == currentSession
 
+    private var artistTargetJob: kotlinx.coroutines.Job? = null
+    internal fun openArtistTarget(notice: NotificationDto, onTarget: (String, String) -> Unit) {
+        if (notice.actionType !in setOf("artist_done","artist_failed") || !sameInboxSession()) return
+        val token = session.getAccessToken()?.takeIf { it.isNotBlank() } ?: return
+        artistTargetJob?.cancel()
+        artistTargetJob = viewModelScope.launch {
+            _uiState.update { it.copy(actionError = null) }
+            val target = try {
+                pageReadApi.artistTarget("Bearer " + token, notice.id).let { response -> response.body().takeIf { response.isSuccessful } }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+            if (!sameInboxSession()) return@launch
+            val uuid = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+            if (target != null && uuid.matches(target.roomId) && uuid.matches(target.messageId)) {
+                onTarget(target.roomId, target.messageId)
+            } else _uiState.update { it.copy(actionError = "该画作暂不可查看或已失效") }
+        }
+    }
+
     fun selectCategory(category: InboxCategory) {
         val state = _uiState.value
         if (state.isUpdating || (state.requested ?: state.category) == category) return
