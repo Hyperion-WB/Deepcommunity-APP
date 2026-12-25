@@ -69,6 +69,27 @@ private val PawnScheme = darkColorScheme(
     error = PawnInk.Rose, onError = PawnInk.Night,
 )
 
+/** Travel selects a station, not a ledger operation. Once the authenticated
+ * engine is available it may recover from a missing station projection. Pane
+ * controls remain unavailable without a projection and all taps respect busy. */
+internal data class PawnNavigationReadiness(
+    val canTravel: Boolean,
+    val showPanes: Boolean,
+    val canUsePanes: Boolean,
+)
+
+internal fun pawnNavigationReadiness(
+    authenticated: Boolean, engineReady: Boolean, projectionReady: Boolean, busy: Boolean,
+): PawnNavigationReadiness {
+    val engineAccessible = authenticated && engineReady
+    val panes = engineAccessible && projectionReady
+    return PawnNavigationReadiness(
+        canTravel = engineAccessible && !busy,
+        showPanes = panes,
+        canUsePanes = panes && !busy,
+    )
+}
+
 @Composable
 internal fun PawnGameTheme(content: @Composable () -> Unit) {
     val type = MaterialTheme.typography

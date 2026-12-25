@@ -7,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -53,6 +55,44 @@ class PawnNativeChromeTest {
         compose.onNodeWithText("云存档").assertIsDisplayed().performClick()
         compose.onNodeWithText("手册").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(map && saved && handbook) }
+    }
+
+    @Test fun readyEngineCanChooseAnotherStationWithoutAnOpenProjection() {
+        var map = false
+        compose.setContent {
+            DeepCommunityTheme {
+                Box(Modifier.width(320.dp).height(500.dp)) {
+                    PawnGameTheme {
+                        PawnGameShell("港务第七街", "counter", shop = true, busy = false,
+                            controlsReady = false, travelReady = true,
+                            onBack = {}, onTravel = { map = true }, onHandbook = {},
+                            onStorage = {}, canOpenStorage = true, onPane = {}) {
+                            Text("账簿暂未打开")
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("账簿暂未打开").assertIsDisplayed()
+        compose.onNodeWithText("地图").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithText("货架").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(map) }
+    }
+
+    @Test fun mapStationIsEnabledButPaneStaysDisabledUntilProjectionExists() {
+        var station = ""
+        compose.setContent {
+            DeepCommunityTheme {
+                PawnGameTheme {
+                    PawnTravelDialog("shop", "counter", busy = false,
+                        travelReady = true, panesReady = false,
+                        onMode = { station = it }, onPane = { station = it }, onClose = {})
+                }
+            }
+        }
+        compose.onNodeWithText("柜台主线").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("story", station) }
+        compose.onNodeWithText("货架").performScrollTo().assertIsNotEnabled()
     }
 
     @Test fun mapIncludesEveryOriginalStationAndWorkArea() {

@@ -161,7 +161,22 @@ private fun PawnGameSession(
         notice = (e as? PawnSyncError)?.message ?: "这步未能完成。原有账簿没有被覆盖。"
     }
     fun chooseMode(next: String) {
-        if (!busy && next != mode) { mode = next; pane = "counter"; if (next == "weekly") week = nowWeek() }
+        if (busy || identity == null || engine == null || next !in pawnModes) return
+        // A station may fail to project independently of the local rules
+        // engine. Allow returning to that station or another one without
+        // treating an empty projection as permission to perform actions.
+        if (next == mode) {
+            if (view == null || startupError != null) { startupError = null; reopened++ }
+            return
+        }
+        startupError = null
+        mode = next
+        pane = "counter"
+        if (next == "weekly") week = nowWeek()
+    }
+    fun choosePane(next: String) {
+        if (!busy && identity != null && engine != null && view != null &&
+            startupError == null && mode == "shop" && next in shopPanes) pane = next
     }
     BackHandler(active && (storagePanel || handbook || confirmation != null || advisor != null || travelPanel)) {
         when {
@@ -236,6 +251,7 @@ private fun PawnGameSession(
             val oldSeed = (local.entries["night-seed"] as? JsonPrimitive)?.contentOrNull ?: seed
             view = rules.open(mode, slot, (local.entries[saveKey] as? JsonPrimitive)?.contentOrNull, oldSeed,
                 week.takeIf { mode == "weekly" }).block("view")
+            if (view != null) startupError = null
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             Log.w("BorderPawn", "Native slot open failed: " + e.javaClass.simpleName)
@@ -348,13 +364,18 @@ private fun PawnGameSession(
         }
     }
 
+    val navigationReady = pawnNavigationReadiness(
+        authenticated = identity != null, engineReady = engine != null,
+        projectionReady = view != null && startupError == null, busy = busy,
+    )
     PawnGameShell(
         location = if (mode == "shop") shopPanes[pane].orEmpty() else pawnModes[mode].orEmpty(),
         currentPane = pane, shop = mode == "shop", busy = busy,
-        controlsReady = identity != null && view != null && startupError == null,
-        onBack = onBack, onTravel = { travelPanel = true }, onHandbook = { handbook = true },
+        controlsReady = navigationReady.showPanes, travelReady = navigationReady.canTravel,
+        onBack = onBack, onTravel = { if (!busy && identity != null && engine != null) travelPanel = true },
+        onHandbook = { handbook = true },
         onStorage = { storagePanel = true }, canOpenStorage = identity != null && !busy,
-        onPane = { pane = it },
+        onPane = ::choosePane,
     ) {
         if (identity == null) {
             PawnGamePanel(Modifier.padding(16.dp)) {
@@ -387,9 +408,16 @@ private fun PawnGameSession(
             }
         }
     }
-    if (travelPanel) PawnTravelDialog(mode, pane, busy || view == null,
-        onMode = { next -> chooseMode(next); travelPanel = false },
-        onPane = { next -> pane = next; travelPanel = false },
+    if (travelPanel) PawnTravelDialog(mode, pane, busy = busy,
+        travelReady = identity != null && engine != null, panesReady = navigationReady.canUsePanes,
+        onMode = { next ->
+            if (!busy && identity != null && engine != null) { chooseMode(next); travelPanel = false }
+        },
+        onPane = { next ->
+            if (!busy && identity != null && engine != null && view != null && startupError == null && mode == "shop") {
+                choosePane(next); travelPanel = false
+            }
+        },
         onClose = { travelPanel = false })
     val pending = confirmation
     if (pending != null) PawnActionDialog(pending, { confirmation = null }) {
@@ -451,7 +479,8 @@ private val quickShopPanes = linkedMapOf("counter" to "柜台", "shelf" to "货�
 internal fun PawnGameShell(
     location: String, currentPane: String, shop: Boolean, busy: Boolean, controlsReady: Boolean,
     onBack: () -> Unit, onTravel: () -> Unit, onHandbook: () -> Unit, onStorage: () -> Unit,
-    canOpenStorage: Boolean, onPane: (String) -> Unit, content: @Composable () -> Unit,
+    canOpenStorage: Boolean, onPane: (String) -> Unit, travelReady: Boolean = controlsReady,
+    content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PawnInk.Night, PawnInk.Harbor, PawnInk.Night)))
         .statusBarsPadding().navigationBarsPadding()) {
@@ -468,7 +497,7 @@ internal fun PawnGameShell(
                     Text("港务第七街", color = PawnInk.Muted, style = MaterialTheme.typography.labelSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                PawnButton("地图", onTravel, enabled = controlsReady && !busy, prominent = true)
+                PawnButton("地图", onTravel, enabled = travelReady && !busy, prominent = true)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -494,7 +523,8 @@ internal fun PawnGameShell(
 
 @Composable
 internal fun PawnTravelDialog(mode: String, pane: String, busy: Boolean, onMode: (String) -> Unit,
-    onPane: (String) -> Unit, onClose: () -> Unit) {
+    onPane: (String) -> Unit, onClose: () -> Unit,
+    travelReady: Boolean = true, panesReady: Boolean = true) {
     PawnDialog(title = { Text("港区地图") }, onDismissRequest = onClose,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -504,7 +534,8 @@ internal fun PawnTravelDialog(mode: String, pane: String, busy: Boolean, onMode:
                 pawnModes.entries.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         pair.forEach { (id, label) ->
-                            PawnButton(label, { onMode(id) }, Modifier.weight(1f), enabled = !busy, selected = mode == id)
+                            PawnButton(label, { onMode(id) }, Modifier.weight(1f),
+                                enabled = travelReady && !busy, selected = mode == id)
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
@@ -514,7 +545,8 @@ internal fun PawnTravelDialog(mode: String, pane: String, busy: Boolean, onMode:
                     shopPanes.entries.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             pair.forEach { (id, label) ->
-                                PawnButton(label, { onPane(id) }, Modifier.weight(1f), enabled = !busy, selected = pane == id)
+                                PawnButton(label, { onPane(id) }, Modifier.weight(1f),
+                                    enabled = panesReady && !busy, selected = pane == id)
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
