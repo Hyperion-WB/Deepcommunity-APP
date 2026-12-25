@@ -568,6 +568,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_deep_community_info" />
         </receiver>
+        <!-- Notification RemoteInput is the only entry to this explicit app-internal receiver. -->
+        <receiver
+            android:name=".core.notification.QuickReplyReceiver"
+            android:exported="false" />
         <service
             android:name=".core.notification.BackgroundGroupJob"
             android:exported="true"

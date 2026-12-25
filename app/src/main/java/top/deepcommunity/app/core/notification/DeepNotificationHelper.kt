@@ -13,6 +13,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
+import android.net.Uri
+import android.widget.Toast
+import java.util.UUID
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -41,6 +44,7 @@ object DeepNotificationHelper {
     const val ACTION_CHAT_NOTICE = "top.deepcommunity.app.ACTION_CHAT_NOTICE"
     private const val SUMMARY_ID = 0x444349
     private const val GROUP_CHATS_ID = 0x444347
+    private const val REPLY_FEEDBACK_ID = 0x444352
 
     private data class NotificationArtwork(val resource: Int, val bitmap: Bitmap)
 
@@ -80,12 +84,21 @@ object DeepNotificationHelper {
         }
     }
 
-    fun clearInbox(context: Context) {
+    @Synchronized fun clearInbox(context: Context) {
+        QuickReplyActions.revoke(SUMMARY_ID)
         NotificationManagerCompat.from(context).cancel(SUMMARY_ID)
+        clearReplyFeedbackOnLogout(context)
     }
 
-    fun clearGroupChats(context: Context) {
+    @Synchronized fun clearGroupChats(context: Context) {
+        QuickReplyActions.revoke(GROUP_CHATS_ID)
         NotificationManagerCompat.from(context).cancel(GROUP_CHATS_ID)
+        clearReplyFeedbackOnLogout(context)
+    }
+
+    private fun clearReplyFeedbackOnLogout(context: Context) {
+        if (runCatching { quickReplyDeps(context).session().isLoggedIn.value }.getOrNull() == false)
+            NotificationManagerCompat.from(context).cancel(REPLY_FEEDBACK_ID)
     }
 
     internal fun canNotify(context: Context): Boolean {
@@ -103,7 +116,13 @@ object DeepNotificationHelper {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             this.action = if (anchor != null) ACTION_CHAT_NOTICE else action
-            if (anchor != null && owner != null) noticeChat(anchor, owner)
+            if (anchor != null && owner != null) {
+                noticeChat(anchor, owner)
+                // Distinct immutable PendingIntent identity: later notifications
+                // must not retarget an already displayed card's contentIntent.
+                data = Uri.Builder().scheme("deepcommunity-notice").authority("chat")
+                    .appendPath(UUID.randomUUID().toString()).build()
+            }
         }
         return PendingIntent.getActivity(context, id, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -173,11 +192,15 @@ object DeepNotificationHelper {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detail.text).setSummaryText(summary))
             (cachedAvatar(context, detail.avatar) ?: senderGlyph(detail.sender))?.let { builder.setLargeIcon(it) }
         }
+        // The redacted public version never receives RemoteInput. Replacing
+        // a detail with a count-only card invalidates its earlier capability.
+        runCatching { QuickReplyActions.attach(context, builder, id, detail?.anchor, owner) }
+            .onFailure { QuickReplyActions.revoke(id) }
         if (silent) builder.setSilent(true)
         return builder.build()
     }
 
-    internal fun syncGroupChats(context: Context, count: Int, action: InboxAction,
+    @Synchronized internal fun syncGroupChats(context: Context, count: Int, action: InboxAction,
                                 preview: NoticePreview? = null, owner: String? = null) {
         if (action == InboxAction.NONE) return
         if (count <= 0 || action == InboxAction.CANCEL) {
@@ -198,7 +221,7 @@ object DeepNotificationHelper {
     }
 
     /** One summary per category. Count reductions never resurrect a dismissed card. */
-    internal fun syncInbox(context: Context, count: Int, action: InboxAction,
+    @Synchronized internal fun syncInbox(context: Context, count: Int, action: InboxAction,
                            preview: NoticePreview? = null, owner: String? = null) {
         if (action == InboxAction.NONE) return
         if (count <= 0 || action == InboxAction.CANCEL) {
@@ -219,7 +242,9 @@ object DeepNotificationHelper {
     }
 
     /** Redact active cards immediately when the preview switch is disabled. */
-    internal fun redactActivePreviews(context: Context) {
+    @Synchronized internal fun redactActivePreviews(context: Context) {
+        QuickReplyActions.revoke(SUMMARY_ID)
+        QuickReplyActions.revoke(GROUP_CHATS_ID)
         val active = runCatching { context.getSystemService(NotificationManager::class.java)
             ?.activeNotifications.orEmpty() }.getOrDefault(emptyArray())
         active.forEach { item ->
@@ -229,6 +254,58 @@ object DeepNotificationHelper {
                 GROUP_CHATS_ID -> if (count > 0 && canNotify(context)) syncGroupChats(context, count, InboxAction.SYNC_ACTIVE) else clearGroupChats(context)
                 else -> Unit
             }
+        }
+    }
+
+    /** Never include reply text or a mutable action in the result card.
+     * If a newer message replaced the original notification, preserve it and
+     * use one separate silent feedback card. A cold-start expiry can reuse the
+     * active card's existing immutable tap, without trusting RemoteInput extras. */
+    @Synchronized internal fun showQuickReplyResult(context: Context, nonce: String,
+        ticket: QuickReplyTicket?, result: QuickReplyResult) {
+        val session = runCatching { quickReplyDeps(context).session() }.getOrNull()
+        if (session == null || !session.isLoggedIn.value ||
+            (ticket != null && !QuickReplyActions.boundToAccount(ticket, session))) {
+            Toast.makeText(context, "快捷回复已失效，请打开当前会话", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!canNotify(context)) {
+            Toast.makeText(context, result.label, Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val active = context.getSystemService(NotificationManager::class.java)
+                ?.activeNotifications.orEmpty().firstOrNull { item ->
+                    (item.id == SUMMARY_ID || item.id == GROUP_CHATS_ID) &&
+                        item.notification.extras?.getString(QuickReplyActions.NONCE) == nonce &&
+                        QuickReplyActions.mayReplace(item.id, nonce)
+                }
+            val id = active?.id ?: REPLY_FEEDBACK_ID
+            val count = active?.notification?.number?.coerceAtLeast(0) ?: 0
+            val action = if (ticket?.anchor?.group == true || id == GROUP_CHATS_ID) ACTION_GROUP_CHATS else ACTION_INBOX
+            val pending = active?.notification?.contentIntent
+                ?: routeIntent(context, id, action, ticket?.let { NoticePreview("", "", anchor = it.anchor) }, ticket?.owner)
+            val publicCard = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_inbox)
+                .setContentTitle("深度社区")
+                .setContentText(if (count > 0) "有 " + unreadLabel(count) + " 条未读消息" else "有一条通知操作结果，解锁查看")
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(routeIntent(context, id, action, null, null))
+                .setNumber(count).setSilent(true).setAutoCancel(true).build()
+            val resultCard = NotificationCompat.Builder(context, CHANNEL_ID)
+                .applyDesktopIcon(context)
+                .setContentTitle("深度社区 · 快捷回复")
+                .setContentText(result.label)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(result.label))
+                .setContentIntent(pending)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicCard)
+                .setNumber(count).setSilent(true).setOnlyAlertOnce(true).setAutoCancel(true)
+                .build()
+            if (active != null) QuickReplyActions.revoke(id)
+            NotificationManagerCompat.from(context).notify(id, resultCard)
+        } catch (_: Exception) {
+            Toast.makeText(context, result.label, Toast.LENGTH_SHORT).show()
         }
     }
 }
