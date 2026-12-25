@@ -273,15 +273,19 @@ fun ChatScreen(
         if (uiState.viewingMentionHistory) emptyList() else uiState.queuedMessages.filterNot { it.clientId in confirmed }
     }
     DisposableEffect(lifecycle, viewModel) {
-        var resumed = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                if (resumed) viewModel.recheckGroupAfterForeground()
-                resumed = true
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.setChatRouteActive(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> viewModel.setChatRouteActive(false)
+                else -> Unit
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        viewModel.setChatRouteActive(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        onDispose {
+            lifecycle.removeObserver(observer)
+            viewModel.setChatRouteActive(false)
+        }
     }
     val handoff = LocalSharedImageHandoff.current
     val target = handoff?.target as? SharedImageTarget.Chat
