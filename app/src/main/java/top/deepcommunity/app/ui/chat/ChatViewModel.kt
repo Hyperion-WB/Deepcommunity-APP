@@ -83,6 +83,9 @@ data class ChatUiState(
     val groupMembers: List<GroupMemberDto> = emptyList(),
     val artistProfile: ArtistProfileDto? = null,
     val galleryRevision: Long = 0L,
+    val viewerRecallIds: Set<String> = emptySet(),
+    val viewerRecallRevision: Long = 0L,
+    val viewerAccessGeneration: Long = 0L,
     val groupMembersReady: Boolean = false,
     val groupMembersError: Boolean = false,
     val showGroupBadges: Boolean = false,
@@ -199,6 +202,7 @@ class ChatViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(inputText = "", replyingToMessage = null, queuedMessages = emptyList(), artistProfile = null,
                             messages = emptyList(),
+                            viewerRecallIds = emptySet(), viewerAccessGeneration = it.viewerAccessGeneration + 1,
                             isGroupChat = false,
                             groupAccessNotice = if (knownGroup == true) "登录状态已变化，请返回会话列表。" else it.groupAccessNotice,
                             isLoading = false, isSending = false, activeSendId = null, isUploadingImage = false, photoDraft = null,
@@ -266,6 +270,7 @@ class ChatViewModel @Inject constructor(
         recallTombstones.clear()
         _uiState.update {
             it.copy(messages = emptyList(), currentPage = 1, hasMoreHistory = false,
+                viewerRecallIds = emptySet(), viewerAccessGeneration = it.viewerAccessGeneration + 1,
                 realtimeSync = ChatRealtimeSync.Idle,
                 isLoading = false, isLoadingOlder = false, isJumpingToUnread = false, unreadAtEntry = 0)
         }
@@ -981,11 +986,11 @@ class ChatViewModel @Inject constructor(
 
     internal suspend fun galleryPage(kind: String, cursor: String?, author: String? = null,
         dayFrom: String? = null, dayUntil: String? = null): Resource<top.deepcommunity.app.data.model.GroupGalleryPage> {
-        val bearer = currentBearer() ?: return Resource.Error("请重新登录")
-        if (!groupMembership || !_uiState.value.isGroupChat) return Resource.Error("请先加入群聊")
+        val bearer = currentBearer() ?: return Resource.Error("请重新登录", 401)
+        if (!groupMembership || !_uiState.value.isGroupChat) return Resource.Error("请先加入群聊", 403)
         val epoch = historyEpoch
         val result = chatRepository.getGroupGallery(bearer, convId, kind, cursor, author, dayFrom, dayUntil)
-        return if (epoch == historyEpoch && sameSession() && groupMembership) result else Resource.Error("群聊已变化")
+        return if (epoch == historyEpoch && sameSession() && groupMembership) result else Resource.Error("群聊已变化", 403)
     }
 
     internal suspend fun galleryFavorite(item: top.deepcommunity.app.data.model.GroupGalleryItem, desired: Boolean): Resource<Boolean> {
@@ -1017,6 +1022,7 @@ class ChatViewModel @Inject constructor(
                 _eventFlow.emit(ChatEvent.ShowToast("原消息已不可见或暂时无法加载"))
                 return@launch
             }
+            recordViewerRecalls(true, page.ascending)
             _uiState.update { it.copy(messages = page.ascending.map { row -> rememberRecall(true, row) },
                 mentionToPosition = id, viewingMentionHistory = true, hasMoreHistory = page.hasMore, currentPage = 1) }
         }
@@ -1040,6 +1046,7 @@ class ChatViewModel @Inject constructor(
                             return@collect
                         }
                         rememberConversationKind(false)
+                        recordViewerRecalls(false, result.data)
                         _uiState.update {
                             it.copy(
                                 messages = result.data.map { rememberRecall(false, it) },
@@ -1092,6 +1099,7 @@ class ChatViewModel @Inject constructor(
             val anchorIsHistorical = historical != null && position != null
             val display = if (anchorIsHistorical) shown else page
             rememberConversationKind(true)
+            recordViewerRecalls(true, display.ascending)
             _uiState.update {
                 it.copy(messages = display.ascending.map { item -> rememberRecall(true, item) },
                     realtimeSync = ChatRealtimeSync.Idle, isGroupChat = true, chatTitle = room.name,
@@ -1150,6 +1158,7 @@ class ChatViewModel @Inject constructor(
         historyReady = false
         _uiState.update { it.copy(chatTitle = "群聊", groupAccessNotice = message, isGroupChat = false,
             messages = emptyList(), isLoading = false, hasMoreHistory = false, unreadAtEntry = 0,
+            viewerRecallIds = emptySet(), viewerAccessGeneration = it.viewerAccessGeneration + 1,
             groupAnnouncement = "", announcements = emptyList(), groupMembers = emptyList(), groupMembersReady = false, artistProfile = null,
             groupCheckinStatus = null, myRole = null, realtimeSync = ChatRealtimeSync.Reload,
             mentionToPosition = null, viewingMentionHistory = false) }
@@ -1204,6 +1213,7 @@ class ChatViewModel @Inject constructor(
         // An older server might ignore the cursor; don't pretend the history ended.
         if (page.ascending.any { it.id == oldest.id } ||
             (page.ascending.isNotEmpty() && page.ascending.none { it.id !in existing })) return false
+        recordViewerRecalls(group, page.ascending)
         _uiState.update { state ->
             val (merged, _) = mergeConversationMessages(state.messages, page.ascending, group)
             state.copy(messages = merged, currentPage = state.currentPage + 1, hasMoreHistory = page.hasMore)
@@ -1327,6 +1337,12 @@ class ChatViewModel @Inject constructor(
         if (changed) _uiState.update { it.copy(galleryRevision = it.galleryRevision + 1) }
     }
 
+    private fun recordViewerRecalls(group: Boolean, rows: List<ChatMessageDto>) {
+        val ids = rows.asSequence().filter { it.isRecalled }.map { it.id }.toList()
+        if (ids.isEmpty()) return
+        _uiState.update { state -> state.withViewerRecalls(ids, group && groupMembership) }
+    }
+
     private fun applyRealtimeRecall(group: Boolean, id: String) {
         recallTombstones.add(group to id)
         if (recallTombstones.size > 1024) recallTombstones.remove(recallTombstones.first())
@@ -1334,7 +1350,7 @@ class ChatViewModel @Inject constructor(
         // Do not guess relevance from message type alone.
         val changed = group && groupMembership && galleryChanges.observeRecall(id)
         _uiState.update { state ->
-            state.copy(
+            state.withViewerRecalls(listOf(id), refreshGallery = false).copy(
                 galleryRevision = state.galleryRevision + if (changed) 1 else 0,
                 messages = if (knownGroup == group) state.messages.map { if (it.id == id) it.recalled() else it } else state.messages,
                 replyingToMessage = state.replyingToMessage?.let { if (knownGroup == group && it.id == id) it.recalled() else it }
@@ -1561,6 +1577,7 @@ class ChatViewModel @Inject constructor(
                 is ChatCatchupStep.Complete -> {
                     catchupWindow = null
                     confirmedServerTail = step.ascending.lastOrNull()?.id ?: confirmedServerTail
+                    recordViewerRecalls(group, step.ascending)
                     val previous = _uiState.value
                     val (messages, added) = mergeConversationMessages(previous.messages, step.ascending, group)
                     val incoming = added.filter { it.senderId != previous.currentUserId }

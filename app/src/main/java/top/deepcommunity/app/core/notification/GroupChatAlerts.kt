@@ -55,6 +55,7 @@ class GroupChatAlerts @Inject constructor(
             }.collectLatest { (signedIn, generation) ->
                 if (!signedIn || !session.isLoggedIn.value) {
                     socket.disconnect()
+                    ArtistLiveNotifications.clear(context)
                     DeepNotificationHelper.clearGroupChats(context)
                     return@collectLatest
                 }
@@ -62,6 +63,7 @@ class GroupChatAlerts @Inject constructor(
                     watchSession(generation)
                 } finally {
                     socket.disconnect()
+                    ArtistLiveNotifications.clear(context)
                     DeepNotificationHelper.clearGroupChats(context)
                     focus = null
                 }
@@ -83,9 +85,16 @@ class GroupChatAlerts @Inject constructor(
             socket.incomingMessages.onSubscription {
                 if (activeSession()) socket.connect()
             }.mapNotNull { raw ->
-                if (raw.contains("\"room_id\"")) groupSignal(raw, NoticePreviewPreference.enabled(context)) else null
-            }.flowOn(Dispatchers.Default).collect { event ->
+                if (!raw.contains("\"room_id\"")) return@mapNotNull null
+                val group = groupSignal(raw, NoticePreviewPreference.enabled(context))
+                val live = if (LiveUpdateSettings.enabled(context)) artistLiveSignal(raw) else null
+                if (group == null && live == null) null else group to live
+            }.flowOn(Dispatchers.Default).collect { (group, live) ->
                 if (!activeSession()) return@collect
+                // Own task state comes through this existing socket even when
+                // the room is focused or its incoming chat alerts are suppressed.
+                live?.let { ArtistLiveNotifications.accept(context, session, generation, it) }
+                val event = group ?: return@collect
                 if (event is GroupSignal.Arrived &&
                     (event.arrival.room == focus?.second || event.arrival.sender == knownUser)) return@collect
                 if (signals.queue(event)) {

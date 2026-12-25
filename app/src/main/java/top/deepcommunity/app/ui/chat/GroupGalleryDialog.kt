@@ -74,7 +74,8 @@ private fun galleryStatus(s: String): String = when (s) {
 private data class GalleryTile(val item: GroupGalleryItem, val path: String?)
 
 @Composable
-internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account: String?, revision: Long, onDismiss: () -> Unit) {
+internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account: String?, revision: Long,
+    recalledIds: Set<String>, recallRevision: Long, onDismiss: () -> Unit) {
     var kind by remember(viewModel.convId, account) { mutableStateOf("all") }
     var cursors by remember(viewModel.convId, account) { mutableStateOf(listOf<String?>(null)) }
     var index by remember(viewModel.convId, account) { mutableIntStateOf(0) }
@@ -115,30 +116,41 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
     val cursor = cursors.getOrNull(index)
     val foreground by viewModel.routeActive.collectAsState()
     val latestRevision by rememberUpdatedState(revision)
+    val latestRecallRevision by rememberUpdatedState(recallRevision)
+    var verifiedRecallRevision by remember(viewModel.convId, account) { mutableLongStateOf(-1L) }
     // Only a different query / identity cancels the current request. New
     // media or manual refresh marks a conflated trailing read instead.
     LaunchedEffect(viewModel.convId, account, kind, index, cursor, applied, foreground) {
         if (!foreground || account == null) return@LaunchedEffect
         snapshotFlow { reload to latestRevision }.collectGalleryRefreshes {
             busy = true; error = null
+            val requestedRecallRevision = latestRecallRevision
             when (val result = viewModel.galleryPage(kind, cursor, applied.author.takeIf { it.isNotBlank() }, applied.from.takeIf { it.isNotBlank() }, applied.until.takeIf { it.isNotBlank() })) {
                 is Resource.Success -> {
                     page = result.data
                     artistScope = result.data.artistScope
-                    if (selected?.let { target -> page.items.none { it.messageId == target.item.messageId && target.path != null && target.path in it.images } } == true) selected = null
+                    verifiedRecallRevision = requestedRecallRevision
+                    // New photos can shift a still-authorized selected image off
+                    // the current page. The open viewer's immutable snapshot stays.
                 }
                 is Resource.Error -> {
-                    // Fail closed on an unverified account/membership response;
-                    // don't leave readable old images behind the error.
-                    page = GroupGalleryPage(); selected = null
+                    // Only explicit denial/session invalidation revokes a
+                    // previously authorized page. Transient network errors keep
+                    // known tiles and the viewer, without starting extra fetches.
+                    if (galleryAccessDenied(result.code)) {
+                        page = GroupGalleryPage(); selected = null
+                    }
                     error = result.message
                 }
-                Resource.Loading -> { page = GroupGalleryPage(); selected = null; error = "图片暂不可用" }
+                Resource.Loading -> { error = "图片暂不可用" }
             }
             busy = false
         }
     }
-    val tiles = remember(page) { page.items.flatMap { item ->
+    val linkedArtworkVerified = verifiedRecallRevision == recallRevision
+    val tiles = remember(page, recalledIds, linkedArtworkVerified) { page.items.filter {
+        it.messageId !in recalledIds && (it.kind != "artist" || linkedArtworkVerified)
+    }.flatMap { item ->
         val valid = item.images.mapNotNull(::galleryImagePath).distinct()
         if (valid.isEmpty()) if (item.status != "done") listOf(GalleryTile(item, null)) else emptyList()
         else valid.map { GalleryTile(item, it) }
@@ -171,8 +183,10 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
                     if(applied!=GalleryFilter()) TextButton(onClick={draft=GalleryFilter();applied=draft;filterError=null;resetPage()}) { Text("清除") }
                 }
                 favoriteError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall,maxLines=2) }
+                if (error != null && tiles.isNotEmpty()) Text(error.orEmpty(), color=MaterialTheme.colorScheme.error,
+                    style=MaterialTheme.typography.labelSmall, maxLines=2)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (error != null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (error != null && tiles.isEmpty()) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error.orEmpty()); TextButton(onClick = { reload++ }) { Text("重试") }
                     } else if (tiles.isEmpty() && busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     else if (tiles.isEmpty()) Text("暂无图片记录", Modifier.align(Alignment.Center))
@@ -236,10 +250,17 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
             if(filterError==null) { applied=clean; filtersOpen=false; resetPage() }
         }) { Text("应用筛选") }},
         dismissButton={TextButton(onClick={filtersOpen=false}){Text("取消")}})
-    val viewerMedia = remember(selected) { if (selected == null) emptyList() else tiles.mapNotNull { tile ->
+    val viewerTiles = remember(selected) { if (selected == null) emptyList() else tiles.filter { it.path != null } }
+    val viewerMedia = remember(viewerTiles) { viewerTiles.mapNotNull { tile ->
         tile.path?.let { ViewerMedia(Constants.BASE_URL.trimEnd('/') + it, tile.item.messageId) }
     } }
-    ImageViewerDialog(imageUrl=selected?.path?.let { Constants.BASE_URL.trimEnd('/') + it },
+    val openedRecallRevision = remember(selected) { recallRevision }
+    val recalledViewer = selected != null && (viewerRecallAffectsSnapshot(
+        selected?.item?.messageId, viewerMedia.mapNotNull { it.locateId }, recalledIds) ||
+        linkedArtistSnapshotInvalidated(viewerTiles.any { it.item.kind == "artist" } || selected?.item?.kind == "artist",
+            openedRecallRevision, recallRevision))
+    LaunchedEffect(recalledViewer) { if (recalledViewer) selected = null }
+    if (!recalledViewer) ImageViewerDialog(imageUrl=selected?.path?.let { Constants.BASE_URL.trimEnd('/') + it },
         media=viewerMedia, initialLocateId=selected?.item?.messageId, onLocateMedia=::locate,
         onDismissRequest={selected=null})
 }

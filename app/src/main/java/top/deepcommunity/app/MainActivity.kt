@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         DesktopIcons.refreshAsync(this)
+        top.deepcommunity.app.core.notification.LiveUpdateSettings.onResume(this)
     }
 
     override fun onNewIntent(intent: Intent) {
