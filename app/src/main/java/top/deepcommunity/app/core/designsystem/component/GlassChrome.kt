@@ -62,6 +62,7 @@ import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
+import top.deepcommunity.app.core.designsystem.theme.LocalThemeTransition
 import top.deepcommunity.app.core.designsystem.theme.themeChangeBlend
 
 /** Let the native shell submit an entrance frame before starting a heavy body
@@ -161,11 +162,14 @@ internal fun GlassSearchField(
 /** Keep editor width and caret fixed; this fade/scale has no RowScope resize. */
 @Composable
 private fun SearchClearAffordance(visible: Boolean, onClear: () -> Unit) {
+    val motion = LocalThemeTransition.current != null
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(125)) + scaleIn(tween(155), initialScale = .82f),
-            exit = fadeOut(tween(95)) + scaleOut(tween(102), targetScale = .91f)
+            enter = fadeIn(tween(if (motion) 225 else 0, easing = DeepMotion.glide)) +
+                scaleIn(tween(if (motion) 255 else 0, easing = DeepMotion.glide), initialScale = if (motion) .88f else 1f),
+            exit = fadeOut(tween(if (motion) 190 else 0, easing = DeepMotion.glide)) +
+                scaleOut(tween(if (motion) 215 else 0, easing = DeepMotion.glide), targetScale = if (motion) .94f else 1f)
         ) {
             GlassIconButton(enabled = visible, onClick = onClear) {
                 Icon(Icons.Outlined.Close, "清空搜索", Modifier.size(18.dp))

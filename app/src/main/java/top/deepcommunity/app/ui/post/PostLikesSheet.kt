@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import top.deepcommunity.app.core.designsystem.component.stableSheetBodyDp
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 
@@ -40,9 +41,9 @@ internal fun PostLikesSheet(
     onUser: (String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.6f).coerceIn(180f, 520f).dp
+    val bodyHeight = stableSheetBodyDp(LocalConfiguration.current.screenHeightDp, .68f, 240, 620).dp
     GlassBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxWidth().height(bodyHeight).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("点赞列表", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -50,7 +51,7 @@ internal fun PostLikesSheet(
             }
             Text("仅文章作者可查看", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FeatheredLazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
+            FeatheredLazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(state.rows, key = { it.username }) { liker ->
                     val name = liker.nickname?.takeIf(String::isNotBlank) ?: liker.username
                     Row(Modifier.fillMaxWidth().clickable { onUser(liker.username) }.padding(vertical = 10.dp),

@@ -18,6 +18,13 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.structuralEqualityPolicy
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -52,15 +59,45 @@ internal fun Modifier.viewportEdgeFeather(
     showBottom: () -> Boolean = { false },
 ): Modifier {
     val motion = LocalThemeTransition.current != null
-    val spec = tween<Float>(if (motion) 175 else 0, easing = DeepMotion.glide)
-    val top = animateFloatAsState(if (showTop()) 1f else 0f, spec, label = "top-edge-feather")
-    val bottom = animateFloatAsState(
-        if (bottomDepth > 0.dp && showBottom()) 1f else 0f, spec, label = "bottom-edge-feather",
-    )
+    // A caller may inspect the list layout/offset every frame. Only the derived
+    // Boolean crosses into composition, not the moving scroll pixels.
+    val latestTop = rememberUpdatedState(showTop)
+    val latestBottom = rememberUpdatedState(showBottom)
+    val topVisible = remember {
+        derivedStateOf(structuralEqualityPolicy()) { latestTop.value() }
+    }
+    val bottomVisible = remember(bottomDepth) {
+        derivedStateOf(structuralEqualityPolicy()) { bottomDepth > 0.dp && latestBottom.value() }
+    }
+    val topWanted = topVisible.value
+    val bottomWanted = bottomVisible.value
+    val topSpec = remember(motion, topWanted) {
+        tween<Float>(edgeFeatherMillis(motion, topWanted), easing = DeepMotion.glide)
+    }
+    val bottomSpec = remember(motion, bottomWanted) {
+        tween<Float>(edgeFeatherMillis(motion, bottomWanted), easing = DeepMotion.glide)
+    }
+    val top = animateFloatAsState(if (topWanted) 1f else 0f, topSpec, label = "top-edge-feather")
+    val bottom = animateFloatAsState(if (bottomWanted) 1f else 0f, bottomSpec, label = "bottom-edge-feather")
+    // Do not allocate/free a viewport layer every time a fling bounces across
+    // the edge. Retain it just through the release tail, then let Auto recover.
+    // The direct target/alpha guards also cover the first frame of a new fade.
+    val active = topWanted || bottomWanted
+    val retained = remember { mutableStateOf(active) }
+    LaunchedEffect(active, motion) {
+        if (active) retained.value = true
+        else {
+            if (motion) delay(edgeFeatherReleaseMillis(motion))
+            retained.value = false
+        }
+    }
+    val composite = remember(topVisible, bottomVisible, retained, top, bottom) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            topVisible.value || bottomVisible.value || retained.value || top.value > 0f || bottom.value > 0f
+        }
+    }
     return graphicsLayer {
-        compositingStrategy = if (top.value > 0f || bottom.value > 0f) {
-            CompositingStrategy.Offscreen
-        } else CompositingStrategy.Auto
+        compositingStrategy = if (composite.value) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }.drawWithCache {
         val topPx = topDepth.toPx().coerceIn(0f, size.height * .34f)
         val bottomPx = bottomDepth.toPx().coerceIn(0f, size.height * .26f)
@@ -86,10 +123,10 @@ internal fun Modifier.viewportEdgeFeather(
             drawContent()
             val topAmount = top.value.coerceIn(0f, 1f)
             val bottomAmount = bottom.value.coerceIn(0f, 1f)
-            if (topPx > 0f && topAmount > 0f) {
+            if (topPx > 0f && topAmount > .001f) {
                 drawRect(topMask, size = Size(size.width, topPx), alpha = topAmount, blendMode = BlendMode.DstOut)
             }
-            if (bottomMask != null && bottomAmount > 0f) {
+            if (bottomMask != null && bottomAmount > .001f) {
                 drawRect(
                     bottomMask, topLeft = Offset(0f, bottomStart), size = Size(size.width, bottomPx),
                     alpha = bottomAmount, blendMode = BlendMode.DstOut,

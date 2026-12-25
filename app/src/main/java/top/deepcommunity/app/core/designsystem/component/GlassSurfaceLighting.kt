@@ -56,6 +56,17 @@ internal fun Modifier.glassFaceLighting(
             center = Offset(minOf(reach * .62f, w * .36f), -reach * .37f),
             radius = reach * 1.09f
         )
+        if (sheet) {
+            // The radial key is fully transparent below radius minus its
+            // negative centre (about 72% of reach). Preserve that exact sheen
+            // while painting only the first small strip and allocating no
+            // bottom bevel, lower reflection or pigment shaders for a sheet.
+            val band = sheetGlowBandPx(h, reach)
+            return@drawWithCache onDrawBehind {
+                val p = tension().coerceIn(0f, 1f)
+                drawRect(key, size = Size(w, band), alpha = (.57f + .31f * p) * opticalGain * lowFilm)
+            }
+        }
         val lower = Brush.radialGradient(
             listOf(Color.White.copy(alpha = film.rimLight), Color.Transparent),
             center = Offset(w - minOf(w * .30f, h * .60f), h * 1.16f),
@@ -81,10 +92,10 @@ internal fun Modifier.glassFaceLighting(
         }
         onDrawBehind {
             val p = tension().coerceIn(0f, 1f)
-            if (!sheet) drawRect(bevel, alpha = opticalGain * lowFilm)
+            drawRect(bevel, alpha = opticalGain * lowFilm)
             if (pigment != null) drawRect(pigment, alpha = glassControlHueWeight(plane, dark, p) * opticalGain)
             drawRect(key, alpha = (.57f + .31f * p) * opticalGain * lowFilm)
-            if (!sheet) drawRect(lower, alpha = (.45f + .28f * p) * opticalGain * lowFilm)
+            drawRect(lower, alpha = (.45f + .28f * p) * opticalGain * lowFilm)
         }
     }
 }
