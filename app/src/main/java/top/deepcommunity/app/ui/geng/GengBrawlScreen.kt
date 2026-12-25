@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
@@ -54,17 +56,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
-import top.deepcommunity.app.core.designsystem.component.LiquidDialog
-import top.deepcommunity.app.core.designsystem.component.LiquidDialogButton
 import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.expedition.rememberExpeditionShake
-import top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold
 
 @Composable
 internal fun GengBrawlFarmEntry(onOpen: () -> Unit) {
@@ -73,7 +71,7 @@ internal fun GengBrawlFarmEntry(onOpen: () -> Unit) {
             Text("摸鱼大作战", style = MaterialTheme.typography.titleMedium)
             Text("原生战斗、招募、排行 · 与网页共用云存档", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DeepButton("进入游戏", onOpen)
+            GengAction("进入游戏", onOpen)
         }
     }
 }
@@ -86,6 +84,7 @@ internal fun GengBrawlScreen(
     opensInbox: Boolean = false,
     vm: GengBrawlViewModel = hiltViewModel(),
 ) {
+    GengGameTheme {
     val ui by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current.applicationContext
     val prefs = remember(context) { context.getSharedPreferences("geng-native-shake", 0) }
@@ -125,11 +124,11 @@ internal fun GengBrawlScreen(
         onPage = { page = it },
     ) {
             Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
-                animationSpec = tween(if (motion) 180 else 0), label = "game page") { current ->
+                animationSpec = tween(if (motion) 245 else 0, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.glide), label = "game page") { current ->
                 tabs.SaveableStateProvider("$current:${owner ?: "guest"}") {
                     Column(Modifier.fillMaxSize().featheredVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Column(Modifier.widthIn(max = 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.widthIn(max = 700.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (view != null) {
                                 val colors = MaterialTheme.colorScheme
                                 // One stable, compact network HUD. The retry control remains visible after dismissing the prompt.
@@ -158,7 +157,7 @@ internal fun GengBrawlScreen(
                             }
                             if (view != null) ui.error?.let { error ->
                                 Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
-                                if (!ui.pending) DeepButton("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
+                                if (!ui.pending) GengAction("刷新游戏账本", { vm.refresh() }, enabled = !ui.loading && !ui.busy, isPrimary = false)
                             }
                             val edit = canAct && current == page
                             when {
@@ -172,19 +171,20 @@ internal fun GengBrawlScreen(
                                 current == "operations" -> GengOperationsPage(view, edit, vm::action)
                                 current == "community" -> GengCommunityPage(ui, edit, initialMailId, vm, active && current == page)
                                 current == "recruit" -> {
-                                    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
-                                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                            Text("泡泡招募", style = MaterialTheme.typography.titleLarge)
-                                            Text("泡泡余额 · ${view.wallet.tickets}", style = MaterialTheme.typography.titleMedium)
+                                    GengPlate(Modifier.fillMaxWidth(), highlighted = true) {
+                                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            GengRecruitShrine(view)
+                                            Text("泡泡余额 · ${view.wallet.tickets}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                             Text(
                                                 "已收集 ${view.owned.size} 位 · 距传奇保底 ${view.pity.remainingLegendary} 抽",
                                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            GengMeter(60 - view.pity.remainingLegendary, 60, Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primary)
                                             Text("单抽 1 泡泡，十连 10 泡泡。结果与网页同一账本。",
                                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                DeepButton("招募 1 次", { vm.recruit(1) }, Modifier.weight(1f),
+                                                GengAction("招募 1 次", { vm.recruit(1) }, Modifier.weight(1f),
                                                     enabled = edit && view.pity.single)
-                                                DeepButton("招募 10 次", { vm.recruit(10) }, Modifier.weight(1f),
+                                                GengAction("招募 10 次", { vm.recruit(10) }, Modifier.weight(1f),
                                                     enabled = edit && view.pity.ten)
                                             }
                                             if (view.wallet.tickets < 1)
@@ -192,7 +192,7 @@ internal fun GengBrawlScreen(
                         
                                         }
                                     }
-                                    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
+                                    GengPlate(Modifier.fillMaxWidth()) {
                                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -231,8 +231,8 @@ internal fun GengBrawlScreen(
                                 }
                             }
                         }
-                        if (revealed < results.size) DeepButton("跳过翻牌", { revealed = results.size }, isPrimary = false)
-                        DeepButton("收起结果", vm::dismissReceipt, isPrimary = false)
+                        if (revealed < results.size) GengAction("跳过翻牌", { revealed = results.size }, isPrimary = false)
+                        GengAction("收起结果", vm::dismissReceipt, isPrimary = false)
                     }
                 }
                 GengCard("当期伙伴及概率", "只用游戏内招募泡泡，不会消耗社区菜园金币。") {
@@ -244,7 +244,7 @@ internal fun GengBrawlScreen(
                 }
                                 }
                             }
-                            if (view != null && ui.error == null) DeepButton("同步云存档", { vm.refresh() },
+                            if (view != null && ui.error == null) GengAction("同步云存档", { vm.refresh() },
                                 enabled = !ui.loading && !ui.busy, isPrimary = false)
                             Spacer(Modifier.height(12.dp))
                         }
@@ -253,32 +253,33 @@ internal fun GengBrawlScreen(
             }
     }
     if (handbook) GengHandbook { handbook = false }
-    if (offerSettlement && settlementPrompt) LiquidDialog(onDismissRequest = { settlementPrompt = false }) {
+    if (offerSettlement && settlementPrompt) GengDialog(onDismissRequest = { settlementPrompt = false }) {
         Text("提交结果待核对", style = MaterialTheme.typography.titleLarge)
         Text(if (ui.pendingReconcile)
             "可能是网络中断或结算响应丢失。先核对服务器账本，只查询结算结果并封存未执行请求，不会再次发起战斗、招募或升级。"
         else "上次是补给领取或设置操作。核对时会沿用原请求编号，服务器按编号避免重复领取。")
         Text("核对完成前暂不能继续消耗资源。")
-        LiquidDialogButton(if (ui.pendingReconcile) "核对提交结果" else "原请求重连", true, onClick = {
+        GengDialogButton(if (ui.pendingReconcile) "核对提交结果" else "原请求重连", true, onClick = {
             settlementPrompt = false
             vm.retryPending()
         })
-        LiquidDialogButton("稍后核对", false, onClick = { settlementPrompt = false })
+        GengDialogButton("稍后核对", false, onClick = { settlementPrompt = false })
     }
-    if (consent && active) LiquidDialog(onDismissRequest = { consent = false }) {
+    if (consent && active) GengDialog(onDismissRequest = { consent = false }) {
         Text("开启摇一摇招募？", style = MaterialTheme.typography.titleLarge)
         Text("只在这页使用。每次有效摇动直接消耗 1 泡泡并招募一次，不再逐次确认。可随时关闭。")
-        LiquidDialogButton("开启", true, onClick = {
+        GengDialogButton("开启", true, onClick = {
             preferenceKey?.let { prefs.edit().putBoolean(it, true).apply(); armed = true }
             consent = false
         })
-        LiquidDialogButton("暂不开启", false, onClick = { consent = false })
+        GengDialogButton("暂不开启", false, onClick = { consent = false })
     }
-    if (insufficient && active) LiquidDialog(onDismissRequest = { insufficient = false }) {
+    if (insufficient && active) GengDialog(onDismissRequest = { insufficient = false }) {
         Text("泡泡不足", style = MaterialTheme.typography.titleLarge)
         Text("没有消耗泡泡。可以完成每日任务、签到或领取挂机收益。")
-        LiquidDialogButton("查看每日任务", true, onClick = { insufficient = false; page = "operations" })
-        LiquidDialogButton("知道了", false, onClick = { insufficient = false })
+        GengDialogButton("查看每日任务", true, onClick = { insufficient = false; page = "operations" })
+        GengDialogButton("知道了", false, onClick = { insufficient = false })
+    }
     }
 }
 
@@ -292,25 +293,42 @@ internal fun GengGameScaffold(
     onPage: (String) -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ToolboxPageScaffold(
-        title = "摸鱼大作战",
-        onBackClick = onBack,
-        trailingAction = {
-            // DeepButton fills its incoming width; a wrapping control keeps the route title visible.
-            TextButton(onClick = onGuide, modifier = Modifier.testTag("geng-guide"),
-                contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("手册", fontSize = 14.sp, maxLines = 1)
+    GengGameTheme {
+        val c = MaterialTheme.colorScheme
+        val destination = gengDestinations.firstOrNull { it.key == page } ?: gengDestinations.first()
+        Column(Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(c.surfaceVariant, c.background, c.background)))
+            .statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GengPlate(Modifier.size(46.dp).clickable(role = Role.Button, onClickLabel = "返回社区", onClick = onBack)) {
+                    GengMark(GengIcon.Back, Modifier.align(Alignment.Center).size(23.dp), c.onSurface)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("摸鱼大作战", style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                        fontWeight = FontWeight.Black, overflow = TextOverflow.Ellipsis,
+                        color = c.onSurface)
+                    Text(destination.chapter, style = MaterialTheme.typography.labelSmall, color = c.secondary,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                GengPlate(Modifier.widthIn(min = 54.dp).heightIn(min = 46.dp)
+                    .testTag("geng-guide").clickable(role = Role.Button, onClick = onGuide)) {
+                    Row(Modifier.align(Alignment.Center).padding(5.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        GengMark(GengIcon.Book, Modifier.size(17.dp))
+                        Text("手册", fontSize = 12.sp, color = c.onSurface, maxLines = 1)
+                    }
+                }
             }
-        },
-    ) {
-        Column(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().testTag("geng-content"),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).testTag("geng-tabs"),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (view != null) GengWalletBar(view)
+            if (view != null) Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                GengWalletBar(view)
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().testTag("geng-content"),
+                horizontalAlignment = Alignment.CenterHorizontally) { content() }
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().background(c.surface)
+                .padding(horizontal = 7.dp, vertical = 5.dp).testTag("geng-tabs")) {
                 GengNavigation(page, onPage)
             }
-            content()
         }
     }
 }
@@ -318,39 +336,34 @@ internal fun GengGameScaffold(
 
 @Composable
 private fun GengRecruitCard(result: GengRecruitResult, modifier: Modifier = Modifier) {
-    val rare = result.rarity == "SSR" || result.rarity == "SP"
-    val accent = if (!rare) MaterialTheme.colorScheme.primary
-        else if (top.deepcommunity.app.core.designsystem.theme.DeepTheme.extended.dark) Color(0xFFFFA6B9)
-        else Color(0xFF90234A)
-    GlassBox(modifier, shape = DeepCorners.Media) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 148.dp).padding(9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+    val accent = gengRarityAccent(result.rarity)
+    Box(modifier.fillMaxWidth().clip(GengPlateShape)
+        .background(Brush.verticalGradient(listOf(Color(0xFF20333A), Color(0xFF14232C))))
+        .border(1.dp, accent.copy(alpha = .86f), GengPlateShape)) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 164.dp).padding(9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(result.rarity, color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black)
-            GengPortrait(heroId = result.id, modifier = Modifier.size(63.dp))
-            Text(result.name ?: result.id, style = MaterialTheme.typography.titleSmall,
+            GengPortrait(result.id, Modifier.size(78.dp))
+            Text(result.name ?: result.id, color = Color(0xFFF4EAD4), style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (result.isNew) "新伙伴" else "碎片 +${result.shards}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (result.isNew) "新伙伴" else "碎片 +${result.shards}", style = MaterialTheme.typography.bodySmall,
+                color = if (result.isNew) accent else Color(0xFFB7C8C5), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
 private fun GengRevealCard(result: GengRecruitResult, reveal: Boolean, motion: Boolean, modifier: Modifier = Modifier) {
-    val turn by animateFloatAsState(if (reveal) 1f else 0f, tween(if (motion) 265 else 0), label = "recruit reveal")
+    val turn by animateFloatAsState(if (reveal) 1f else 0f, tween(if (motion) 340 else 0, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.modalLift), label = "recruit reveal")
     val tile = modifier.graphicsLayer {
         rotationY = if (turn < .5f) turn * 180f else (turn - 1f) * 180f
         cameraDistance = 12f * density
     }
     if (turn >= .5f) GengRecruitCard(result, tile)
-    else GlassBox(tile, shape = DeepCorners.Media) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 148.dp).padding(9.dp),
+    else GengPlate(tile, highlighted = true) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 164.dp).padding(9.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text("✦", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+            GengMark(GengIcon.Recruit, Modifier.size(38.dp))
             GengSmall("招募卡")
         }
     }

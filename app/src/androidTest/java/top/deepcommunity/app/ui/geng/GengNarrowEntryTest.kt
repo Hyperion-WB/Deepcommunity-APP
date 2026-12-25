@@ -73,6 +73,8 @@ class GengNarrowEntryTest {
         compose.onNodeWithTag("geng-tabs").assertIsDisplayed()
         val art = compose.onNodeWithTag("geng-entry-art", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val content = compose.onNodeWithTag("geng-content").fetchSemanticsNode().boundsInRoot
+        val navigation = compose.onNodeWithTag("geng-tabs").fetchSemanticsNode().boundsInRoot
+        assertTrue("Game navigation stays below the playable content", navigation.top >= content.bottom - 1f)
         assertTrue(art.width >= content.width * .75f)
         assertTrue(art.height > 50f)
         compose.onNodeWithTag("geng-guide").assertIsDisplayed().performClick()

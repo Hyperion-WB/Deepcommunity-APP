@@ -50,7 +50,7 @@ private data class FarmTradePending(val title: String, val detail: String, val u
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("庄园储备 ${farm.state.estateReserve} · 累计税费 ${estate.taxPaid}")
-        GlassTabs(listOf("藏品", "兑换", "账本"), tab, { tab = it },
+        FarmGameTabs(listOf("藏品", "兑换", "账本"), tab, { tab = it },
             farmGlyphs = listOf(FarmGlyph.Prize, FarmGlyph.Basket, FarmGlyph.Orders))
         key(tab) {
             FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -131,7 +131,7 @@ private data class FarmTradePending(val title: String, val detail: String, val u
     val w = want
     fun display(id: String) = farmItemName(farm, id)
     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        GlassTabs(listOf("邻里交换", "我的交换"), mode, { mode = it })
+        FarmGameTabs(listOf("邻里交换", "我的交换"), mode, { mode = it })
         error?.let { Text(it, color = MaterialTheme.colorScheme.error); GlyphTextButton({ retry++ }) { Text("重试") } }
         if (current == null && error == null) QuietActivityDots(true)
         if (current != null) key(mode) {
@@ -158,8 +158,8 @@ private data class FarmTradePending(val title: String, val detail: String, val u
                 } else {
                     item("compose") { FarmGlassCard {
                         Text("本周剩余 ${current.remaining} 次发布")
-                        GlassTabs(listOf("种子", "加工品"), kind, { kind = it; give = null; want = null })
-                        GlassTabs(listOf("1 份", "2 份", "3 份", "4 份", "5 份"), amount - 1, { amount = it + 1 })
+                        FarmGameTabs(listOf("种子", "加工品"), kind, { kind = it; give = null; want = null })
+                        FarmGameTabs(listOf("1 份", "2 份", "3 份", "4 份", "5 份"), amount - 1, { amount = it + 1 })
                         Text("我拿出：${g?.let(::display) ?: "未选"}")
                         Text("我想要：${w?.let(::display) ?: "未选"}")
                         val ok = !busy && current.remaining > 0 && g != null && w != null && g != w &&

@@ -8,18 +8,24 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -28,12 +34,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,16 +60,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
-import top.deepcommunity.app.core.designsystem.component.ModalGlassEmphasis
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.component.GlyphButton
-import top.deepcommunity.app.core.designsystem.component.GlyphOutlinedButton
-import top.deepcommunity.app.core.designsystem.component.DeepButton
-import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
-import top.deepcommunity.app.ui.toolbox.ToolboxPageScaffold
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 
 private val EmptyPawnLedger = parsePawnLedger("""{"schema":1,"entries":{}}""")
 private val pawnModes = linkedMapOf(
@@ -104,6 +110,15 @@ internal fun BorderPawnScreen(
     active: Boolean,
     onBack: () -> Unit,
     cloud: BorderPawnCloudViewModel = hiltViewModel(),
+){
+    PawnGameTheme { PawnGameSession(active, onBack, cloud) }
+}
+
+@Composable
+private fun PawnGameSession(
+    active: Boolean,
+    onBack: () -> Unit,
+    cloud: BorderPawnCloudViewModel,
 ) {
     val context = LocalContext.current
     val loggedIn by cloud.loggedIn.collectAsState()
@@ -117,6 +132,15 @@ internal fun BorderPawnScreen(
     var mode by remember(identity) { mutableStateOf("shop") }
     var pane by remember(identity) { mutableStateOf("counter") }
     var week by remember(identity) { mutableStateOf(nowWeek()) }
+    // Keep the player's reading position per game station without keeping any
+    // prior account's ledger or rendering old actions while another station opens.
+    val paneScroll = remember(identity, slot) { LinkedHashMap<String, LazyListState>(16, .75f, true) }
+    val stationScroll = remember(paneScroll, mode, pane, week) {
+        val station = if (mode == "weekly") "$mode/$week" else "$mode/$pane"
+        paneScroll.getOrPut(station) { LazyListState(0, 0) }.also {
+            if (paneScroll.size > 24) paneScroll.remove(paneScroll.keys.first())
+        }
+    }
     var current by remember(identity, slot) { mutableStateOf<PawnLedger?>(null) }
     var initialComparisonDone by remember(identity, slot) { mutableStateOf(false) }
     var remote by remember(identity, slot) { mutableStateOf<PawnRemote?>(null) }
@@ -125,6 +149,7 @@ internal fun BorderPawnScreen(
     var busy by remember(identity, slot) { mutableStateOf(false) }
     var confirmation by remember(identity, slot, mode, week) { mutableStateOf<JsonObject?>(null) }
     var storagePanel by remember { mutableStateOf(false) }
+    var travelPanel by remember(identity) { mutableStateOf(false) }
     var choose by remember(identity, slot) { mutableStateOf("") }
     var handbook by remember { mutableStateOf(false) }
     var advisor by remember(identity, slot, mode) { mutableStateOf<JsonObject?>(null) }
@@ -138,8 +163,14 @@ internal fun BorderPawnScreen(
     fun chooseMode(next: String) {
         if (!busy && next != mode) { mode = next; pane = "counter"; if (next == "weekly") week = nowWeek() }
     }
-    BackHandler(active && (storagePanel || handbook || confirmation != null || advisor != null)) {
-        when { confirmation != null -> confirmation = null; advisor != null -> advisor = null; handbook -> handbook = false; else -> storagePanel = false }
+    BackHandler(active && (storagePanel || handbook || confirmation != null || advisor != null || travelPanel)) {
+        when {
+            confirmation != null -> confirmation = null
+            advisor != null -> advisor = null
+            handbook -> handbook = false
+            travelPanel -> travelPanel = false
+            !busy -> storagePanel = false
+        }
     }
 
     LaunchedEffect(active, startupAttempt) {
@@ -317,38 +348,49 @@ internal fun BorderPawnScreen(
         }
     }
 
-    ToolboxPageScaffold(
-        title = "边境当铺",
-        subtitle = "港务第七街",
-        onBackClick = onBack,
-
+    PawnGameShell(
+        location = if (mode == "shop") shopPanes[pane].orEmpty() else pawnModes[mode].orEmpty(),
+        currentPane = pane, shop = mode == "shop", busy = busy,
+        controlsReady = identity != null && view != null && startupError == null,
+        onBack = onBack, onTravel = { travelPanel = true }, onHandbook = { handbook = true },
+        onStorage = { storagePanel = true }, canOpenStorage = identity != null && !busy,
+        onPane = { pane = it },
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PawnMenuButton("玩法手册", false, true, Modifier.weight(1f)) { handbook = true }
-            PawnMenuButton("云存档", false, identity != null && !busy, Modifier.weight(1f)) { storagePanel = true }
-        }
         if (identity == null) {
-            Text("请登录后再打开你的当铺。", Modifier.padding(20.dp))
+            PawnGamePanel(Modifier.padding(16.dp)) {
+                PawnSectionTitle("柜台未开")
+                Text("请登录后再打开你的当铺。")
+            }
         } else if (startupError != null) {
-            Text(startupError.orEmpty(), Modifier.padding(20.dp))
-            GlyphButton(onClick = { startupAttempt++ }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("重新打开") }
+            PawnGamePanel(Modifier.padding(16.dp)) {
+                PawnSectionTitle("账簿暂不可用")
+                Text(startupError.orEmpty())
+                PawnButton("重新打开", { startupAttempt++ }, prominent = true)
+            }
         } else {
-            PawnTabs(pawnModes, mode, busy, ::chooseMode)
-            if (mode == "shop") PawnTabs(shopPanes, pane, busy || view == null) { pane = it }
             val data = view
-            // Keep the toolbar and status location fixed while a new ledger is being projected.
+            // The entire stage stays mounted while the rules/ledger open.
             if (data == null) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (notice.isEmpty()) QuietActivityDots(true)
-                    Text(if (notice.isEmpty()) "正在打开账簿…" else "当前账簿未打开。可在存档中重试。", Modifier.weight(1f))
+                PawnGamePanel(Modifier.padding(16.dp)) {
+                    PawnSectionTitle("准备营业")
+                    PawnArtwork("shop-room.webp", null, "当铺柜台", wide = true, immersive = true)
+                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (notice.isEmpty()) CircularProgressIndicator(Modifier.size(18.dp),
+                            color = PawnInk.Brass, strokeWidth = 2.dp)
+                        Text(if (notice.isEmpty()) "正在打开账簿…" else "当前账簿未打开。可在云存档中重试。",
+                            Modifier.weight(1f))
+                    }
                 }
             } else key(mode, pane, slot, week) {
-                PawnView(data, mode, pane, busy, week, notice, { week = it }, { advisor = it }) { action -> confirmation = action }
+                PawnView(data, mode, pane, busy, week, notice, stationScroll, { week = it }, { advisor = it }) { action -> confirmation = action }
             }
         }
     }
+    if (travelPanel) PawnTravelDialog(mode, pane, busy || view == null,
+        onMode = { next -> chooseMode(next); travelPanel = false },
+        onPane = { next -> pane = next; travelPanel = false },
+        onClose = { travelPanel = false })
     val pending = confirmation
     if (pending != null) PawnActionDialog(pending, { confirmation = null }) {
         confirmation = null; perform(it)
@@ -356,8 +398,7 @@ internal fun BorderPawnScreen(
 
     if (storagePanel && identity != null) {
         val who = identity
-        GlassAlertDialog(
-            emphasis = ModalGlassEmphasis.Reading,
+        PawnDialog(
             onDismissRequest = { if (!busy) { choose = ""; storagePanel = false } },
             title = { Text(if (choose.isBlank()) "当铺云存档" else if (choose == "cloud") "使用云端账簿？" else "用本机账簿更新云端？") },
             text = {
@@ -367,10 +408,10 @@ internal fun BorderPawnScreen(
                         Text("本机：${current?.report ?: "尚未读取"}")
                         Text("云端：${remote?.ledger?.report ?: if (remote != null) "暂无存档" else "未读取"}")
                         if (notice.isNotBlank()) Text(notice)
-                        GlyphOutlinedButton(onClick = { sync("compare") }, enabled = !busy) { Text("重新核对云端") }
-                        GlyphOutlinedButton(onClick = { choose = "cloud" }, enabled = !busy && remote?.ledger?.hasProgress == true) { Text("使用云端账簿") }
-                        GlyphOutlinedButton(onClick = { choose = "device" }, enabled = !busy && current?.hasProgress == true) { Text("同步本机账簿") }
-                        GlyphOutlinedButton(onClick = {
+                        PawnButton("重新核对云端", { sync("compare") }, enabled = !busy)
+                        PawnButton("使用云端账簿", { choose = "cloud" }, enabled = !busy && remote?.ledger?.hasProgress == true)
+                        PawnButton("同步本机账簿", { choose = "device" }, enabled = !busy && current?.hasProgress == true)
+                        PawnButton("读取旧版进度（只恢复本机）", onClick = {
                             busy = true
                             scope.launch {
                                 try {
@@ -387,22 +428,100 @@ internal fun BorderPawnScreen(
                                 catch (e: Exception) { explain(e) }
                                 finally { busy = false }
                             }
-                        }, enabled = !busy && current?.hasProgress != true) { Text("读取旧版进度（只恢复本机）") }
+                        }, enabled = !busy && current?.hasProgress != true)
                     } else Text("只有你确认后才会切换。被替换的账簿会先留一份本机备份；云端更新会核对版本。")
                 }
             },
             confirmButton = {
-                GlyphButton(onClick = { if (choose.isNotBlank()) sync(choose) else storagePanel = false }, enabled = !busy) {
-                    Text(if (choose.isNotBlank()) "确认" else "关闭")
-                }
+                PawnButton(if (choose.isNotBlank()) "确认" else "关闭",
+                    { if (choose.isNotBlank()) sync(choose) else storagePanel = false }, enabled = !busy, prominent = true)
             },
-            dismissButton = { if (choose.isNotBlank()) GlyphOutlinedButton(onClick = { choose = "" }, enabled = !busy) { Text("取消") } },
+            dismissButton = if (choose.isNotBlank()) ({ PawnButton("取消", { choose = "" }, enabled = !busy) }) else null,
         )
     }
     val adviceCase = advisor
     if (adviceCase != null && identity != null)
         PawnNativeAdvisor(adviceCase, slot, identity, cloud) { advisor = null }
     if (handbook) PawnHandbook { handbook = false }
+}
+
+private val quickShopPanes = linkedMapOf("counter" to "柜台", "shelf" to "货架", "market" to "街区", "books" to "账簿")
+
+@Composable
+internal fun PawnGameShell(
+    location: String, currentPane: String, shop: Boolean, busy: Boolean, controlsReady: Boolean,
+    onBack: () -> Unit, onTravel: () -> Unit, onHandbook: () -> Unit, onStorage: () -> Unit,
+    canOpenStorage: Boolean, onPane: (String) -> Unit, content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PawnInk.Night, PawnInk.Harbor, PawnInk.Night)))
+        .statusBarsPadding().navigationBarsPadding()) {
+        // Native game chrome rather than the community header. The physical dock
+        // keeps travel and save access fixed without stealing the gameplay scroll.
+        Column(Modifier.fillMaxWidth().background(PawnInk.Night).padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                PawnButton("返回", onBack, Modifier.widthIn(min = 54.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("边境当铺", style = MaterialTheme.typography.titleLarge, color = PawnInk.Gold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("港务第七街", color = PawnInk.Muted, style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                PawnButton("地图", onTravel, enabled = controlsReady && !busy, prominent = true)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                PawnSeal(location, Modifier.weight(1f))
+                PawnButton("手册", onHandbook)
+                PawnButton("云存档", onStorage, enabled = canOpenStorage)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(PawnInk.Edge))
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        if (shop && controlsReady) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(PawnInk.Edge))
+            Row(Modifier.fillMaxWidth().background(PawnInk.Night).padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                quickShopPanes.forEach { (id, label) ->
+                    PawnButton(label, { onPane(id) }, Modifier.weight(1f),
+                        enabled = !busy, selected = id == currentPane)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PawnTravelDialog(mode: String, pane: String, busy: Boolean, onMode: (String) -> Unit,
+    onPane: (String) -> Unit, onClose: () -> Unit) {
+    PawnDialog(title = { Text("港区地图") }, onDismissRequest = onClose,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PawnArtwork("outer-harbor.webp", null, "港区鸟瞰", wide = true, immersive = true)
+                PawnSeal("当前 · " + (if (mode == "shop") shopPanes[pane] else pawnModes[mode]).orEmpty())
+                PawnSectionTitle("港区站点")
+                pawnModes.entries.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        pair.forEach { (id, label) ->
+                            PawnButton(label, { onMode(id) }, Modifier.weight(1f), enabled = !busy, selected = mode == id)
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                if (mode == "shop") {
+                    PawnSectionTitle("当铺工作台")
+                    shopPanes.entries.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { (id, label) ->
+                                PawnButton(label, { onPane(id) }, Modifier.weight(1f), enabled = !busy, selected = pane == id)
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }, confirmButton = { PawnButton("收起地图", onClose, prominent = true) })
 }
 
 @Composable
@@ -414,27 +533,11 @@ private fun PawnTabs(tabs: Map<String, String>, selected: String, busy: Boolean,
     }
 }
 
-/** Game travel tabs retain their original routes and busy guards; no navigation side effects. */
+/** Compact game controls retain original route and busy guards. */
 @Composable
 private fun PawnMenuButton(label: String, selected: Boolean, enabled: Boolean,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val motion = rememberThemeMotionAllowed()
-    val tone by animateColorAsState(
-        targetValue = if (selected) colors.primaryContainer else colors.surfaceVariant,
-        animationSpec = tween(if (motion) 150 else 0),
-        label = "pawn-menu-tone",
-    )
-    val shape = RoundedCornerShape(8.dp)
-    Box(modifier.heightIn(min = 48.dp).clip(shape).background(tone)
-        .border(1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = 13.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            color = (if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
-                .copy(alpha = if (enabled) 1f else 0.6f),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-    }
+    PawnButton(label, onClick, modifier, enabled = enabled, selected = selected)
 }
 
 // UI-only projections. Actual transactions and valid placements remain checked by PawnNativeRules.
@@ -457,16 +560,18 @@ private fun PawnActionDialog(option: JsonObject, onClose: () -> Unit, execute: (
     var input by remember(option) { mutableStateOf(option.s(field)) }
     val n = input.toIntOrNull()
     val range = (option.s("min").toIntOrNull() ?: 1)..(option.s("max").toIntOrNull() ?: 15000)
-    GlassAlertDialog(
-        emphasis = ModalGlassEmphasis.Reading,
+    PawnDialog(
         onDismissRequest = onClose,
         title = { Text(option.s("label").ifBlank { "确认这笔业务" }) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                PawnSectionTitle("交易凭据")
                 listOf(option.s("cost").takeIf(String::isNotEmpty)?.let { "支付 $it 银" },
                     option.s("proceeds").takeIf(String::isNotEmpty)?.let { "收入 $it 银" },
                     option.s("costParts").takeIf(String::isNotEmpty)?.let { "耗用 $it 修理件" },
-                    option.s("detail").takeIf(String::isNotEmpty)).filterNotNull().forEach { Text(it) }
+                    option.s("detail").takeIf(String::isNotEmpty)).filterNotNull().forEach { record ->
+                        Text(record, color = PawnInk.Paper)
+                    }
                 if (field.isNotBlank()) {
                     OutlinedTextField(
                         value = input, onValueChange = { input = it.filter(Char::isDigit).take(8) }, singleLine = true,
@@ -487,7 +592,7 @@ private fun PawnActionDialog(option: JsonObject, onClose: () -> Unit, execute: (
             }
         },
         confirmButton = {
-            GlyphButton(enabled = field.isBlank() || n != null && n in range, onClick = {
+            PawnButton("确认交易", enabled = field.isBlank() || n != null && n in range, prominent = true, onClick = {
                 execute(buildJsonObject {
                     val fields = setOf("type", "id", "price", "ask", "amount", "sceneId", "caseId", "quoteRev",
                         "clueId", "customerId", "choiceId", "qty", "quantity", "stockId", "branchId", "stopId",
@@ -500,9 +605,9 @@ private fun PawnActionDialog(option: JsonObject, onClose: () -> Unit, execute: (
                     }
                     if (field.isNotBlank() && n != null) put(field, n)
                 })
-            }) { Text("确认") }
+            })
         },
-        dismissButton = { GlyphOutlinedButton(onClick = onClose) { Text("取消") } },
+        dismissButton = { PawnButton("取消", onClose) },
     )
 }
 
@@ -542,6 +647,7 @@ private fun PawnView(
     busy: Boolean,
     week: String,
     notice: String,
+    listState: LazyListState,
     onWeek: (String) -> Unit,
     onAdvisor: (JsonObject) -> Unit,
     select: (JsonObject) -> Unit,
@@ -550,7 +656,8 @@ private fun PawnView(
     val rows = remember(data, mode, pane) { rowsFor(data, mode, pane) }
     val screenTitle = data.first("title").ifBlank { data.block("chapter")?.s("title").orEmpty().ifBlank { pawnModes[mode].orEmpty() } }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -567,7 +674,7 @@ private fun PawnView(
         val focus = if (mode != "shop") data.block("scene") else null
         if (focus != null) item("focus-scene") {
             PawnTile {
-                Text("鉴定台", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                PawnSectionTitle("鉴定台")
                 PawnDetail(focus, disabled, select, mode = mode, featured = true)
             }
         }
@@ -575,7 +682,7 @@ private fun PawnView(
             item("actions") {
                 val options = data.rows("options")
                 if (options.isNotEmpty()) PawnTile {
-                    Text("柜台操作", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    PawnSectionTitle("柜台操作")
                     PawnOptions(options, disabled, select)
                 }
             }
@@ -583,7 +690,7 @@ private fun PawnView(
         items(if (focus != null) rows.filterNot { it.first == "scene" } else rows) { (name, group) ->
             PawnTile {
                 val tag = blockLabels[name]
-                if (tag != null) Text(tag, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (tag != null) PawnSectionTitle(tag)
                 PawnDetail(group, disabled, select, mode = mode)
             }
         }
@@ -591,10 +698,10 @@ private fun PawnView(
             val context = LocalContext.current
             PawnTile {
                 Text(data.s("receipt"))
-                GlyphOutlinedButton(onClick = {
+                PawnButton("复制回执", onClick = {
                     val c = context.getSystemService(android.content.ClipboardManager::class.java)
                     c?.setPrimaryClip(android.content.ClipData.newPlainText("同案回执", data.s("receipt")))
-                }) { Text("复制回执") }
+                })
             }
         }
         if (rows.isEmpty() && pane !in setOf("shelf", "counter")) item("empty") {
@@ -606,16 +713,13 @@ private fun PawnView(
 @Composable
 private fun PawnGameHud(data: JsonObject, mode: String, pane: String, title: String,
     busy: Boolean, notice: String, onAdvisor: (JsonObject) -> Unit) {
-    val colors = MaterialTheme.colorScheme
     val scene = when {
         mode == "shop" && pane == "network" -> "outer-harbor.webp"
         mode == "shop" && pane == "career" -> "career-harbor.webp"
-        mode == "shop" && pane == "counter" -> "shop-room.webp"
+        mode == "shop" && pane in setOf("market", "route", "sequel") -> "outer-harbor.webp"
         mode in setOf("story", "guest") -> "shop.webp"
-        mode != "shop" -> "shop-room.webp"
-        else -> null
+        else -> "shop-room.webp"
     }
-    val frame = RoundedCornerShape(12.dp)
     val phase = when (data.s("phase")) {
         "intake" -> "待鉴定"
         "held" -> "货已收下"
@@ -624,21 +728,24 @@ private fun PawnGameHud(data: JsonObject, mode: String, pane: String, title: Str
         "closed" -> "已打烊"
         else -> pawnModes[mode].orEmpty()
     }
-    Column(Modifier.fillMaxWidth().clip(frame).background(colors.surface)
-        .border(1.dp, colors.outlineVariant, frame)) {
-        if (scene != null) Box(Modifier.fillMaxWidth()) {
+    val frame = RoundedCornerShape(13.dp)
+    Column(Modifier.fillMaxWidth().clip(frame).background(PawnInk.Desk)
+        .border(1.dp, PawnInk.Edge, frame)) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 13.dp, topEnd = 13.dp))) {
             PawnArtwork(scene, null, title, wide = true, immersive = true)
-            // Opaque title/phase labels stay legible over the original pixel-art scene.
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE151517))))
-                .padding(start = 13.dp, end = 13.dp, top = 24.dp, bottom = 9.dp)) {
-                Text(phase, color = Color(0xFFFFD593), style = MaterialTheme.typography.labelMedium)
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                PawnSeal(phase)
+                data.s("day").takeIf(String::isNotBlank)?.let { PawnSeal("第 $it 班") }
             }
-        } else Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(phase, color = colors.primary, style = MaterialTheme.typography.labelMedium)
-            Text(shopPanes[pane] ?: title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, PawnInk.Night.copy(alpha = .96f))))
+                .padding(start = 13.dp, end = 13.dp, top = 22.dp, bottom = 11.dp)) {
+                Text(if (mode == "shop") "第七街 · " + shopPanes[pane].orEmpty() else "港区 · " + pawnModes[mode].orEmpty(),
+                    color = PawnInk.Brass, style = MaterialTheme.typography.labelSmall)
+                Text(title, color = PawnInk.Paper, style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
         val stats = listOfNotNull(
             data.s("day").takeIf(String::isNotBlank)?.let { "班次" to it },
@@ -648,33 +755,45 @@ private fun PawnGameHud(data: JsonObject, mode: String, pane: String, title: Str
             data.s("remainingInspections").takeIf(String::isNotBlank)?.let { "鉴定" to it },
             data.s("remainingBargains").takeIf(String::isNotBlank)?.let { "议价" to it },
         )
-        stats.chunked(3).forEach { line ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                line.forEach { (label, value) ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                        .background(colors.surfaceVariant).padding(8.dp)) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace, color = colors.primary, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp)) {
+            val perRow = if (maxWidth < 270.dp || LocalDensity.current.fontScale > 1.25f) 2 else 3
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                stats.chunked(perRow).forEach { line ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        line.forEach { (label, value) ->
+                            val chip = RoundedCornerShape(7.dp)
+                            Column(Modifier.weight(1f).clip(chip).background(PawnInk.Night)
+                                .border(1.dp, PawnInk.Edge.copy(alpha = .55f), chip).padding(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    PawnResourceMark(label)
+                                    Text(label, color = PawnInk.Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace, color = PawnInk.Gold,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.fillMaxWidth().background(PawnInk.Wood).padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val status = if (busy) "正在记录账簿…" else notice.ifBlank { "账簿已打开" }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (busy) QuietActivityDots(true)
+                if (busy) CircularProgressIndicator(Modifier.size(17.dp), color = PawnInk.Brass, strokeWidth = 2.dp)
+                else Canvas(Modifier.size(8.dp)) { drawCircle(PawnInk.Sage) }
                 Text(status, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant, minLines = 2)
+                    color = PawnInk.Paper, minLines = 2)
             }
             val brief = data.s("brief").ifBlank { data.block("chapter")?.s("brief").orEmpty() }
-            if (brief.isNotBlank()) Text(brief, style = MaterialTheme.typography.bodyMedium)
-            if (data.s("warning").isNotBlank()) Text(data.s("warning"), color = colors.error)
+            if (brief.isNotBlank()) Text(brief, color = PawnInk.Paper, style = MaterialTheme.typography.bodyMedium)
+            if (data.s("warning").isNotBlank()) Text(data.s("warning"), color = PawnInk.Rose)
             data.block("advisor")?.let { info ->
-                PawnMenuButton("柜台助手", false, !busy) { onAdvisor(info) }
+                PawnButton("柜台助手", { onAdvisor(info) }, Modifier.fillMaxWidth(), enabled = !busy)
             }
         }
     }
@@ -682,10 +801,7 @@ private fun PawnGameHud(data: JsonObject, mode: String, pane: String, title: Str
 
 @Composable
 private fun PawnTile(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp), content = content)
+    PawnGamePanel(content = content)
 }
 private val baseArt = mapOf("watch" to 0, "radio" to 1, "beacon" to 2, "logbook" to 3, "lens" to 4, "battery" to 5,
     "key" to 6, "tin" to 7, "map" to 8, "token" to 9, "musicbox" to 10, "compass" to 11,
@@ -700,12 +816,16 @@ private val pawnArtworkCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024
 }
 
 @Composable
-private fun PawnArtwork(file: String, cell: Int?, title: String, wide: Boolean = false, immersive: Boolean = false, featured: Boolean = false) {
+private fun PawnArtwork(file: String, cell: Int?, title: String, wide: Boolean = false,
+    immersive: Boolean = false, featured: Boolean = false, shelfIcon: Boolean = false) {
     val context = LocalContext.current
-    val texture by produceState<Pair<Pair<String, Int?>, Bitmap>?>(null, file, cell) {
+    val tileKey = remember(file, cell) { "$file#${cell ?: "whole"}" }
+    val cached = remember(file, cell) { pawnArtworkCache.get(if (cell == null) file else tileKey)?.let { (file to cell) to it } }
+    val texture by produceState<Pair<Pair<String, Int?>, Bitmap>?>(cached, file, cell) {
+        value = cached
+        if (cached != null) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val tileKey = "$file#${cell ?: "whole"}"
                 pawnArtworkCache.get(tileKey)?.let { return@runCatching (file to cell) to it }
                 val bitmap = pawnArtworkCache.get(file)
                     ?: context.assets.open("border-pawn/assets/" + file).use { BitmapFactory.decodeStream(it) }
@@ -725,14 +845,32 @@ private fun PawnArtwork(file: String, cell: Int?, title: String, wide: Boolean =
     val bitmap = texture?.takeIf { it.first == (file to cell) }?.second
     // Keep the same artwork rectangle even before decoding or if an asset is missing.
     Box((if (wide) Modifier.fillMaxWidth().heightIn(min = 126.dp, max = if (immersive) 176.dp else 212.dp).aspectRatio(2.3f)
-        else Modifier.size(if (featured) 108.dp else 76.dp)).clip(if (immersive) RoundedCornerShape(0.dp) else DeepCorners.Card)
-        .background(MaterialTheme.colorScheme.surfaceVariant),
+        else Modifier.size(if (shelfIcon) 32.dp else if (featured) 108.dp else 76.dp))
+        .clip(if (immersive) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp))
+        .background(if (shelfIcon) Color.Transparent else PawnInk.Night)
+        .then(if (immersive || shelfIcon) Modifier else Modifier.border(1.dp, PawnInk.Edge, RoundedCornerShape(8.dp))),
         contentAlignment = Alignment.Center) {
         if (bitmap != null) {
             val image = remember(bitmap) { bitmap.asImageBitmap() }
             Image(image, title, modifier = Modifier.matchParentSize(), contentScale = if (wide) ContentScale.Crop else ContentScale.Fit)
-        } else Text(title.take(12), Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        } else if (!shelfIcon) Text(title.take(12), Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall,
+            color = PawnInk.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun PawnItemArt(group: JsonObject, mode: String, title: String, featured: Boolean = false, shelfIcon: Boolean = false) {
+    val item = group.block("item")
+    val artId = group.first("itemId", "id")
+    val art = baseArt[group.s("art").ifBlank { item?.s("art").orEmpty() }]
+    val stallIndex = stallArt.indexOf(artId)
+    when {
+        artId in setOf("overalls-ball", "stock-overalls-ball") ->
+            PawnArtwork("basketball-toy.webp", null, title, featured = featured, shelfIcon = shelfIcon)
+        artId in bespoke -> PawnArtwork("guest-props.webp", bespoke[artId], title, featured = featured, shelfIcon = shelfIcon)
+        mode == "stall" && stallIndex >= 0 -> PawnArtwork("stall-props.webp", stallIndex, title,
+            featured = featured, shelfIcon = shelfIcon)
+        art != null -> PawnArtwork("artifacts.webp", art, title, featured = featured, shelfIcon = shelfIcon)
     }
 }
 
@@ -740,25 +878,24 @@ private fun PawnArtwork(file: String, cell: Int?, title: String, wide: Boolean =
 private fun PawnDetail(group: JsonObject, busy: Boolean, select: (JsonObject) -> Unit, mode: String, depth: Int = 0, featured: Boolean = false) {
     val item = group.block("item")
     val title = group.first("name", "title", "label").ifBlank { item?.s("name").orEmpty() }
-    val artId = group.first("itemId", "id")
-    val art = baseArt[group.s("art").ifBlank { item?.s("art").orEmpty() }]
-    val stallIndex = stallArt.indexOf(artId)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        when {
-            artId in setOf("overalls-ball", "stock-overalls-ball") -> PawnArtwork("basketball-toy.webp", null, title, featured = featured)
-            artId in bespoke -> PawnArtwork("guest-props.webp", bespoke[artId], title, featured = featured)
-            mode == "stall" && stallIndex >= 0 -> PawnArtwork("stall-props.webp", stallIndex, title, featured = featured)
-            art != null -> PawnArtwork("artifacts.webp", art, title, featured = featured)
-        }
+        PawnItemArt(group, mode, title, featured)
         if (title.isNotBlank()) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (featured) Text(group.first("seller", "supplier").ifBlank { "柜台货物" },
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            if (featured) PawnSeal(group.first("seller", "supplier").ifBlank { "柜台货物" })
             Text(title, style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold)
+                fontWeight = FontWeight.SemiBold, color = PawnInk.Paper)
+            val estimate = group.s("estimate").takeIf { it.toIntOrNull() != null }
+            val price = group.first("price", "ask").takeIf(String::isNotBlank)
+            (estimate?.let { "估值 $it 银" } ?: price?.let { "标价 $it 银" })?.let {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PawnResourceMark(if (estimate != null) "估值" else "标价")
+                    Text(it, color = PawnInk.Gold, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
     }
     val body = group.first("brief", "description", "opening", "story", "message", "ending", "detail", "line", "note", "reason", "text")
-    if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium)
+    if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium, color = PawnInk.Paper)
     val stats = listOfNotNull(
         group.first("seller", "supplier").takeIf(String::isNotBlank),
         group.first("provenanceLabel", "condition").takeIf(String::isNotBlank),
@@ -766,7 +903,7 @@ private fun PawnDetail(group: JsonObject, busy: Boolean, select: (JsonObject) ->
         group.s("estimate").takeIf { it.toIntOrNull() != null }?.let { "估值 $it 银" },
         group.s("percent").takeIf(String::isNotBlank)?.let { "行情 $it%" },
     ).joinToString("　·　")
-    if (stats.isNotBlank()) Text(stats, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (stats.isNotBlank()) Text(stats, style = MaterialTheme.typography.labelMedium, color = PawnInk.Muted)
     PawnOptions(group.rows("options"), busy, select)
     if (depth >= 5) return
     if (group.s("type").isNotBlank() && group.s("label").isNotBlank()) PawnOptions(listOf(group), busy, select)
@@ -774,12 +911,10 @@ private fun PawnDetail(group: JsonObject, busy: Boolean, select: (JsonObject) ->
         if (key in setOf("options","item","quotes","art","state","history","factionNames")) continue
         val children = (child as? JsonObject)?.let(::listOf) ?: ((child as? JsonArray)?.mapNotNull(::obj).orEmpty())
         if (children.isEmpty()) continue
-        if (blockLabels.containsKey(key)) Text(blockLabels.getValue(key), style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+        if (blockLabels.containsKey(key)) PawnSectionTitle(blockLabels.getValue(key), Modifier.padding(top = 6.dp))
         children.take(40).forEach { node -> PawnDetail(node, busy, select, mode, depth + 1) }
     }
 }
-
 @Composable
 private fun PawnOptions(options: List<JsonObject>, busy: Boolean, select: (JsonObject) -> Unit) {
     if (options.isEmpty()) return
@@ -788,31 +923,53 @@ private fun PawnOptions(options: List<JsonObject>, busy: Boolean, select: (JsonO
             val disabled = busy || action.s("disabled") == "true"
             val text = action.s("label")
             val note = action.first("reason", "detail")
-            val colors = MaterialTheme.colorScheme
             val type = action.s("type")
             val inspection = type in setOf("inspect", "inspect_offer", "stock_inspect")
             val impact = action.s("cost").takeIf(String::isNotBlank)?.let { "−$it 银" }
                 ?: action.s("proceeds").takeIf(String::isNotBlank)?.let { "+$it 银" }
                 ?: if (inspection) "鉴定" else if (action.s("input").isNotBlank()) "议价" else ""
             val shape = RoundedCornerShape(8.dp)
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
-                .background(if (inspection || disabled) colors.surfaceVariant else colors.primaryContainer)
-                .border(1.dp, if (disabled || inspection) colors.outlineVariant else colors.primary.copy(alpha = 0.45f), shape)
-                .clickable(enabled = !disabled, role = Role.Button) { select(action) }
+            val contact = remember { MutableInteractionSource() }
+            val pressed by contact.collectIsPressedAsState()
+            val motion = rememberThemeMotionAllowed()
+            val scale = androidx.compose.animation.core.animateFloatAsState(
+                if (motion && pressed && !disabled) .98f else 1f,
+                tween(if (motion) 230 else 0, easing = DeepMotion.glide), label = "pawn-option")
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(interactionSource = contact, indication = null, enabled = !disabled, role = Role.Button) { select(action) }
+                .graphicsLayer { scaleX = scale.value; scaleY = scale.value }.clip(shape)
+                .background(if (inspection) PawnInk.Harbor else if (disabled) PawnInk.Desk else PawnInk.Leather)
+                .border(1.dp, if (disabled) PawnInk.Edge.copy(alpha = .35f) else if (inspection) PawnInk.Sage.copy(alpha = .5f)
+                    else PawnInk.Brass.copy(alpha = .62f), shape)
                 .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(4.dp, 22.dp).background(
+                    if (disabled) PawnInk.Edge.copy(alpha = .35f) else if (inspection) PawnInk.Sage else PawnInk.Brass,
+                    RoundedCornerShape(2.dp)))
                 Column(Modifier.weight(1f)) {
                     Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        color = if (disabled || inspection) colors.onSurfaceVariant else colors.onPrimaryContainer)
-                    if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall,
-                        color = if (disabled || inspection) colors.onSurfaceVariant else colors.onPrimaryContainer)
+                        color = if (disabled) PawnInk.Muted else PawnInk.Paper)
+                    if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = PawnInk.Muted)
                 }
                 if (impact.isNotBlank()) Text(impact, style = MaterialTheme.typography.labelMedium,
-                    color = if (disabled) colors.onSurfaceVariant else colors.primary)
+                    color = if (disabled) PawnInk.Muted else if (inspection) PawnInk.Sage else PawnInk.Gold)
             }
         }
     }
 }
+
+internal data class PawnPlacedLot(
+    val lotId: String, val x: Int, val y: Int, val width: Int, val height: Int, val rotated: Boolean,
+)
+
+/** Compute real engine-reported occupancy once per board, never while drawing a tile. */
+internal fun pawnShelfCellMap(width: Int, height: Int, lots: List<PawnPlacedLot>): Map<Pair<Int,Int>, PawnPlacedLot> =
+    buildMap {
+        for (y in 0 until height) for (x in 0 until width) {
+            lots.firstOrNull { pawnShelfOccupies(it.x, it.y, it.width, it.height, it.rotated, x, y) }
+                ?.let { put(x to y, it) }
+        }
+    }
 
 @Composable
 private fun PawnShelf(board: JsonObject, stock: List<JsonObject>, busy: Boolean, select: (JsonObject) -> Unit) {
@@ -823,48 +980,80 @@ private fun PawnShelf(board: JsonObject, stock: List<JsonObject>, busy: Boolean,
     val width = (board.s("width").toIntOrNull() ?: 5).coerceIn(1, 6)
     val height = (board.s("height").toIntOrNull() ?: 3).coerceIn(1, 3)
     val places = board.block("placements").orEmpty()
+    val stockById = remember(stock) { stock.associateBy { it.s("id") } }
+    val occupied = remember(board, width, height) {
+        val rows = offered.associateBy { it.s("lotId") }
+        val footprints = places.entries.mapNotNull { (lot, value) ->
+            val p = obj(value) ?: return@mapNotNull null
+            val item = rows[lot] ?: return@mapNotNull null
+            val x = p.s("x").toIntOrNull() ?: return@mapNotNull null
+            val y = p.s("y").toIntOrNull() ?: return@mapNotNull null
+            PawnPlacedLot(lot,x,y,(item.s("width").toIntOrNull() ?: 1).coerceIn(1,6),
+                (item.s("height").toIntOrNull() ?: 1).coerceIn(1,3),p.s("rotated") == "true")
+        }
+        pawnShelfCellMap(width,height,footprints)
+    }
     PawnTile {
-        Text("展示架", style = MaterialTheme.typography.titleMedium)
-        Text("选中一件货，再轻点架位。大件占多格，可转向。")
-        PawnTabs(offered.associate { it.s("lotId") to (stock.firstOrNull { row -> row.s("id") == it.s("lotId") }?.s("name") ?: "货品") },
+        PawnSectionTitle("展示架")
+        Text("选中一件货，再轻点架位。大件占多格，可转向。", color = PawnInk.Muted,
+            style = MaterialTheme.typography.bodySmall)
+        PawnTabs(offered.associate { it.s("lotId") to (stockById[it.s("lotId")]?.s("name") ?: "货品") },
             selected.orEmpty(), busy) { selected = it; rotated = false }
-        GlyphOutlinedButton(enabled = live != null && !busy, onClick = { rotated = !rotated }) { Text(if (rotated) "已旋转" else "旋转摆放") }
-        for (y in 0 until height) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                for (x in 0 until width) {
-                    // Occupied tiles use the engine-projected footprint, including rotation.
-                    val placed = places.entries.firstOrNull { (lot, value) ->
-                        val p = obj(value) ?: return@firstOrNull false
-                        val item = offered.firstOrNull { it.s("lotId") == lot } ?: return@firstOrNull false
-                        val px = p.s("x").toIntOrNull() ?: return@firstOrNull false
-                        val py = p.s("y").toIntOrNull() ?: return@firstOrNull false
-                        val pw = (item.s("width").toIntOrNull() ?: 1).coerceIn(1, 6)
-                        val ph = (item.s("height").toIntOrNull() ?: 1).coerceIn(1, 3)
-                        val turn = p.s("rotated") == "true"
-                        pawnShelfOccupies(px, py, pw, ph, turn, x, y)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            PawnSeal(if (live == null) "请选择货物" else "已选 · " + (selected?.let(stockById::get)?.s("name") ?: "货品"),
+                Modifier.weight(1f))
+            PawnButton(if (rotated) "已旋转" else "转向", { rotated = !rotated }, enabled = live != null && !busy)
+        }
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(PawnInk.Night)
+            .border(2.dp, PawnInk.Edge, RoundedCornerShape(8.dp)).padding(6.dp)) {
+            Canvas(Modifier.matchParentSize()) {
+                val step = 9.dp.toPx()
+                var y = step
+                while (y < size.height) {
+                    drawLine(PawnInk.Edge.copy(alpha = .15f), Offset(0f,y), Offset(size.width,y), 1.dp.toPx())
+                    y += step
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (y in 0 until height) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        for (x in 0 until width) {
+                            val placed = occupied[x to y]
+                            val highlighted = placed != null && placed.lotId == selected
+                            val placedStock = placed?.let { stockById[it.lotId] }
+                            val name = placedStock?.s("name").orEmpty()
+                            val title = if (placed == null) "+" else name.ifBlank { "货品" }
+                            val shape = RoundedCornerShape(5.dp)
+                            val origin = placed?.let { it.x == x && it.y == y } == true
+                            Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                                .clip(shape)
+                                .background(if (highlighted) PawnInk.Leather else if (placed != null) PawnInk.Harbor else PawnInk.Desk)
+                                .border(1.dp, if (highlighted) PawnInk.Brass else PawnInk.Edge.copy(alpha = .55f), shape)
+                                .semantics {
+                                    contentDescription = "第 ${y+1} 行第 ${x+1} 格，" +
+                                        if (placed == null) "空位" else title
+                                    this.selected = highlighted
+                                }
+                                .clickable(enabled = live != null && !busy, role = Role.Button) {
+                                    select(buildJsonObject {
+                                        put("type","shelf_place");put("label","摆到第 ${y+1} 行第 ${x+1} 格")
+                                        put("lotId", selected);put("x",x);put("y",y);put("rotated",rotated)
+                                    })
+                                }.padding(3.dp), contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    if (origin && placedStock != null)
+                                        PawnItemArt(placedStock,"shop",title,shelfIcon = true)
+                                    Text(if (placed == null) "+" else title.take(3),
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = if (highlighted) PawnInk.Gold else if (placed != null) PawnInk.Paper else PawnInk.Muted)
+                                }
+                            }
+                        }
                     }
-                    val colors = MaterialTheme.colorScheme
-                    val highlighted = placed != null && placed.key == selected
-                    val name = placed?.let { lot -> stock.firstOrNull { it.s("id") == lot.key }?.s("name") }.orEmpty()
-                    val title = if (placed == null) "+" else name.take(3).ifBlank { "货品" }
-                    val shape = RoundedCornerShape(6.dp)
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                        .clip(shape)
-                        .background(if (highlighted) colors.primaryContainer else if (placed != null) colors.secondaryContainer else colors.surfaceVariant)
-                        .border(1.dp, if (highlighted) colors.primary else colors.outlineVariant, shape)
-                        .clickable(enabled = live != null && !busy, role = Role.Button) {
-                            select(buildJsonObject {
-                                put("type","shelf_place");put("label","摆到第 ${y+1} 行第 ${x+1} 格")
-                                put("lotId", selected);put("x",x);put("y",y);put("rotated",rotated)
-                            })
-                        }.padding(4.dp), contentAlignment = Alignment.Center) {
-                        Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis, color = when {
-                                highlighted -> colors.onPrimaryContainer
-                                placed != null -> colors.onSecondaryContainer
-                                else -> colors.onSurfaceVariant
-                            })
-                    }
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(PawnInk.Edge))
                 }
             }
         }
@@ -887,26 +1076,29 @@ private fun PawnHandbook(onClose: () -> Unit) {
     )
     var page by remember { mutableIntStateOf(0) }
     val motion = rememberThemeMotionAllowed()
-    GlassAlertDialog(
-        emphasis = ModalGlassEmphasis.Reading,
+    PawnDialog(
         onDismissRequest = onClose,
         title = { Text("当铺手册　${page+1} / ${pages.size}") },
         text = {
             AnimatedContent(page, transitionSpec = {
-                fadeIn(androidx.compose.animation.core.tween(if (motion) 170 else 0)) togetherWith
-                    fadeOut(androidx.compose.animation.core.tween(if (motion) 120 else 0))
+                val direction = if (targetState > initialState) 1 else -1
+                val enter = fadeIn(tween(if (motion) 300 else 0, easing = DeepMotion.glide)) +
+                    slideInHorizontally(tween(if (motion) 300 else 0, easing = DeepMotion.glide)) { if (motion) direction * it / 7 else 0 }
+                val exit = fadeOut(tween(if (motion) 230 else 0, easing = DeepMotion.glide)) +
+                    slideOutHorizontally(tween(if (motion) 230 else 0, easing = DeepMotion.glide)) { if (motion) -direction * it / 7 else 0 }
+                enter togetherWith exit
             }, label = "pawn-book") { i ->
-                Column(Modifier.heightIn(min = 155.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(pages[i].first, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(pages[i].second, style = MaterialTheme.typography.bodyMedium)
+                PawnGamePanel(Modifier.heightIn(min = 175.dp), inset = 16) {
+                    PawnSeal("手册 · 第 ${i+1} 页")
+                    Text(pages[i].first, style = MaterialTheme.typography.titleLarge, color = PawnInk.Gold)
+                    Text(pages[i].second, style = MaterialTheme.typography.bodyMedium, color = PawnInk.Paper)
                 }
             }
         },
-        dismissButton = { GlyphOutlinedButton(onClick = { page-- }, enabled = page > 0) { Text("上一页") } },
+        dismissButton = { PawnButton("上一页", { page-- }, enabled = page > 0) },
         confirmButton = {
-            GlyphButton(onClick = { if (page < pages.lastIndex) page++ else onClose() }) {
-                Text(if (page == pages.lastIndex) "合上手册" else "下一页")
-            }
+            PawnButton(if (page == pages.lastIndex) "合上手册" else "下一页",
+                { if (page < pages.lastIndex) page++ else onClose() }, prominent = true)
         },
     )
 }

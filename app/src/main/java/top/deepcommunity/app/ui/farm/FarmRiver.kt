@@ -111,7 +111,7 @@ internal fun FarmRiver(farm: FarmSnapshot, api: FarmApi, chatApi: ChatApi, busy:
         if (canAct) confirmation = RiverConfirm(title, detail, action)
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 556.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassTabs(listOf("钓台", "补给", "鱼篓", "图鉴"), tab, { tab = it },
+        FarmGameTabs(listOf("钓台", "补给", "鱼篓", "图鉴"), tab, { tab = it },
             farmGlyphs = listOf(FarmGlyph.Fish, FarmGlyph.Tools, FarmGlyph.Basket, FarmGlyph.Orders))
         quoteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         // Keep the share sender outside the lazy items and tabs so scrolling doesn't cancel it.
@@ -178,7 +178,7 @@ internal fun FarmRiver(farm: FarmSnapshot, api: FarmApi, chatApi: ChatApi, busy:
                     1 -> {
                         item("quantities") { FarmGlassCard {
                             Text("饵料 · $wallet 金币")
-                            GlassTabs(listOf("1 份", "5 份", "10 份", "20 份"), listOf(1, 5, 10, 20).indexOf(amount).coerceAtLeast(0),
+                            FarmGameTabs(listOf("1 份", "5 份", "10 份", "20 份"), listOf(1, 5, 10, 20).indexOf(amount).coerceAtLeast(0),
                                 { amount = listOf(1, 5, 10, 20)[it] })
                         } }
                         items(river.baits.entries.toList(), key = { it.key }) { (id, item) -> FarmGlassCard {
@@ -241,7 +241,7 @@ internal fun FarmRiver(farm: FarmSnapshot, api: FarmApi, chatApi: ChatApi, busy:
                         } }
                     }
                     else -> {
-                        item("filter") { GlassTabs(listOf("当前季节与饵料", "全部鱼种"), if (filtered) 0 else 1, { filtered = it == 0 }) }
+                        item("filter") { FarmGameTabs(listOf("当前季节与饵料", "全部鱼种"), if (filtered) 0 else 1, { filtered = it == 0 }) }
                         val entries = river.fish.entries.filter { !filtered || it.key in fitting }
                         if (entries.isEmpty()) item("empty") { Text("当前筛选没有鱼种。") }
                         items(entries, key = { "species:${it.key}" }) { (id, fish) -> FarmGlassCard {

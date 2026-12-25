@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -45,19 +44,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import top.deepcommunity.app.core.designsystem.component.DeepButton
-import top.deepcommunity.app.core.designsystem.component.GlassBox
-import top.deepcommunity.app.core.designsystem.component.LiquidDialog
-import top.deepcommunity.app.core.designsystem.component.LiquidDialogButton
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 internal typealias GengAct = (String, JsonObject) -> Unit
 
 @Composable internal fun GengCard(title: String, detail: String = "", content: @Composable ColumnScope.() -> Unit = {}) {
-    GlassBox(Modifier.fillMaxWidth(), shape = DeepCorners.Card) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+    val c = MaterialTheme.colorScheme
+    GengPlate(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GengMark(GengIcon.Jade, Modifier.size(13.dp), c.primary)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, fontWeight = FontWeight.Bold)
+            }
             if (detail.isNotBlank()) GengSmall(detail)
             content()
         }
@@ -69,9 +68,19 @@ internal typealias GengAct = (String, JsonObject) -> Unit
 }
 
 @Composable internal fun GengChoices(choices: Map<String, String>, selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         choices.forEach { (key, label) ->
-            GlassChoicePill(selected = key == selected, emphasized = key == selected, onClick = { onSelect(key) }, compact = true) { Text(label, style = MaterialTheme.typography.labelLarge) }
+            val chosen = key == selected
+            Box(Modifier.heightIn(min = 42.dp).clip(GengButtonShape)
+                .background(if (chosen) c.primaryContainer else c.surface)
+                .border(1.dp, if (chosen) c.primary else c.outlineVariant, GengButtonShape)
+                .clickable(role = Role.Tab) { onSelect(key) }.semantics { this.selected = chosen }
+                .padding(horizontal = 13.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Text(label, style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
+                    color = if (chosen) c.onPrimaryContainer else c.onSurfaceVariant, maxLines = 1)
+            }
         }
     }
 }
@@ -125,10 +134,10 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         when {
             connecting -> GengSmall("像素素材已在手机上，不需要等待重新下载。")
             ui.requiresSignIn || ui.accountId == null -> {
-                DeepButton("返回社区", onBack, isPrimary = false)
-                DeepButton("已登录，重新连接", onRetry, enabled = !ui.busy, isPrimary = false)
+                GengAction("返回社区", onBack, isPrimary = false)
+                GengAction("已登录，重新连接", onRetry, enabled = !ui.busy, isPrimary = false)
             }
-            else -> DeepButton(if (ui.pending) "核对上次操作" else "重新加载", onRetry, enabled = !ui.busy)
+            else -> GengAction(if (ui.pending) "核对上次操作" else "重新加载", onRetry, enabled = !ui.busy)
         }
     }
 }
@@ -137,50 +146,80 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
 @Composable internal fun GengWalletBar(view: GengView) {
     val w = view.wallet
     val colors = MaterialTheme.colorScheme
-    val resources = listOf("铜币" to w.coins, "经验" to w.experience, "泡泡" to w.tickets, "白玉" to w.gems)
-    val accents = listOf(colors.tertiary, colors.primary, colors.secondary, colors.onSurface)
-    Row(Modifier.fillMaxWidth().testTag("geng-wallet"), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        resources.forEachIndexed { i, (name, amount) ->
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceVariant.copy(alpha = .55f)).padding(horizontal = 4.dp, vertical = 5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(name, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
-                Text(amount.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                    color = accents[i], maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val resources = listOf(Triple("铜币", w.coins, GengIcon.Coin), Triple("经验", w.experience, GengIcon.Exp),
+        Triple("泡泡", w.tickets, GengIcon.Bubble), Triple("白玉", w.gems, GengIcon.Jade))
+    val accents = listOf(colors.tertiary, colors.secondary, colors.primary, colors.secondary)
+    Row(Modifier.fillMaxWidth().testTag("geng-wallet"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        resources.forEachIndexed { i, (name, amount, mark) ->
+            GengPlate(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        GengMark(mark, Modifier.size(13.dp), accents[i])
+                        Text(name, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
+                    }
+                    Text(amount.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black,
+                        color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
 }
 
-/** Compact native game navigation. On unusually narrow or enlarged text screens keep all
- * destinations accessible by scrolling rather than reducing hit targets. */
+/** Dedicated bottom navigation with game silhouettes, rather than community tabs. */
 @Composable internal fun GengNavigation(page: String, onPage: (String) -> Unit) {
-    val choices = listOf("campaign" to "战斗", "team" to "阵容", "recruit" to "招募",
-        "operations" to "经营", "community" to "社区")
     val colors = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val equal = maxWidth >= 250.dp && fontScale <= 1.25f
         Row(Modifier.fillMaxWidth().then(if (equal) Modifier else Modifier.horizontalScroll(rememberScrollState())),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            choices.forEach { (key, label) ->
-                val chosen = page == key
-                val shape = RoundedCornerShape(9.dp)
-                Column(Modifier.then(if (equal) Modifier.weight(1f) else Modifier.widthIn(min = 62.dp))
-                    .heightIn(min = 48.dp).clip(shape)
-                    .background(if (chosen) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .35f))
-                    .clickable(role = Role.Tab) { onPage(key) }
-                    .semantics { selected = chosen }.testTag("geng-nav-$key")
+            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            gengDestinations.forEach { destination ->
+                val chosen = page == destination.key
+                val shape = RoundedCornerShape(8.dp)
+                Column(Modifier.then(if (equal) Modifier.weight(1f) else Modifier.widthIn(min = 68.dp))
+                    .heightIn(min = 60.dp).clip(shape)
+                    .background(if (chosen) colors.primaryContainer else colors.surface)
+                    .border(1.dp, if (chosen) colors.primary else colors.outlineVariant, shape)
+                    .clickable(role = Role.Tab) { onPage(destination.key) }
+                    .semantics { selected = chosen }.testTag("geng-nav-${destination.key}")
                     .padding(horizontal = 4.dp, vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text(label, style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                        color = if (chosen) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1)
+                    GengMark(destination.icon, Modifier.size(21.dp), if (chosen) colors.onPrimaryContainer else colors.onSurfaceVariant)
                     Spacer(Modifier.height(4.dp))
-                    Box(Modifier.size(width = 18.dp, height = 3.dp).clip(RoundedCornerShape(2.dp))
-                        .background(if (chosen) colors.primary else Color.Transparent))
+                    Text(destination.title, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (chosen) FontWeight.Black else FontWeight.Medium,
+                        color = if (chosen) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1)
                 }
             }
+        }
+    }
+}
+
+@Composable internal fun GengMeter(done: Int, target: Int, modifier: Modifier = Modifier,
+    accent: Color = MaterialTheme.colorScheme.secondary) {
+    val c = MaterialTheme.colorScheme
+    LinearProgressIndicator(progress = { gengProgress(done,target) },
+        modifier = modifier.height(6.dp).clip(RoundedCornerShape(3.dp)), color = accent, trackColor = c.outlineVariant)
+}
+
+/** Existing packaged yard and actual featured character form a real recruit scene. */
+@Composable internal fun GengRecruitShrine(view: GengView) {
+    val art = rememberGengYard()
+    Box(Modifier.fillMaxWidth().heightIn(min = 138.dp).clip(GengPlateShape)
+        .background(Color(0xFF172B32)).border(1.dp, Color(0xFFB89756), GengPlateShape)) {
+        art?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xEE17272F), Color(0x5517272F), Color(0xBB17272F)))))
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                GengMark(GengIcon.Recruit, Modifier.size(25.dp), Color(0xFFF0CC7C))
+                Text("泡泡祭坛", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color(0xFFFFE9B2))
+                Text(view.pity.featuredName ?: "招募新的伙伴", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE5EEDF))
+                Text("焦点保底剩余 ${view.pity.remainingFeatured} 抽", style = MaterialTheme.typography.labelMedium, color = Color(0xFFCADBD5))
+            }
+            view.pity.featuredId?.let { GengPortrait(it, Modifier.size(94.dp)) }
+            if (view.pity.featuredId == null) GengMark(GengIcon.Bubble, Modifier.size(75.dp), Color(0xFF8CD7CE))
         }
     }
 }
@@ -238,11 +277,14 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     val attempts = m.gengIdentity("attempts")?.let { "今日剩余 $it 次" }.orEmpty()
     val palette = MaterialTheme.colorScheme
     // Stage header and first action stay above the arena even on short portrait screens.
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(palette.surfaceVariant.copy(alpha = .55f))
-        .padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    GengPlate(Modifier.fillMaxWidth(), highlighted = true) {
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(44.dp).clip(GengButtonShape).background(palette.surfaceVariant), contentAlignment = Alignment.Center) {
+                GengMark(if (mode == "raid") GengIcon.Crown else GengIcon.Battle, Modifier.size(29.dp))
+            }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
                 if (chapter.isNotBlank()) GengSmall(chapter)
                 if (attempts.isNotBlank()) GengSmall(attempts)
             }
@@ -259,14 +301,15 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         if (view.team.none { it != null }) GengSmall("还没有上阵角色。先到「阵容」安排队伍。")
         val raidReady = ui.raid?.remainingHp?.let { it > 0 } ?: true
         if (continuous == null) {
-            DeepButton("开始战斗", { practiceStage = null; startBattle() }, enabled = enabled && m.flag("available") && raidReady)
+            GengAction("开始战斗", { practiceStage = null; startBattle() }, enabled = enabled && m.flag("available") && raidReady)
 
         } else {
             GengSmall("连续作战最多还会尝试 ${continuous?.remaining ?: 0} 场，战败或退出时停止。")
-            DeepButton("停止连续作战", { continuous = null }, isPrimary = false)
+            GengAction("停止连续作战", { continuous = null }, isPrimary = false)
         }
         val meal = view.farm.rows("choices").find { it.value("id") == view.farm.value("selected") }
         meal?.let { GengSmall("下场料理：${it.value("name")}") }
+    }
     }
     val practice = ui.practice.field("battle")
     val battle = if (practiceStage != null) practice else (ui.battle ?: view.lastBattle).takeIf { it.value("mode") == mode }
@@ -275,17 +318,18 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     if (practiceStage != null) (ui.practiceError ?: ui.practice.gengIdentity("message"))?.let { GengSmall(it) }
     if (battle.flag("summaryOnly")) {
         GengCard("普通关结算 · 第 ${battle.number("stage")} 关", "已获胜 · 仅显示结算") {
+            GengBattleResult(battle)
             GengSmall(battle.value("message").ifBlank { "本关已完成。" })
             GengSmall("共 ${battle.number("rounds")} 回合")
             val reward = battle.field("rewards").gengPoints()
             if (reward.isNotBlank()) GengSmall("战利品 · $reward")
-            DeepButton("查看最近完整战报", vm::loadRecentBattle,
+            GengAction("查看最近完整战报", vm::loadRecentBattle,
                 enabled = enabled && continuous == null, isPrimary = false)
         }
     } else {
         GengBattleboard(view, battle, playback != null && motion, fast)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeepButton(if (fast) "回放 ×2" else "回放 ×1", { fast = !fast }, Modifier.weight(1f), isPrimary = false)
+            GengAction(if (fast) "回放 ×2" else "回放 ×1", { fast = !fast }, Modifier.weight(1f), isPrimary = false)
         }
         val recap = remember(battle) { battle.defeatRecap() }
         if (recap.isNotEmpty()) GengCard("战败复盘", "仅根据服务器回合记录，不猜测技能或战力。") {
@@ -301,36 +345,60 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 if (summaryOnly) "summary" else "full") { summaryOnly = it == "summary" }
             if (summaryOnly) GengSmall("普通关仅取结算摘要，首领、战败仍保留完整战斗。")
         }
-        DeepButton(if (mode == "story") "连续推图 · 最多 20 关" else "连续爬塔 · 最多 20 层", {
+        GengAction(if (mode == "story") "连续推图 · 最多 20 关" else "连续爬塔 · 最多 20 层", {
             practiceStage = null
             continuous = GengNextRun(mode, view.revision, 20)
             startBattle(auto = true)
         }, enabled = enabled && m.flag("available"), isPrimary = false)
         val sweepReady = if (mode == "tower") !view.daily.flag("towerSweep") else view.wallet.sweeps > 0
-        DeepButton("扫荡", { action("sweep", buildJsonObject { put("mode", mode) }) },
+        GengAction("扫荡", { action("sweep", buildJsonObject { put("mode", mode) }) },
             enabled = enabled && stage > 1 && sweepReady, isPrimary = false)
     }
     if (mode == "story") {
         val first = if (stage <= 0) 1 else ((stage - 1) / 10) * 10 + 1
         GengCard("战线进度", "第 ${(first + 9) / 10} 章 · 已通过 ${view.records.number("storyCleared")} 关") {
             val passed = view.records.number("storyCleared")
-            GengSmall((first until first + 10).joinToString("  ") { n -> if (n <= passed) "✓$n" else if (n == stage) "›$n" else n.toString() })
+            GengStageTrack(first, stage, passed)
             GengSmall("每章最后一关为首领战。")
         }
     }
     if (mode == "story" && view.bossPractice.isNotEmpty()) {
         var showPractice by rememberSaveable { mutableStateOf(false) }
         GengCard("首领回放演练", "不计入主线进度，也不会消耗资源。") {
-            DeepButton(if (showPractice) "收起首领" else "展开首领", { showPractice = !showPractice }, isPrimary = false)
+            GengAction(if (showPractice) "收起首领" else "展开首领", { showPractice = !showPractice }, isPrimary = false)
             if (showPractice) GengChoices(linkedMapOf("none" to "无料理", "shield" to "青菜护盾", "haste" to "果盘提速", "ward" to "鱼汤护心"),
                 practiceMeal) { practiceMeal = it }
             if (showPractice) view.bossPractice.forEach { gate ->
                 val n = gate.number("stage")
-                DeepButton("第 $n 关 · ${gate.value("name").ifBlank { "首领" }}", {
+                GengAction("第 $n 关 · ${gate.value("name").ifBlank { "首领" }}", {
                     practiceStage = n
                     vm.practice(n, practiceMeal.takeUnless { it == "none" })
                 }, enabled = enabled && continuous == null && !ui.practiceLoading && gate.flag("available"), isPrimary = false)
                 if (gate.value("hint").isNotBlank()) GengSmall(gate.value("hint"))
+            }
+        }
+    }
+}
+
+@Composable private fun GengStageTrack(first: Int, current: Int, passed: Int) {
+    val c = MaterialTheme.colorScheme
+    for (row in listOf(first until first + 5, first + 5 until first + 10)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            row.forEach { number ->
+                val cleared = number <= passed
+                val selected = number == current
+                val boss = number % 10 == 0
+                Column(Modifier.weight(1f).heightIn(min = 50.dp).clip(GengButtonShape)
+                    .background(if (selected) c.primaryContainer else c.surfaceVariant)
+                    .border(1.dp, if (selected) c.primary else c.outlineVariant, GengButtonShape)
+                    .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    GengMark(if (boss) GengIcon.Crown else if (cleared) GengIcon.Star else GengIcon.Shield,
+                        Modifier.size(17.dp), if (selected || boss) c.primary else if (cleared) c.secondary else c.outline)
+                    Text(number.toString(), style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Black else FontWeight.Normal,
+                        color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant)
+                }
             }
         }
     }
@@ -348,10 +416,13 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     val art = rememberGengYard()
     val colors = MaterialTheme.colorScheme
     val arenaShape = RoundedCornerShape(13.dp)
-    Column(Modifier.fillMaxWidth().clip(arenaShape).background(colors.surfaceVariant.copy(alpha = .4f)),
+    Column(Modifier.fillMaxWidth().clip(arenaShape).background(colors.surface)
+        .border(1.dp, colors.outlineVariant, arenaShape),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("战斗现场", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            GengMark(GengIcon.Battle, Modifier.size(19.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("战斗现场", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
             val round = frame?.number("round") ?: battle.number("rounds")
             Text(if (battle == null) "备战" else "回合 $round", style = MaterialTheme.typography.labelMedium,
                 color = colors.onPrimaryContainer, modifier = Modifier.clip(RoundedCornerShape(5.dp))
@@ -360,17 +431,18 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         Box(Modifier.fillMaxWidth().clip(arenaShape).testTag("geng-battle-arena")) {
             art?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
-                colors.surface.copy(alpha = .78f), colors.surface.copy(alpha = .42f), colors.surface.copy(alpha = .78f))))
+                Color(0xB814232A), Color(0x4014232A), Color(0xC614232A))))
                 .padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 // Four fixed rows retain their geometry before the first round, for missing/dead slots,
                 // and after settlement. Signed server cue slots identify the actual attack, not guessed heroes.
                 GengBattleLine("敌方 · 后排", 2..4, -1, frame.array("foe"), emptyList(), cue)
                 GengBattleLine("敌方 · 前排", 0..1, -1, frame.array("foe"), emptyList(), cue)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HorizontalDivider(Modifier.weight(1f), color = colors.outline)
+                    HorizontalDivider(Modifier.weight(1f), color = Color(0xFFBFA56A))
+                    GengMark(GengIcon.Battle, Modifier.size(19.dp), Color(0xFFF4D68F))
                     Text("VS", fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurface)
-                    HorizontalDivider(Modifier.weight(1f), color = colors.outline)
+                        color = Color(0xFFF4D68F))
+                    HorizontalDivider(Modifier.weight(1f), color = Color(0xFFBFA56A))
                 }
                 GengBattleLine("我方 · 前排", 0..1, 1, frame.array("player"), if (frame == null) view.teamMembers else emptyList(), cue)
                 GengBattleLine("我方 · 后排", 2..4, 1, frame.array("player"), if (frame == null) view.teamMembers else emptyList(), cue)
@@ -390,8 +462,9 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 "$detail · 实际扣血 ${it.damage}"
             } ?: "等待本回合行动"
             GengSmall(cueText)
-            DeepButton("跳到结算", { index = frames.lastIndex }, isPrimary = false)
+            GengAction("跳到结算", { index = frames.lastIndex }, isPrimary = false)
         } else battle?.let {
+            GengBattleResult(it)
             Text(it.value("message"), style = MaterialTheme.typography.titleSmall)
             val prize = it.field("rewards").gengPoints()
             if (prize.isNotEmpty()) GengSmall("战利品 · $prize")
@@ -399,10 +472,28 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             if (raid > 0) GengSmall("全站首领实际扣血 · $raid")
             var logs by remember(battle) { mutableStateOf(false) }
             if (it.labels("log").isNotEmpty()) {
-                DeepButton(if (logs) "收起战报" else "展开战报", { logs = !logs }, isPrimary = false)
+                GengAction(if (logs) "收起战报" else "展开战报", { logs = !logs }, isPrimary = false)
                 if (logs) it.labels("log").takeLast(30).forEach { line -> GengSmall(line) }
             }
         } ?: GengSmall("安排阵容后开始战斗，逐回合查看状态。")
+        }
+    }
+}
+
+@Composable private fun GengBattleResult(battle: JsonObject?) {
+    val c = MaterialTheme.colorScheme
+    val result = (battle?.get("won") as? JsonPrimitive)?.booleanOrNull
+    val accent = when (result) { true -> c.primary; false -> c.error; null -> c.secondary }
+    val label = when (result) { true -> "战斗胜利"; false -> "战斗结束 · 惜败"; null -> "战斗结算" }
+    GengPlate(Modifier.fillMaxWidth(), highlighted = result == true) {
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GengMark(if (result == true) GengIcon.Crown else GengIcon.Shield, Modifier.size(33.dp), accent)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = accent)
+                GengSmall("回合 ${battle.number("rounds")}" +
+                    (battle.gengIdentity("enemyName")?.let { " · $it" } ?: ""))
+            }
         }
     }
 }
@@ -416,8 +507,13 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     cue: GengCombatCue?,
 ) {
     val colors = MaterialTheme.colorScheme
-    Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-        color = if (side < 0) colors.error else colors.primary, maxLines = 1)
+    val battleGold = Color(0xFFF4D68F)
+    val battleRed = Color(0xFFFFA692)
+    val battleInk = Color(0xFFF5EEDF)
+    val battleSoft = Color(0xFFBFD1C8)
+    val battleTrack = Color(0xFF3B5456)
+    Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+        color = if (side < 0) battleRed else battleGold, maxLines = 1)
     // Fallback glyph metrics (Chinese, numbers, em-dash) vary at large font scales.
     // Reserve one calculated text line exactly, so changing labels cannot move the arena.
     val lineHeight = 18.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -438,28 +534,32 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                 tween(if (motion) 115 else 0), label = "battle hp",
             )
             val color = when {
-                targeted -> colors.error
-                attacking -> colors.primary
-                shield > 0 -> colors.tertiary
-                else -> colors.outlineVariant
+                targeted -> battleRed
+                attacking -> battleGold
+                shield > 0 -> Color(0xFFA5E2F2)
+                else -> battleTrack
             }
             Column(Modifier.weight(1f).clip(DeepCorners.Media)
-                .background(colors.surface.copy(alpha = .68f))
-                .border(1.dp, color.copy(alpha = if (attacking || targeted || shield > 0) .85f else .17f), DeepCorners.Media)
+                .background(Color(0xAE14232A))
+                .border(1.dp, color.copy(alpha = if (attacking || targeted || shield > 0) .92f else .50f), DeepCorners.Media)
                 .padding(horizontal = 4.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Scale only the sprite on a real server cue; arena geometry and hit boxes never move.
                 val spriteScale by animateFloatAsState(
                     if (attacking) 1.10f else if (targeted) .94f else 1f,
                     tween(if (motion) 100 else 0), label = "battle sprite")
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(47.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.matchParentSize()) {
+                        drawOval(Color(0xC830514D), topLeft = Offset(size.width * .10f, size.height * .75f),
+                            size = androidx.compose.ui.geometry.Size(size.width * .80f, size.height * .21f))
+                    }
                     if (actor != null) GengBattlePortrait(actor.value("id"), name, actor.value("role"),
                         Modifier.matchParentSize().graphicsLayer {
                             scaleX = spriteScale; scaleY = spriteScale
                             alpha = if (hpValue > 0) 1f else .42f
                         })
                     else if (hero != null) GengPortrait(hero.id, Modifier.matchParentSize())
-                    else Text("·", style = MaterialTheme.typography.titleLarge, color = colors.outline)
+                    else GengMark(GengIcon.Shield, Modifier.size(16.dp), battleTrack)
                     if (attacking) Canvas(Modifier.align(Alignment.TopEnd).size(15.dp)) {
                         // Crossed blades; actual attacker only. Drawn locally, not a network asset.
                         val w = size.width; val h = size.height
@@ -471,13 +571,13 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
-                    Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(name, style = MaterialTheme.typography.labelSmall, color = battleInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 LinearProgressIndicator(progress = { hp }, modifier = Modifier.fillMaxWidth().height(4.dp),
-                    color = if (side < 0) colors.error else colors.primary, trackColor = colors.outlineVariant)
+                    color = if (side < 0) battleRed else Color(0xFF7ED7A2), trackColor = battleTrack)
                 Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
                     Text(if (actor != null || hero != null) "$hpValue/$maxHp" else "—",
-                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        style = MaterialTheme.typography.labelSmall, color = battleSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.fillMaxWidth().height(lineHeight), contentAlignment = Alignment.Center) {
                     Text(when {
@@ -490,7 +590,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                         actor != null && hpValue == 0 -> "退场"
                         else -> "—"
                     }, style = MaterialTheme.typography.labelSmall,
-                        color = if (!attacking && !targeted && shield == 0) colors.onSurfaceVariant else color,
+                        color = if (!attacking && !targeted && shield == 0) battleSoft else color,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -501,7 +601,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
 @Composable internal fun GengTeamPage(view: GengView, enabled: Boolean, action: GengAct) {
     var spot by rememberSaveable { mutableStateOf<Int?>(null) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    var gallery by rememberSaveable { mutableStateOf(false) }
+    var gallery by rememberSaveable { mutableStateOf(true) }
     var heroPage by rememberSaveable { mutableIntStateOf(0) }
     var showAll by rememberSaveable { mutableStateOf(false) }
     val app = LocalContext.current.applicationContext
@@ -525,6 +625,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     }?.key }
 
     val selected = view.owned.find { it.id == chosen }
+    GengSectionHero("伙伴营地", "已上阵 ${view.team.count { it != null }}/5 · 队伍战力 ${members.filterNotNull().sumOf { it.power.toLong() }}", GengIcon.Team, "FORMATION")
     GengCard("我的阵容", "前排 2 位、后排 3 位。长按拖动换位，也可以点位置后选择角色。") {
         listOf(0..1, 2..4).forEach { range ->
             GengSmall(if (range.first == 0) "前排" else "后排")
@@ -549,7 +650,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                             },
                         )
                     }
-                    Surface(Modifier.weight(1f).heightIn(min = 84.dp)
+                    Surface(Modifier.weight(1f).heightIn(min = 100.dp)
                         .onGloballyPositioned { if (dragged == null) bounds[index] = it.boundsInRoot() }
                         .zIndex(if (dragged == index) 1f else 0f)
                         .graphicsLayer {
@@ -562,9 +663,11 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                         }.clip(DeepCorners.Media).then(handle)
                         .clickable(enabled = enabled, role = Role.Button) { spot = index; gallery = true },
                         color = if (spot == index || destination == index) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
-                        Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (hero != null) GengPortrait(hero.id, Modifier.size(44.dp)) else Text("＋", style = MaterialTheme.typography.headlineSmall)
-                            Text(hero?.name ?: "空位", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        Column(Modifier.fillMaxWidth().border(1.dp, if (spot == index || destination == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, DeepCorners.Media).padding(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("0${index + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (hero != null) GengPortrait(hero.id, Modifier.size(56.dp)) else GengMark(GengIcon.Shield, Modifier.size(56.dp), MaterialTheme.colorScheme.outline)
+                            Text(hero?.name ?: "空位", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -573,10 +676,10 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         val target = spot
         if (target != null) {
             GengSmall("正在调整 ${if (target < 2) "前排" else "后排"} · ${target + 1} 号位")
-            DeepButton("撤下角色", {
+            GengAction("撤下角色", {
                 action("team", buildJsonObject { put("slot", target); put("id", JsonNull) }); spot = null
             }, enabled = enabled && members.getOrNull(target) != null, isPrimary = false)
-            DeepButton("完成调整", { spot = null }, isPrimary = false)
+            GengAction("完成调整", { spot = null }, isPrimary = false)
         }
     }
     GengCard("预设阵容", "可保存三套；套用不会修改预设本身。") {
@@ -585,16 +688,17 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             GengSmall("${idx + 1} 号阵容 · ${stored?.count { it != null }?.let { "$it 位角色" } ?: "未保存"}")
             val args = buildJsonObject { put("slot", idx) }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                DeepButton("保存", { action("preset_save", args) }, Modifier.weight(1f), enabled && view.team.any { it != null }, isPrimary = false)
-                DeepButton("套用", { action("preset_load", args) }, Modifier.weight(1f), enabled && stored != null, isPrimary = false)
-                DeepButton("清空", { action("preset_clear", args) }, Modifier.weight(1f), enabled && stored != null, isPrimary = false)
+                GengAction("保存", { action("preset_save", args) }, Modifier.weight(1f), enabled && view.team.any { it != null }, isPrimary = false)
+                GengAction("套用", { action("preset_load", args) }, Modifier.weight(1f), enabled && stored != null, isPrimary = false)
+                GengAction("清空", { action("preset_clear", args) }, Modifier.weight(1f), enabled && stored != null, isPrimary = false)
             }
         }
     }
     GengCard("梗灵图鉴 · ${view.collection.number("count")}/${view.collection.number("total")}", "收集同阵营以及达成图鉴目标可以得到属性加成。") {
+        GengMeter(view.collection.number("count"), view.collection.number("total"), Modifier.fillMaxWidth())
         view.collection.rows("bonuses").forEach { GengSmall("${it.number("goal")} 位 · ${it.value("label")}${if (it.flag("unlocked")) "（已解锁）" else ""}") }
         view.collection.rows("factions").forEach { GengSmall("${gengFactions[it.value("id")] ?: it.value("id")} · ${it.number("count")}/${it.number("goal")}") }
-        DeepButton(if (gallery) "收起已拥有" else "查看已拥有", { gallery = !gallery }, isPrimary = false)
+        GengAction(if (gallery) "收起已拥有" else "查看已拥有", { gallery = !gallery }, isPrimary = false)
         if (gallery) {
             val ownedById = remember(view.owned) { view.owned.associateBy { it.id } }
             val source = if (showAll && spot == null && catalog.isNotEmpty())
@@ -604,32 +708,62 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             val maxPage = ((source.size - 1).coerceAtLeast(0)) / 10
             val page = heroPage.coerceIn(0, maxPage)
             if (source.isEmpty()) GengSmall("还没有收录角色。")
-            source.drop(page * 10).take(10).forEach { hero ->
-                val owned = hero.id in ownedById
-                Row(Modifier.fillMaxWidth().clip(DeepCorners.Media).clickable(enabled = enabled && owned, role = Role.Button) {
-                    val target = spot
-                    if (target != null) {
-                        if (view.team.getOrNull(target) != hero.id) action("team", buildJsonObject { put("slot", target); put("id", hero.id) })
-                        spot = null
-                    } else chosen = hero.id
-                }.padding(5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GengPortrait(hero.id, Modifier.size(42.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(hero.name, style = MaterialTheme.typography.titleSmall)
-                        GengSmall("${hero.rarity} · ${gengRoles[hero.role] ?: hero.role} · " +
-                            if (owned) "等级 ${hero.level} · ${hero.stars} 星" else "${hero.skillName} · ${hero.description}")
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = if (maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.15f) 3 else if (maxWidth >= 210.dp && LocalDensity.current.fontScale <= 1.35f) 2 else 1
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    source.drop(page * 10).take(10).chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            row.forEach { hero ->
+                                val owned = hero.id in ownedById
+                                GengCollectionTile(hero, owned, Modifier.weight(1f), enabled && owned,
+                                    if (spot != null) "上阵" else "培养") {
+                                    val target = spot
+                                    if (target != null) {
+                                        if (view.team.getOrNull(target) != hero.id) action("team", buildJsonObject { put("slot", target); put("id", hero.id) })
+                                        spot = null
+                                    } else chosen = hero.id
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
-                    GengSmall(if (!owned) "未收录" else if (spot != null) "上阵" else "培养")
                 }
             }
             if (maxPage > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DeepButton("上一页", { heroPage = page - 1 }, Modifier.weight(1f), enabled = page > 0, isPrimary = false)
+                GengAction("上一页", { heroPage = page - 1 }, Modifier.weight(1f), enabled = page > 0, isPrimary = false)
                 GengSmall("${page + 1} / ${maxPage + 1}")
-                DeepButton("下一页", { heroPage = page + 1 }, Modifier.weight(1f), enabled = page < maxPage, isPrimary = false)
+                GengAction("下一页", { heroPage = page + 1 }, Modifier.weight(1f), enabled = page < maxPage, isPrimary = false)
             }
         }
     }
     selected?.let { hero -> GengHeroGrowth(hero, view, enabled, action, onClose = { chosen = null }) }
+}
+
+@Composable private fun GengCollectionTile(hero: GengHero, owned: Boolean, modifier: Modifier,
+    enabled: Boolean, actionLabel: String, onClick: () -> Unit) {
+    val accent = gengRarityAccent(hero.rarity)
+    val ink = Color(0xFFF0E6D1)
+    Box(modifier.fillMaxWidth().clip(GengPlateShape)
+        .background(Brush.verticalGradient(listOf(Color(0xFF29424A), Color(0xFF14252C))))
+        .border(1.dp, if (owned) accent.copy(alpha = .78f) else Color(0xFF596D68), GengPlateShape)
+        .clickable(enabled = enabled, role = Role.Button, onClickLabel = actionLabel, onClick = onClick)) {
+        Column(Modifier.fillMaxWidth().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(hero.rarity, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Black)
+                GengMark(if (owned) GengIcon.Star else GengIcon.Shield, Modifier.size(13.dp), accent)
+            }
+            GengPortrait(hero.id, Modifier.size(72.dp).graphicsLayer { alpha = if (owned) 1f else .48f })
+            Text(hero.name, color = ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(gengRoles[hero.role] ?: hero.role, color = Color(0xFFC1D1C8), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(if (owned) "Lv.${hero.level} · ${hero.stars} 星" else "未收录",
+                color = if (owned) accent else Color(0xFFC1D1C8), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            if (!owned) Text(hero.skillName.ifBlank { hero.description }, color = Color(0xFFC1D1C8),
+                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else Text(actionLabel, color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @Composable private fun GengHeroGrowth(hero: GengHero, view: GengView, enabled: Boolean, action: GengAct, onClose: () -> Unit) {
@@ -638,58 +772,83 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         put("id", hero.id); if (slot != null) put("slot", slot); if (spirit != null) put("spirit", spirit)
         if (type == "upgrade" && levels == 10) put("count", 10)
     })
-    GengCard(hero.name, "${hero.rarity} · 等级 ${hero.level} · ${hero.stars} 星 · 战力 ${hero.power}") {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GengPortrait(hero.id, Modifier.size(70.dp))
-            Column(Modifier.weight(1f)) {
-                GengSmall("生命 ${hero.hp} · 攻击 ${hero.attack} · 防御 ${hero.defense}")
-                GengSmall("${hero.skillName} · ${hero.description}")
+    GengDialog(onDismissRequest = onClose) {
+        val colors = MaterialTheme.colorScheme
+        Box(Modifier.fillMaxWidth().clip(GengPlateShape)
+            .background(Brush.horizontalGradient(listOf(Color(0xFF152A32), Color(0xFF35464A))))
+            .border(1.dp, gengRarityAccent(hero.rarity), GengPlateShape)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GengPortrait(hero.id, Modifier.size(92.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(hero.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color(0xFFF4EAD7))
+                    Text("${hero.rarity} · Lv.${hero.level} · ${hero.stars} 星", color = gengRarityAccent(hero.rarity), fontWeight = FontWeight.Bold)
+                    Text("战力 ${hero.power}", color = Color(0xFFE6CE92), style = MaterialTheme.typography.titleSmall)
+                }
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(Triple("生命", hero.hp, GengIcon.Shield), Triple("攻击",hero.attack,GengIcon.Battle), Triple("防御",hero.defense,GengIcon.Gear)).forEach { (label, amount, mark) ->
+                GengPlate(Modifier.weight(1f)) {
+                    Column(Modifier.fillMaxWidth().padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        GengMark(mark, Modifier.size(18.dp))
+                        GengSmall(label)
+                        Text(amount.toString(), color = colors.onSurface, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+        GengSmall("${hero.skillName} · ${hero.description}")
         if (hero.upgradeCost.gengPoints().isNotEmpty()) GengSmall("升 1 级：${hero.upgradeCost.gengPoints()}")
         val batch = hero.affordableUpgradeBatch(view.wallet)
         // One server-authoritative batch, never ten independent mutations.
         batch?.let { GengSmall("连升 ${it.count} 级至 Lv.${it.targetLevel} · ${it.cost.gengPoints()}") }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DeepButton("升 1 级", { apply("upgrade") }, Modifier.weight(1f), enabled = enabled && hero.canUpgrade, isPrimary = false)
-            DeepButton("连升 10 级", { apply("upgrade", levels = 10) }, Modifier.weight(1.25f),
+            GengAction("升 1 级", { apply("upgrade") }, Modifier.weight(1f), enabled = enabled && hero.canUpgrade, isPrimary = false)
+            GengAction("连升 10 级", { apply("upgrade", levels = 10) }, Modifier.weight(1.25f),
                 enabled = enabled && batch != null)
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         GengSmall("专属碎片 ${hero.shards}/${hero.starCost} · 万能碎碎 ${view.wallet.fragments}")
+        GengMeter(hero.shards, hero.starCost, Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primary)
+
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DeepButton("升星", { apply("star") }, Modifier.weight(1f), enabled && hero.canStar, isPrimary = false)
-            DeepButton("兑换碎片", { confirm = "shard_exchange" to "用 10 个万能碎碎换成 10 份${hero.name}碎片？" },
+            GengAction("升星", { apply("star") }, Modifier.weight(1f), enabled && hero.canStar, isPrimary = false)
+            GengAction("兑换碎片", { confirm = "shard_exchange" to "用 10 个万能碎碎换成 10 份${hero.name}碎片？" },
                 Modifier.weight(1f), enabled && hero.stars < 5 && view.wallet.fragments >= 10, isPrimary = false)
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text("装备与本命", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         gengSlots.forEach { (slot, label) ->
             if (slot != "signature" || hero.rarity in setOf("SSR", "SP")) {
                 val lv = hero.gear?.get(slot) ?: 0
                 val cost = hero.gearCosts[slot].gengPoints()
                 if (slot == "signature")
                     GengSmall(listOf(hero.signature.value("name"), hero.signature.value("detail"), hero.signature.value("description")).filter(String::isNotBlank).distinct().joinToString(" · "))
-                DeepButton("$label · " + if (lv > 0) "+$lv" else "未装备", {
+                GengAction("$label · " + if (lv > 0) "+$lv" else "未装备", {
                     confirm = (if (lv == 0) "equip" else "gear_upgrade") to slot
                 }, enabled = enabled && lv < 15 && (lv > 0 || if (slot == "signature") view.wallet.essence > 0 else view.wallet.gear > 0), isPrimary = false)
                 if (lv in 1..14 && cost.isNotBlank()) GengSmall("强化：$cost")
             }
         }
-        GengSmall("鱼灵")
-        if (hero.fishSpiritId != null) DeepButton("卸下鱼灵", { apply("fish_equip", spirit = JsonNull) }, enabled = enabled, isPrimary = false)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text("鱼灵", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (hero.fishSpiritId != null) GengAction("卸下鱼灵", { apply("fish_equip", spirit = JsonNull) }, enabled = enabled, isPrimary = false)
         view.fish.rows("spirits").filter { it.number("available") > 0 && (!it.flag("spOnly") || hero.rarity == "SP") }.forEach { row ->
-            DeepButton("${row.value("name")} · 余 ${row.number("available")}", {
+            GengAction("${row.value("name")} · 余 ${row.number("available")}", {
                 apply("fish_equip", spirit = JsonPrimitive(row.value("id")))
             }, enabled = enabled && hero.fishSpiritId != row.value("id"), isPrimary = false)
         }
-        DeepButton("关闭培养详情", onClose, isPrimary = false)
+        GengAction("关闭培养详情", onClose, isPrimary = false)
     }
     confirm?.let { (type, arg) ->
         val lv = hero.gear?.get(arg) ?: 0
         val message = if (type == "shard_exchange") arg else "${gengSlots[arg]} · " + if (lv == 0) "消耗 1 ${if (arg == "signature") "本命结晶" else "装备件"}。" else hero.gearCosts[arg].gengPoints()
-        LiquidDialog(onDismissRequest = { confirm = null }) {
+        GengDialog(onDismissRequest = { confirm = null }) {
             Text("确认培养", style = MaterialTheme.typography.titleLarge)
             Text(message)
-            LiquidDialogButton("确认", true, onClick = { if (enabled) apply(type, arg.takeIf { type != "shard_exchange" }); confirm = null })
-            LiquidDialogButton("取消", false, onClick = { confirm = null })
+            GengDialogButton("确认", true, onClick = { if (enabled) apply(type, arg.takeIf { type != "shard_exchange" }); confirm = null })
+            GengDialogButton("取消", false, onClick = { confirm = null })
         }
     }
 }
@@ -697,15 +856,39 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
 @Composable internal fun GengOperationsPage(view: GengView, enabled: Boolean, action: GengAct) {
     var page by rememberSaveable { mutableStateOf("daily") }
     fun issue(type: String, id: String) = action(type, buildJsonObject { put("id", id) })
+    GengSectionHero("冒险营地", when (page) {
+        "jars" -> "资源罐 · 已放置 ${view.jars.count { it.flag("placed") }} 个"
+        "farm" -> "独立食材与战前料理"
+        "fish" -> "今日剩余 ${view.fish.number("left")} 竿"
+        "shop" -> "距离补给刷新约 ${(view.shopRefreshSeconds + 59) / 60} 分钟"
+        else -> "今日任务 · ${view.daily.rows("objectives").count { it.flag("claimed") }} / ${view.daily.rows("objectives").size}"
+    }, when (page) {
+        "jars" -> GengIcon.Jar; "farm" -> GengIcon.Food; "fish" -> GengIcon.Fish; "shop" -> GengIcon.Shop; else -> GengIcon.Quest
+    }, "CAMP")
     GengChoices(linkedMapOf("daily" to "任务", "jars" to "资源罐", "farm" to "料理", "fish" to "钓鱼", "shop" to "补给"), page) { page = it }
     when (page) {
         "daily" -> {
             GengCard("每日签到", "本游戏独立签到 · 已累计 ${view.daily.number("checkinCount")} 天") {
-                DeepButton(if (view.daily.flag("checkedIn")) "今日已签到" else "签到", { action("checkin", buildJsonObject {}) }, enabled = enabled && !view.daily.flag("checkedIn"))
+                GengAction(if (view.daily.flag("checkedIn")) "今日已签到" else "签到", { action("checkin", buildJsonObject {}) }, enabled = enabled && !view.daily.flag("checkedIn"))
             }
             GengCard("挂机收益", "最多累计 ${view.idle.number("capSeconds") / 3600} 小时。") {
-                GengSmall("已累积 ${view.idle.number("seconds") / 60} 分钟 · 铜币 ${view.idle.number("coins")} · 经验 ${view.idle.number("experience")} · 泡泡 ${view.idle.number("tickets")}")
-                DeepButton("领取挂机收益", { action("idle_claim", buildJsonObject {}) }, enabled = enabled && view.idle.flag("ready"))
+                GengMeter(view.idle.number("seconds"), view.idle.number("capSeconds"), Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(Triple("铜币", view.idle.number("coins"), GengIcon.Coin),
+                        Triple("经验", view.idle.number("experience"), GengIcon.Exp),
+                        Triple("泡泡", view.idle.number("tickets"), GengIcon.Bubble)).forEach { (label, amount, icon) ->
+                        GengPlate(Modifier.weight(1f)) {
+                            Column(Modifier.fillMaxWidth().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                GengMark(icon, Modifier.size(21.dp))
+                                Text(amount.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black)
+                                GengSmall(label)
+                            }
+                        }
+                    }
+                }
+                GengSmall("已累积 ${view.idle.number("seconds") / 60} 分钟")
+                GengAction("领取挂机收益", { action("idle_claim", buildJsonObject {}) }, enabled = enabled && view.idle.flag("ready"))
             }
             GengCard("今日任务 · ${view.daily.value("date")}") {
                 val day = view.daily.gengIdentity("key")?.toIntOrNull()
@@ -717,7 +900,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             }
             GengCard(view.weekly.gengIdentity("name") ?: "周轮换活动", "本周累计 ${view.weekly.number("progress")}") {
                 view.weekly.rows("tiers").forEach { row -> GengSmall("${row.number("goal")} · ${row.value("reward")}" + if (row.flag("claimed")) " · 已领取" else "") }
-                DeepButton("领取当前档", { action("weekly_claim", buildJsonObject {}) }, enabled = enabled && view.weekly.flag("ready"))
+                GengAction("领取当前档", { action("weekly_claim", buildJsonObject {}) }, enabled = enabled && view.weekly.flag("ready"))
             }
             GengCard("成就") { view.achievements.forEach { row -> GengReward(row, "name", enabled) { issue("achievement_claim", row.value("id")) } } }
             GengCard("里程碑伙伴") { view.fixed.forEach { row -> GengReward(row, "hero", enabled) { issue("claim_hero", row.value("id")) } } }
@@ -725,9 +908,14 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         "jars" -> {
             view.jars.forEach { row ->
                 GengCard(row.value("name"), row.value("description")) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GengCampJar(row)
+                        Column(Modifier.weight(1f)) {
                     if (!row.flag("unlocked")) GengSmall("通关第 ${row.number("unlockStage")} 关后解锁")
                     if (row.flag("placed")) GengSmall("已攒 ${row.number("cycles")} 轮" + if (row.flag("full")) " · 已满" else " · 下轮约 ${(row.number("secondsLeft") + 59) / 60} 分钟")
-                    DeepButton(if (row.flag("placed")) "收取 · ${row.field("available").gengPoints()}" else "放置资源罐", {
+                        }
+                    }
+                    GengAction(if (row.flag("placed")) "收取 · ${row.field("available").gengPoints()}" else "放置资源罐", {
                         issue(if (row.flag("placed")) "jar_collect" else "jar_place", row.value("id"))
                     }, enabled = enabled && row.flag("unlocked") && (!row.flag("placed") || row.flag("collectReady")))
                 }
@@ -737,7 +925,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             GengCard("独立食材篮", "食材与社区菜园分开；每种料理当天第一份免费。") {
                 val stock = view.farm.field("ingredients")
                 GengSmall("蔬菜 ${stock.number("vegetable")} · 水果 ${stock.number("fruit")} · 鱼食材 ${stock.number("fish")}")
-                DeepButton("补菜篮", { action("farm_harvest", buildJsonObject {}) }, enabled = enabled && view.farm.flag("harvestReady"))
+                GengAction("补菜篮", { action("farm_harvest", buildJsonObject {}) }, enabled = enabled && view.farm.flag("harvestReady"))
                 if (!view.farm.flag("harvestReady")) GengSmall("约 ${(view.farm.number("harvestSeconds") + 59) / 60} 分钟后可再次领取。")
             }
             GengCard("战前料理", "下场战斗实际开打才消耗；可以不带料理。") {
@@ -745,17 +933,18 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                     val id = row.value("id")
                     val selected = view.farm.value("selected") == id
                     GengSmall(listOf(row.value("detail"), row.value("description"), if (row.flag("free")) "首份免费" else "消耗 1 食材").filter(String::isNotBlank).joinToString(" · "))
-                    DeepButton(row.value("name") + if (selected) " · 已选" else "", {
+                    GengAction(row.value("name") + if (selected) " · 已选" else "", {
                         action("farm", buildJsonObject { put("meal", id) })
                     }, enabled = enabled && row.flag("available") && !selected, isPrimary = false)
                 }
                 if (view.farm.value("selected").isNotBlank())
-                    DeepButton("不带料理", { action("farm", buildJsonObject { put("meal", JsonNull) }) }, enabled = enabled, isPrimary = false)
+                    GengAction("不带料理", { action("farm", buildJsonObject { put("meal", JsonNull) }) }, enabled = enabled, isPrimary = false)
             }
         }
         "fish" -> {
             GengCard("鱼灵池", "每次 1 珍珠，今日剩余 ${view.fish.number("left")} 次 · 珍珠余额 ${view.wallet.pearls}") {
-                DeepButton("抛竿", { action("fish", buildJsonObject {}) }, enabled = enabled && view.fish.number("left") > 0 && view.wallet.pearls > 0)
+                GengFishingScene()
+                GengAction("抛竿", { action("fish", buildJsonObject {}) }, enabled = enabled && view.fish.number("left") > 0 && view.wallet.pearls > 0)
                 view.fish.labels("log").reversed().forEach { GengSmall(it) }
             }
             GengCard("鱼灵图鉴", "到阵容的角色培养中装配鱼灵。") {
@@ -767,31 +956,86 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         "shop" -> {
             GengCard("轮换补给", "约 ${(view.shopRefreshSeconds + 59) / 60} 分钟后刷新。") {
                 view.shop.forEach { row ->
-                    GengSmall("${row.value("name")} · ${row.value("detail")}")
-                    DeepButton(if (row.number("left") <= 0) "已售罄" else "${row.number("cost")} ${row.value("currencyName")} 兑换", {
-                        issue("shop_buy", row.value("id"))
-                    }, enabled = enabled && row.flag("available"), isPrimary = false)
+                    GengPlate(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                GengMark(GengIcon.Chest, Modifier.size(34.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(row.value("name"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    GengSmall(row.value("detail"))
+                                }
+                                GengSmall("余 ${row.number("left").coerceAtLeast(0)}")
+                            }
+                            GengAction(if (row.number("left") <= 0) "已售罄" else "${row.number("cost")} ${row.value("currencyName")} 兑换", {
+                                issue("shop_buy", row.value("id"))
+                            }, enabled = enabled && row.flag("available"), isPrimary = row.flag("available"))
+                        }
+                    }
                 }
             }
             GengCard("宝箱与脆片", "脆片余额 ${view.wallet.crisps}") {
                 view.chests.forEach { row ->
-                    DeepButton("打开${row.value("name")}（${row.number("count")}）", {
+                    GengAction("打开${row.value("name")}（${row.number("count")}）", {
                         action("chest", buildJsonObject { put("kind", row.value("id")) })
                     }, enabled = enabled && row.number("count") > 0, isPrimary = false)
                 }
-                DeepButton("${view.crispsExchange.number("cost")} 脆片换 1 白玉", { action("crisps_exchange", buildJsonObject {}) },
+                GengAction("${view.crispsExchange.number("cost")} 脆片换 1 白玉", { action("crisps_exchange", buildJsonObject {}) },
                     enabled = enabled && view.crispsExchange.flag("available"), isPrimary = false)
             }
         }
     }
 }
 
+@Composable private fun GengCampJar(row: JsonObject) {
+    val c = MaterialTheme.colorScheme
+    val fill = if (!row.flag("unlocked")) c.outline else if (row.flag("full")) c.primary else c.secondary
+    Box(Modifier.size(70.dp, 84.dp).clip(GengPlateShape).background(c.surfaceVariant),
+        contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(54.dp, 68.dp)) {
+            val w = size.width; val h = size.height
+            drawRoundRect(fill.copy(alpha = .30f), Offset(w*.20f,h*.20f), androidx.compose.ui.geometry.Size(w*.60f,h*.73f),
+                androidx.compose.ui.geometry.CornerRadius(w*.15f))
+            drawRoundRect(fill, Offset(w*.23f,h*.36f), androidx.compose.ui.geometry.Size(w*.54f,h*.53f),
+                androidx.compose.ui.geometry.CornerRadius(w*.12f))
+            drawRoundRect(Color(0xFFB89155), Offset(w*.15f,h*.08f), androidx.compose.ui.geometry.Size(w*.70f,h*.17f),
+                androidx.compose.ui.geometry.CornerRadius(w*.06f))
+            drawLine(Color.White.copy(alpha=.4f), Offset(w*.29f,h*.28f),Offset(w*.29f,h*.78f),w*.06f,StrokeCap.Round)
+        }
+        GengMark(if (row.flag("unlocked")) GengIcon.Jar else GengIcon.Shield, Modifier.size(26.dp), c.onSurface)
+    }
+}
+
+@Composable private fun GengFishingScene() {
+    Canvas(Modifier.fillMaxWidth().height(106.dp).clip(GengPlateShape).background(Color(0xFF184046))) {
+        val w = size.width; val h = size.height
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF245962), Color(0xFF142F3D))))
+        for (i in 0..5) {
+            val y = h * (.24f + i * .13f)
+            val x = w * (.08f + (i % 2) * .17f)
+            drawLine(Color(0xFF8BC8BD).copy(alpha = .33f), Offset(x,y), Offset(x+w*.57f,y), 2.dp.toPx(), StrokeCap.Round)
+        }
+        drawOval(Color(0xFF496C65), Offset(w*.05f,h*.55f), androidx.compose.ui.geometry.Size(w*.20f,h*.27f))
+        drawCircle(Color(0xFFF2D19C), h*.063f, Offset(w*.64f,h*.49f))
+        drawCircle(Color(0xFFC64F4A), h*.04f, Offset(w*.64f,h*.45f))
+        drawLine(Color(0xFFFFDEAA), Offset(w*.92f,0f), Offset(w*.64f,h*.45f), 1.5.dp.toPx())
+    }
+}
 @Composable private fun GengReward(row: JsonObject, nameKey: String, enabled: Boolean, claim: () -> Unit) {
-    HorizontalDivider()
-    Text(row.value(nameKey), style = MaterialTheme.typography.titleSmall)
-    GengSmall(listOf("${row.number("progress")}/${row.number("goal")}", row.value("description"),
-        row.value("rewardText").ifBlank { row.value("reward") }).filter(String::isNotBlank).joinToString(" · "))
-    DeepButton(if (row.flag("claimed")) "已领取" else "领取", claim, enabled = enabled && row.flag("ready"), isPrimary = false)
+    val c = MaterialTheme.colorScheme
+    GengPlate(Modifier.fillMaxWidth(), highlighted = row.flag("ready") && !row.flag("claimed")) {
+        Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GengMark(if (row.flag("claimed")) GengIcon.Star else GengIcon.Quest, Modifier.size(21.dp))
+                Text(row.value(nameKey), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("${row.number("progress")}/${row.number("goal")}", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            }
+            GengMeter(row.number("progress"),row.number("goal"), Modifier.fillMaxWidth())
+            val detail = listOf(row.value("description"), row.value("rewardText").ifBlank { row.value("reward") }).filter(String::isNotBlank).joinToString(" · ")
+            if(detail.isNotBlank()) GengSmall(detail)
+            GengAction(if (row.flag("claimed")) "已领取" else "领取", claim, enabled = enabled && row.flag("ready"),
+                isPrimary = row.flag("ready") && !row.flag("claimed"))
+        }
+    }
 }
 
 @Composable internal fun GengCommunityPage(ui: GengBrawlUiState, enabled: Boolean, initialMailId: String?, vm: GengBrawlViewModel, active: Boolean) {
@@ -800,38 +1044,43 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     LaunchedEffect(ui.accountId, filter, ui.snapshot?.revision, initialMailId, active) {
         if (active && ui.accountId != null) vm.loadSocial(filter, initialMailId)
     }
+    GengSectionHero("冒险公会", "游戏邮箱 · 礼包仓库 · 英雄排行榜", GengIcon.Guild, "GUILD")
     if (ui.socialLoading) GengSmall("正在同步社区数据…")
     ui.socialError?.let {
         GengSmall(it)
-        DeepButton("重试", { vm.loadSocial(filter, initialMailId) }, enabled = !ui.socialLoading, isPrimary = false)
+        GengAction("重试", { vm.loadSocial(filter, initialMailId) }, enabled = !ui.socialLoading, isPrimary = false)
     }
     GengCard("游戏邮箱", "站内通知也可以打开这里；不会自动领取。") {
         val items = ui.mail?.items.orEmpty()
         if (items.isEmpty() && !ui.socialLoading) GengSmall(if (ui.mail == null) "邮件暂未加载。" else "没有可显示的游戏邮件。")
         if (!ui.socialLoading && initialMailId != null && items.none { it.id == initialMailId }) GengSmall("这封邮件无法打开，下面是其余邮件。")
         items.forEach { item ->
-            HorizontalDivider()
-            Text(item.title, style = MaterialTheme.typography.titleSmall)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                GengMark(GengIcon.Mail, Modifier.size(24.dp), if (!item.claimed && !item.expired) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
             if (item.body.isNotBlank()) GengSmall(item.body)
             GengSmall(item.materials.entries.joinToString(" · ") { "${gengMaterial(it.key)} ${it.value}" })
-            DeepButton(when { item.expired -> "已过期"; item.claimed -> "已领取"; else -> "领取邮件奖励" },
+            GengAction(when { item.expired -> "已过期"; item.claimed -> "已领取"; else -> "领取邮件奖励" },
                 { vm.claimMail(item.id) }, enabled = enabled && !item.claimed && !item.expired)
         }
     }
     GengCard("礼包码", "超级管理员按需发放；没有固定发送时间。") {
         OutlinedTextField(code, { code = it.take(24) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("输入兑换码") })
-        DeepButton("兑换", { vm.redeem(code) }, enabled = enabled && code.isNotBlank(), isPrimary = false)
+        GengAction("兑换", { vm.redeem(code) }, enabled = enabled && code.isNotBlank(), isPrimary = false)
     }
     GengCard("社区排行榜", "自愿上榜，可以随时关闭昵称展示。") {
         val on = ui.snapshot?.leaderboardOptIn == true
-        DeepButton(if (on) "退出公开排名" else "加入公开排名", { vm.setLeaderboardVisibility(!on) }, enabled = enabled, isPrimary = false)
+        GengAction(if (on) "退出公开排名" else "加入公开排名", { vm.setLeaderboardVisibility(!on) }, enabled = enabled, isPrimary = false)
         GengChoices(linkedMapOf("story" to "主线", "tower" to "古塔", "raid" to "首领"), filter) { filter = it }
         val rows = ui.leaderboard?.takeIf { it.mode == filter }?.items
         if (rows != null && rows.isEmpty()) GengSmall("暂时没有公开排名。")
         rows.orEmpty().forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${row.rank}. ${row.name}", Modifier.weight(1f))
-                Text(row.score.toString())
+                if (row.rank in 1..3) GengMark(GengIcon.Crown, Modifier.size(20.dp))
+                Text("${row.rank}. ${row.name}", Modifier.weight(1f), fontWeight = if (row.rank in 1..3) FontWeight.Bold else FontWeight.Normal)
+                Text(row.score.toString(), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -850,7 +1099,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
         "社区与存档" to "安卓与网页用同一社区账号和云存档。邮箱奖励需要主动领取，排行榜可以退出。只用局内资源，操作遇到网络错误时可核对原请求，不需要重复购买。"
     )
     val motion = rememberThemeMotionAllowed()
-    LiquidDialog(onDismissRequest = onDismiss) {
+    GengDialog(onDismissRequest = onDismiss) {
         Text("摸鱼手册", style = MaterialTheme.typography.titleLarge)
         Crossfade(page, animationSpec = tween(if (motion) 170 else 0), label = "handbook page") { i ->
             Column(Modifier.fillMaxWidth().heightIn(min = 200.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -859,8 +1108,8 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeepButton("上一页", { page-- }, Modifier.weight(1f), enabled = page > 0, isPrimary = false)
-            DeepButton(if (page < pages.lastIndex) "下一页" else "合上手册",
+            GengAction("上一页", { page-- }, Modifier.weight(1f), enabled = page > 0, isPrimary = false)
+            GengAction(if (page < pages.lastIndex) "下一页" else "合上手册",
                 { if (page < pages.lastIndex) page++ else onDismiss() }, Modifier.weight(1f))
         }
     }
