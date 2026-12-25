@@ -10,14 +10,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import top.deepcommunity.app.data.model.UserNoticePreferences
 
-/** No message body, sender name, room name or push destination is retained. */
+/** Optional bounded content is used only in process for a verified live notification. */
 internal data class GroupArrival(
     val room: String,
     val id: String,
     val sender: String,
     val sentAt: Instant,
     val kind: String,
-    val all: Boolean
+    val all: Boolean,
+    val preview: ArrivalPreview? = null
 )
 
 internal sealed interface GroupSignal {
@@ -35,7 +36,7 @@ internal fun groupInstant(value: String?): Instant? {
         ?: runCatching { LocalDateTime.parse(timestamp).toInstant(ZoneOffset.UTC) }.getOrNull()
 }
 
-internal fun groupSignal(raw: String): GroupSignal? {
+internal fun groupSignal(raw: String, includePreview: Boolean = false): GroupSignal? {
     if (raw.length > 96_000) return null
     val payload = try {
         Json.parseToJsonElement(raw) as? JsonObject
@@ -51,8 +52,15 @@ internal fun groupSignal(raw: String): GroupSignal? {
             if (flag("is_recalled") || kind == "chain" || kind == "poll" || kind == "fortune" ||
                 kind == "feihua" || kind == "group_announcement") return null
             val sent = groupInstant(string("created_at")) ?: return null
+            val preview = if (includePreview) {
+                fun value(key: String): String? = (payload[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val sender = boundedNotice(value("sender_nickname"), 36)
+                    .ifBlank { boundedNotice(value("sender_username"), 36) }
+                    .ifBlank { "群成员" }
+                ArrivalPreview(sender, messageNotice(kind, value("content")), value("sender_avatar")?.takeIf { it.length <= 512 })
+            } else null
             GroupSignal.Arrived(GroupArrival(room, string("msg_id") ?: return null,
-                string("sender_id") ?: return null, sent, kind, flag("is_mention_all")))
+                string("sender_id") ?: return null, sent, kind, flag("is_mention_all"), preview))
         }
         // The site sends per-recipient mention frames in addition to group_msg.
         "mention", "mention_all" -> string("msg_id")?.let { GroupSignal.Mention(it) }
@@ -69,7 +77,7 @@ internal fun UserNoticePreferences?.quietAt(clock: LocalTime): Boolean {
     return if (begins < ends) clock >= begins && clock < ends else clock >= begins || clock < ends
 }
 
-internal data class GroupUnreadAlert(val count: Int, val action: InboxAction)
+internal data class GroupUnreadAlert(val count: Int, val action: InboxAction, val preview: NoticePreview? = null)
 
 /** De-duplicate per account/connection lifetime. Acknowledgements are monotonically
  * scoped to the room and timestamp, so an older read cannot dismiss newer alerts. */
@@ -122,7 +130,8 @@ internal class GroupAlertSignals {
         user: String,
         quiet: Boolean,
         prefs: UserNoticePreferences?,
-        focused: String?
+        focused: String?,
+        roomNames: Map<String, String> = emptyMap()
     ): GroupUnreadAlert {
         fun unread(room: String) = (groups[room] ?: 0) > 0 && room !in muted
         if (quiet) visible.clear()
@@ -140,14 +149,16 @@ internal class GroupAlertSignals {
         eligible.forEach {
             val last = visible[it.room]?.last
             if (last == null || !it.sentAt.isBefore(last.sentAt)) {
-                visible[it.room] = Displayed(it, groups[it.room] ?: 0)
+                // Never retain message bodies after issuing the corresponding notification.
+                visible[it.room] = Displayed(it.copy(preview = null), groups[it.room] ?: 0)
             }
         }
+        val latest = eligible.maxByOrNull { it.sentAt }
         return GroupUnreadAlert(count, when {
             count == 0 -> InboxAction.CANCEL
             eligible.isNotEmpty() -> InboxAction.ANNOUNCE
             else -> InboxAction.SYNC_ACTIVE
-        })
+        }, latest?.let { groupNotice(roomNames[it.room], it) })
     }
 
     fun confirmed(read: ConfirmedRead): Boolean {
@@ -160,6 +171,9 @@ internal class GroupAlertSignals {
         visible.remove(read.id)
         return true
     }
+
+    fun stillVisible(anchor: NoticeChatAnchor): Boolean =
+        anchor.group && anchor.message != null && visible[anchor.conversation]?.last?.id == anchor.message
 
     val count: Int get() = visible.values.sumOf { it.count.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }

@@ -22,6 +22,17 @@ import kotlinx.coroutines.sync.withLock
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
 import top.deepcommunity.app.core.notification.InboxSignals
+import top.deepcommunity.app.core.notification.InboxAction
+import top.deepcommunity.app.core.notification.NoticePreviewPreference
+import top.deepcommunity.app.core.notification.inboxNotice
+import top.deepcommunity.app.core.notification.noticeOwner
+import top.deepcommunity.app.core.notification.permitsInboxPreview
+import top.deepcommunity.app.core.notification.quietAt
+import top.deepcommunity.app.data.api.AuthApi
+import top.deepcommunity.app.data.model.UserNoticePreferences
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalTime
+import java.time.ZoneId
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.repository.ChatRepository
 import top.deepcommunity.app.data.api.PostApi
@@ -66,6 +77,7 @@ data class NotificationUiState(
 class NotificationViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val postApi: PostApi,
+    private val authApi: AuthApi,
     private val chatRepository: ChatRepository,
     private val session: TokenManager,
     retrofit: retrofit2.Retrofit,
@@ -306,13 +318,31 @@ class NotificationViewModel @Inject constructor(
             if (arrived) pages.clear()
             _uiState.update { it.copy(unreadCount = count, hasNew = count > 0 && (it.hasNew || arrived)) }
             val head = if (arrived) {
-                // Preserve the existing lightweight head check and quiet-hours
-                // semantics. Never send body text, IDs or targets to Android.
                 val latest = postApi.getNotifications(1, 1)
-                latest.body()?.firstOrNull()?.takeIf { latest.isSuccessful && !it.isRead }?.id
+                latest.body()?.firstOrNull()?.takeIf { latest.isSuccessful && !it.isRead }
+            } else null
+            if (!sameInboxSession()) return
+            val action = signals.accept(count, head?.id)
+            // The count endpoint excludes muted categories, but the head API can
+            // return a muted row. Authorize a detailed preview against current
+            // server-side preferences, not a cached profile from an earlier session.
+            val account = if (action == InboxAction.ANNOUNCE && head != null &&
+                NoticePreviewPreference.enabled(context)) {
+                try {
+                    withTimeoutOrNull(2_500) {
+                        val response = authApi.getCurrentUser()
+                        response.body()?.takeIf { response.isSuccessful }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
             } else null
             if (sameInboxSession()) {
-                DeepNotificationHelper.syncInbox(context, count, signals.accept(count, head))
+                val prefs = account?.notificationPrefs ?: UserNoticePreferences()
+                val preview = head?.takeIf { account != null && account.dndEnabled != true &&
+                    !prefs.quietAt(LocalTime.now(ZoneId.of("Asia/Shanghai"))) &&
+                    permitsInboxPreview(it.actionType, prefs) }?.let(::inboxNotice)
+                val detailed = preview?.takeIf { NoticePreviewPreference.enabled(context) }
+                DeepNotificationHelper.syncInbox(context, count, action, detailed, noticeOwner(account?.id))
             }
         } catch (e: CancellationException) {
             throw e

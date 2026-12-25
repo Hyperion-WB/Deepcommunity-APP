@@ -12,6 +12,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.notification.BackgroundGroupChecks
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
+import top.deepcommunity.app.core.notification.NoticePreviewPreference
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -134,12 +135,14 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
     var timeChoice by remember { mutableStateOf<NoticeTimeChoice?>(null) }
     val owner = LocalLifecycleOwner.current
     var localBackground by remember(context) { mutableStateOf(BackgroundGroupChecks.enabled(context)) }
+    var detailedPreview by remember(context) { mutableStateOf(NoticePreviewPreference.enabled(context)) }
     var systemNotifications by remember(context) { mutableStateOf(DeepNotificationHelper.canNotify(context)) }
     DisposableEffect(owner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 systemNotifications = DeepNotificationHelper.canNotify(context)
                 localBackground = BackgroundGroupChecks.enabled(context)
+                detailedPreview = NoticePreviewPreference.enabled(context)
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -225,6 +228,12 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
                             }
                         }
                         NoticePanel(Icons.Outlined.PhoneAndroid, "系统与后台", "仅此设备") {
+                            NoticeSwitch("详细消息预览", detailedPreview, true) { value ->
+                                NoticePreviewPreference.setEnabled(context, value)
+                                detailedPreview = NoticePreviewPreference.enabled(context)
+                            }
+                            NoticeFootnote("解锁后显示昵称、群名与消息摘要；锁屏默认只显示未读数。系统通知历史可能保留已显示的内容。")
+                            NoticeDivider()
                             NoticeSwitch("后台补查群聊通知", localBackground, systemNotifications || localBackground) { value ->
                                 BackgroundGroupChecks.setEnabled(context, value)
                                 localBackground = BackgroundGroupChecks.enabled(context)

@@ -45,6 +45,11 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCommunityTheme
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.core.notification.DeepNotificationHelper
 import top.deepcommunity.app.core.notification.GroupChatAlerts
+import top.deepcommunity.app.core.notification.NoticeChatLaunch
+import top.deepcommunity.app.core.notification.noticeOwnerFromJson
+import top.deepcommunity.app.core.notification.readNoticeChat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import top.deepcommunity.app.ui.navigation.ACTION_SCAN_WEBSITE
 import top.deepcommunity.app.ui.navigation.ACTION_CHAT
 import top.deepcommunity.app.ui.navigation.ACTION_CREATE_POST
@@ -81,6 +86,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var performanceStatusApi: PerformanceStatusApi
     private var openInbox by mutableStateOf(false)
     private var openGroupChats by mutableStateOf(false)
+    private var openNoticeChat by mutableStateOf<NoticeChatLaunch?>(null)
 
     @Inject lateinit var groupAlerts: GroupChatAlerts
 
@@ -104,6 +110,11 @@ class MainActivity : ComponentActivity() {
         when (source.action) {
             DeepNotificationHelper.ACTION_INBOX -> openInbox = true
             DeepNotificationHelper.ACTION_GROUP_CHATS -> openGroupChats = true
+            DeepNotificationHelper.ACTION_CHAT_NOTICE -> if (tokenManager.isLoggedIn.value) {
+                openNoticeChat = runCatching {
+                    source.readNoticeChat(noticeOwnerFromJson(tokenManager.getCurrentUserJson()), generation)
+                }.getOrNull()
+            }
             ACTION_CREATE_POST -> launches.offer(ExternalLaunch.CreatePost, generation)
             ACTION_CHAT -> launches.offer(ExternalLaunch.Chats, generation)
             ACTION_SCAN_WEBSITE -> if (tokenManager.isLoggedIn.value) {
@@ -240,6 +251,48 @@ class MainActivity : ComponentActivity() {
             } else if (route != Screen.Login.route) {
                 navController.navigate(Screen.GroupChats.route) { launchSingleTop = true }
             }
+        }
+
+        // The notification carries only account-bound navigation identifiers. An
+        // explicit Android intent (including an old notification) can never bypass
+        // a current membership check or the destination's server authorization.
+        LaunchedEffect(openNoticeChat, route, isLoggedIn, generation, routedGeneration) {
+            val pending = openNoticeChat ?: return@LaunchedEffect
+            fun current() = tokenManager.isLoggedIn.value &&
+                tokenManager.chatSessionGeneration.value == pending.generation &&
+                noticeOwnerFromJson(tokenManager.getCurrentUserJson()) == pending.owner &&
+                openNoticeChat == pending
+            if (!current()) {
+                openNoticeChat = null
+                return@LaunchedEffect
+            }
+            if (route == null || route == Screen.Login.route || generation != routedGeneration) return@LaunchedEffect
+            val anchor = pending.anchor
+            val allowed = try {
+                withTimeoutOrNull(5_000) {
+                    if (anchor.group) {
+                        val response = imageShareChatApi.getGroups()
+                        response.isSuccessful && response.body()?.any { it.id == anchor.conversation && it.isMember } == true
+                    } else {
+                        val response = imageShareChatApi.getConversations()
+                        response.isSuccessful && response.body()?.any { it.id == anchor.conversation } == true
+                    }
+                } == true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { false }
+            if (!current()) return@LaunchedEffect
+            openNoticeChat = null
+            if (allowed && navController.currentBackStackEntry == entry) {
+                val currentArgs = entry?.arguments
+                if (route != Screen.ChatDetail.route ||
+                    currentArgs?.getString("convId") != anchor.conversation ||
+                    currentArgs?.getString("mentionId") != anchor.message) {
+                    // A different anchor is a different navigation entry so the
+                    // chat ViewModel receives it; back retains the previous page.
+                    navController.navigate(Screen.ChatDetail.createRoute(anchor.conversation, anchor.message))
+                }
+            } else if (anchor.group) openGroupChats = true
+            else openInbox = true
         }
 
         fun complete(id: Long, accept: (ExternalLaunch) -> Boolean) {
