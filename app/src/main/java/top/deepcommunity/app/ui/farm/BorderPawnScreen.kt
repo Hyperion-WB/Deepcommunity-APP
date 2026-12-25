@@ -116,6 +116,22 @@ internal fun BorderPawnScreen(
     PawnGameTheme { PawnGameSession(active, onBack, cloud) }
 }
 
+/** Only presentation state is retained across rotation; the rules engine and ledger
+ * are always reopened and checked through the existing authoritative path. */
+internal class PawnWorkspaceUi {
+    var slot by mutableIntStateOf(1)
+    var mode by mutableStateOf("shop")
+    var pane by mutableStateOf("counter")
+    var week by mutableStateOf(nowWeek())
+    private val paneScroll = LinkedHashMap<String, LazyListState>(16, .75f, true)
+    fun position(slot: Int, mode: String, pane: String, week: String): LazyListState {
+        val station = if (mode == "weekly") "$slot/$mode/$week" else "$slot/$mode/$pane"
+        return paneScroll.getOrPut(station) { LazyListState(0, 0) }.also {
+            if (paneScroll.size > 24) paneScroll.remove(paneScroll.keys.first())
+        }
+    }
+}
+
 @Composable
 private fun PawnGameSession(
     active: Boolean,
@@ -130,18 +146,13 @@ private fun PawnGameSession(
     var engine by remember { mutableStateOf<PawnNativeRules?>(null) }
     var startupAttempt by remember { mutableIntStateOf(0) }
     var startupError by remember { mutableStateOf<String?>(null) }
-    var slot by remember(identity) { mutableIntStateOf(1) }
-    var mode by remember(identity) { mutableStateOf("shop") }
-    var pane by remember(identity) { mutableStateOf("counter") }
-    var week by remember(identity) { mutableStateOf(nowWeek()) }
-    // Keep the player's reading position per game station without keeping any
-    // prior account's ledger or rendering old actions while another station opens.
-    val paneScroll = remember(identity, slot) { LinkedHashMap<String, LazyListState>(16, .75f, true) }
-    val stationScroll = remember(paneScroll, mode, pane, week) {
-        val station = if (mode == "weekly") "$mode/$week" else "$mode/$pane"
-        paneScroll.getOrPut(station) { LazyListState(0, 0) }.also {
-            if (paneScroll.size > 24) paneScroll.remove(paneScroll.keys.first())
-        }
+    val workspace = remember(identity, cloud) { cloud.workspaceFor(identity) }
+    val slot = workspace.slot
+    val mode = workspace.mode
+    val pane = workspace.pane
+    val week = workspace.week
+    val stationScroll = remember(workspace, slot, mode, pane, week) {
+        workspace.position(slot, mode, pane, week)
     }
     var current by remember(identity, slot) { mutableStateOf<PawnLedger?>(null) }
     var initialComparisonDone by remember(identity, slot) { mutableStateOf(false) }
@@ -172,13 +183,13 @@ private fun PawnGameSession(
             return
         }
         startupError = null
-        mode = next
-        pane = "counter"
-        if (next == "weekly") week = nowWeek()
+        workspace.mode = next
+        workspace.pane = "counter"
+        if (next == "weekly") workspace.week = nowWeek()
     }
     fun choosePane(next: String) {
         if (!busy && identity != null && engine != null && view != null &&
-            startupError == null && mode == "shop" && next in shopPanes) pane = next
+            startupError == null && mode == "shop" && next in shopPanes) workspace.pane = next
     }
     BackHandler(active && (storagePanel || handbook || confirmation != null || advisor != null || travelPanel)) {
         when {
@@ -279,8 +290,8 @@ private fun PawnGameSession(
                     rules.commit()
                     current = packed
                     view = out.block("view")
-                    if (mode == "shop" && action.s("type") == "close_day") pane = "books"
-                    if (mode == "shop" && action.s("type") == "next_day") pane = "counter"
+                    if (mode == "shop" && action.s("type") == "close_day") workspace.pane = "books"
+                    if (mode == "shop" && action.s("type") == "next_day") workspace.pane = "counter"
 
                     val known = remote
                     // Auto-sync only when the last known cloud copy matches our pre-action baseline.
@@ -406,7 +417,7 @@ private fun PawnGameSession(
                     }
                 }
             } else key(mode, pane, slot, week) {
-                PawnView(data, mode, pane, busy, week, notice, stationScroll, { week = it }, { advisor = it }) { action -> confirmation = action }
+                PawnView(data, mode, pane, busy, week, notice, stationScroll, { workspace.week = it }, { advisor = it }) { action -> confirmation = action }
             }
         }
     }
@@ -434,7 +445,7 @@ private fun PawnGameSession(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (choose.isBlank()) {
-                        PawnTabs(mapOf("1" to "档位一", "2" to "档位二", "3" to "档位三"), slot.toString(), busy) { slot = it.toInt() }
+                        PawnTabs(mapOf("1" to "档位一", "2" to "档位二", "3" to "档位三"), slot.toString(), busy) { workspace.slot = it.toInt() }
                         Text("本机：${current?.report ?: "尚未读取"}")
                         Text("云端：${remote?.ledger?.report ?: if (remote != null) "暂无存档" else "未读取"}")
                         if (notice.isNotBlank()) Text(notice)

@@ -1,6 +1,9 @@
 package top.deepcommunity.app.ui.chess
 
 import android.os.SystemClock
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +33,14 @@ internal class NativeChessViewModel @Inject constructor(
     private data class Session(val owner: String, val generation: Long, val bearer: String)
     private val mutable = MutableStateFlow(NativeChessState())
     val state = mutable.asStateFlow()
+    internal var workspace by mutableStateOf(ChessWorkspaceUi())
+        private set
+    private var initialLink: String? = null
+    internal fun consumeInitialLink(id: String): Boolean {
+        if (initialLink == id) return false
+        initialLink = id
+        return true
+    }
     private var generation: Long? = null
     private var job: Job? = null
     private var activeId: String? = null
@@ -44,6 +55,7 @@ internal class NativeChessViewModel @Inject constructor(
         val owner = auth.getSavedUser()?.id?.takeIf { tokens.isLoggedIn.value }
         if (generation != gen || mutable.value.owner != owner) {
             job?.cancel(); job = null; activeId = null; lastPresence = -30_000L
+            workspace = ChessWorkspaceUi()
             generation = gen; mutable.value = NativeChessState(owner = owner)
         }
         val token = tokens.getAccessToken()
@@ -102,6 +114,7 @@ internal class NativeChessViewModel @Inject constructor(
         if (mutable.value.kind == value || mutable.value.busy || mutable.value.queue == "searching") return
         job?.cancel(); job = null
         activeId = null
+        workspace.clearMatch()
         mutable.value = mutable.value.copy(kind = value, selected = null, queue = "idle", users = emptyList())
         refresh()
     }
@@ -109,6 +122,7 @@ internal class NativeChessViewModel @Inject constructor(
     fun closeMatch() {
         if (mutable.value.busy) return
         job?.cancel(); job = null; activeId = null
+        workspace.clearMatch()
         mutable.value = mutable.value.copy(selected = null, error = null, stale = false)
         refresh()
     }

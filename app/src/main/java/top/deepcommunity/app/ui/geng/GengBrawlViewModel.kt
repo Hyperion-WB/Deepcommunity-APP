@@ -2,6 +2,9 @@ package top.deepcommunity.app.ui.geng
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -56,6 +59,8 @@ class GengBrawlViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(GengBrawlUiState())
     val state = mutable.asStateFlow()
+    internal var workspace by mutableStateOf(GengWorkspaceUi())
+        private set
     private val prefs = context.getSharedPreferences("geng_pending_recruit_v1", Context.MODE_PRIVATE)
     private var pending: GengPendingMutation? = null
     private var currentGeneration: Long? = null
@@ -86,6 +91,7 @@ class GengBrawlViewModel @Inject constructor(
                 } catch (_: Exception) { null }
             }
             lastSnapshotAt = null
+            workspace = GengWorkspaceUi()
             currentGeneration = generation
             mutable.value = GengBrawlUiState(accountId = owner, sessionResolved = true, pending = pending != null,
                 pendingReconcile = pending?.canReconcile() == true,

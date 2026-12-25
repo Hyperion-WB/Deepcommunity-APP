@@ -113,6 +113,16 @@ internal class BorderPawnCloudViewModel @Inject constructor(
     @ApplicationContext context: Context,
     private val tokens: TokenManager,
 ) : ViewModel() {
+    // UI-only memory belongs to the current account and auth generation.
+    private var workspaceIdentity: PawnCloudIdentity? = null
+    private var workspaceUi = PawnWorkspaceUi()
+    internal fun workspaceFor(identity: PawnCloudIdentity?): PawnWorkspaceUi {
+        if (workspaceIdentity != identity) {
+            workspaceIdentity = identity
+            workspaceUi = PawnWorkspaceUi()
+        }
+        return workspaceUi
+    }
     private val advicePath = File(context.noBackupFilesDir, "border-pawn-advice-v1")
     private val adviceLock = kotlinx.coroutines.sync.Mutex()
     private val backups = File(context.noBackupFilesDir, "border-pawn-backups-v1")
