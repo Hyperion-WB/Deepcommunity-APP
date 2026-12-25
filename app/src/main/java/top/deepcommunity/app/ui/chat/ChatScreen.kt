@@ -217,6 +217,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.component.GlassComposer
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
+import top.deepcommunity.app.core.designsystem.component.ViewerMedia
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
 import top.deepcommunity.app.core.designsystem.theme.AccentLike
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
@@ -1485,12 +1486,28 @@ fun ChatScreen(
             GroupGalleryDialog(viewModel, uiState.chatTitle, uiState.currentUserId, uiState.galleryRevision, onDismiss = { showGroupGallery = false })
         }
 
+        // Only snapshot loaded messages when a viewer is opened; never fetch full images until selected.
+        val viewerMedia = remember(previewChatImageUrl, previewChatMessageId) {
+            val selectedId = previewChatMessageId
+            if (previewChatImageUrl == null || selectedId == null) emptyList() else {
+                val messages = uiState.messages
+                val index = messages.indexOfFirst { it.id == selectedId }
+                val isSticker = messages.getOrNull(index)?.msgType == "sticker" || previewChatImageUrl?.contains("/uploads/stickers/") == true
+                if (index < 0 || isSticker) emptyList() else messages.subList((index - 100).coerceAtLeast(0), (index + 101).coerceAtMost(messages.size)).flatMap { msg ->
+                    if (msg.msgType == "sticker" || parseCommunityChatCard(msg.msgType, msg.content, uiState.isGroupChat) != null) emptyList()
+                    else ChatContentParser.parse(msg.content, msg.msgType).imageUrls.map { ChatContentParser.toFullImageUrl(it) }
+                        .filterNot { it.contains("/uploads/stickers/") }.map { ViewerMedia(it, msg.id) }
+                }
+            }
+        }
         // 图片与表情共用看图层，保存/收藏仅由用户在操作菜单中选中。
         ImageViewerDialog(
             imageUrl = previewChatImageUrl,
             motionAnchor = previewChatAnchor,
             onAddToMyStickers = uiState.currentUserId?.let { viewModel::collectSticker },
-            onLocate = previewChatMessageId?.let { targetId -> {
+            media = viewerMedia,
+            initialLocateId = previewChatMessageId,
+            onLocateMedia = { targetId ->
                 previewChatImageUrl=null; previewChatAnchor=null; previewChatMessageId=null
                 quoteJump?.cancel()
                 quoteJump=scope.launch {
@@ -1503,7 +1520,7 @@ fun ChatScreen(
                         if(highlightedMsgId==targetId) highlightedMsgId=null
                     } else snackbarHostState.showSnackbar("图片消息在更早的记录中，请向上滑动查看")
                 }
-            } },
+            },
             onDismissRequest = { previewChatImageUrl = null; previewChatAnchor = null; previewChatMessageId = null }
         )
 

@@ -24,3 +24,17 @@ internal fun viewerFocalPan(previous: ViewerPoint, centroidFromCenter: ViewerPoi
         previous.x * ratio + centroidFromCenter.x * (1f - ratio) + movement.x,
         previous.y * ratio + centroidFromCenter.y * (1f - ratio) + movement.y
     )
+
+/** Axis locks once touch slop is exceeded; zoomed images always pan. */
+internal fun viewerGestureMode(scale: Float, dx: Float, dy: Float, hasNeighbors: Boolean): Int =
+    when {
+        scale > 1.01f -> 1
+        dy > kotlin.math.abs(dx) -> 2
+        hasNeighbors && kotlin.math.abs(dx) > kotlin.math.abs(dy) -> 3
+        else -> -1
+    }
+
+/** Distance or intentional fling; never dismiss on a tiny accidental flick. */
+internal fun viewerDragCommits(distance: Float, velocity: Float, extent: Float, minimum: Float, fling: Float): Boolean =
+    extent > 0f && (distance >= (extent * .18f).coerceAtLeast(minimum) ||
+        (distance >= minimum * .35f && velocity >= fling))

@@ -38,6 +38,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
 import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
+import top.deepcommunity.app.core.designsystem.component.ViewerMedia
 import top.deepcommunity.app.data.model.GroupGalleryItem
 import top.deepcommunity.app.data.model.GroupGalleryPage
 
@@ -224,6 +225,10 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
             if(filterError==null) { applied=clean; filtersOpen=false; resetPage() }
         }) { Text("应用筛选") }},
         dismissButton={TextButton(onClick={filtersOpen=false}){Text("取消")}})
+    val viewerMedia = remember(selected) { if (selected == null) emptyList() else tiles.mapNotNull { tile ->
+        tile.path?.let { ViewerMedia(Constants.BASE_URL.trimEnd('/') + it, tile.item.messageId) }
+    } }
     ImageViewerDialog(imageUrl=selected?.path?.let { Constants.BASE_URL.trimEnd('/') + it },
-        onDismissRequest={selected=null},onLocate=selected?.let { target -> { locate(target.item.messageId) } })
+        media=viewerMedia, initialLocateId=selected?.item?.messageId, onLocateMedia=::locate,
+        onDismissRequest={selected=null})
 }
