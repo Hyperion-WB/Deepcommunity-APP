@@ -93,6 +93,8 @@ import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.ui.main.MainScreen
 import top.deepcommunity.app.ui.post.CreatePostScreen
+import androidx.lifecycle.ViewModelProvider
+import top.deepcommunity.app.ui.post.ArticleReaderHistoryOwner
 import top.deepcommunity.app.ui.post.PostDetailScreen
 import top.deepcommunity.app.ui.profile.AccountSecurityScreen
 import top.deepcommunity.app.ui.toolbox.BookshelfScreen
@@ -557,12 +559,21 @@ private fun CommunityGraph(
             )
         ) { entry ->
             val postId = entry.arguments?.getString("postId").orEmpty()
+            // Sidebar replacement intentionally destroys each detail VM. Keep only a small
+            // collection of reading coordinates with Main, never its articles or access proof.
+            val readingHistory = remember(entry) {
+                if (!entry.arguments?.getString("commentId").isNullOrBlank()) null
+                else runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull()?.let {
+                    ViewModelProvider(it)[ArticleReaderHistoryOwner::class.java].positions
+                }
+            }
             val postMotion = if (allowPageMotion && !splitWindow) PostCardMotionScope(sharedScope, this) else null
             CompositionLocalProvider(LocalPostCardMotion provides postMotion) {
                 val preview = hero.value?.takeIf { !splitWindow && it.id == postId && entry.arguments?.getString("commentId").isNullOrBlank() }
                 Box(Modifier.fillMaxSize().then(if (preview?.cover != null) Modifier.postCardSharedMotion(postId) else Modifier)) {
                     TabletDetailArrival(entry, splitWindow) { PostDetailScreen(
                         heroPreview = preview,
+                        readingHistory = readingHistory,
                         onPostRemoved = {
                             if (navController.currentBackStackEntry == entry) {
                                 runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull()

@@ -65,6 +65,7 @@ class HomeViewModel @Inject constructor(
     private var currentPage = 0
     private val feedCache = HomeFeedCache<PostItemDto>()
     private val handledRemovals = LinkedHashSet<String>()
+    private val viewports = FeedViewportHistory<HomeFeedKey>()
     private val feedOrder = HomeFeedRequestOrder()
     private var activeFeedKey: HomeFeedKey? = null
     private var observedGeneration = session.chatSessionGeneration.value
@@ -101,6 +102,7 @@ class HomeViewModel @Inject constructor(
                     announcementJob?.cancel()
                     categoriesJob?.cancel()
                     feedCache.clear()
+                    viewports.clear()
                     handledRemovals.clear()
                     activeFeedKey = null
                     currentPage = 0
@@ -141,6 +143,18 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    internal fun rememberViewport(state: HomeUiState, visiblePostId: String, offset: Int) {
+        val key = feedKey(state)
+        if (observedGeneration == session.chatSessionGeneration.value && key == activeFeedKey && key == feedKey() &&
+            state.posts.any { it.id == visiblePostId }) viewports.record(key, visiblePostId, offset)
+    }
+
+    internal fun restoreViewport(state: HomeUiState): Pair<Int, Int> {
+        val key = feedKey(state)
+        if (observedGeneration != session.chatSessionGeneration.value || key != feedKey()) return 0 to 0
+        return viewports.resolve(key) { id -> state.posts.indexOfFirst { it.id == id } }
     }
 
     fun selectFeedType(feedType: String) {
@@ -324,8 +338,10 @@ class HomeViewModel @Inject constructor(
         }
         _uiState.update { it.copy(searchQuery = trimmed,
             feedType = if (trimmed.isNotEmpty()) "recommend" else it.feedType) }
-        // The debounce may already have started this exact query; Enter should not cancel and repeat it.
-        if (activeFeedKey != feedKey() || postsJob?.isActive != true) loadPosts(isRefresh = true)
+        // Enter may follow a completed debounce, not just one still in flight.
+        // In either case keep this page and its scroll; refresh/retry remain explicit.
+        if (needsSearchSubmission(activeFeedKey == feedKey(), postsJob?.isActive == true,
+                currentPage, _uiState.value.errorMessage != null)) loadPosts(isRefresh = true)
     }
 
     fun removeSearchHistory(query: String) {

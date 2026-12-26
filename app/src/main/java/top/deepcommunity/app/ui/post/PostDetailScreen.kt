@@ -161,6 +161,7 @@ internal fun PostDetailScreen(
     onBackClick: () -> Unit,
     onPostRemoved: () -> Unit = onBackClick,
     heroPreview: PostHeroPreview? = null,
+    readingHistory: ArticleReaderHistory? = null,
     viewModel: PostDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -212,7 +213,7 @@ internal fun PostDetailScreen(
     val tablet = LocalTabletWindow.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = if (tablet.compactLandscape) 820.dp else if (tablet.medium) 920.dp else 1600.dp).fillMaxSize()) {
-        PostDetailPage(uiState, viewModel, snackbar, writing, composerMotion, onBackClick, heroPreview, onWrite = { writing = true })
+        PostDetailPage(uiState, viewModel, snackbar, writing, composerMotion, onBackClick, heroPreview, readingHistory, onWrite = { writing = true })
         ArticleCommentEditor(
             visible = writing,
             composerMotion = composerMotion,
@@ -246,6 +247,7 @@ private fun PostDetailPage(
     composerMotion: Transition<Boolean>,
     onBackClick: () -> Unit,
     heroPreview: PostHeroPreview?,
+    readingHistory: ArticleReaderHistory?,
     onWrite: () -> Unit
 ) {
     val post = uiState.post
@@ -289,7 +291,10 @@ private fun PostDetailPage(
     var selectedUserId by remember { mutableStateOf<String?>(null) }
     var selectedUsername by remember { mutableStateOf<String?>(null) }
 
-    val articleScroll = rememberLazyListState()
+    // A long article first measures as a header + Markdown placeholder. It must NOT
+    // measure the restored list state; LazyColumn would clamp a deep index to row 1.
+    val articleScroll = rememberAuthorizedReaderScroll(readingHistory, post?.id, article?.size,
+        viewModel.readingPositionGeneration(), viewModel::readingPositionGeneration)
     val comments = rememberLazyListState()
     val fontScale = LocalDensity.current.fontScale
     val discussionLayout = remember(article, post?.imageUrls, post?.pollId, fontScale) {

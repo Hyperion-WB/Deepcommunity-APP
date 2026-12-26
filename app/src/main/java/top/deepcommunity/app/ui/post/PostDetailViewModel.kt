@@ -144,6 +144,10 @@ class PostDetailViewModel @Inject constructor(
     private fun readablePost(): Boolean =
         sameReadSession() && _uiState.value.post?.id == postId && !_uiState.value.postRemoved
 
+    /** A reading coordinate is usable only after this destination's own detail GET succeeded. */
+    internal fun readingPositionGeneration(): Long? =
+        generationAtOpen.takeIf { signedInAtOpen && readablePost() && requestedCommentId == null }
+
     /** The settled page starts auxiliary reads once. Rapidly replaced pages
      * never reach this entry point. Polls already embedded in detail need no GET. */
     internal fun ensureReadingExtras() {
