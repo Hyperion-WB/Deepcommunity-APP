@@ -80,7 +80,7 @@ internal fun AnnualReportDialog(state: AnnualReportState, vm: AnnualReportViewMo
 }
 
 @Composable
-private fun AnnualPages(report: AnnualScenes, archived: Boolean) {
+internal fun AnnualPages(report: AnnualScenes, archived: Boolean) {
     val pager=rememberPagerState { 8 }
     val scope=rememberCoroutineScope()
     Column(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(10.dp)) {
