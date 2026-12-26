@@ -188,6 +188,9 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                         }
                     }
                 }
+                if (farm.wanderingTrader != null) item(key = "garden-trader") {
+                    FarmTraderSummary(farm, now, canAct) { module = FarmModule.Trader }
+                }
                 item(key = "garden-tools") {
                     FarmGamePanel(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -629,6 +632,10 @@ internal enum class FarmModule(val label: String, val hint: String, val icon: Fa
     Estate("庄园账本", "储备、流水与藏品", FarmGlyph.Barn),
     Care("委托照料", "设权限、代收与代浇", FarmGlyph.Care),
     Exchange("邻里交换箱", "交换种子与加工品", FarmGlyph.Neighbors),
+    Trader("流浪商人", "蓝袍旅商与旅行纪念戳", FarmGlyph.Market),
+    Visitors("访客手记", "来客委托与云端纪念章", FarmGlyph.Care),
+    Courtyard("我的庭院", "布置已收藏的装饰", FarmGlyph.Orchard),
+    Analytics("经营报表", "净利润、库存估值与经营趋势", FarmGlyph.Barn),
     Preferences("菜园设置", "访客、提醒与防护", FarmGlyph.Settings)
 }
 
@@ -745,6 +752,10 @@ private fun FarmWorkspaceSheet(module: FarmModule, farm: FarmSnapshot, ui: FarmU
                     FarmDefensePanel(farm, ui.busy, vm::runModuleAction)
                 }
                 FarmModule.Care -> Box(Modifier.weight(1f, false)) { FarmCare(farm, vm.farmApi, ui.busy, vm::runModuleAction, careOwner) }
+                FarmModule.Trader -> Box(Modifier.weight(1f, false)) { FarmTraderPanel(farm, ui.busy, vm::runModuleAction, vm::refresh) }
+                FarmModule.Visitors -> Box(Modifier.weight(1f, false)) { FarmVisitorPanel(vm.farmApi, vm.ownerId, { vm.ownerId }) }
+                FarmModule.Courtyard -> Box(Modifier.weight(1f, false)) { FarmCourtyardPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction) }
+                FarmModule.Analytics -> Box(Modifier.weight(1f, false)) { FarmAnalyticsPanel(vm.farmApi, vm.ownerId, { vm.ownerId }) }
                 FarmModule.Neighbors -> Unit
             }
         }
