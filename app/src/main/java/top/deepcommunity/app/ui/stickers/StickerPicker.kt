@@ -364,6 +364,7 @@ private fun Thumbnail(item: StickerItemDto) {
     // single bitmap; the long-press preview is the only animated image.
     val request = remember(context, url) {
         ImageRequest.Builder(context).data(url).crossfade(false)
+            .setParameter("dc.sticker.decode", "poster")
             .decoderFactory(BitmapFactoryDecoder.Factory())
             .build()
     }
@@ -416,7 +417,8 @@ private fun StickerDialog(
 ) {
     val context = LocalContext.current
     val image = remember(model, context) {
-        ImageRequest.Builder(context).data(model).size(512).apply {
+        ImageRequest.Builder(context).data(model).size(512)
+            .setParameter("dc.sticker.decode", "preview").apply {
             if (model is Uri) {
                 diskCachePolicy(CachePolicy.DISABLED)
                 memoryCachePolicy(CachePolicy.DISABLED)

@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.LocalContext
 import coil.request.ImageRequest
+import top.deepcommunity.app.core.media.AvatarFaceOnly
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -58,6 +59,10 @@ fun UserAvatar(
 @Composable
 private fun AvatarFace(avatarUrl: String?, displayName: String?, modifier: Modifier, size: Dp, borderWidth: Dp) {
     val fullUrl = remember(avatarUrl) { fullAvatarUrl(avatarUrl) }
+    val context = LocalContext.current
+    val faceRequest = remember(fullUrl, context) { fullUrl?.let {
+        ImageRequest.Builder(context).data(it).tag(AvatarFaceOnly::class.java, AvatarFaceOnly).build()
+    } }
     var loaded by remember(fullUrl) { mutableStateOf(false) }
     val initial = (displayName?.trim()?.firstOrNull() ?: 'D').uppercaseChar().toString()
     Box(
@@ -69,7 +74,7 @@ private fun AvatarFace(avatarUrl: String?, displayName: String?, modifier: Modif
         if (!loaded) DefaultFallbackAvatar(initial, size)
         if (!fullUrl.isNullOrBlank()) {
             AsyncImage(
-                model = fullUrl, contentDescription = displayName,
+                model = faceRequest, contentDescription = displayName,
                 modifier = Modifier.size(size), contentScale = ContentScale.Crop,
                 onSuccess = { loaded = true }, onError = { loaded = false }
             )

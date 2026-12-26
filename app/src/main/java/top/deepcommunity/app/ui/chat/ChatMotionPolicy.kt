@@ -44,10 +44,10 @@ internal data class ChatTimelineEdge(val renderedCount: Int, val tailKey: String
  */
 internal class ChatRenderTimeline(
     val messages: List<ChatMessageDto>,
-    pending: List<ChatQueuedMessage>,
+    private val pending: List<ChatQueuedMessage>,
     private val account: String?,
     val historyHeader: Boolean,
-    viewingHistory: Boolean,
+    private val viewingHistory: Boolean,
 ) {
     // A legacy client may have used its local id twice. Keep both distinct
     // server messages visible; only the first owns the local hand-off key.
@@ -65,6 +65,14 @@ internal class ChatRenderTimeline(
 
     fun messageKey(row: ChatMessageDto): String = if (row.id in aliasConflicts)
         "server:" + row.id else chatTimelineKey(row, account)
+
+    /** The keyboard can resize the viewport every display frame. Reuse the projection
+     * only for the very same authoritative inputs, never an old receipt/history tail. */
+    fun edgeFor(state: ChatUiState): ChatTimelineEdge =
+        if (messages === state.messages && pending === state.queuedMessages &&
+            account == state.currentUserId && viewingHistory == state.viewingMentionHistory &&
+            historyHeader == (state.isLoadingOlder || (state.hasMoreHistory && messages.isNotEmpty()))) edge
+        else state.timelineEdge()
 
     val edge = ChatTimelineEdge(messages.size + queued.size + (if (historyHeader) 1 else 0),
         queued.lastOrNull()?.let { pendingTimelineKey(it.clientId) } ?: messages.lastOrNull()?.let(::messageKey))

@@ -11,7 +11,7 @@ class AuthInterceptor @Inject constructor(
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val originalRequest = chain.request()
+        val originalRequest = chain.request().withSingleDispatchEditorBody()
         if (!originalRequest.url.isCommunityOrigin()) {
             return chain.proceed(originalRequest.newBuilder().removeHeader("Authorization").build())
         }
@@ -23,6 +23,10 @@ class AuthInterceptor @Inject constructor(
         }
 
         val session = tokenManager.requestSession()
+        originalRequest.tag(EditorSession::class.java)?.let {
+            if (session == null || session.generation != it.generation)
+                throw java.io.IOException("编辑器登录状态已变化，未发送请求")
+        }
         return if (session != null) {
             val authenticatedRequest = originalRequest.newBuilder()
                 .tag(RequestEpoch::class.java, RequestEpoch(session.generation))

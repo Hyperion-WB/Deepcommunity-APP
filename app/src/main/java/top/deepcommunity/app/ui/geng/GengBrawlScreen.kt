@@ -272,7 +272,7 @@ internal fun GengBrawlScreen(
                 label = "game page", content = scene)
     }
     if (handbook) GengHandbook { workspace.handbook = false }
-    if (offerSettlement && settlementPrompt) GengDialog(onDismissRequest = { settlementPrompt = false }) {
+    if (offerSettlement && settlementPrompt) GengDialog(onDismissRequest = { settlementPrompt = false; vm.deferRecovery() }) {
         Text("提交结果待核对", style = MaterialTheme.typography.titleLarge)
         Text(if (ui.pendingReconcile)
             "可能是网络中断或结算响应丢失。先核对服务器账本，只查询结算结果并封存未执行请求，不会再次发起战斗、招募或升级。"
@@ -282,7 +282,7 @@ internal fun GengBrawlScreen(
             settlementPrompt = false
             vm.retryPending()
         })
-        GengDialogButton("稍后核对", false, onClick = { settlementPrompt = false })
+        GengDialogButton("稍后核对", false, onClick = { settlementPrompt = false; vm.deferRecovery() })
     }
     if (consent && active) GengDialog(onDismissRequest = { consent = false }) {
         Text("开启摇一摇招募？", style = MaterialTheme.typography.titleLarge)

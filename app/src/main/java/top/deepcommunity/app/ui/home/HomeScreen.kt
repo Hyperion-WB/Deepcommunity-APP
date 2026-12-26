@@ -151,9 +151,17 @@ fun HomeScreen(
     val feedLocationKey = HomeFeedCriteria.of(uiState.feedType, uiState.selectedCategoryId,
         uiState.selectedFilter, uiState.searchQuery).toString()
     var previousFeedLocation by rememberSaveable { mutableStateOf(feedLocationKey) }
-    LaunchedEffect(feedLocationKey) {
-        if (previousFeedLocation != feedLocationKey) {
-            listState.requestScrollToItem(0)
+    fun markFeedViewport() {
+        val first = listState.firstVisibleItemIndex
+        val visibleKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key as? String
+        if (visibleKey != null && uiState.posts.getOrNull(first)?.id == visibleKey) {
+            viewModel.rememberViewport(uiState, visibleKey, listState.firstVisibleItemScrollOffset)
+        }
+    }
+    LaunchedEffect(feedLocationKey, uiState.posts.isEmpty(), uiState.isLoading) {
+        if (previousFeedLocation != feedLocationKey && (!uiState.isLoading || uiState.posts.isNotEmpty())) {
+            val (index, offset) = viewModel.restoreViewport(uiState)
+            listState.requestScrollToItem(index, offset)
             previousFeedLocation = feedLocationKey
         }
     }
@@ -243,7 +251,7 @@ fun HomeScreen(
                 },
                 scan = onOpenWebsiteQrLogin,
                 discover = onOpenDiscover,
-                search = viewModel::toggleSearch,
+                search = { markFeedViewport(); viewModel.toggleSearch() },
                 leaderboards = { showLeaderboards = true }
             )
 
@@ -256,7 +264,7 @@ fun HomeScreen(
                 gridColumns = preferredColumns,
                 canChangeLayout = !tablet.compactLandscape || landscapeGridFits,
                 refreshing = uiState.isRefreshing,
-                onFeedSelect = { viewModel.selectFeedType(if (it) "following" else "recommend") },
+                onFeedSelect = { markFeedViewport(); viewModel.selectFeedType(if (it) "following" else "recommend") },
                 onLayoutChange = { toggleFeedLayout() },
                 onRefresh = {
                     coroutineScope.launch {
@@ -269,10 +277,10 @@ fun HomeScreen(
             val sortControls: @Composable () -> Unit = {
             if (uiState.feedType == "recommend") FilterChipsRow(
                 selectedFilter = uiState.selectedFilter,
-                onFilterSelected = viewModel::selectFilter,
+                onFilterSelected = { markFeedViewport(); viewModel.selectFilter(it) },
                 categories = uiState.categories,
                 selectedCategoryId = uiState.selectedCategoryId,
-                onCategorySelected = viewModel::selectCategory
+                onCategorySelected = { markFeedViewport(); viewModel.selectCategory(it) }
             )
             }
             if (landscapeInline) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +298,7 @@ fun HomeScreen(
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     GlassSearchField(
                         value = uiState.searchQuery,
-                        onValueChange = viewModel::onSearchQueryChange,
+                        onValueChange = { markFeedViewport(); viewModel.onSearchQueryChange(it) },
                         hint = "搜索文章、日常、关键词…",
                         modifier = Modifier.fillMaxWidth(),
                         onSearch = { viewModel.commitSearch(uiState.searchQuery) }
@@ -353,7 +361,7 @@ fun HomeScreen(
                                             .clip(DeepCorners.Detail)
                                             .background(DeepTheme.extended.surfaceElevated)
                                             .border(1.dp, DeepTheme.extended.border, DeepCorners.Detail)
-                                            .clickable { viewModel.commitSearch(item) }
+                                            .clickable { markFeedViewport(); viewModel.commitSearch(item) }
                                             .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
