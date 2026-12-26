@@ -170,6 +170,7 @@ fun LoginScreen(
             contentAlignment = Alignment.Center
         ) {
             val density = LocalDensity.current
+            val availableHeight = maxHeight
             val landscape = LocalTabletWindow.current.compactLandscape && maxWidth >= 520.dp
             val formWidth = if (landscape) minOf(maxWidth.value * .62f, 460f) else minOf(maxWidth.value, 460f)
             val metrics = loginLayout(if (landscape) formWidth else maxWidth.value, maxHeight.value, density.fontScale)
@@ -254,7 +255,7 @@ fun LoginScreen(
                             Text("深度社区", style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.semantics { heading() },
                                 textAlign = TextAlign.Center)
-                            if (maxHeight >= 200.dp) Text("欢迎回来", style = MaterialTheme.typography.bodyMedium,
+                            if (availableHeight >= 200.dp) Text("欢迎回来", style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                     }
