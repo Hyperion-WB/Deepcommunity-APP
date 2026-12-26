@@ -23,7 +23,7 @@ internal data class TabletWindowProfile(
     val rail: Boolean get() = !compactLandscape && safeWidth >= 840f + (textScale - 1f) * 260f
     // Wide phones can fit a compact reading/chat index alongside the detail,
     // while normal short landscape screens retain a single focused pane.
-    val landscapeDetailSplit: Boolean get() = compactLandscape && safeWidth >= 820f + (textScale - 1f) * 240f
+    val landscapeDetailSplit: Boolean get() = compactLandscape && safeWidth >= 780f + (textScale - 1f) * 240f
     val detailSplit: Boolean get() = split || landscapeDetailSplit
     val sideNavigation: Boolean get() = rail || compactLandscape
     val sideNavigationWidth: Float get() = if (compactLandscape) 60f else if (rail) 94f else 0f

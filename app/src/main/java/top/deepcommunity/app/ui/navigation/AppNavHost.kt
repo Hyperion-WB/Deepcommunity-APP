@@ -281,7 +281,7 @@ internal fun AppNavHost(
                                 Box(Modifier.fillMaxSize().navigationBarsPadding()) {
                                     ConversationListScreen(
                                         viewModel = conversations,
-                                        startInGroups = state.groups.any { it.id == selected },
+                                        startInGroups = pending?.takeIf { it.scope == scope }?.groupHint ?: (entry?.arguments?.getString("groupHint") == "group" || state.groups.any { it.id == selected }),
                                         selectedConversationId = selected,
                                         onConversationClick = { enqueue(it) },
                                         onTypedConversationClick = { id, group, title -> enqueue(id, groupHint = group, titleHint = title) },
