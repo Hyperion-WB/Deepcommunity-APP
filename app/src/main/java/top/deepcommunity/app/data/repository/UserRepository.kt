@@ -37,6 +37,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("加载我的动态失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -67,6 +69,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("加载我的收藏失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -106,6 +110,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("修改资料失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -120,6 +126,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("上传头像失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "上传失败"))
         }
@@ -134,6 +142,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("操作失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -148,6 +158,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("操作失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -162,6 +174,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("获取黑名单失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -176,6 +190,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("获取签到数据失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -190,6 +206,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("补签失败或次数已用尽"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -204,6 +222,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("获取勋章成就失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -219,6 +239,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("加载粉丝列表失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -233,6 +255,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("加载关注列表失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -248,6 +272,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("加载用户主页失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -262,6 +288,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("关注失败: ${response.code()}"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -276,6 +304,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("取消关注失败: ${response.code()}"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -291,6 +321,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("更新失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -305,6 +337,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("更新失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -319,6 +353,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("更新失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }
@@ -333,6 +369,8 @@ class UserRepository @Inject constructor(
             } else {
                 emit(Resource.Error("更新失败"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }

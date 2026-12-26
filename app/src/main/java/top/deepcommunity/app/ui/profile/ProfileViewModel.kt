@@ -8,6 +8,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.last
 import top.deepcommunity.app.core.network.TokenManager
@@ -30,7 +33,6 @@ import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.model.UserDto
 import top.deepcommunity.app.data.repository.AuthRepository
 import top.deepcommunity.app.data.repository.UserRepository
-import java.io.InputStream
 import javax.inject.Inject
 
 data class ProfileUiState(
@@ -83,6 +85,9 @@ class ProfileViewModel @Inject constructor(
     private var statusReadAt: Long? = null
     private var postsReadAt: Long? = null
     private var postsJob: Job? = null
+    private var avatarJob: Job? = null
+    private var profileEditJob: Job? = null
+    private var blocksJob: Job? = null
     private var postsLoadRevision = 0L
     private var checkinWorkRevision = 0L
     private val initialUser = authRepository.getSavedUser()
@@ -107,6 +112,9 @@ class ProfileViewModel @Inject constructor(
                     statusJob?.cancel()
                     profileJob?.cancel()
                     achievementsJob?.cancel()
+                    avatarJob?.cancel()
+                    profileEditJob?.cancel()
+                    blocksJob?.cancel()
                     ++postsLoadRevision
                     ++checkinWorkRevision
                     statusReadAt = null
@@ -219,54 +227,64 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun updateAvatar(uri: Uri) {
-        viewModelScope.launch {
+        val account = _uiState.value.user?.id ?: return
+        if (!sameCheckinAccount(account) || avatarJob?.isActive == true || _uiState.value.isUploadingAvatar) return
+        _uiState.update { it.copy(isUploadingAvatar = true) }
+        avatarJob = viewModelScope.launch {
             try {
-                val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
-                val bytes = inputStream?.readBytes() ?: return@launch
-                val requestBody = bytes.toRequestBody("image/*".toMediaTypeOrNull())
-                val part = MultipartBody.Part.createFormData("file", "avatar_${System.currentTimeMillis()}.jpg", requestBody)
-
-                userRepository.updateAvatar(part).collect { result ->
-                    when (result) {
-                        is Resource.Loading -> _uiState.update { it.copy(isUploadingAvatar = true) }
-                        is Resource.Success -> {
-                            _uiState.update { it.copy(isUploadingAvatar = false) }
-                            _eventFlow.emit(ProfileEvent.ShowToast("头像更换成功"))
-                            refreshProfile()
-                        }
-                        is Resource.Error -> {
-                            _uiState.update { it.copy(isUploadingAvatar = false) }
-                            _eventFlow.emit(ProfileEvent.ShowToast(result.message))
-                        }
-                    }
+                val part = withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val type = resolver.getType(uri)?.lowercase()?.takeIf { it in setOf("image/jpeg", "image/png", "image/webp", "image/gif") } ?: "image/jpeg"
+                    val extension = when (type) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "jpg" }
+                    val bytes = readProfileAvatar(resolver.openInputStream(uri) ?: throw IllegalArgumentException("无法打开图片"))
+                    MultipartBody.Part.createFormData("file", "avatar_${System.currentTimeMillis()}.$extension", bytes.toRequestBody(type.toMediaTypeOrNull()))
                 }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isUploadingAvatar = false) }
-                _eventFlow.emit(ProfileEvent.ShowToast("选择头像失败"))
+                if (!sameCheckinAccount(account)) return@launch
+                val result = userRepository.updateAvatar(part).last()
+                if (!sameCheckinAccount(account)) return@launch
+                when (result) {
+                    is Resource.Success -> {
+                        refreshProfile()
+                        _eventFlow.emit(ProfileEvent.ShowToast("头像更换成功"))
+                    }
+                    is Resource.Error -> _eventFlow.emit(ProfileEvent.ShowToast(result.message))
+                    Resource.Loading -> _eventFlow.emit(ProfileEvent.ShowToast("上传结果未确认，请刷新核对"))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                if (sameCheckinAccount(account)) _eventFlow.emit(ProfileEvent.ShowToast(e.message ?: "无法读取图片"))
+            } catch (_: Exception) {
+                if (sameCheckinAccount(account)) _eventFlow.emit(ProfileEvent.ShowToast("选择头像失败，请重试"))
+            } finally {
+                if (sameCheckinAccount(account)) _uiState.update { it.copy(isUploadingAvatar = false) }
             }
         }
     }
 
     fun updateProfile(nickname: String, bio: String) {
+        val account = _uiState.value.user?.id ?: return
+        if (!sameCheckinAccount(account) || profileEditJob?.isActive == true || _uiState.value.isUpdatingProfile) return
         if (nickname.isBlank()) {
             viewModelScope.launch { _eventFlow.emit(ProfileEvent.ShowToast("昵称不能为空")) }
             return
         }
-
-        viewModelScope.launch {
-            userRepository.updateProfile(nickname.trim(), bio.trim()).collect { result ->
+        _uiState.update { it.copy(isUpdatingProfile = true) }
+        profileEditJob = viewModelScope.launch {
+            try {
+                val result = userRepository.updateProfile(nickname.trim(), bio.trim()).last()
+                if (!sameCheckinAccount(account)) return@launch
                 when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isUpdatingProfile = true) }
                     is Resource.Success -> {
-                        _uiState.update { it.copy(isUpdatingProfile = false, showEditDialog = false) }
-                        _eventFlow.emit(ProfileEvent.ShowToast("个人资料更新成功"))
+                        _uiState.update { it.copy(showEditDialog = false) }
                         refreshProfile()
+                        _eventFlow.emit(ProfileEvent.ShowToast("个人资料更新成功"))
                     }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isUpdatingProfile = false) }
-                        _eventFlow.emit(ProfileEvent.ShowToast(result.message))
-                    }
+                    is Resource.Error -> _eventFlow.emit(ProfileEvent.ShowToast(result.message))
+                    Resource.Loading -> _eventFlow.emit(ProfileEvent.ShowToast("保存结果未确认，请刷新核对"))
                 }
+            } finally {
+                if (sameCheckinAccount(account)) _uiState.update { it.copy(isUpdatingProfile = false) }
             }
         }
     }
@@ -340,8 +358,12 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun loadBlockedUsers() {
-        viewModelScope.launch {
+        val account = _uiState.value.user?.id ?: return
+        if (!sameCheckinAccount(account)) return
+        blocksJob?.cancel()
+        blocksJob = viewModelScope.launch {
             userRepository.getMyBlocks().collect { result ->
+                if (!sameCheckinAccount(account)) return@collect
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(isLoadingBlocks = true) }
                     is Resource.Success -> _uiState.update { it.copy(blockedUsers = result.data, isLoadingBlocks = false) }

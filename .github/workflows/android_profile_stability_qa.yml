@@ -1,0 +1,20 @@
+name: Profile content provider safety QA
+on:
+  push:
+    branches: ["candidate/android-profile-crash-safe-20261227"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --tests top.deepcommunity.app.ui.profile.ProfileAvatarInputTest --tests top.deepcommunity.app.ui.profile.AvatarAwardsTest --stacktrace
