@@ -139,21 +139,8 @@ fun CommunitySettingsDrawer(
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     QuietActivityDots(true)
                 }
-            } else AnimatedContent(
-                targetState = choosingColor,
-                modifier = Modifier.fillMaxWidth().weight(1f).graphicsLayer {
-                    alpha = if (motion) bodyOpacity.value else 1f
-                    translationY = if (motion) 6.dp.toPx() * (1f - bodyOpacity.value) else 0f
-                },
-                transitionSpec = {
-                    if (!motion) EnterTransition.None togetherWith ExitTransition.None
-                    else (fadeIn(tween(205, easing = DeepMotion.glide), initialAlpha = .62f) +
-                        slideInHorizontally(tween(205, easing = DeepMotion.glide)) {
-                            (if (targetState) it else -it) / 24
-                        }) togetherWith fadeOut(tween(125))
-                },
-                label = "settings-content"
-            ) { showColors ->
+            } else {
+                val scene: @Composable (Boolean) -> Unit = { showColors ->
                 if (showColors) {
                     AccentGrid(
                         paletteScroll,
@@ -173,6 +160,24 @@ fun CommunitySettingsDrawer(
                         onCheckUpdates = { closeThen(checkUpdates) }
                     )
                 }
+                }
+                if (expanded) TabletStageMotion(choosingColor, Modifier.fillMaxWidth().weight(1f),
+                    backwards = !choosingColor, content = scene)
+                else AnimatedContent(
+                    targetState = choosingColor,
+                    modifier = Modifier.fillMaxWidth().weight(1f).graphicsLayer {
+                        alpha = if (motion) bodyOpacity.value else 1f
+                        translationY = if (motion) 6.dp.toPx() * (1f - bodyOpacity.value) else 0f
+                    },
+                    transitionSpec = {
+                        if (!motion) EnterTransition.None togetherWith ExitTransition.None
+                        else (fadeIn(tween(205, easing = DeepMotion.glide), initialAlpha = .62f) +
+                            slideInHorizontally(tween(205, easing = DeepMotion.glide)) {
+                                (if (targetState) it else -it) / 24
+                            }) togetherWith fadeOut(tween(125))
+                    },
+                    label = "settings-content",
+                ) { showColors -> scene(showColors) }
             }
         }
     }

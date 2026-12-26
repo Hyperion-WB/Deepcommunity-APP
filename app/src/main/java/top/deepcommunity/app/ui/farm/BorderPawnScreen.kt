@@ -61,8 +61,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.*
 import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.TabletStageMotion
 import top.deepcommunity.app.core.designsystem.component.GlyphButton
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
@@ -416,8 +420,13 @@ private fun PawnGameSession(
                             Modifier.weight(1f))
                     }
                 }
-            } else key(mode, pane, slot, week) {
-                PawnView(data, mode, pane, busy, week, notice, stationScroll, { workspace.week = it }, { advisor = it }) { action -> confirmation = action }
+            } else {
+                val scene: @Composable (List<Any>) -> Unit = {
+                    PawnView(data, mode, pane, busy, week, notice, stationScroll, { workspace.week = it }, { advisor = it }) { action -> confirmation = action }
+                }
+                if (LocalTabletWindow.current.gameWorkspace) {
+                    TabletStageMotion(listOf(mode, pane, slot, week), Modifier.fillMaxSize(), content = scene)
+                } else key(mode, pane, slot, week) { scene(listOf(mode, pane, slot, week)) }
             }
         }
     }
@@ -876,31 +885,47 @@ private val pawnArtworkCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024
     override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
 }
 
+// The larger tablet viewport can request several different cells from one
+// atlas at once. Keep source atlases separate from the existing tile/whole
+// cache, bounded to 12 MiB, and serialize source decoding per asset.
+private val pawnTabletAtlasCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+}
+private val pawnArtworkLocks = ConcurrentHashMap<String, Mutex>()
+
+
 @Composable
 private fun PawnArtwork(file: String, cell: Int?, title: String, wide: Boolean = false,
     immersive: Boolean = false, featured: Boolean = false, shelfIcon: Boolean = false) {
     val context = LocalContext.current
+    val tablet = LocalTabletWindow.current.medium
     val tileKey = remember(file, cell) { "$file#${cell ?: "whole"}" }
     val cached = remember(file, cell) { pawnArtworkCache.get(if (cell == null) file else tileKey)?.let { (file to cell) to it } }
     val texture by produceState<Pair<Pair<String, Int?>, Bitmap>?>(cached, file, cell) {
         value = cached
         if (cached != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                pawnArtworkCache.get(tileKey)?.let { return@runCatching (file to cell) to it }
-                val bitmap = pawnArtworkCache.get(file)
-                    ?: context.assets.open("border-pawn/assets/" + file).use { BitmapFactory.decodeStream(it) }
-                        ?.also { pawnArtworkCache.put(file, it) }
-                    ?: return@runCatching null
-                val tile = if (cell == null) bitmap else {
-                    val w = bitmap.width / 4
-                    val h = bitmap.height / 3
-                    if (cell !in 0..11 || w <= 0 || h <= 0) return@runCatching null
-                    Bitmap.createBitmap(bitmap, w * (cell % 4), h * (cell / 4), w, h)
-                }
-                if (cell != null) pawnArtworkCache.put(tileKey, tile)
-                (file to cell) to tile
-            }.getOrNull()
+            // Only the first visible tile decodes the shared local atlas.
+            // Waiting requests re-check the cache under the same lock.
+            pawnArtworkLocks.computeIfAbsent(file) { Mutex() }.withLock {
+                runCatching {
+                    val imageKey = if (cell == null) file else tileKey
+                    pawnArtworkCache.get(imageKey)?.let { return@runCatching (file to cell) to it }
+                    val sources = if (tablet && cell != null) pawnTabletAtlasCache else pawnArtworkCache
+                    val bitmap = sources.get(file)
+                        ?: context.assets.open("border-pawn/assets/" + file).use { BitmapFactory.decodeStream(it) }
+                            ?.also { sources.put(file, it) }
+                        ?: return@runCatching null
+                    val tile = if (cell == null) bitmap else {
+                        val w = bitmap.width / 4
+                        val h = bitmap.height / 3
+                        if (cell !in 0..11 || w <= 0 || h <= 0) return@runCatching null
+                        Bitmap.createBitmap(bitmap, w * (cell % 4), h * (cell / 4), w, h)
+                    }
+                    if (cell != null) pawnArtworkCache.put(tileKey, tile)
+                    (file to cell) to tile
+                }.getOrNull()
+            }
         }
     }
     val bitmap = texture?.takeIf { it.first == (file to cell) }?.second
