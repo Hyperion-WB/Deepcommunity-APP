@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 jobs:
-  isolated-interactions:
-    name: Build first, then test synthetic UI on isolated emulator
+  compile-fixtures:
+    name: Compile the exact candidate once
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -25,6 +25,41 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-$sdk/android.jar" ]]; then sdkmanager "platforms;android-$sdk"; fi
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
           ./gradlew --stop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-device-fixtures
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 2
+  isolated-interactions:
+    name: ${{ matrix.name }}
+    needs: compile-fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Baseline interaction and lifecycle
+            classes: top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest
+            count: 9
+          - name: Duplicate receipt timeline
+            classes: top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest
+            count: 1
+          - name: Native trader compact entry
+            classes: top.deepcommunity.app.ui.farm.FarmTraderUiTest
+            count: 1
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-device-fixtures
+          path: fixtures
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Start disposable offline emulator
         shell: bash
         run: |
@@ -66,19 +101,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          classes=top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest,top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest,top.deepcommunity.app.ui.farm.FarmTraderUiTest
+          timeout 90 adb install -r "$(find fixtures -name app-debug.apk -type f -print -quit)"
+          timeout 90 adb install -r "$(find fixtures -name app-debug-androidTest.apk -type f -print -quit)"
+          classes='${{ matrix.classes }}'
           timeout 360 adb shell am instrument -w -r -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
-          grep -Eq '^OK \(11 tests?\)' "$RUNNER_TEMP/device-test.txt"
+          grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
       - name: Device output on failure
         if: failure()
         shell: bash
         run: |
           tail -100 "$RUNNER_TEMP/dc-emulator.log" || true
           adb devices || true
-          adb logcat -b crash -d -t 200 || true
+          timeout 12 adb logcat -b crash -d -t 200 || true
+          timeout 12 adb logcat -d -s AndroidRuntime:E || true
       - name: Stop emulator
         if: always()
         shell: bash
-        run: adb emu kill || true
+        run: timeout 12 adb emu kill || true
