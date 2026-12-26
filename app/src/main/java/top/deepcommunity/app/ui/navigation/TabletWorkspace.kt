@@ -165,24 +165,26 @@ internal fun TabletWorkspace(
             previousScope = masterStateKey
         }
     }
-    val reveal = remember { Animatable(if (showMaster && !allowMotion) 1f else 0f) }
-    var previousDetail by remember { mutableStateOf(detailKey) }
-    var previousMaster by remember { mutableStateOf(showMaster) }
-    var coordinatePane by remember { mutableStateOf(false) }
-    LaunchedEffect(showMaster, detailKey, allowMotion) {
-        // An explicit expand/collapse of the same reader gets a coordinated
-        // tiny parallax. New article navigation already owns its own entrance,
-        // so it never gets a second stacked transform.
-        coordinatePane = allowMotion && !masterIsPrimary && previousDetail == detailKey && previousMaster != showMaster
-        previousDetail = detailKey
-        previousMaster = showMaster
+    val layoutMode = LocalTabletWindow.current.presentationKey
+    val scene = TabletPaneScene(masterStateKey, detailKey, paneKind, layoutMode, masterIsPrimary, showMaster)
+    // Geometry changes are already animated by the outer window. Start the inner
+    // viewport at its correct endpoint in the same composition, not a frame later.
+    val reveal = remember(masterStateKey, layoutMode) { Animatable(if (showMaster) 1f else 0f) }
+    var previous by remember(masterStateKey, layoutMode) { mutableStateOf(scene) }
+    var manualTarget by remember(masterStateKey, layoutMode) { mutableStateOf<TabletPaneScene?>(null) }
+    val pendingMove = scene.moveFrom(previous)
+    val manualResize = allowMotion && (pendingMove == TabletPaneMove.Resize || manualTarget == scene)
+    LaunchedEffect(scene, allowMotion) {
+        val move = scene.moveFrom(previous)
+        previous = scene
+        manualTarget = scene.takeIf { allowMotion && move == TabletPaneMove.Resize }
         val target = if (showMaster) 1f else 0f
         try {
-            if (allowMotion && reveal.value != target) votes.duringMotion {
+            if (allowMotion && move != TabletPaneMove.Settle && reveal.value != target) votes.duringMotion {
                 reveal.animateTo(target, tween(if (showMaster) 295 else 235, easing = DeepMotion.sceneReveal))
             } else reveal.snapTo(target)
         } finally {
-            coordinatePane = false
+            if (manualTarget == scene) manualTarget = null
         }
     }
 
@@ -209,8 +211,6 @@ internal fun TabletWorkspace(
         LaunchedEffect(settled, votes) { votes.watchMotion(snapshotFlow { dragging }) }
         // Explicit expand and collapse of the current route animate real allocated
         // width. Do not keep an outgoing account or destination in composition.
-        val manualResize = allowMotion && !masterIsPrimary && detailKey != null &&
-            previousDetail == detailKey && (coordinatePane || previousMaster != showMaster)
         val revealVisible by remember { derivedStateOf { reveal.value > .001f } }
         val keepClosingMaster = manualResize && !split && revealVisible
         val activeWidth: () -> Float = {
@@ -231,7 +231,7 @@ internal fun TabletWorkspace(
             if (masterVisible) {
                 // Width is consumed in measure only. The measured lazy list and
                 // route retain their original composition and click handlers.
-                Box(Modifier.fillMaxHeight().layout { measurable, constraints ->
+                Box(Modifier.fillMaxHeight().clipToBounds().testTag("tablet-master").layout { measurable, constraints ->
                     val width = activeWidth().dp.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
                     // Keep the list itself measured at its final width while revealing;
                     // its wrapped names and rows should not reflow on each frame.
@@ -239,7 +239,7 @@ internal fun TabletWorkspace(
                         .dp.roundToPx().coerceIn(width, constraints.maxWidth) else width
                     val child = measurable.measure(constraints.copy(minWidth = contentWidth, maxWidth = contentWidth))
                     layout(width, child.height) { child.placeRelative(0, 0) }
-                }.clipToBounds().testTag("tablet-master")) {
+                }) {
                     val revealPane = split && !masterIsPrimary && !manualResize
                     // Draw a small reveal directly; a tablet-sized alpha
                     // graphicsLayer creates a full offscreen render target.
@@ -269,21 +269,21 @@ internal fun TabletWorkspace(
                 val tint = animateColorAsState(
                     if (dragging || pressed || hovered) colors.primary else colors.outlineVariant,
                     tween(if (allowMotion) 150 else 0), label = "divider-color")
-                Box(Modifier.fillMaxHeight().layout { measurable, constraints ->
+                Box(Modifier.fillMaxHeight().clipToBounds().testTag("tablet-divider").layout { measurable, constraints ->
                     val fixed = TabletDividerDp.dp.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
                     val width = if (manualResize) (fixed * reveal.value.coerceIn(0f, 1f)).toInt() else fixed
                     val child = measurable.measure(constraints.copy(minWidth = fixed, maxWidth = fixed))
                     layout(width, child.height) { child.placeRelative(0, 0) }
-                }.clipToBounds().testTag("tablet-divider")
+                }
                     .semantics {
                         contentDescription = "调整左右分栏宽度"
-                        if (limits.maximum > limits.minimum) {
+                        if (split && !manualResize && limits.maximum > limits.minimum) {
                             progressBarRangeInfo = ProgressBarRangeInfo(activeWidth(), limits.minimum..limits.maximum)
                             setProgress { next -> settle(next); true }
                         }
                     }
                     .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                        if (!split || manualResize || event.type != KeyEventType.KeyDown) false else when (event.key) {
                             Key.DirectionLeft -> { sizing.store(paneKind, limits.clamp(activeWidth() - direction * 24f), referenceWidth); true }
                             Key.DirectionRight -> { sizing.store(paneKind, limits.clamp(activeWidth() + direction * 24f), referenceWidth); true }
                             else -> false
@@ -315,15 +315,6 @@ internal fun TabletWorkspace(
                         })
                 }
             }
-            val paneParallax = if (coordinatePane && allowMotion && !manualResize) Modifier.graphicsLayer {
-                val p = reveal.value.coerceIn(0f, 1f)
-                translationX = direction * 8.dp.toPx() * (if (split) 1f - p else p)
-            }.drawWithContent {
-                drawContent()
-                val p = reveal.value.coerceIn(0f, 1f)
-                val alpha = .065f * (if (split) 1f - p else p)
-                if (alpha > .001f) drawRect(colors.surface.copy(alpha = alpha))
-            } else Modifier
             // The reader is measured at the final width throughout explicit
             // pane reveal, so every message/article line does not wrap per frame.
             // The divider still follows pointer-driven resizing normally.
@@ -334,7 +325,7 @@ internal fun TabletWorkspace(
                 layout(width, child.height) { child.placeRelative(width - child.width, 0) }
             } else Modifier
             Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(colors.background)
-                .testTag("tablet-detail").then(stableReaderMeasure).then(paneParallax)) {
+                .testTag("tablet-detail").then(stableReaderMeasure)) {
                 if (!masterIsPrimary || split) detail()
             }
         }
@@ -347,13 +338,7 @@ internal fun TabletWorkspace(
  * windows, rather than crossfading two heavy trees or scaling text. */
 @Composable
 internal fun AdaptiveWindowTransition(profile: TabletWindowProfile, content: @Composable () -> Unit) {
-    val mode = when {
-        profile.compactLandscape -> "landscape-phone"
-        profile.rail -> "tablet-rail"
-        profile.split -> "tablet-split"
-        profile.medium -> "tablet-compact"
-        else -> "phone"
-    }
+    val mode = profile.presentationKey
     val motion = LocalNavigationMotion.current
     val votes = LocalFrameVotes.current
     val surface = MaterialTheme.colorScheme.background
@@ -380,7 +365,7 @@ internal fun AdaptiveWindowTransition(profile: TabletWindowProfile, content: @Co
         val remaining = 1f - arrival.value.coerceIn(0f, 1f)
         if (remaining > .001f) drawRect(sheen, alpha = remaining)
     } else Modifier
-    Box(Modifier.fillMaxSize().clipToBounds().then(transition)) { content() }
+    Box(Modifier.fillMaxSize().clipToBounds().background(surface).then(transition)) { content() }
 }
 
 @Composable
@@ -588,11 +573,16 @@ internal fun TabletPostIndex(
     val selection = rememberUpdatedState(selectedId)
     val haptic = LocalHapticFeedback.current
     val select = rememberUpdatedState(onSelect)
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
-    LaunchedEffect(selectedId) {
-        val target = rows.indexOfFirst { it.id == selectedId }
-        if (target >= 0 && !list.isScrollInProgress && list.layoutInfo.visibleItemsInfo.none { it.key == selectedId }) {
-            list.requestScrollToItem(target)
+    val selectedIndex = remember(rows, selectedId) { rows.indexOfFirst { it.id == selectedId } }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceAtLeast(0))
+    var aligned by rememberSaveable { mutableStateOf<String?>(null) }
+    // A restored/deep-linked article may appear after its list request. Retry on
+    // absent -> present, not on each feed refresh (which would steal scroll).
+    LaunchedEffect(selectedId, selectedIndex >= 0) {
+        if (selectedIndex < 0 || aligned == selectedId) return@LaunchedEffect
+        aligned = selectedId
+        if (!list.isScrollInProgress && list.layoutInfo.visibleItemsInfo.none { it.key == selectedId }) {
+            list.requestScrollToItem(selectedIndex)
         }
     }
     Column(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().navigationBarsPadding()) {

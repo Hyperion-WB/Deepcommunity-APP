@@ -25,6 +25,16 @@ internal data class TabletWindowProfile(
     // while normal short landscape screens retain a single focused pane.
     val landscapeDetailSplit: Boolean get() = compactLandscape && safeWidth >= 780f + (textScale - 1f) * 240f
     val detailSplit: Boolean get() = split || landscapeDetailSplit
+    // A window-mode transition owns changes of available geometry. A wide
+    // landscape phone gaining its index is a real mode change, not a user toggle.
+    val presentationKey: String get() = when {
+        landscapeDetailSplit -> "landscape-phone-split"
+        compactLandscape -> "landscape-phone"
+        rail -> "tablet-rail"
+        split -> "tablet-split"
+        medium -> "tablet-compact"
+        else -> "phone"
+    }
     val sideNavigation: Boolean get() = rail || compactLandscape
     val sideNavigationWidth: Float get() = if (compactLandscape) 60f else if (rail) 94f else 0f
     val masterWidth: Float get() = if (landscapeDetailSplit) (safeWidth * .29f).coerceIn(225f, 300f) else (safeWidth * .36f).coerceIn(306f, 420f)
