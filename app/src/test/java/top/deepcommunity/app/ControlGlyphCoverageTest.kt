@@ -30,7 +30,14 @@ class ControlGlyphCoverageTest {
         val drawer = text("core/designsystem/component/CommunitySettingsDrawer.kt")
         // Progress 1 now means fully visible and at rest (no alpha or offset animation).
         assertTrue(shell.contains("if (!allowTabMotion) tabEntry.snapTo(1f)"))
-        assertTrue(shell.contains("if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f"))
+        val scene = text("core/designsystem/component/SceneArrival.kt")
+        val pager = text("core/designsystem/component/GlassTabs.kt")
+        assertTrue(shell.contains("Modifier.sceneArrival(tabEntry.asState(), allowTabMotion"))
+        // The common arrival now skips the layer altogether when motion is
+        // disabled, instead of using a permanently attached alpha layer.
+        assertTrue(scene.contains("if (!enabled || !active) return this"))
+        assertTrue(scene.contains("if (!enabled) progress.snapTo(1f)"))
+        assertTrue(pager.contains("val motionAllowed = LocalNavigationMotion.current"))
         assertTrue(drawer.contains("if (!motion) EnterTransition.None togetherWith ExitTransition.None"))
     }
 }
