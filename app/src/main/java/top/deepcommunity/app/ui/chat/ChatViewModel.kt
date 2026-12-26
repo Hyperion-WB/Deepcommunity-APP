@@ -588,7 +588,12 @@ class ChatViewModel @Inject constructor(
         groupMembersJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingGroupMembers=true,groupMembersError=false) }
             try {
-                val members=social { bearer,_ -> this.members(bearer,convId) }.distinctBy { it.userId }
+                val bearer=currentBearer() ?: return@launch
+                val members=when(val result=chatRepository.socialRequest { members(bearer,convId) }) {
+                    is Resource.Success -> result.data.distinctBy { it.userId }
+                    is Resource.Error -> error(result.message)
+                    Resource.Loading -> error("成员列表未确认")
+                }
                 if (!sameSession() || epoch!=historyEpoch || !groupMembership) return@launch
                 val myRole=members.firstOrNull { it.userId==_uiState.value.currentUserId }?.role
                 _uiState.update { it.copy(groupMembers=members,groupMembersReady=true,groupMembersError=false,

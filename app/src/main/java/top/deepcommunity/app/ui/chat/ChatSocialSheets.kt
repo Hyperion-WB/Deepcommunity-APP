@@ -174,7 +174,7 @@ internal fun NativeDiscussionSheet(
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())){
                             if(row.id!=focus)TextButton(enabled=!busy,onClick={navigate(row.id)}){Text(if(row.replies)"展开回复" else "回复此消息")}
                             if(group&&canManage)TextButton(enabled=!busy,onClick={run{
-                                viewModel.social { bearer,_ -> if(row.featured)unfeature(bearer,viewModel.convId,row.id) else feature(bearer,viewModel.convId,row.id) }
+                                viewModel.social<NotebookWriteReceipt> { bearer,_ -> if(row.featured)unfeature(bearer,viewModel.convId,row.id) else feature(bearer,viewModel.convId,row.id) }
                             }}){Text(if(row.featured)"移出精华" else "设为精华")}
                             if(group&&canManage&&row.highlight!=null)TextButton(enabled=!busy,onClick={editing=row}){Text("编辑标签")}
                         }
@@ -356,7 +356,7 @@ internal fun NativeNotebookSheet(target:ChatSocialPanel.Notebook,viewModel:ChatV
                         }
                         if(next!=null)item("more"){
                             TextButton(enabled=!busy,onClick={run(false){
-                                val page=viewModel.social{bearer,kind->marks(bearer,kind,viewModel.convId,next,null)}
+                                val page=viewModel.social{bearer,kind->this.marks(bearer,kind,viewModel.convId,next,null)}
                                 marks=(marks+page.items).distinctBy{it.id};next=page.next
                             }}){Text("加载更多")}
                         }
@@ -407,7 +407,7 @@ internal fun NativeNotebookSheet(target:ChatSocialPanel.Notebook,viewModel:ChatV
                                 Row{
                                     TextButton(enabled=!busy,onClick={bookId=row.id}){Text("查看")}
                                     TextButton(enabled=!busy,onClick={run(false){if(!viewModel.sendSocialText("【消息合集】${row.id}"))kotlin.error("当前无法发送")}}){Text("分享")}
-                                    if(row.removable)TextButton(enabled=!busy,onClick={confirmAction("删除合集后，已分享的入口将失效。"){run{viewModel.social{bearer,kind->deleteCollection(bearer,kind,viewModel.convId,row.id)}}}}){Text("删除")}
+                                    if(row.removable)TextButton(enabled=!busy,onClick={confirmAction("删除合集后，已分享的入口将失效。"){run{viewModel.social<NotebookWriteReceipt>{bearer,kind->deleteCollection(bearer,kind,viewModel.convId,row.id)}}}}){Text("删除")}
                                 }}
                         }
                     }
@@ -426,8 +426,8 @@ internal fun NativeNotebookSheet(target:ChatSocialPanel.Notebook,viewModel:ChatV
                             Text(row.title,style=MaterialTheme.typography.titleMedium)
                             Text(socialTimeLabel(row.startsAt)+" · ${row.participants} 人报名")
                             Row{
-                                TextButton(enabled=!busy,onClick={run{viewModel.social{bearer,kind->signup(bearer,kind,viewModel.convId,row.id,!row.joined)}}}){Text(if(row.joined)"退出报名" else "报名")}
-                                if(row.removable)TextButton(enabled=!busy,onClick={confirmAction("确定取消此次活动？"){run{viewModel.social{bearer,kind->deleteEvent(bearer,kind,viewModel.convId,row.id)}}}}){Text("取消活动")}
+                                TextButton(enabled=!busy,onClick={run{viewModel.social<NotebookWriteReceipt>{bearer,kind->signup(bearer,kind,viewModel.convId,row.id,!row.joined)}}}){Text(if(row.joined)"退出报名" else "报名")}
+                                if(row.removable)TextButton(enabled=!busy,onClick={confirmAction("确定取消此次活动？"){run{viewModel.social<NotebookWriteReceipt>{bearer,kind->deleteEvent(bearer,kind,viewModel.convId,row.id)}}}}){Text("取消活动")}
                             }
                         }}
                         if(events.isEmpty()&&!loading)item("no-events"){Text("暂无活动")}
@@ -442,14 +442,14 @@ internal fun NativeNotebookSheet(target:ChatSocialPanel.Notebook,viewModel:ChatV
                             TextButton(enabled=!busy&&state.inputText.isNotBlank()&&state.inputText!=remote.body,onClick={
                                 val local=state.inputText
                                 confirmAction("使用本机文字覆盖当前云端草稿？"){run{
-                                    viewModel.social{bearer,kind->sync(bearer,kind,viewModel.convId,NotebookDraft(local,remote.revision))}
+                                    viewModel.social<NotebookWriteReceipt>{bearer,kind->sync(bearer,kind,viewModel.convId,NotebookDraft(local,remote.revision))}
                                 }}
                             }){Text("同步本机到云端")}
                             TextButton(enabled=!busy&&remote.body.isNotBlank()&&state.inputText!=remote.body,onClick={
                                 confirmAction("使用云端文字覆盖当前本机草稿？"){viewModel.onInputTextChange(remote.body);onDismiss()}
                             }){Text("采用云端文字")}
                             TextButton(enabled=!busy&&remote.body.isNotBlank(),onClick={
-                                confirmAction("清空云端文字草稿？"){run{viewModel.social{bearer,kind->sync(bearer,kind,viewModel.convId,NotebookDraft("",remote.revision))}}}
+                                confirmAction("清空云端文字草稿？"){run{viewModel.social<NotebookWriteReceipt>{bearer,kind->sync(bearer,kind,viewModel.convId,NotebookDraft("",remote.revision))}}}
                             }){Text("清空云端")}
                         }
                     }}
