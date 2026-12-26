@@ -1,6 +1,15 @@
 package top.deepcommunity.app.ui.toolbox
 
 import android.os.Build
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import top.deepcommunity.app.core.common.readLocalExitReport
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.deepcommunity.app.core.designsystem.component.GlassSettingsRow
 import top.deepcommunity.app.core.designsystem.component.GlassSettingsRowContent
@@ -82,6 +91,7 @@ internal fun InteractionSettingsScreen(onBackClick: () -> Unit, onDesktopIcons: 
                     onCheckedChange = { ThemeManager.setGlyphMotionEnabled(context, it) }
                 )
                 CommunityChatCardModeSetting()
+                LocalStabilityDiagnostics()
                 GlassSettingsSurface {
                     GlassSettingsRow(
                         title = "桌面图标", icon = Icons.Outlined.Apps,
@@ -109,6 +119,55 @@ private fun InteractionSwitchCard(
             enabled = enabled, selected = checked, glyph = glyph, switchOwnsLabel = true) {
             GlassSwitch(checked, onCheckedChange, enabled = enabled, interactionSource = source,
                 modifier = Modifier.semantics { contentDescription = title })
+        }
+    }
+}
+
+
+/** A user-initiated, offline diagnostic. No background sampling, storage, or
+ * automatic submission. Only Android's process exit categories are copied. */
+@Composable
+private fun LocalStabilityDiagnostics() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<String?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    GlassSettingsSurface {
+        Column(Modifier.fillMaxWidth()) {
+            GlassSettingsRow(
+                title = "本机稳定性诊断",
+                icon = Icons.Outlined.HealthAndSafety,
+                explanation = if (reading) "正在读取本机系统记录…" else "查看近期闪退、无响应及系统终止原因，不上传数据。",
+                onClick = {
+                    if (!reading) {
+                        reading = true
+                        copied = false
+                        scope.launch {
+                            try {
+                                report = readLocalExitReport(context.applicationContext)
+                            } finally {
+                                reading = false
+                            }
+                        }
+                    }
+                }
+            )
+            report?.let { summary ->
+                Text(summary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = {
+                    copied = runCatching {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            ?: return@runCatching false
+                        clipboard.setPrimaryClip(ClipData.newPlainText("深度社区稳定性诊断", summary))
+                        true
+                    }.getOrDefault(false)
+                }, modifier = Modifier.align(Alignment.End).padding(end = 8.dp)) {
+                    Text(if (copied) "诊断摘要已复制" else "复制诊断摘要")
+                }
+            }
         }
     }
 }

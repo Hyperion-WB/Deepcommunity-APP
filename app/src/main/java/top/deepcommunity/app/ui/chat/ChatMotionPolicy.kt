@@ -37,13 +37,51 @@ internal fun shouldFollowChatArrival(
 
 internal data class ChatTimelineEdge(val renderedCount: Int, val tailKey: String?)
 
+/**
+ * One immutable generation for the lazy DSL. A receipt can arrive while a
+ * previous generation is being measured. Never read the confirmed list and
+ * pending list from different generations (they share the local stable key).
+ */
+internal class ChatRenderTimeline(
+    val messages: List<ChatMessageDto>,
+    pending: List<ChatQueuedMessage>,
+    private val account: String?,
+    val historyHeader: Boolean,
+    viewingHistory: Boolean,
+) {
+    // A legacy client may have used its local id twice. Keep both distinct
+    // server messages visible; only the first owns the local hand-off key.
+    private val confirmedIds = HashSet<String>()
+    private val aliasConflicts = HashSet<String>()
+    init {
+        if (account != null) for (message in messages) {
+            val id = message.clientMsgId
+            if (message.senderId == account && !id.isNullOrBlank() && !confirmedIds.add(id))
+                aliasConflicts.add(message.id)
+        }
+    }
+    val queued: List<ChatQueuedMessage> = if (viewingHistory || pending.isEmpty()) emptyList()
+        else pending.filterNot { it.clientId in confirmedIds }.distinctBy { it.clientId }
+
+    fun messageKey(row: ChatMessageDto): String = if (row.id in aliasConflicts)
+        "server:" + row.id else chatTimelineKey(row, account)
+
+    val edge = ChatTimelineEdge(messages.size + queued.size + (if (historyHeader) 1 else 0),
+        queued.lastOrNull()?.let { pendingTimelineKey(it.clientId) } ?: messages.lastOrNull()?.let(::messageKey))
+}
+
+internal fun ChatUiState.renderTimeline() = ChatRenderTimeline(messages, queuedMessages, currentUserId,
+    isLoadingOlder || (hasMoreHistory && messages.isNotEmpty()), viewingMentionHistory)
+
+/** Most read/IME events only need two scalars; don't allocate a full projection in those paths. */
 internal fun ChatUiState.timelineEdge(): ChatTimelineEdge {
-    val confirmedOwnIds = if (queuedMessages.isEmpty()) emptySet() else messages.asSequence()
-        .filter { it.senderId == currentUserId }.mapNotNull { it.clientMsgId }.toHashSet()
-    val queued = queuedMessages.filterNot { it.clientId in confirmedOwnIds }
-    val count = messages.size + queued.size +
-        if (isLoadingOlder || (hasMoreHistory && messages.isNotEmpty())) 1 else 0
-    val key = queued.lastOrNull()?.let { pendingTimelineKey(it.clientId) }
-        ?: messages.lastOrNull()?.let { chatTimelineKey(it, currentUserId) }
-    return ChatTimelineEdge(count, key)
+    if (!viewingMentionHistory && queuedMessages.isNotEmpty()) return renderTimeline().edge
+    val last = messages.lastOrNull()
+    val key = last?.let { row ->
+        val clientId = row.clientMsgId
+        val duplicateOwnAlias = currentUserId != null && row.senderId == currentUserId && !clientId.isNullOrBlank() &&
+            messages.any { it.id != row.id && it.senderId == currentUserId && it.clientMsgId == clientId }
+        if (duplicateOwnAlias) "server:" + row.id else chatTimelineKey(row, currentUserId)
+    }
+    return ChatTimelineEdge(messages.size + (if (isLoadingOlder || (hasMoreHistory && last != null)) 1 else 0), key)
 }

@@ -1,0 +1,62 @@
+name: Android stability smoke test
+
+on:
+  push:
+    branches: [ "qa/android-2.3.25" ]
+
+permissions:
+  contents: read
+
+jobs:
+  local-fixture-tests:
+    name: Synthetic Android device regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Prepare emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 660 /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sdkmanager "platforms;android-36" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name dc_smoke --package "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -memory 2048 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          for attempt in $(seq 1 120); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          adb shell input keyevent 82
+          adb shell wm size 1600x900
+          adb shell wm density 160
+          adb shell svc wifi disable
+          adb shell svc data disable
+      - name: Run only isolated fixture tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-stability-fixture-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop emulator
+        if: always()
+        shell: bash
+        run: adb emu kill || true

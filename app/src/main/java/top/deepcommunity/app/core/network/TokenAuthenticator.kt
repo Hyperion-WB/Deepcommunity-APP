@@ -3,6 +3,9 @@ package top.deepcommunity.app.core.network
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Authenticator
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -27,54 +30,49 @@ class TokenAuthenticator @Inject constructor(
         val originalRequest = response.request
         if (!originalRequest.url.isCommunityOrigin()) return null
         val path = originalRequest.url.encodedPath
-
-        // 避免死循环：若刷新接口或登录接口本身返回 401，不再尝试刷新
-        if (path.contains("/api/auth/refresh") || path.contains("/api/auth/login")) {
-            tokenManager.clearAll()
-            cookieJar.clearAllCookies()
-            return null
+        if (path == "/api/auth/login" || path == "/api/auth/refresh") return null
+        val stamp = tokenManager.requestSession() ?: return null
+        val alreadyRetried = generateSequence(response.priorResponse) { it.priorResponse }.any { it.code == 401 }
+        when (retry401(originalRequest.tag(RequestEpoch::class.java), originalRequest.header("Authorization"), stamp, alreadyRetried)) {
+            Retry401.STOP -> return null
+            Retry401.USE_ROTATED_TOKEN -> return originalRequest.newBuilder()
+                .header("Authorization", "Bearer ${stamp.token}").build()
+            Retry401.REFRESH -> Unit
         }
 
-        // 检查原请求携带的 token 是否已经过时（可能其他并发线程已经成功刷新过了）
-        val currentToken = tokenManager.getAccessToken()
-        val authHeader = originalRequest.header("Authorization")
-        if (authHeader != null && authHeader != "Bearer $currentToken" && !currentToken.isNullOrBlank()) {
-            // 直接换用最新的 token 重试
-            return originalRequest.newBuilder()
-                .header("Authorization", "Bearer $currentToken")
-                .build()
-        }
-
-        // 发起同步刷新请求 POST /api/auth/refresh (利用 CookieJar 自动携带 HttpOnly Cookie)
-        val refreshClient = okHttpClientProvider.get().newBuilder()
-            .authenticator(Authenticator.NONE) // 刷新本身不加 authenticator
-            .build()
-
-        val refreshRequest = Request.Builder()
-            .url(Constants.BASE_URL + "api/auth/refresh")
-            .post("{}".toRequestBody("application/json".toMediaTypeOrNull()))
-            .build()
-
+        val endpoint = (Constants.BASE_URL + "api/auth/refresh").toHttpUrl()
+        var cookies = emptyList<Cookie>()
+        if (!tokenManager.ifCurrent(stamp) { cookies = cookieJar.loadForRequest(endpoint) }) return null
+        // A refresh reply belongs to the originating login, not whichever account is
+        // current when a delayed response arrives. Defer cookie changes until then.
+        val client = okHttpClientProvider.get().newBuilder().apply { interceptors().clear() }
+            .authenticator(Authenticator.NONE).cookieJar(CookieJar.NO_COOKIES)
+            .followRedirects(false).followSslRedirects(false).build()
+        val request = Request.Builder().url(endpoint)
+            .apply { if (cookies.isNotEmpty()) header("Cookie", cookies.joinToString("; ") { it.name + "=" + it.value }) }
+            .post("{}".toRequestBody("application/json".toMediaTypeOrNull())).build()
         return try {
-            val refreshResponse = refreshClient.newCall(refreshRequest).execute()
-            if (refreshResponse.isSuccessful) {
-                val responseBody = refreshResponse.body?.string()
-                if (!responseBody.isNullOrBlank()) {
-                    val json = Json.parseToJsonElement(responseBody).jsonObject
-                    val newToken = json["access_token"]?.jsonPrimitive?.content
-                    if (!newToken.isNullOrBlank()) {
-                        tokenManager.saveAccessToken(newToken)
-                        return originalRequest.newBuilder()
-                            .header("Authorization", "Bearer $newToken")
-                            .build()
+            client.newCall(request).execute().use { refreshed ->
+                if (!refreshed.isSuccessful) {
+                    // 429, 5xx, connection errors and malformed success bodies are not
+                    // proof of revocation. Keep the session; no immediate retry loop.
+                    if (refreshDefinitivelyDenied(refreshed.code)) tokenManager.ifCurrent(stamp) {
+                        cookieJar.clearAllCookies()
+                        tokenManager.clearAll()
                     }
+                    return null
                 }
+                val body = refreshed.body?.string() ?: return null
+                val token = Json.parseToJsonElement(body).jsonObject["access_token"]?.jsonPrimitive?.content
+                    ?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+                if (!tokenManager.ifCurrent(stamp) {
+                    val rotated = Cookie.parseAll(endpoint, refreshed.headers)
+                    if (rotated.isNotEmpty()) cookieJar.saveFromResponse(endpoint, rotated)
+                    tokenManager.setRefreshedToken(token)
+                }) return null
+                originalRequest.newBuilder().header("Authorization", "Bearer $token").build()
             }
-            // 刷新失败，凭据彻底失效，清理本地登录态
-            tokenManager.clearAll()
-            cookieJar.clearAllCookies()
-            null
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }

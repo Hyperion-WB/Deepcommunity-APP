@@ -280,11 +280,11 @@ fun ChatScreen(
         }
     }
 
-    val visibleQueue = remember(uiState.messages, uiState.queuedMessages, uiState.currentUserId, uiState.viewingMentionHistory) {
-        val confirmed = uiState.messages.asSequence()
-            .filter { it.senderId == uiState.currentUserId }.mapNotNull { it.clientMsgId }.toHashSet()
-        if (uiState.viewingMentionHistory) emptyList() else uiState.queuedMessages.filterNot { it.clientId in confirmed }
-    }
+    // Capture all row/key inputs together, not live uiState reads from inside a lazy measure.
+    val snapshot = uiState
+    val timeline = remember(snapshot.messages, snapshot.queuedMessages, snapshot.currentUserId,
+        snapshot.hasMoreHistory, snapshot.isLoadingOlder, snapshot.viewingMentionHistory) { snapshot.renderTimeline() }
+    val latestTimeline by rememberUpdatedState(timeline)
     DisposableEffect(lifecycle, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -571,7 +571,7 @@ fun ChatScreen(
         }
     }
 
-    val currentTimelineEdge by remember(viewModel) { derivedStateOf { uiState.timelineEdge() } }
+    val currentTimelineEdge by rememberUpdatedState(timeline.edge)
     LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, "composer-viewport-anchor") {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val anchor = ChatViewportAnchor()
@@ -613,12 +613,12 @@ fun ChatScreen(
                 // History readers are not at the tail; a new message can still
                 // notify. Only a resumed view of this exact group is suppressed.
                 snapshotFlow {
-                    val newest = uiState.messages.lastOrNull()?.id
+                    val latest = latestTimeline
+                    val newest = latest.messages.lastOrNull()
                     uiState.isGroupChat && timelineReady && !uiState.isLoading && isStrictlyAtBottom &&
                         !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
-                        (newest == null || listState.layoutInfo.visibleItemsInfo.any { it.key == chatTimelineKey(
-                            uiState.messages.last(), uiState.currentUserId) })
+                        (newest == null || listState.layoutInfo.visibleItemsInfo.any { it.key == latest.messageKey(newest) })
                 }
                     .collect { viewModel.setGroupAlertFocus(it) }
             } finally {
@@ -629,15 +629,16 @@ fun ChatScreen(
     LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, "acknowledge-visible") {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
-                val newest = uiState.messages.lastOrNull()?.id
-                newest?.takeIf {
+                val latest = latestTimeline
+                val newest = latest.messages.lastOrNull()
+                newest?.takeIf { last ->
                     timelineReady && isStrictlyAtBottom && !uiState.isLoading &&
                         !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
                         listState.layoutInfo.visibleItemsInfo.any {
-                            it.key == chatTimelineKey(uiState.messages.last(), uiState.currentUserId)
+                            it.key == latest.messageKey(last)
                         }
-                }
+                }?.id
             }.conflate().collect { id ->
                 if (id != null) {
                     viewModel.confirmVisibleTail(id)
@@ -1211,7 +1212,7 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // 顶部历史消息加载指示器 / 按钮 (对齐 Web 端)
-                if (uiState.isLoadingOlder || (uiState.hasMoreHistory && uiState.messages.isNotEmpty())) {
+                if (timeline.historyHeader) {
                     item(key = "history", contentType = "history") {
                         Box(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -1230,7 +1231,7 @@ fun ChatScreen(
                     }
                 }
 
-                items(uiState.messages, key = { chatTimelineKey(it, uiState.currentUserId) }, contentType = { it.msgType }) { msg ->
+                chatTimelineItems(timeline, message = { msg ->
                     val isMe = msg.senderId == uiState.currentUserId
                     val replyReveal = expressiveReply && !isMe && !msg.isRecalled &&
                         msg.effectiveReplyId != null && replyMotionMemory.shouldPlay(msg.id)
@@ -1248,6 +1249,7 @@ fun ChatScreen(
                     else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
                         message = visibleMessage,
+                        rowKey = timeline.messageKey(msg),
                         communityCardMode = cardMode,
                         onIdentityCard = cardViewer::open,
                         onLiftedMenu = if (expressiveReply) ({ liftedMessage = it }) else null,
@@ -1341,8 +1343,7 @@ fun ChatScreen(
                         }
                     )
                     }
-                }
-                items(visibleQueue, key = { pendingTimelineKey(it.clientId) }, contentType = { "outbox" }) { item ->
+                }, pending = { item ->
                     Box(if (allowChatMotion && uiState.activeSendId == item.clientId)
                         Modifier.animateItem(fadeInSpec = tween(220, easing = DeepMotion.glide), placementSpec = null, fadeOutSpec = null)
                     else Modifier) {
@@ -1354,7 +1355,7 @@ fun ChatScreen(
                         discard = { viewModel.discardQueued(item.clientId) }
                     )
                     }
-                }
+                })
             }
 
             // Keep the small waiting indicator through the initial reveal.
@@ -1898,6 +1899,7 @@ private class ChatCaptureLayer(var layer: androidx.compose.ui.graphics.layer.Gra
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessageDto,
+    rowKey: String,
     communityCardMode: CommunityCardMode,
     onIdentityCard: (String) -> Unit,
     onReplyBounds: ((Rect) -> Unit)? = null,
@@ -2195,7 +2197,7 @@ private fun ChatMessageBubble(
                     if (communityCard != null) {
                         CommunityChatCardContent(communityCard, communityCardMode, onIdentityCard)
                     } else if (botInfo != null) {
-                        ChatBotInfoCard(botInfo, listState, chatTimelineKey(message, message.senderId.takeIf { isMe }))
+                        ChatBotInfoCard(botInfo, listState, rowKey)
                     } else if (parsed.envelope != null) {
                         EnvelopeCard(parsed.envelope)
                     } else if (parsed.articleShare != null) {
@@ -2543,8 +2545,7 @@ private fun ChatMessageBubble(
                                     chatMediaFrame(fullUrl, message.msgType, standaloneMedia, parsed.imageUrls.size)
                                 }
                                 val visible = if (frame == ChatMediaFrame.Sticker) {
-                                    val result by remember(visibleStickerKeys, message.id, message.clientMsgId, isMe) {
-                                        val rowKey = chatTimelineKey(message, message.senderId.takeIf { isMe })
+                                    val result by remember(visibleStickerKeys, rowKey) {
                                         derivedStateOf {
                                             rowKey in visibleStickerKeys.value
                                         }
