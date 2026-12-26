@@ -233,6 +233,13 @@ internal fun CreatePostScreen(
         viewModel.eventFlow.collect { event ->
             when (event) {
                 is CreatePostEvent.ShowToast -> snackbarHostState.showSnackbar(event.message)
+                is CreatePostEvent.ManualCheck -> {
+                    val answer = snackbarHostState.showSnackbar(message = event.message,
+                        actionLabel = "已人工核对", withDismissAction = true,
+                        duration = androidx.compose.material3.SnackbarDuration.Long)
+                    if (answer == androidx.compose.material3.SnackbarResult.ActionPerformed)
+                        viewModel.acknowledgeManualCheck(event.receiptId)
+                }
             }
         }
     }

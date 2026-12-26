@@ -25,18 +25,30 @@ import top.deepcommunity.app.data.model.DraftItemDto
 import top.deepcommunity.app.data.repository.PostRepository
 import top.deepcommunity.app.data.repository.WorkAuthoringRepository
 import java.util.UUID
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import top.deepcommunity.app.core.network.EditorSession
+import top.deepcommunity.app.core.network.awaitValidatedNetwork
+import top.deepcommunity.app.data.repository.EditorWriteRepository
+import top.deepcommunity.app.data.repository.AuthRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed interface CreatePostEvent {
     data class ShowToast(val message: String) : CreatePostEvent
+    data class ManualCheck(val receiptId: String, val message: String) : CreatePostEvent
 }
 
 @HiltViewModel
 class CreatePostViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val workRepository: WorkAuthoringRepository,
+    private val editorWrites: EditorWriteRepository,
+    private val auth: AuthRepository,
+    private val saved: SavedStateHandle,
     private val tokenManager: top.deepcommunity.app.core.network.TokenManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -50,7 +62,32 @@ class CreatePostViewModel @Inject constructor(
     private var workEntryInitialized = false
     private var linkedDraftAttempted: String? = null
 
-    init { loadCategories() }
+    private var pending = EditorWriteTicket.restore(saved.get<ArrayList<String>>("editor.write.receipt"))
+    // Never persist the payload. It exists already in the editor and is needed only to
+    // distinguish an explicit retry from edits made while the original response was lost.
+    private var sentPayload: Any? = null
+    private var checkJob: Job? = null
+    private var writeJob: Job? = null
+
+    init {
+        loadCategories()
+        viewModelScope.launch {
+            var seenGeneration: Long? = null
+            tokenManager.chatSessionGeneration.collect { generation ->
+                if (seenGeneration != null && seenGeneration != generation) {
+                    checkJob?.cancel(); writeJob?.cancel()
+                    clearTicket()
+                    // Private text and an in-flight completion cannot follow an account switch.
+                    _uiState.value = CreatePostUiState()
+                    workEntryInitialized = false
+                    linkedDraftAttempted = null
+                    loadCategories()
+                }
+                seenGeneration = generation
+            }
+        }
+        pending?.takeIf { it.owner == auth.getSavedUser()?.id }?.let { scheduleCheck(it, EditorSession(tokenManager.chatSessionGeneration.value)) }
+    }
 
     fun startWritingWork(bookId: String?) {
         if (workEntryInitialized) return
@@ -211,27 +248,7 @@ class CreatePostViewModel @Inject constructor(
         viewModelScope.launch { _eventFlow.emit(CreatePostEvent.ShowToast(text)) }
     }
 
-    fun saveAsDraft() {
-        val state = _uiState.value
-        if (state.busy) return
-        state.validationError(publish = false)?.let { return toast(it) }
-        _uiState.update { it.copy(isSavingDraft = true) }
-        viewModelScope.launch {
-            postRepository.saveDraft(state.draftRequest()).collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isSavingDraft = true) }
-                    is Resource.Success -> {
-                        _uiState.update { it.copy(currentDraftId = result.data.draftId, isSavingDraft = false) }
-                        toast("草稿已保存到云端")
-                    }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isSavingDraft = false) }
-                        toast(result.message)
-                    }
-                }
-            }
-        }
-    }
+    fun saveAsDraft() = startEditorWrite(EditorWriteKind.SAVE_DRAFT)
 
     fun openLinkedDraft(id: String) {
         if (linkedDraftAttempted == id || _uiState.value.hasContent || !tokenManager.isLoggedIn.value) return
@@ -332,22 +349,174 @@ class CreatePostViewModel @Inject constructor(
         }
     }
 
-    fun submitPost() {
+    fun submitPost() = startEditorWrite(EditorWriteKind.PUBLISH)
+
+    private fun current(owner: String, s: EditorSession) = tokenManager.isLoggedIn.value &&
+        tokenManager.chatSessionGeneration.value == s.generation && auth.getSavedUser()?.id == owner
+
+    private fun payload(state: CreatePostUiState, kind: EditorWriteKind): Any =
+        if (kind == EditorWriteKind.PUBLISH) state.publishRequest() else state.draftRequest()
+
+    private fun clearTicket() {
+        pending = null
+        sentPayload = null
+        saved.remove<ArrayList<String>>("editor.write.receipt")
+    }
+
+    private fun keepTicket(t: EditorWriteTicket, value: Any) {
+        pending = t
+        sentPayload = value
+        saved["editor.write.receipt"] = t.pack()
+    }
+
+    private fun startEditorWrite(kind: EditorWriteKind) {
         val state = _uiState.value
         if (state.busy) return
-        state.validationError(publish = true)?.let { return toast(it) }
-        _uiState.update { it.copy(isSubmitting = true) }
-        viewModelScope.launch {
-            postRepository.createPost(state.publishRequest(), state.currentDraftId).collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isSubmitting = true) }
-                    is Resource.Success -> _uiState.update { it.copy(isSubmitting = false, postSubmitted = true) }
-                    is Resource.Error -> {
-                        _uiState.update { it.copy(isSubmitting = false) }
-                        toast(result.message)
+        val owner = auth.getSavedUser()?.id ?: return toast("请先登录后再提交")
+        val session = EditorSession(tokenManager.chatSessionGeneration.value)
+        if (!current(owner, session)) return
+        if (pending?.owner != null && pending?.owner != owner) clearTicket()
+        val old = pending
+        if (old == null) state.validationError(publish = kind == EditorWriteKind.PUBLISH)?.let { return toast(it) }
+        checkJob?.cancel()
+        _uiState.update { it.copy(isSubmitting = kind == EditorWriteKind.PUBLISH, isSavingDraft = kind == EditorWriteKind.SAVE_DRAFT) }
+        writeJob = viewModelScope.launch {
+            try {
+                val value = payload(state, kind)
+                val isNewOrdinary = state.bookDraft == null && state.currentDraftId == null
+                val ticket: EditorWriteTicket? = if (old != null) {
+                    // A second tap first checks the old server receipt. Only a known-capable
+                    // service may receive the identical payload and the original UUID again.
+                    val outcome = checkTicket(old, session)
+                    if (!current(owner, session) || pending != old) return@launch
+                    if (outcome != EditorReconcile.CHECKED_MISSING) {
+                        presentChecked(old, outcome)
+                        return@launch
                     }
+                    if (sentPayload == null || old.kind != kind || sentPayload != value) {
+                        // No old payload is reconstructed (including after process death).
+                        offerManualCheck(old)
+                        return@launch
+                    }
+                    if (payload(_uiState.value, kind) != value) return@launch
+                    old
+                } else if (isNewOrdinary) {
+                    val supported = editorWrites.supports(session)
+                    if (!current(owner, session)) return@launch
+                    EditorWriteTicket(owner, UUID.randomUUID().toString(), kind, supported)
+                        .also { keepTicket(it, value) }
+                } else null
+
+                if (!current(owner, session)) return@launch
+                val result: Resource<*> = if (kind == EditorWriteKind.PUBLISH)
+                    editorWrites.publish(state.publishRequest().copy(requestId = ticket?.id), state.currentDraftId, session)
+                else editorWrites.save(state.draftRequest().copy(requestId = ticket?.id), session)
+                if (!current(owner, session)) return@launch
+                when (result) {
+                    is Resource.Success -> {
+                        // Legacy servers may accept the write but generate their own ID.
+                        // A valid HTTP success is still authoritative in that case.
+                        val returnedId = when (val body = result.data) {
+                            is top.deepcommunity.app.data.model.PostItemDto -> body.id
+                            is top.deepcommunity.app.data.model.DraftSaved -> body.draftId
+                            else -> null
+                        }
+                        if (returnedId.isNullOrBlank() || (ticket?.supportedAtSend == true && returnedId != ticket.id)) {
+                            uncertain(ticket, session, kind, state, owner)
+                        } else {
+                            val same = payload(_uiState.value, kind) == value
+                            clearTicket()
+                            if (kind == EditorWriteKind.SAVE_DRAFT) {
+                                _uiState.update { it.copy(currentDraftId = returnedId) }
+                                toast(if (same) "草稿已保存到云端" else "提交时的草稿已保存，后续编辑尚未保存")
+                            } else if (same) _uiState.update { it.copy(postSubmitted = true) }
+                            else toast("提交时的版本已发布，发布后的编辑仍留在这里")
+                        }
+                    }
+                    is Resource.Error -> if (isDefiniteEditorRejection(result.code)) {
+                        clearTicket(); toast(result.message)
+                    } else uncertain(ticket, session, kind, state, owner)
+                    Resource.Loading -> uncertain(ticket, session, kind, state, owner)
+                }
+            } finally {
+                if (current(owner, session)) _uiState.update { it.copy(isSubmitting = false, isSavingDraft = false) }
+            }
+        }
+    }
+
+    private fun uncertain(t: EditorWriteTicket?, session: EditorSession, kind: EditorWriteKind, state: CreatePostUiState, owner: String) {
+        if (t != null) {
+            toast("提交结果待核对，编辑内容已保留，不会自动重发")
+            scheduleCheck(t, session)
+        } else {
+            toast(if (kind == EditorWriteKind.PUBLISH) "发布结果待核对，正文仍在。请先查看自己的帖子或作品，不要立即重发。"
+                else "保存结果待核对，正文仍在。请先查看云端草稿。")
+            val knownId = state.currentDraftId ?: state.bookDraft?.requestId
+            if (kind == EditorWriteKind.PUBLISH && knownId != null) {
+                checkJob?.cancel()
+                checkJob = viewModelScope.launch {
+                    delay(800)
+                    if (awaitValidatedNetwork(context) && current(owner, session) &&
+                        editorWrites.knownPublished(knownId, owner, session) && current(owner, session))
+                        toast("已核对：原编号的帖子已发布。当前编辑已保留，没有再次发布。")
                 }
             }
+        }
+    }
+
+    private suspend fun checkTicket(t: EditorWriteTicket, session: EditorSession): EditorReconcile {
+        if (!current(t.owner, session)) return EditorReconcile.UNKNOWN
+        val (http, receipt) = editorWrites.receipt(t.id, session)
+        // A plain 404 on an older server is never proof that the write did not happen.
+        val capable = http == 404 && t.supportedAtSend && editorWrites.supports(session)
+        return t.classify(http, receipt, capable)
+    }
+
+    private fun scheduleCheck(t: EditorWriteTicket, session: EditorSession) {
+        checkJob?.cancel()
+        checkJob = viewModelScope.launch {
+            delay(800)
+            if (!awaitValidatedNetwork(context) || !current(t.owner, session) || pending != t) return@launch
+            val checked = checkTicket(t, session)
+            if (current(t.owner, session) && pending == t) presentChecked(t, checked)
+        }
+    }
+
+    private fun offerManualCheck(t: EditorWriteTicket) {
+        val where = if (t.kind == EditorWriteKind.PUBLISH) "自己的帖子" else "云端草稿箱"
+        viewModelScope.launch {
+            _eventFlow.emit(CreatePostEvent.ManualCheck(t.id,
+                "上次提交结果未知。请先查看${where}，确认后可解除待核对；不会重新发送。"))
+        }
+    }
+
+    fun acknowledgeManualCheck(id: String) {
+        val t = pending ?: return
+        if (t.id != id || t.owner != auth.getSavedUser()?.id || !tokenManager.isLoggedIn.value || _uiState.value.busy) return
+        checkJob?.cancel()
+        clearTicket()
+        toast("已解除待核对，正文仍在。没有重新提交。")
+    }
+
+    private fun presentChecked(t: EditorWriteTicket, result: EditorReconcile) {
+        val same = sentPayload != null && sentPayload == payload(_uiState.value, t.kind)
+        when (result) {
+            EditorReconcile.PUBLISHED -> {
+                clearTicket()
+                if (same) _uiState.update { it.copy(postSubmitted = true) }
+                else toast("已核对：原帖子已发布，当前编辑未改动")
+            }
+            EditorReconcile.SAVED -> {
+                clearTicket()
+                if (same) _uiState.update { it.copy(currentDraftId = t.id) }
+                toast(if (same) "已核对：这份草稿已保存到云端" else "原草稿已保存，可在草稿箱查看；当前编辑未改动")
+            }
+            EditorReconcile.CHANGED -> {
+                clearTicket()
+                toast("原记录的状态已变化，请先在自己的帖子或草稿箱核对；本次未发送")
+            }
+            EditorReconcile.CHECKED_MISSING -> toast("暂未查到回执；保留原文时可再次点击原操作，沿用同一编号")
+            EditorReconcile.UNKNOWN -> offerManualCheck(t)
         }
     }
 }

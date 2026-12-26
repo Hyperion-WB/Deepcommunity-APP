@@ -129,6 +129,7 @@ data class CreatePostRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("source_type") val sourceType: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("source_note") val sourceNote: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("source_ack") val sourceAck: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("request_id") val requestId: String? = null,
 )
 
 // POST /posts and PUT /posts/{id} create the ballot in the same transaction.
@@ -260,6 +261,7 @@ data class SaveDraftRequest(
     @SerialName("image_urls")
     val imageUrls: List<String> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val book: BookWritingDraft? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("request_id") val requestId: String? = null,
 )
 
 @Immutable
@@ -461,3 +463,9 @@ data class LeaderboardsResponse(
     val early: List<LeaderboardItemDto> = emptyList(),
     val active: List<LeaderboardItemDto> = emptyList()
 )
+
+@Serializable
+data class PostActionReceipt(val id: String, val status: String)
+
+@Serializable
+data class PostReceiptCapability(val supported: Boolean = false)

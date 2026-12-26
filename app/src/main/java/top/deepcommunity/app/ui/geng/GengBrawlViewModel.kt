@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import top.deepcommunity.app.core.network.awaitValidatedNetwork
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -55,7 +58,7 @@ class GengBrawlViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val tokens: TokenManager,
     private val json: Json,
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(GengBrawlUiState())
     val state = mutable.asStateFlow()
@@ -65,6 +68,8 @@ class GengBrawlViewModel @Inject constructor(
     private var pending: GengPendingMutation? = null
     private var currentGeneration: Long? = null
     private var writeJob: Job? = null
+    private var recoveryJob: Job? = null
+    private var recoveryAttempt: Pair<Long, GengPendingMutation>? = null
     private var readJob: Job? = null
     private var lastSnapshotAt: Long? = null
     private var extraJob: Job? = null
@@ -83,7 +88,7 @@ class GengBrawlViewModel @Inject constructor(
         val owner = auth.getSavedUser()?.id?.takeIf { tokens.isLoggedIn.value }
         val generation = tokens.chatSessionGeneration.value
         if (mutable.value.accountId != owner || currentGeneration != generation) {
-            writeJob?.cancel(); readJob?.cancel(); extraJob?.cancel(); practiceJob?.cancel(); raidJob?.cancel()
+            recoveryJob?.cancel(); writeJob?.cancel(); readJob?.cancel(); extraJob?.cancel(); practiceJob?.cancel(); raidJob?.cancel()
             pending = owner?.let {
                 try {
                     prefs.getString(it, null)?.let { text -> json.decodeFromString(GengPendingMutation.serializer(), text) }
@@ -91,6 +96,7 @@ class GengBrawlViewModel @Inject constructor(
                 } catch (_: Exception) { null }
             }
             lastSnapshotAt = null
+            recoveryAttempt = null
             workspace = GengWorkspaceUi()
             currentGeneration = generation
             mutable.value = GengBrawlUiState(accountId = owner, sessionResolved = true, pending = pending != null,
@@ -105,7 +111,10 @@ class GengBrawlViewModel @Inject constructor(
             return null
         }
         if (!mutable.value.sessionResolved) mutable.value = mutable.value.copy(sessionResolved = true)
-        return Session(owner, generation, "Bearer $token")
+        return Session(owner, generation, "Bearer $token").also { current ->
+            pending?.takeIf { it.canReconcile() && !mutable.value.busy && recoveryAttempt == null }
+                ?.let { scheduleRecovery(current, it) }
+        }
     }
 
     private fun matches(s: Session): Boolean =
@@ -173,8 +182,11 @@ class GengBrawlViewModel @Inject constructor(
         persistAndSubmit(s, req)
     }
 
+    fun deferRecovery() { recoveryJob?.cancel() }
+
     fun retryPending() {
         val s = session() ?: return
+        recoveryJob?.cancel()
         val old = mutable.value
         if (old.busy || old.loading) return
         val req = pending ?: return
@@ -317,10 +329,30 @@ class GengBrawlViewModel @Inject constructor(
                 status == 404 && req.route in setOf("action", "action_summary") -> "服务器尚未开启摸鱼大作战。"
                 else -> readError(res) ?: "服务器未接受这次操作，请检查条件。"
             })
+            if (!definitive && req.canReconcile() && (status == null || (status != null && status in 500..599))) {
+                scheduleRecovery(s, req)
+            }
             if (status == 409) {
                 // Retire the stale revision; require an explicit refresh before a new action.
                 mutable.value = mutable.value.copy(snapshot = null)
             }
+        }
+    }
+
+    // One reconnect check for this exact gameplay request. This endpoint reads/fences the
+    // original UUID; never call submit(), never resume battles, never auto-retry mail or redeem.
+    private fun scheduleRecovery(s: Session, req: GengPendingMutation) {
+        val key = s.generation to req
+        if (key == recoveryAttempt) return
+        recoveryAttempt = key
+        recoveryJob?.cancel()
+        recoveryJob = viewModelScope.launch {
+            delay(1_000)
+            if (!awaitValidatedNetwork(context)) return@launch
+            mutable.subscriptionCount.first { it > 0 }
+            state.first { !it.loading && !it.busy || !matches(s) || pending != req }
+            if (matches(s) && pending == req && req.canReconcile() && !mutable.value.requiresSignIn)
+                reconcilePending(s, req)
         }
     }
 
