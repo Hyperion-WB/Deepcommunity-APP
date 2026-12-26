@@ -27,7 +27,6 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okio.BufferedSink
-import okio.source
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.common.ARTIST_MESSAGE_TYPE
 import top.deepcommunity.app.core.common.newerArtistContent
@@ -639,6 +638,7 @@ class ChatViewModel @Inject constructor(
         val kind = knownGroup ?: return messageToast("会话尚未加载，图片未发送")
         val state = _uiState.value
         val photo = state.photoDraft ?: return
+        if (kind && !groupMembership) return failChatPhoto(photo.source, "未能验证群成员资格，图片未发送")
         if (photo.editApplyFailed) return messageToast("请重新应用图片编辑，或换一张图片")
         if (photoCaptionLength(photo.caption) > CHAT_PHOTO_CAPTION_MAX)
             return failChatPhoto(photo.source, "说明过长，请缩短后发送")
@@ -660,11 +660,10 @@ class ChatViewModel @Inject constructor(
                         // failure visible instead of letting OkHttp resend it.
                         override fun isOneShot() = true
                         override fun writeTo(sink: BufferedSink) {
-                            val input = resolver.openInputStream(photo.source) ?: throw java.io.IOException("图片不可读")
-                            input.source().use { sink.writeAll(it) }
+                            copyChatUploadSource(sink) { resolver.openInputStream(photo.source) }
                         }
                     }
-                    if (!sameSession()) return@launch
+                    if (!sameSession() || (kind && !groupMembership)) return@launch
                     val part = MultipartBody.Part.createFormData("file", photo.ownedEditFile?.let { "chat_photo.${it.extension}" } ?: "chat_photo.jpg", body)
                     when (val result = chatRepository.uploadChatImage(bearer, part)) {
                         is Resource.Success -> uploadChatPhotoPath(result.data.finalUrl)
@@ -673,7 +672,7 @@ class ChatViewModel @Inject constructor(
                         is Resource.Loading -> return@launch failChatPhoto(photo.source, "上传结果未确认，请重试")
                     }
                 }
-                if (!sameSession()) return@launch
+                if (!sameSession() || (kind && !groupMembership)) return@launch
                 _uiState.update { current ->
                     current.copy(photoDraft = current.photoDraft?.copy(readyUploadPath = path))
                 }
@@ -1030,7 +1029,7 @@ class ChatViewModel @Inject constructor(
                 return@launch
             }
             recordViewerRecalls(true, page.ascending)
-            _uiState.update { it.copy(messages = page.ascending.map { row -> rememberRecall(true, row) },
+            _uiState.update { it.copy(messages = page.ascending.distinctBy { it.id }.map { row -> rememberRecall(true, row) },
                 mentionToPosition = id, viewingMentionHistory = true, hasMoreHistory = page.hasMore, currentPage = 1) }
         }
     }
@@ -1056,7 +1055,7 @@ class ChatViewModel @Inject constructor(
                         recordViewerRecalls(false, result.data)
                         _uiState.update {
                             it.copy(
-                                messages = result.data.map { rememberRecall(false, it) },
+                                messages = result.data.distinctBy { it.id }.map { rememberRecall(false, it) },
                                 realtimeSync = ChatRealtimeSync.Idle,
                                 isGroupChat = false,
                                 chatTitle = directPeerSnapshot?.displayName ?: entryHint.title.takeUnless { entryHint.group || it == "会话详情" } ?: "私信会话",
@@ -1108,7 +1107,7 @@ class ChatViewModel @Inject constructor(
             rememberConversationKind(true)
             recordViewerRecalls(true, display.ascending)
             _uiState.update {
-                it.copy(messages = display.ascending.map { item -> rememberRecall(true, item) },
+                it.copy(messages = display.ascending.distinctBy { it.id }.map { item -> rememberRecall(true, item) },
                     realtimeSync = ChatRealtimeSync.Idle, isGroupChat = true, chatTitle = room.name,
                     groupAccessNotice = null, isLoading = false, currentPage = 1, hasMoreHistory = display.hasMore,
                     mentionToPosition = position, viewingMentionHistory = anchorIsHistorical,
