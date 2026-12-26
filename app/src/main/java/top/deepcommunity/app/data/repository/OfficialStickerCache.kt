@@ -5,6 +5,7 @@ import kotlinx.coroutines.sync.withLock
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.data.model.OfficialStickerCatalog
 import top.deepcommunity.app.data.model.safeStickers
+import top.deepcommunity.app.core.media.officialArtworkIndex
 import java.util.concurrent.TimeUnit
 
 /** Only public series and their image metadata are shared by chat and comments.
@@ -26,6 +27,7 @@ internal class OfficialStickerCache(private val now: () -> Long = System::nanoTi
                 if (items.isEmpty() || pack.id.isBlank()) null else pack.copy(items = items)
             }.distinctBy { it.id }
             Resource.Success(OfficialStickerCatalog(series)).also {
+                officialArtworkIndex.replace(it.data)
                 saved = it
                 receivedAt = now()
             }

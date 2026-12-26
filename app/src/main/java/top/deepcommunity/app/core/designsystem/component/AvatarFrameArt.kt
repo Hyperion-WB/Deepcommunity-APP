@@ -14,6 +14,16 @@ internal fun avatarFrameArtUrl(code: String?, gallery: Boolean = false): String?
         else -> return null
     }
     // The web publishes compact alpha-aperture artwork and separate gallery thumbnails.
-    return Constants.BASE_URL.trimEnd('/') + "/avatar-frames/" + file +
+    return frameAssetUrl(file, gallery)
+}
+
+private fun frameAssetUrl(file: String, gallery: Boolean): String =
+    Constants.BASE_URL.trimEnd('/') + "/avatar-frames/" + file +
         (if (gallery) ".gallery.webp" else ".small.webp") + "?v=20261223a"
+
+/** Exact URLs the app itself builds, including variant and revision. */
+internal val publicFrameArtwork: Set<String> by lazy {
+    (frameArtCodes + "annual").flatMap { file ->
+        listOf(frameAssetUrl(file, false), frameAssetUrl(file, true))
+    }.toSet()
 }

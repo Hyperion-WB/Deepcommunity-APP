@@ -96,6 +96,7 @@ internal fun ChatTimelineMedia(
     val mediaUrl = remember(fullUrl,sticker) { timelineMediaUrl(fullUrl,sticker) }
     val request = remember(context, mediaUrl, animate, decodeWidth, decodeHeight) {
         ImageRequest.Builder(context).data(mediaUrl).crossfade(false).apply {
+            if (sticker) setParameter("dc.sticker.decode", if (animate) "timeline-animation" else "timeline-static")
             if (animate) size(480).decoderFactory(ImageDecoderDecoder.Factory()).repeatCount(1)
             else size(decodeWidth, decodeHeight)
         }.build()
