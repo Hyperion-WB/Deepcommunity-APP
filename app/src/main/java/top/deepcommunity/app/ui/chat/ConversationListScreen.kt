@@ -133,7 +133,8 @@ fun ConversationListScreen(
     groupChatsHandled: () -> Unit = {},
     startInGroups: Boolean = false,
     onBack: (() -> Unit)? = null,
-    selectedConversationId: String? = null
+    selectedConversationId: String? = null,
+    onTypedConversationClick: ((String, Boolean, String) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val appContext = LocalContext.current.applicationContext
@@ -152,6 +153,7 @@ fun ConversationListScreen(
     var showDiscovery by remember(generation, signedIn) { mutableStateOf(false) }
     val adminScope = rememberVerifiedMobileAdminScope(enabled = signedIn, surface = "group-list")
     var showAllGroups by remember(generation, adminScope) { mutableStateOf(false) }
+    val compactLandscape = LocalTabletWindow.current.compactLandscape
     val preserveTabletList = LocalTabletWindow.current.split && signedIn
     var filter by rememberSaveable(generation, signedIn) {
         mutableStateOf(if (preserveTabletList) viewModel.tabletListFilter(generation) ?: ConversationFilter.All else ConversationFilter.All)
@@ -297,9 +299,10 @@ fun ConversationListScreen(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    // Exactly two pages: retain the neighboring viewport, not all
-                    // rows. Pager translation is the only tab-switch animation.
-                    beyondViewportPageCount = 1,
+                    // On short/split viewports do not eagerly compose another complete
+                    // list (and its avatars/draft observers) during the chat entrance.
+                    // Both LazyListStates still retain their previous scroll positions.
+                    beyondViewportPageCount = if (compactLandscape || preserveTabletList) 0 else 1,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
                     val active = pagerState.settledPage == page
@@ -320,7 +323,10 @@ fun ConversationListScreen(
                                 menu = pageMenu,
                                 openMenu = openMenu,
                                 dismissMenu = dismissMenu,
-                                onConversationClick = onConversationClick,
+                                onConversationClick = { id, title ->
+                                    if (onTypedConversationClick == null) onConversationClick(id)
+                                    else onTypedConversationClick(id, false, title)
+                                },
                                 selectedId = selectedConversationId
                             )
                             1 -> GroupChatList(
@@ -334,7 +340,10 @@ fun ConversationListScreen(
                                 menu = pageMenu,
                                 openMenu = openMenu,
                                 dismissMenu = dismissMenu,
-                                onGroupClick = onConversationClick,
+                                onGroupClick = { id, title ->
+                                    if (onTypedConversationClick == null) onConversationClick(id)
+                                    else onTypedConversationClick(id, true, title)
+                                },
                                 selectedId = selectedConversationId
                             )
                         }
@@ -345,12 +354,20 @@ fun ConversationListScreen(
     }
     if (showAllGroups && adminScope == MobileAdminScope.Super) {
         AdminGroupDirectorySheet(onDismiss = { showAllGroups = false },
-            onOpen = { groupId -> showAllGroups = false; onConversationClick(groupId) })
+            onOpen = { groupId ->
+                showAllGroups = false
+                if (onTypedConversationClick == null) onConversationClick(groupId)
+                else onTypedConversationClick(groupId, true, "")
+            })
     }
     if (showDiscovery) {
         GroupDiscoverySheet(
             onDismiss = { showDiscovery = false },
-            onOpen = { groupId -> showDiscovery = false; onConversationClick(groupId) },
+            onOpen = { groupId ->
+                showDiscovery = false
+                if (onTypedConversationClick == null) onConversationClick(groupId)
+                else onTypedConversationClick(groupId, true, "")
+            },
             onChanged = viewModel::refreshAll,
             onOpenDirectory = if (adminScope == MobileAdminScope.Super) ({
                 showDiscovery = false
@@ -580,10 +597,11 @@ private fun PrivateChatList(
     menu: ConversationKey?,
     openMenu: (ConversationKey) -> Unit,
     dismissMenu: () -> Unit,
-    onConversationClick: (String) -> Unit,
+    onConversationClick: (String, String) -> Unit,
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
+    val compactRows = LocalTabletWindow.current.compactLandscape
     val compactBottom = LocalTabletWindow.current.sideNavigation || selectedId != null
     val selection = rememberUpdatedState(selectedId)
     val selectionEnabled = selectedId != null
@@ -601,8 +619,8 @@ private fun PrivateChatList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
-            contentPadding = PaddingValues(bottom = if (compactBottom) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(bottom = if (compactBottom) 16.dp else 100.dp, start = if (compactRows) 10.dp else 16.dp, end = if (compactRows) 10.dp else 16.dp, top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactRows) 6.dp else 10.dp)
         ) {
             items(conversations, key = { it.id }, contentType = { "conversation" }) { conv ->
                 val chosen by remember(conv.id) { derivedStateOf { selection.value == conv.id } }
@@ -619,7 +637,7 @@ private fun PrivateChatList(
                         pinned = pinned,
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
-                        onClick = { onConversationClick(conv.id) },
+                        onClick = { onConversationClick(conv.id, conv.displayName) },
                         chosen = chosen,
                         animateSelection = selectionEnabled
                     )
@@ -653,10 +671,11 @@ private fun GroupChatList(
     menu: ConversationKey?,
     openMenu: (ConversationKey) -> Unit,
     dismissMenu: () -> Unit,
-    onGroupClick: (String) -> Unit,
+    onGroupClick: (String, String) -> Unit,
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
+    val compactRows = LocalTabletWindow.current.compactLandscape
     val compactBottom = LocalTabletWindow.current.sideNavigation || selectedId != null
     val selection = rememberUpdatedState(selectedId)
     val selectionEnabled = selectedId != null
@@ -674,8 +693,8 @@ private fun GroupChatList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
-            contentPadding = PaddingValues(bottom = if (compactBottom) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(bottom = if (compactBottom) 16.dp else 100.dp, start = if (compactRows) 10.dp else 16.dp, end = if (compactRows) 10.dp else 16.dp, top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactRows) 6.dp else 10.dp)
         ) {
             items(groups, key = { it.id }, contentType = { "group" }) { group ->
                 val chosen by remember(group.id) { derivedStateOf { selection.value == group.id } }
@@ -692,7 +711,7 @@ private fun GroupChatList(
                         pinned = pinned,
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
-                        onClick = { onGroupClick(group.id) },
+                        onClick = { onGroupClick(group.id, group.name) },
                         chosen = chosen,
                         animateSelection = selectionEnabled
                     )
@@ -750,6 +769,7 @@ private fun ConversationItemCard(
     chosen: Boolean = false,
     animateSelection: Boolean = false
 ) {
+    val compactRows = LocalTabletWindow.current.compactLandscape
     val selectionMotion = rememberThemeMotionAllowed()
     val selectedTint = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
     val selectionFill = if (animateSelection) {
@@ -768,13 +788,13 @@ private fun ConversationItemCard(
             .communityRow()
             .then(if (animateSelection || chosen) Modifier.clip(RoundedCornerShape(16.dp))
                 .drawBehind { drawRect(selectionFill.value) }.semantics { selected = chosen } else Modifier)
-            .padding(14.dp),
+            .padding(horizontal = if (compactRows) 10.dp else 14.dp, vertical = if (compactRows) 8.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         UserAvatar(
             avatarUrl = conversation.finalAvatarUrl,
             displayName = conversation.displayName,
-            size = 46.dp
+            size = if (compactRows) 40.dp else 46.dp
         )
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -811,6 +831,7 @@ private fun GroupItemCard(
     chosen: Boolean = false,
     animateSelection: Boolean = false
 ) {
+    val compactRows = LocalTabletWindow.current.compactLandscape
     val selectionMotion = rememberThemeMotionAllowed()
     val selectedTint = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
     val selectionFill = if (animateSelection) {
@@ -824,19 +845,19 @@ private fun GroupItemCard(
             .communityRow()
             .then(if (animateSelection || chosen) Modifier.clip(RoundedCornerShape(16.dp))
                 .drawBehind { drawRect(selectionFill.value) }.semantics { selected = chosen } else Modifier)
-            .padding(14.dp),
+            .padding(horizontal = if (compactRows) 10.dp else 14.dp, vertical = if (compactRows) 8.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (!group.finalAvatarUrl.isNullOrBlank()) {
             UserAvatar(
                 avatarUrl = group.finalAvatarUrl,
                 displayName = group.name,
-                size = 46.dp
+                size = if (compactRows) 40.dp else 46.dp
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(if (compactRows) 40.dp else 46.dp)
                     .clip(CircleShape)
                     .background(DeepTheme.extended.surfaceElevated),
                 contentAlignment = Alignment.Center

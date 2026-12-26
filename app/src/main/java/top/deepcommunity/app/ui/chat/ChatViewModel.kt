@@ -104,7 +104,10 @@ data class ChatUiState(
     val isJumpingToUnread: Boolean = false,
     val mentionToPosition: String? = null,
     val viewingMentionHistory: Boolean = false,
-    val mentionUnavailable: Boolean = false
+    val mentionUnavailable: Boolean = false,
+    // Route hints are layout/fetch routing only, never membership proof.
+    val entryGroupHint: Boolean = false,
+    val timelineReset: Long = 0L
 )
 
 sealed interface ChatEvent {
@@ -136,12 +139,14 @@ class ChatViewModel @Inject constructor(
     val convId: String = checkNotNull(savedStateHandle["convId"])
 
     private var requestedMention = savedStateHandle.get<String>("mentionId")
+    private val entryHint = chatEntryHint(savedStateHandle.get<String>("groupHint"),
+        savedStateHandle.get<String>("titleHint"), requestedMention != null)
 
     private val badgePrefs = context.getSharedPreferences("chat_display", Context.MODE_PRIVATE)
     private val accountAtOpen = authRepository.getSavedUser()
     private val sessionGeneration = tokens.chatSessionGeneration.value
     private val workKey = accountAtOpen?.id?.takeIf { it.isNotBlank() }?.let { ChatWorkKey(it, convId) }
-    private var knownGroup: Boolean? = if (requestedMention != null) true else null
+    private var knownGroup: Boolean? = if (entryHint.group) true else null
     private var groupMembership = false
     private var verifyGroupAfterResume = false
     private var historyEpoch = 0L
@@ -173,7 +178,9 @@ class ChatViewModel @Inject constructor(
     private var artistProfileJob: kotlinx.coroutines.Job? = null
     private var artistProfileAt = 0L
     private val artistUpdates = LinkedHashMap<String,String>()
-    private val _uiState = MutableStateFlow(ChatUiState())
+    private val _uiState = MutableStateFlow(ChatUiState(
+        isLoading = true, entryGroupHint = entryHint.group, chatTitle = entryHint.title
+    ))
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     private val _eventFlow = MutableSharedFlow<ChatEvent>()
@@ -1052,14 +1059,13 @@ class ChatViewModel @Inject constructor(
                                 messages = result.data.map { rememberRecall(false, it) },
                                 realtimeSync = ChatRealtimeSync.Idle,
                                 isGroupChat = false,
-                                chatTitle = "私信会话",
+                                chatTitle = directPeerSnapshot?.displayName ?: entryHint.title.takeUnless { entryHint.group || it == "会话详情" } ?: "私信会话",
                                 isLoading = false,
                                 currentPage = 1,
                                 hasMoreHistory = result.data.size >= 50
                             )
                         }
                         initialServerPage(result.data)
-                        _eventFlow.emit(ChatEvent.InitialScrollToBottom)
                     }
                     is Resource.Error -> {
                         loadGroupHistory()
@@ -1071,7 +1077,8 @@ class ChatViewModel @Inject constructor(
 
     private fun loadGroupHistory() {
         val epoch = historyEpoch
-        _uiState.update { it.copy(isLoading = true) }
+        _uiState.update { it.copy(isLoading = true, entryGroupHint = true,
+            chatTitle = if (it.chatTitle == "会话详情") "群聊" else it.chatTitle) }
         viewModelScope.launch {
             val bearer = currentBearer() ?: run {
                 clearUnreadableGroup("登录状态已变化，请返回会话列表。")
@@ -1107,10 +1114,9 @@ class ChatViewModel @Inject constructor(
                     mentionToPosition = position, viewingMentionHistory = anchorIsHistorical,
                     mentionUnavailable = mention != null && position == null)
             }
-            loadGroupCheckinStatus()
-            if (_uiState.value.showGroupBadges) ensureGroupMembers()
+            // Secondary group metadata is requested by the resumed UI after the first
+            // authoritative timeline has been measured, not in the entrance burst.
             if (!anchorIsHistorical) initialServerPage(page.ascending)
-            if (position == null) _eventFlow.emit(ChatEvent.InitialScrollToBottom)
         }
     }
 
@@ -1512,6 +1518,7 @@ class ChatViewModel @Inject constructor(
         resetAutomaticCatchup()
         _uiState.update {
             it.copy(messages = emptyList(), isLoading = true, isLoadingOlder = false,
+                timelineReset = it.timelineReset + 1,
                 isJumpingToUnread = false, hasMoreHistory = true, currentPage = 1,
                 mentionToPosition = null, viewingMentionHistory = false, mentionUnavailable = false,
                 realtimeSync = ChatRealtimeSync.Syncing)

@@ -252,6 +252,7 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val groupEntryLayout = uiState.isGroupChat || uiState.entryGroupHint
     val allowChatMotion = rememberThemeMotionAllowed()
     val landscapeChat = LocalTabletWindow.current.compactLandscape
     val wideChatMotion = LocalTabletWindow.current.medium || landscapeChat
@@ -413,6 +414,45 @@ fun ChatScreen(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    // Position the authoritative initial page before mounting/revealing its rows.
+    // This is state-driven: an event emitted before navigation RESUMED is not lost.
+    var timelinePrepared by rememberSaveable(viewModel.convId, uiState.timelineReset) { mutableStateOf(false) }
+    var timelineReady by rememberSaveable(viewModel.convId, uiState.timelineReset) { mutableStateOf(false) }
+    val entryReveal = animateFloatAsState(if (timelineReady) 1f else 0f,
+        tween(if (allowChatMotion) 200 else 0, easing = DeepMotion.glide), label = "chat-initial-page")
+    LaunchedEffect(viewModel, uiState.timelineReset, uiState.isLoading, uiState.mentionToPosition) {
+        if (uiState.isLoading || timelineReady) return@LaunchedEffect
+        val loaded = viewModel.uiState.value
+        if (!timelinePrepared) {
+            val mentionIndex = loaded.mentionToPosition?.let { id ->
+                loaded.messages.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+            }
+            val row = chatEntryTargetRow(loaded.messages.size, loaded.unreadAtEntry,
+                loaded.hasMoreHistory || loaded.isLoadingOlder, mentionIndex)
+            if (row != null) listState.requestScrollToItem(row)
+            timelinePrepared = true
+        }
+        // Mention positioning has its own measured-viewport effect and remains hidden
+        // until it clears that guard. Ordinary entry only needs the first correct measure.
+        if (loaded.mentionToPosition != null) return@LaunchedEffect
+        if (loaded.messages.isNotEmpty()) {
+            kotlinx.coroutines.withTimeoutOrNull(900) {
+                snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount > 0 && it.viewportSize.height > 0 }
+            }
+        }
+        androidx.compose.runtime.withFrameNanos { }
+        timelineReady = true
+    }
+    // Leave bandwidth and main-thread work to the initial timeline/animation first.
+    var secondaryReady by remember(viewModel, uiState.timelineReset) { mutableStateOf(false) }
+    LaunchedEffect(viewModel, lifecycle, timelineReady, uiState.isGroupChat) {
+        if (timelineReady && uiState.isGroupChat) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(250)
+            secondaryReady = true
+            viewModel.refreshGroupCheckinOnResume()
+            if (viewModel.uiState.value.showGroupBadges) viewModel.ensureGroupMembers()
+        }
+    }
     // Index visible keys once per viewport; each sticker observes only its own key.
     val visibleStickerKeys = remember(listState) {
         derivedStateOf<Set<Any>> {
@@ -442,14 +482,14 @@ fun ChatScreen(
     var showArtistReference by remember(viewModel.convId,uiState.currentUserId) { mutableStateOf(false) }
     val artistReferenceAvailable = uiState.isGroupChat && uiState.currentUserId != null &&
         uiState.groupAccessNotice == null && uiState.artistProfile?.let { it.enabled && it.intentEnabled && it.imageToImageEnabled } == true
-    LaunchedEffect(viewModel.convId,uiState.isGroupChat,uiState.currentUserId) {
-        if(uiState.isGroupChat && viewModel.convId == "0c47e3f2-9449-4da2-86be-57dd20b0fcc9") viewModel.ensureArtistProfile()
+    LaunchedEffect(viewModel.convId,uiState.isGroupChat,uiState.currentUserId,secondaryReady) {
+        if(secondaryReady && uiState.isGroupChat && viewModel.convId == "0c47e3f2-9449-4da2-86be-57dd20b0fcc9") viewModel.ensureArtistProfile()
     }
     var showGroupManagement by remember { mutableStateOf(false) }
     var showGroupLevels by remember(viewModel) { mutableStateOf(false) }
     var showGroupCheckinSettings by remember(viewModel) { mutableStateOf(false) }
     var showGroupBadgeSettings by remember(viewModel) { mutableStateOf(false) }
-    val announcements = rememberGroupAnnouncements(viewModel.convId, viewModel.chatRepo, uiState.isGroupChat, lifecycle)
+    val announcements = rememberGroupAnnouncements(viewModel.convId, viewModel.chatRepo, uiState.isGroupChat && (secondaryReady || showAnnouncement), lifecycle)
     val announcementState by announcements.state.collectAsState()
     val openAnnouncements: () -> Unit = { showAnnouncement = true }
     // Earlier unread entries are still in the history, not promoted back to
@@ -499,7 +539,7 @@ fun ChatScreen(
     var showGroupActivities by remember(viewModel.convId) { mutableStateOf(false) }
     val groupGameHints = rememberGroupGameHints(
         viewModel.convId, viewModel.chatRepo, lifecycle,
-        enabled = uiState.isGroupChat && uiState.groupAccessNotice == null,
+        enabled = secondaryReady && uiState.isGroupChat && uiState.groupAccessNotice == null,
         readingGame = showUndercoverSheet || showDrawGuessSheet,
     )
 
@@ -530,13 +570,13 @@ fun ChatScreen(
     }
 
     val currentTimelineEdge by remember(viewModel) { derivedStateOf { uiState.timelineEdge() } }
-    LaunchedEffect(viewModel, listState, lifecycle, "composer-viewport-anchor") {
+    LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, "composer-viewport-anchor") {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val anchor = ChatViewportAnchor()
             snapshotFlow {
                 val layout = listState.layoutInfo
                 val edge = currentTimelineEdge
-                val stable = !uiState.isLoading && !uiState.isJumpingToUnread &&
+                val stable = timelineReady && !uiState.isLoading && !uiState.isJumpingToUnread &&
                     !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                     layout.totalItemsCount == edge.renderedCount
                 ChatViewportSample(
@@ -565,14 +605,14 @@ fun ChatScreen(
     // Confirm only a visible latest message in the resumed chat. Loading
     // history, reading older messages or receiving events behind another
     // screen must not silently clear new private/group messages.
-    LaunchedEffect(viewModel, lifecycle, listState) {
+    LaunchedEffect(viewModel, lifecycle, listState, uiState.timelineReset) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 // History readers are not at the tail; a new message can still
                 // notify. Only a resumed view of this exact group is suppressed.
                 snapshotFlow {
                     val newest = uiState.messages.lastOrNull()?.id
-                    uiState.isGroupChat && !uiState.isLoading && isStrictlyAtBottom &&
+                    uiState.isGroupChat && timelineReady && !uiState.isLoading && isStrictlyAtBottom &&
                         !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
                         (newest == null || listState.layoutInfo.visibleItemsInfo.any { it.key == chatTimelineKey(
@@ -584,17 +624,12 @@ fun ChatScreen(
             }
         }
     }
-    LaunchedEffect(viewModel, lifecycle, uiState.isGroupChat) {
-        if (uiState.isGroupChat) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.refreshGroupCheckinOnResume()
-        }
-    }
-    LaunchedEffect(viewModel, listState, lifecycle, "acknowledge-visible") {
+    LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, "acknowledge-visible") {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
                 val newest = uiState.messages.lastOrNull()?.id
                 newest?.takeIf {
-                    isStrictlyAtBottom && !uiState.isLoading &&
+                    timelineReady && isStrictlyAtBottom && !uiState.isLoading &&
                         !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                         uiState.realtimeSync == ChatRealtimeSync.Idle && uiState.photoDraft == null &&
                         listState.layoutInfo.visibleItemsInfo.any {
@@ -610,8 +645,9 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(viewModel, lifecycle, uiState.mentionToPosition) {
+    LaunchedEffect(viewModel, lifecycle, uiState.mentionToPosition, timelinePrepared) {
         val id = uiState.mentionToPosition ?: return@LaunchedEffect
+        if (!timelinePrepared) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val state = viewModel.uiState.value
             if (state.mentionToPosition != id) return@repeatOnLifecycle
@@ -639,7 +675,7 @@ fun ChatScreen(
         if (uiState.mentionUnavailable) snackbarHostState.showSnackbar("找不到这条 @我 消息，已打开群聊")
     }
 
-    LaunchedEffect(key1 = true) {
+    LaunchedEffect(viewModel, uiState.timelineReset) {
         viewModel.eventFlow.collect { event ->
             when (event) {
                 is ChatEvent.ShowToast -> launch { snackbarHostState.showSnackbar(event.message) }
@@ -653,23 +689,13 @@ fun ChatScreen(
                         listState.animateScrollToItem(messageRow(event.index))
                     }
                 }
-                is ChatEvent.InitialScrollToBottom -> {
-                    // The event can precede Compose laying out the first page.
-                    if (viewModel.uiState.value.messages.isNotEmpty()) {
-                        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-                        val loaded = viewModel.uiState.value
-                        val index = initialMessageIndex(loaded.messages.size, loaded.unreadAtEntry)
-                        if (index != null && !loaded.isJumpingToUnread && !listState.isScrollInProgress) {
-                            listState.scrollToItem(messageIndex(index, loaded.hasMoreHistory || loaded.isLoadingOlder))
-                        }
-                    }
-                }
+                is ChatEvent.InitialScrollToBottom -> Unit // Entry is driven by timelinePrepared above.
                 is ChatEvent.TimelineGrew -> {
                     val state = viewModel.uiState.value
                     val edge = state.timelineEdge()
                     val layout = listState.layoutInfo
                     val oldTail = layout.visibleItemsInfo.lastOrNull { it.key == event.previousTailKey }
-                    val follows = !state.isLoading && !state.isJumpingToUnread &&
+                    val follows = timelineReady && !state.isLoading && !state.isJumpingToUnread &&
                         !state.viewingMentionHistory && state.mentionToPosition == null && shouldFollowChatArrival(
                         scrolling = listState.isScrollInProgress,
                         atPhysicalEnd = !listState.canScrollForward,
@@ -719,7 +745,7 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(shouldLoadOlder) {
-        if (shouldLoadOlder && !uiState.isLoading && !uiState.isJumpingToUnread && uiState.messages.isNotEmpty()) {
+        if (shouldLoadOlder && timelineReady && !uiState.isLoading && !uiState.isJumpingToUnread && uiState.messages.isNotEmpty()) {
             viewModel.loadOlderHistory()
         }
     }
@@ -787,21 +813,21 @@ fun ChatScreen(
                     GlassIconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
                         Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
                     }
-                    if (uiState.isGroupChat) {
-                        GlassIconButton(enabled = !uiState.isLoading && uiState.currentUserId != null, onClick = { showGroupGallery = true }) {
+                    if (groupEntryLayout) {
+                        GlassIconButton(enabled = uiState.isGroupChat && !uiState.isLoading && uiState.currentUserId != null, onClick = { showGroupGallery = true }) {
                             Icon(Icons.Outlined.Image, contentDescription = "群图片图库")
                         }
-                        GlassIconButton(onClick = openAnnouncements) {
+                        GlassIconButton(enabled = uiState.isGroupChat && !uiState.isLoading, onClick = openAnnouncements) {
                             Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
                         }
-                        GlassIconButton(onClick = { viewModel.toggleGroupInfoSheet(true) }) {
+                        GlassIconButton(enabled = uiState.isGroupChat && !uiState.isLoading, onClick = { viewModel.toggleGroupInfoSheet(true) }) {
                             Icon(
                                 imageVector = Icons.Default.Group,
                                 contentDescription = "群信息",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
-                    } else {
+                    } else if (!uiState.isLoading) {
                         Box {
                             GlassIconButton(onClick = { showPrivateMenu = true }) {
                                 Icon(
@@ -836,10 +862,19 @@ fun ChatScreen(
                         }
                     }
                 }
-                if (groupAnnouncementKey != null && !groupAnnouncementHidden && latestAnnouncement != null) {
-                    AnnouncementRail(
+                var lastBanner by remember(viewModel) { mutableStateOf(latestAnnouncement) }
+                if (latestAnnouncement != null) SideEffect { lastBanner = latestAnnouncement }
+                AnimatedVisibility(
+                    visible = groupAnnouncementKey != null && !groupAnnouncementHidden && latestAnnouncement != null,
+                    enter = fadeIn(tween(if (allowChatMotion) 200 else 0, easing = DeepMotion.glide)) +
+                        expandVertically(tween(if (allowChatMotion) 260 else 0, easing = DeepMotion.glide)),
+                    exit = fadeOut(tween(if (allowChatMotion) 150 else 0, easing = DeepMotion.glide)) +
+                        shrinkVertically(tween(if (allowChatMotion) 210 else 0, easing = DeepMotion.glide))
+                ) {
+                    val banner = latestAnnouncement ?: lastBanner
+                    if (banner != null && uiState.isGroupChat) AnnouncementRail(
                         "群公告",
-                        latestAnnouncement.content.lineSequence().firstOrNull { it.isNotBlank() }
+                        banner.content.lineSequence().firstOrNull { it.isNotBlank() }
                             ?.trimStart('#', ' ').orEmpty(),
                         onOpen = openAnnouncements, onHide = hideGroupAnnouncement
                     )
@@ -1035,6 +1070,9 @@ fun ChatScreen(
                             }
                         }
                     }
+                } else if (groupEntryLayout) {
+                    // Match the normal group command-strip height while membership/history load.
+                    Spacer(Modifier.height(48.dp))
                 }
 
                 GroupMentionPicker(
@@ -1115,7 +1153,7 @@ fun ChatScreen(
                 val dismissUnreadInk = rememberMicroIconPress(dismissUnreadTouch)
                 // 顶部未读定位悬浮胶囊 (对齐 Web 端 jumpToUnread)
                 AnimatedVisibility(
-                    visible = !uiState.viewingMentionHistory && uiState.mentionToPosition == null && uiState.unreadAtEntry > 0,
+                    visible = timelineReady && !uiState.viewingMentionHistory && uiState.mentionToPosition == null && uiState.unreadAtEntry > 0,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
@@ -1151,9 +1189,16 @@ fun ChatScreen(
                 }
             }
         ) {
-            LazyColumn(
+            if (timelinePrepared) LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().viewportEdgeFeather(
+                modifier = Modifier.fillMaxSize().drawWithContent {
+                    if (timelineReady && !uiState.isLoading) {
+                        drawContent()
+                        // Draw a small, fading themed veil rather than cross-fading two
+                        // entire lazy timelines/allocating a full-screen blur texture.
+                        if (entryReveal.value < 1f) drawRect(focusSurface.copy(alpha = 1f - entryReveal.value))
+                    }
+                }.viewportEdgeFeather(
                     topDepth = 50.dp,
                     showTop = { listState.canScrollBackward },
                     bottomDepth = 54.dp,
@@ -1188,7 +1233,7 @@ fun ChatScreen(
                     val replyReveal = expressiveReply && !isMe && !msg.isRecalled &&
                         msg.effectiveReplyId != null && replyMotionMemory.shouldPlay(msg.id)
                     val rowMotion = rememberReplyArrivalModifier(msg.id, replyReveal, isMe, replyMotionMemory)
-                    var sourceBounds by remember { mutableStateOf<Rect?>(null) }
+                    val sourceBounds = remember { ChatRowBounds() }
                     val visibleMessage=remember(msg,uiState.isGroupChat,artistKnownName,companionKnownName) {
                         if(!uiState.isGroupChat) msg else {
                             val body=if(msg.msgType=="text")displayConfiguredBotMentions(msg.content,artistKnownName,companionKnownName) else msg.content
@@ -1204,7 +1249,7 @@ fun ChatScreen(
                         communityCardMode = cardMode,
                         onIdentityCard = cardViewer::open,
                         onLiftedMenu = if (expressiveReply) ({ liftedMessage = it }) else null,
-                        onReplyBounds = if (expressiveReply) ({ sourceBounds = it }) else null,
+                        onReplyBounds = if (expressiveReply) ({ sourceBounds.rect = it }) else null,
                         listState = listState,
                         visibleStickerKeys = visibleStickerKeys,
                         isMe = isMe,
@@ -1251,7 +1296,7 @@ fun ChatScreen(
                         },
                         onReplyClick = {
                             if (expressiveReply) {
-                                replyOrigin = sourceBounds
+                                replyOrigin = sourceBounds.rect
                                 replyDestination = null
                                 replyFocusId = msg.id
                             }
@@ -1310,6 +1355,12 @@ fun ChatScreen(
                 }
             }
 
+            if ((!timelineReady || uiState.isLoading) && uiState.realtimeSync != ChatRealtimeSync.Reload) {
+                Box(Modifier.fillMaxSize().semantics { contentDescription = "正在加载聊天记录" }, contentAlignment = Alignment.Center) {
+                    GlassWaitingMark(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                }
+            }
+
             // 右下角悬浮：如果有新消息，显示新消息药丸提示；否则若用户往上翻阅较深，显示“回到最新”悬浮条
             val showScrollToBottom by remember {
                 derivedStateOf {
@@ -1320,7 +1371,7 @@ fun ChatScreen(
             }
 
             AnimatedVisibility(
-                visible = !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
+                visible = timelineReady && !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
                     (unreadNewCount > 0 || showScrollToBottom),
                 enter = fadeIn(androidx.compose.animation.core.tween(135)),
                 exit = fadeOut(androidx.compose.animation.core.tween(115)),
@@ -1829,6 +1880,11 @@ private fun FoldableChatCardNote(messageId: String, body: String, color: Color, 
     }
 }
 
+// Bounds are queried only on a user gesture; scrolling should not invalidate
+// the composition of every message just to update its current global position.
+private class ChatRowBounds(var rect: Rect? = null)
+private class ChatCaptureLayer(var layer: androidx.compose.ui.graphics.layer.GraphicsLayer? = null)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatMessageBubble(
@@ -2000,9 +2056,13 @@ private fun ChatMessageBubble(
             }
             // 气泡本体：滑动回复，长按打开操作
             SwipeReplySurface(message.id, isMe, onReplyClick) { slide ->
-                var liftBounds by remember(message.id) { mutableStateOf<Rect?>(null) }
+                val liftBounds = remember(message.id) { ChatRowBounds() }
                 var capturing by remember(message.id) { mutableStateOf(false) }
-                val liftLayer = rememberGraphicsLayer()
+                val captureRef = remember(message.id) { ChatCaptureLayer() }
+                // Allocate a capture layer only for the single actively long-pressed
+                // bubble, not every row in the entering lazy viewport.
+                val activeCapture = if (capturing) rememberGraphicsLayer() else null
+                if (activeCapture != null) SideEffect { captureRef.layer = activeCapture }
                 val liftScope = rememberCoroutineScope()
                 val liftedShape = if (parsed.envelope != null) DeepCorners.Card else RoundedCornerShape(
                     topStart = 16.dp, topEnd = 16.dp,
@@ -2010,7 +2070,7 @@ private fun ChatMessageBubble(
                     bottomEnd = if (isMe) 4.dp else 16.dp
                 )
                 fun openLongPress() {
-                    val bounds = liftBounds
+                    val bounds = liftBounds.rect
                     if (onLiftedMenu == null || bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
                         showMenu = true
                     } else if (!capturing) {
@@ -2019,7 +2079,8 @@ private fun ChatMessageBubble(
                             try {
                                 androidx.compose.runtime.withFrameNanos { }
                                 androidx.compose.runtime.withFrameNanos { }
-                                if (liftLayer.size.width <= 0 || liftLayer.size.height <= 0) {
+                                val liftLayer = captureRef.layer
+                                if (liftLayer == null || liftLayer.size.width <= 0 || liftLayer.size.height <= 0) {
                                     showMenu = true
                                     return@launch
                                 }
@@ -2045,6 +2106,7 @@ private fun ChatMessageBubble(
                             } catch (_: Exception) {
                                 showMenu = true
                             } finally {
+                                captureRef.layer = null
                                 capturing = false
                             }
                         }
@@ -2056,11 +2118,9 @@ private fun ChatMessageBubble(
                     modifier = slide
                         .widthIn(max = if (tabletBubble && !standaloneMedia) 420.dp else if (landscapeBubble && !standaloneMedia) 360.dp else 280.dp)
                         // Capture the finished bubble, including its fill and original clipping.
-                        .then(if (onLiftedMenu != null) Modifier.drawWithContent {
-                            if (capturing) {
-                                liftLayer.record { this@drawWithContent.drawContent() }
-                                drawLayer(liftLayer)
-                            } else drawContent()
+                        .then(if (activeCapture != null) Modifier.drawWithContent {
+                            activeCapture.record { this@drawWithContent.drawContent() }
+                            drawLayer(activeCapture)
                         } else Modifier)
                         .clip(liftedShape)
                         .then(
@@ -2073,7 +2133,7 @@ private fun ChatMessageBubble(
                         )
                         .then(if (onReplyBounds != null || onLiftedMenu != null) Modifier.onGloballyPositioned {
                             val rect = it.boundsInRoot()
-                            liftBounds = rect
+                            liftBounds.rect = rect
                             onReplyBounds?.invoke(rect)
                         } else Modifier)
                         .pointerInput(message.id) {
