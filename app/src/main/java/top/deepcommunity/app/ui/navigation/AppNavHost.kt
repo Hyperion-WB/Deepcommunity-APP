@@ -12,6 +12,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import android.os.Build
+import android.util.Log
+import android.widget.Toast
+import kotlinx.coroutines.channels.Channel
+import androidx.compose.runtime.withFrameNanos
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.EnterTransition
@@ -89,6 +93,50 @@ import top.deepcommunity.app.ui.toolbox.InteractionSettingsScreen
 import top.deepcommunity.app.ui.toolbox.DesktopIconScreen
 import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
+private enum class TabletSelectionOrigin { Chat, Home, Discover }
+private data class TabletSelectionScope(val origin: TabletSelectionOrigin, val ownerId: String)
+private data class TabletSelection(val scope: TabletSelectionScope, val id: String, val mentionId: String? = null)
+
+private fun isArticleRoute(route: String?): Boolean =
+    route == Screen.PostDetail.route || route == Screen.FeedPostDetail.route
+
+private fun tabletSelectionScope(navController: NavHostController, entry: NavBackStackEntry?): TabletSelectionScope? {
+    val route = entry?.destination?.route ?: return null
+    val main = runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull()
+    val previous = navController.previousBackStackEntry
+    return when {
+        route == Screen.ChatDetail.route && main != null -> TabletSelectionScope(TabletSelectionOrigin.Chat, main.id)
+        isArticleRoute(route) && previous?.destination?.route == Screen.Discover.route ->
+            TabletSelectionScope(TabletSelectionOrigin.Discover, previous.id)
+        isArticleRoute(route) && previous?.destination?.route == Screen.Main.route && main != null &&
+            (route == Screen.FeedPostDetail.route || entry?.savedStateHandle?.get<String>("tablet_index_origin") == "home") ->
+            TabletSelectionScope(TabletSelectionOrigin.Home, main.id)
+        else -> null
+    }
+}
+
+private fun replaceTabletSelection(navController: NavHostController, request: TabletSelection): Boolean {
+    val current = navController.currentBackStackEntry ?: return false
+    if (tabletSelectionScope(navController, current) != request.scope) return false
+    val args = current.arguments
+    val same = if (request.scope.origin == TabletSelectionOrigin.Chat)
+        args?.getString("convId") == request.id && (request.mentionId == null || args?.getString("mentionId") == request.mentionId)
+    else args?.getString("postId") == request.id && args?.getString("commentId").isNullOrBlank()
+    if (same) return true
+    val destination = when (request.scope.origin) {
+        TabletSelectionOrigin.Chat -> Screen.ChatDetail.createRoute(request.id, request.mentionId)
+        TabletSelectionOrigin.Home -> Screen.FeedPostDetail.createRoute(request.id)
+        TabletSelectionOrigin.Discover -> Screen.PostDetail.createRoute(request.id)
+    }
+    // Replace the actual current destination, not a captured compositional entry.
+    // No singleTop reuse: a different article/chat needs its own SavedStateHandle.
+    navController.navigate(destination) { popUpTo(current.destination.id) { inclusive = true } }
+    val selected = navController.currentBackStackEntry
+    return if (request.scope.origin == TabletSelectionOrigin.Chat)
+        selected?.arguments?.getString("convId") == request.id
+    else selected?.arguments?.getString("postId") == request.id
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun AppNavHost(
@@ -98,21 +146,64 @@ internal fun AppNavHost(
     composerShare: LaunchRequest?,
     resolveComposerShare: (Long, (String) -> Boolean) -> Unit,
 ) {
+    // All sidebar taps are serialized by the live navigation scope. Coalesce
+    // multiple taps in the same frame, rather than silently rejecting them
+    // because currentBackStackEntryAsState has not recomposed yet.
+    val context = LocalContext.current
+    val selections = remember(navController) { Channel<TabletSelection>(Channel.CONFLATED) }
+    var pending by remember(navController) { mutableStateOf<TabletSelection?>(null) }
+    LaunchedEffect(navController, selections) {
+        for (first in selections) {
+            withFrameNanos { }
+            var request = first
+            while (true) request = selections.tryReceive().getOrNull() ?: break
+            if (pending != request) continue
+            var handled = false
+            try {
+                handled = replaceTabletSelection(navController, request)
+                // A transient lifecycle/entry mismatch must not swallow the last
+                // valid tap. Retry once on the next frame only within its source.
+                if (!handled && tabletSelectionScope(navController, navController.currentBackStackEntry) == request.scope &&
+                    pending == request) {
+                    withFrameNanos { }
+                    if (pending == request) handled = replaceTabletSelection(navController, request)
+                }
+            } catch (e: IllegalArgumentException) {
+                Log.w("TabletNavigation", "Ignored invalid detail route: " + e.javaClass.simpleName)
+            } catch (e: IllegalStateException) {
+                // Navigation can be between a state save and restoration. Do
+                // not replay a selection in another account or destination.
+                withFrameNanos { }
+                if (pending == request && tabletSelectionScope(navController, navController.currentBackStackEntry) == request.scope) {
+                    handled = runCatching { replaceTabletSelection(navController, request) }
+                        .onFailure { Log.w("TabletNavigation", "Detail replacement not available: " + it.javaClass.simpleName) }
+                        .getOrDefault(false)
+                }
+            } finally {
+                if (pending == request) {
+                    pending = null
+                    if (!handled && tabletSelectionScope(navController, navController.currentBackStackEntry) == request.scope) {
+                        Toast.makeText(context, "暂时无法打开，请重试", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
     InteractionFrames(navController) {
         val paneSizing = rememberTabletPaneSizing()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val profile = TabletWindowProfile(maxWidth.value, LocalDensity.current.fontScale)
             val active by navController.currentBackStackEntryAsState()
-            val entry = active
-            val route = entry?.destination?.route
+            // Observe the Flow for invalidation, but always use the authoritative
+            // entry after a same-frame navigate. The master must never flash off
+            // while the Home origin settles or two detail clicks arrive together.
+            val observedEntry = active
+            val entry = navController.currentBackStackEntry ?: observedEntry
             val main = remember(entry) { runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull() }
             val previous = navController.previousBackStackEntry
-            val source = if (entry != null) entry.savedStateHandle.getStateFlow("tablet_index_origin", "").collectAsState().value else ""
-            val chatAvailable = profile.split && route == Screen.ChatDetail.route && main != null
-            val postAvailable = profile.split && route == Screen.PostDetail.route && (
-                previous?.destination?.route == Screen.Discover.route ||
-                    (source == "home" && previous?.destination?.route == Screen.Main.route && main != null)
-            )
+            val scope = tabletSelectionScope(navController, entry)
+            val chatAvailable = profile.split && scope?.origin == TabletSelectionOrigin.Chat
+            val postAvailable = profile.split && scope?.origin in setOf(TabletSelectionOrigin.Home, TabletSelectionOrigin.Discover)
             var chatExpanded by rememberSaveable(main?.id) { mutableStateOf(true) }
             var postExpanded by rememberSaveable(main?.id) { mutableStateOf(true) }
             val chatMaster = chatAvailable && chatExpanded
@@ -122,22 +213,18 @@ internal fun AppNavHost(
                 postAvailable -> TabletMasterControl(postExpanded) { postExpanded = !postExpanded }
                 else -> null
             }
-            fun selectChat(id: String, mentionId: String? = null) {
-                if (entry == null || navController.currentBackStackEntry != entry) return
-                if (entry.arguments?.getString("convId") == id && mentionId == null) return
-                navController.navigate(Screen.ChatDetail.createRoute(id, mentionId)) {
-                    popUpTo(entry.destination.id) { inclusive = true }
-                    launchSingleTop = true
-                }
+            fun enqueue(id: String, mentionId: String? = null) {
+                val owner = scope ?: return
+                val request = TabletSelection(owner, id, mentionId)
+                if (id.isBlank() || tabletSelectionScope(navController, navController.currentBackStackEntry) != owner) return
+                pending = request
+                if (!selections.trySend(request).isSuccess && pending == request) pending = null
             }
-            fun selectPost(id: String) {
-                if (entry == null || navController.currentBackStackEntry != entry ||
-                    entry.arguments?.getString("postId") == id) return
-                navController.navigate(Screen.PostDetail.createRoute(id)) {
-                    popUpTo(entry.destination.id) { inclusive = true }
-                    launchSingleTop = true
-                }
-                if (source == "home") navController.currentBackStackEntry?.savedStateHandle?.set("tablet_index_origin", "home")
+            fun closeWorkspace() {
+                if (scope == null || tabletSelectionScope(navController, navController.currentBackStackEntry) != scope) return
+                pending = null
+                while (selections.tryReceive().isSuccess) Unit
+                navController.popBackStack()
             }
             CompositionLocalProvider(LocalTabletWindow provides profile, LocalTabletPaneSizing provides paneSizing,
                 LocalTabletMasterControl provides masterControl) {
@@ -150,31 +237,31 @@ internal fun AppNavHost(
                         if (chatMaster && main != null) {
                             val conversations: ConversationListViewModel = hiltViewModel(main)
                             val state by conversations.uiState.collectAsState()
-                            val selected = entry?.arguments?.getString("convId").orEmpty()
-                            CompositionLocalProvider(LocalMentionNavigation provides { room, message -> selectChat(room, message) }) {
+                            val selected = pending?.takeIf { it.scope == scope }?.id ?: entry?.arguments?.getString("convId").orEmpty()
+                            CompositionLocalProvider(LocalMentionNavigation provides { room, message -> enqueue(room, message) }) {
                                 Box(Modifier.fillMaxSize().navigationBarsPadding()) {
                                     ConversationListScreen(
                                         viewModel = conversations,
                                         startInGroups = state.groups.any { it.id == selected },
                                         selectedConversationId = selected,
-                                        onConversationClick = { selectChat(it) },
-                                        onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                                        onConversationClick = { enqueue(it) },
+                                        onBack = { closeWorkspace() },
                                     )
                                 }
                             }
                         } else if (postMaster) {
-                            val selected = entry?.arguments?.getString("postId").orEmpty()
-                            val back = { if (navController.currentBackStackEntry == entry) navController.popBackStack(); Unit }
+                            val selected = pending?.takeIf { it.scope == scope }?.id ?: entry?.arguments?.getString("postId").orEmpty()
+                            val back = { closeWorkspace() }
                             if (previous?.destination?.route == Screen.Discover.route) {
                                 val vm: DiscoverViewModel = hiltViewModel(previous!!)
                                 val state by vm.uiState.collectAsState()
                                 TabletPostIndex(state.posts, selected, state.isPostsLoading, state.hasMore, state.errorMessage,
-                                    back, ::selectPost, vm::loadMore)
+                                    back, { enqueue(it) }, vm::loadMore)
                             } else if (main != null) {
                                 val vm: HomeViewModel = hiltViewModel(main)
                                 val state by vm.uiState.collectAsState()
                                 TabletPostIndex(state.posts, selected, state.isLoading || state.isLoadingMore, !state.isEndReached,
-                                    state.errorMessage, back, ::selectPost,
+                                    state.errorMessage, back, { enqueue(it) },
                                     { if (state.errorMessage != null) vm.refresh() else vm.loadNextPage() })
                             }
                         }
@@ -217,8 +304,8 @@ private fun CommunityGraph(
     val hero = remember { mutableStateOf<PostHeroPreview?>(null) }
     fun isFeedHero(from: NavBackStackEntry, to: NavBackStackEntry): Boolean {
         val post = when {
-            from.destination.route == Screen.Main.route && to.destination.route == Screen.PostDetail.route -> to
-            to.destination.route == Screen.Main.route && from.destination.route == Screen.PostDetail.route -> from
+            from.destination.route == Screen.Main.route && isArticleRoute(to.destination.route) -> to
+            to.destination.route == Screen.Main.route && isArticleRoute(from.destination.route) -> from
             else -> return false
         }
         return hero.value?.id == post.arguments?.getString("postId") &&
@@ -230,14 +317,12 @@ private fun CommunityGraph(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val travel by rememberUpdatedState(with(LocalDensity.current) { 18.dp.roundToPx() } * (if (rtl) -1 else 1))
     fun tabletEnter(back: Boolean = false): EnterTransition =
-        fadeIn(tween(285, easing = DeepMotion.sceneReveal), initialAlpha = .72f) +
-            slideInHorizontally(tween(285, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
+        slideInHorizontally(tween(245, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
     fun tabletExit(back: Boolean = false): ExitTransition =
-        fadeOut(tween(190, easing = DeepMotion.glide), targetAlpha = .90f) +
-            slideOutHorizontally(tween(190, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
+        slideOutHorizontally(tween(170, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
     fun splitTransition(from: NavBackStackEntry, to: NavBackStackEntry): Boolean = splitWindow &&
-        (from.destination.route in setOf(Screen.ChatDetail.route, Screen.PostDetail.route) ||
-            to.destination.route in setOf(Screen.ChatDetail.route, Screen.PostDetail.route))
+        (from.destination.route == Screen.ChatDetail.route || isArticleRoute(from.destination.route) ||
+            to.destination.route == Screen.ChatDetail.route || isArticleRoute(to.destination.route))
     fun openMention(entry: NavBackStackEntry, roomId: String, messageId: String) {
         if (navController.currentBackStackEntry == entry) {
             navController.navigate(Screen.ChatDetail.createRoute(roomId, messageId)) { launchSingleTop = true }
@@ -314,8 +399,13 @@ private fun CommunityGraph(
                     },
                     onFeedPostClick = { postId ->
                         if (navController.currentBackStackEntry == entry) {
-                            navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
-                            navController.currentBackStackEntry?.savedStateHandle?.set("tablet_index_origin", "home")
+                            // The wide route carries origin atomically. The old
+                            // handset route remains intact for phone/deep links.
+                            if (splitWindow) navController.navigate(Screen.FeedPostDetail.createRoute(postId))
+                            else {
+                                navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
+                                navController.currentBackStackEntry?.savedStateHandle?.set("tablet_index_origin", "home")
+                            }
                         }
                     },
                     onOpenIdentityDraft = { draftId ->
@@ -402,9 +492,10 @@ private fun CommunityGraph(
             }
         }
 
-        // 帖子详情页面
+        // Both handset/deep-link and tablet-home routes use the same real detail.
+        for (articleScreen in listOf(Screen.PostDetail, Screen.FeedPostDetail)) {
         destination(
-            route = Screen.PostDetail.route,
+            route = articleScreen.route,
             arguments = listOf(
                 navArgument("postId") { type = NavType.StringType },
                 navArgument("commentId") { type = NavType.StringType; nullable = true; defaultValue = null }
@@ -434,6 +525,7 @@ private fun CommunityGraph(
             }
         }
 
+        }
         // 发帖页面：采用底部上滑模态弹出与向下收起动效
         destination(
             Screen.CreatePost.route,

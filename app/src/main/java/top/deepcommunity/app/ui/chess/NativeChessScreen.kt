@@ -765,9 +765,15 @@ private fun NativeChessBoard(game: NativeChessMatch, owner: String, selected: Ch
         }
     } else Modifier
     val motionAllowed = rememberThemeMotionAllowed()
+    val wideBoard = top.deepcommunity.app.ui.navigation.LocalTabletWindow.current.gameWorkspace
+    // A resize or a change of workspace must not replay an already visible
+    // last move. New sequences still animate normally while playing.
+    var lastSequence by remember(game.id) { mutableStateOf(if (wideBoard) game.sequence else null) }
     val arrival = remember(game.id) { Animatable(1f) }
     LaunchedEffect(game.id, game.sequence, motionAllowed) {
-        if (game.last != null && motionAllowed) {
+        val isNewMove = !wideBoard || lastSequence != game.sequence
+        lastSequence = game.sequence
+        if (isNewMove && game.last != null && motionAllowed) {
             arrival.snapTo(0f)
             arrival.animateTo(1f, tween(280, easing = DeepMotion.glide))
         } else arrival.snapTo(1f)

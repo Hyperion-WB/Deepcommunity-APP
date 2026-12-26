@@ -1,8 +1,6 @@
 package top.deepcommunity.app.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -41,6 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -51,6 +53,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import top.deepcommunity.app.core.common.LocalFrameVotes
+import top.deepcommunity.app.core.common.duringMotion
+import top.deepcommunity.app.core.common.watchMotion
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -131,9 +138,11 @@ internal fun TabletWorkspace(
     val privateSizing = rememberTabletPaneSizing()
     val sizing = parentSizing ?: privateSizing
     val allowMotion = rememberThemeMotionAllowed()
+    val votes = LocalFrameVotes.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val direction = if (rtl) -1f else 1f
     val density = LocalDensity.current
+    val colors = MaterialTheme.colorScheme
     val holder = rememberSaveableStateHolder()
     var previousScope by rememberSaveable { mutableStateOf(masterStateKey) }
     LaunchedEffect(masterStateKey) {
@@ -144,8 +153,10 @@ internal fun TabletWorkspace(
     }
     val reveal = remember { Animatable(if (showMaster && !allowMotion) 1f else 0f) }
     LaunchedEffect(showMaster, allowMotion) {
-        if (allowMotion) reveal.animateTo(if (showMaster) 1f else 0f, tween(285, easing = DeepMotion.sceneReveal))
-        else reveal.snapTo(if (showMaster) 1f else 0f)
+        val target = if (showMaster) 1f else 0f
+        if (allowMotion && reveal.value != target) votes.duringMotion {
+            reveal.animateTo(target, tween(245, easing = DeepMotion.sceneReveal))
+        } else reveal.snapTo(target)
     }
 
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
@@ -154,40 +165,57 @@ internal fun TabletWorkspace(
         val limits = tabletPaneLimits(total, density.fontScale)
         val split = showMaster && limits.maximum > 0f
         val desired = limits.clamp(sizing.fraction(paneKind).takeIf { it > 0f }?.let { referenceWidth * it } ?: masterWidth)
+        // Only a measured workspace width change creates a fresh width holder.
+        // Dragging and settling read it in layout, not in composition, so they
+        // do not recompose the NavHost and both panes for every pointer event.
+        val settled = remember(total, paneKind, split) { Animatable(desired) }
         var dragWidth by remember(total, paneKind, split) { mutableFloatStateOf(desired) }
         var dragging by remember(total, paneKind, split) { mutableStateOf(false) }
-        var lastWindow by remember { mutableFloatStateOf(total) }
-        val resized = lastWindow != total
-        SideEffect { lastWindow = total }
-        val activeWidth = if (split) {
-            val animated by animateFloatAsState(if (dragging) dragWidth else desired,
-                animationSpec = if (!allowMotion || dragging || resized) snap() else tween(240, easing = DeepMotion.modalSettle),
-                label = "tablet-divider-settle")
-            limits.clamp(if (dragging) dragWidth else animated)
-        } else if (masterIsPrimary) total else 0f
+        LaunchedEffect(settled, desired, split, dragging, allowMotion) {
+            if (split && !dragging) {
+                if (allowMotion && settled.value != desired) votes.duringMotion {
+                    settled.animateTo(desired, tween(205, easing = DeepMotion.modalSettle))
+                } else settled.snapTo(desired)
+            }
+        }
+        LaunchedEffect(settled, votes) { votes.watchMotion(snapshotFlow { dragging }) }
+        val activeWidth: () -> Float = {
+            if (split) limits.clamp(if (dragging) dragWidth else settled.value)
+            else if (masterIsPrimary) total else 0f
+        }
         var oldMasterWidth by remember(masterStateKey) { mutableFloatStateOf(0f) }
-        SideEffect { if (split) oldMasterWidth = activeWidth }
+        LaunchedEffect(settled, split, masterStateKey) {
+            if (split) snapshotFlow { activeWidth() }.collect { oldMasterWidth = it }
+        }
         val masterVisible = split || masterIsPrimary
 
         fun settle(width: Float) {
             sizing.store(paneKind, tabletPaneRestWidth(width, total, limits), referenceWidth)
         }
         Row(Modifier.fillMaxSize()) {
-            // Keep the master subtree in this slot for compact landing pages.
-            // The saveable holder restores scroll/filter state when a side pane
-            // is removed on a narrow OS split window or closed.
             if (masterVisible) {
-                Box(Modifier.width(activeWidth.dp).fillMaxHeight().clipToBounds().testTag("tablet-master")) {
+                // Width is consumed in measure only. The measured lazy list and
+                // route retain their original composition and click handlers.
+                Box(Modifier.fillMaxHeight().layout { measurable, constraints ->
+                    val width = activeWidth().dp.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+                    val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                    layout(width, child.height) { child.placeRelative(0, 0) }
+                }.clipToBounds().testTag("tablet-master")) {
                     val revealPane = split && !masterIsPrimary
-                    Box(Modifier.fillMaxSize().then(if (revealPane && allowMotion) Modifier.drawWithContent {
+                    // Draw a small reveal directly; a tablet-sized alpha
+                    // graphicsLayer creates a full offscreen render target.
+                    val revealModifier = if (revealPane && allowMotion) Modifier.drawWithContent {
                         val p = reveal.value.coerceIn(0f, 1f)
-                        if (rtl) clipRect(left = size.width * (1f - p)) { this@drawWithContent.drawContent() }
-                        else clipRect(right = size.width * p) { this@drawWithContent.drawContent() }
-                    } else Modifier).graphicsLayer {
-                        val p = if (revealPane && allowMotion) reveal.value else 1f
-                        alpha = .58f + .42f * p
-                        translationX = -direction * 10.dp.toPx() * (1f - p)
-                    }) {
+                        if (p >= .999f) drawContent()
+                        else if (rtl) clipRect(left = size.width * (1f - p)) {
+                            this@drawWithContent.drawContent()
+                            drawRect(colors.surface.copy(alpha = .10f * (1f - p)))
+                        } else clipRect(right = size.width * p) {
+                            this@drawWithContent.drawContent()
+                            drawRect(colors.surface.copy(alpha = .10f * (1f - p)))
+                        }
+                    } else Modifier
+                    Box(Modifier.fillMaxSize().then(revealModifier)) {
                         holder.SaveableStateProvider("$masterStateKey:${paneKind.name}") { master() }
                     }
                 }
@@ -198,53 +226,56 @@ internal fun TabletWorkspace(
                 val dragState = rememberDraggableState { delta ->
                     dragWidth = limits.clamp(dragWidth + direction * delta / density.density)
                 }
-                val tint by animateColorAsState(
-                    if (dragging || pressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                    tween(if (allowMotion) 180 else 0), label = "divider-color")
+                val tint = animateColorAsState(
+                    if (dragging || pressed) colors.primary else colors.outlineVariant,
+                    tween(if (allowMotion) 150 else 0), label = "divider-color")
                 Box(Modifier.width(TabletDividerDp.dp).fillMaxHeight()
-                    .graphicsLayer { alpha = if (allowMotion && !masterIsPrimary) reveal.value.coerceIn(0f, 1f) else 1f }
                     .testTag("tablet-divider")
                     .semantics {
                         contentDescription = "调整左右分栏宽度"
                         if (limits.maximum > limits.minimum) {
-                            progressBarRangeInfo = ProgressBarRangeInfo(activeWidth, limits.minimum..limits.maximum)
+                            progressBarRangeInfo = ProgressBarRangeInfo(activeWidth(), limits.minimum..limits.maximum)
                             setProgress { next -> settle(next); true }
                         }
                     }
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) false else when (event.key) {
-                            Key.DirectionLeft -> { sizing.store(paneKind, limits.clamp(activeWidth - direction * 24f), referenceWidth); true }
-                            Key.DirectionRight -> { sizing.store(paneKind, limits.clamp(activeWidth + direction * 24f), referenceWidth); true }
+                            Key.DirectionLeft -> { sizing.store(paneKind, limits.clamp(activeWidth() - direction * 24f), referenceWidth); true }
+                            Key.DirectionRight -> { sizing.store(paneKind, limits.clamp(activeWidth() + direction * 24f), referenceWidth); true }
                             else -> false
                         }
                     }.focusable()
                     .draggable(state = dragState, orientation = Orientation.Horizontal, interactionSource = interaction,
-                        onDragStarted = { dragWidth = activeWidth; dragging = true },
-                        onDragStopped = { settle(dragWidth); dragging = false }),
+                        onDragStarted = { settled.stop(); dragWidth = activeWidth(); dragging = true },
+                        onDragStopped = {
+                            val finalWidth = limits.clamp(dragWidth)
+                            settled.snapTo(finalWidth)
+                            settle(finalWidth)
+                            dragging = false
+                        }),
                     contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(tint.copy(alpha = .65f)))
+                    Box(Modifier.width(1.dp).fillMaxHeight().drawBehind { drawRect(tint.value.copy(alpha = .65f)) })
                     Box(Modifier.width(if (pressed || dragging) 6.dp else 4.dp).height(42.dp)
-                        .clip(RoundedCornerShape(8.dp)).background(tint))
+                        .clip(RoundedCornerShape(8.dp)).drawBehind { drawRect(tint.value) })
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().testTag("tablet-detail")) {
-                Box(Modifier.fillMaxSize().graphicsLayer {
-                    val shift = if (!allowMotion || masterIsPrimary) 0f else
-                        if (split) 1f - reveal.value else reveal.value
-                    translationX = direction * 8.dp.toPx() * shift
-                    alpha = 1f - .06f * shift
-                }) { if (!masterIsPrimary || split) detail() }
+                // The destination owns its own entry motion. Do not stack a
+                // second fullscreen alpha layer over it, or move its hitboxes.
+                if (!masterIsPrimary || split) detail()
             }
         }
-        // The next route gets its final width immediately, while a non-clickable
-        // surface slides/fades away. No old rows or account data remain visible.
-        if (!split && !masterIsPrimary && allowMotion && oldMasterWidth > 0f && reveal.value > .001f) {
+        val veilVisible by remember { derivedStateOf { reveal.value > .001f } }
+        if (!split && !masterIsPrimary && allowMotion && oldMasterWidth > 0f && veilVisible) {
+            // An inert, directly drawn closing veil. Never keep a departed
+            // account's master content around, nor create an offscreen layer.
             Box(Modifier.align(Alignment.CenterStart).width(minOf(oldMasterWidth + TabletDividerDp, total).dp)
-                .fillMaxHeight().graphicsLayer {
+                .fillMaxHeight().drawBehind {
                     val p = reveal.value.coerceIn(0f, 1f)
-                    alpha = .28f * p
-                    translationX = -direction * size.width * (1f - p)
-                }.background(MaterialTheme.colorScheme.surface))
+                    val width = size.width * p
+                    if (width > 0f) drawRect(colors.surface.copy(alpha = .17f * p),
+                        topLeft = Offset(if (rtl) size.width - width else 0f, 0f), size = Size(width, size.height))
+                })
         }
     }
 }
@@ -252,20 +283,29 @@ internal fun TabletWorkspace(
 @Composable
 internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composable () -> Unit) {
     val motion = rememberThemeMotionAllowed() && enabled
+    val votes = LocalFrameVotes.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val arrival = remember(key) { Animatable(if (motion) 0f else 1f) }
+    val surface = MaterialTheme.colorScheme.background
+    var entered by rememberSaveable { mutableStateOf(false) }
+    val arrival = remember(key) { Animatable(if (motion && !entered) 0f else 1f) }
     LaunchedEffect(key, motion) {
-        if (motion) arrival.animateTo(1f, tween(290, easing = DeepMotion.sceneReveal))
-        else arrival.snapTo(1f)
+        entered = true
+        if (motion && arrival.value < 1f) votes.duringMotion {
+            withFrameNanos { }
+            arrival.animateTo(1f, tween(250, easing = DeepMotion.sceneReveal))
+        } else arrival.snapTo(1f)
     }
-    // Fixed compositor travel: do not scale text or the conversation list.
-    // The width and text wrapping remain stable throughout the animation.
-    Box(Modifier.fillMaxSize().graphicsLayer {
-        val progress = if (motion) arrival.value.coerceIn(0f, 1f) else 1f
-        alpha = .74f + .26f * progress
-        translationX = direction * 12.dp.toPx() * (1f - progress)
-        translationY = 3.dp.toPx() * (1f - progress)
-    }) { content() }
+    // Layout-only travel and a directly drawn fading veil, not an alpha
+    // composition of the entire article/chat. No motion on handset routes.
+    val travel = if (motion) Modifier.absoluteOffset {
+        val p = 1f - arrival.value.coerceIn(0f, 1f)
+        IntOffset((direction * 10.dp.toPx() * p).roundToInt(), (2.dp.toPx() * p).roundToInt())
+    }.drawWithContent {
+        drawContent()
+        val p = 1f - arrival.value.coerceIn(0f, 1f)
+        if (p > .001f) drawRect(surface.copy(alpha = .12f * p))
+    } else Modifier
+    Box(Modifier.fillMaxSize().then(travel)) { content() }
 }
 
 @Composable
@@ -337,7 +377,16 @@ internal fun TabletPostIndex(
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = rememberThemeMotionAllowed()
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = posts.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
+    val rows = remember(posts) { posts.distinctBy { it.id } }
+    val selection = rememberUpdatedState(selectedId)
+    val select = rememberUpdatedState(onSelect)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
+    LaunchedEffect(selectedId) {
+        val target = rows.indexOfFirst { it.id == selectedId }
+        if (target >= 0 && !list.isScrollInProgress && list.layoutInfo.visibleItemsInfo.none { it.key == selectedId }) {
+            list.requestScrollToItem(target)
+        }
+    }
     Column(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回原列表") }
@@ -345,15 +394,15 @@ internal fun TabletPostIndex(
         }
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            items(posts.distinctBy { it.id }, key = { it.id }, contentType = { "tablet-post-index" }) { post ->
-                val selected = post.id == selectedId
-                val fill by animateColorAsState(if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .34f),
+            items(rows, key = { it.id }, contentType = { "tablet-post-index" }) { post ->
+                val selected by remember(post.id) { derivedStateOf { selection.value == post.id } }
+                val fill = animateColorAsState(if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .34f),
                     tween(if (motion) 220 else 0, easing = DeepMotion.sceneReveal), label = "tablet-post-selection")
                 val ink by animateColorAsState(if (selected) colors.onPrimaryContainer else colors.onSurface,
                     tween(if (motion) 220 else 0), label = "tablet-post-title")
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(fill)
-                    .selectable(selected, onClick = { onSelect(post.id) }, role = Role.Tab)
+                    .drawBehind { drawRect(fill.value) }
+                    .selectable(selected, onClick = { select.value(post.id) }, role = Role.Tab)
                     .padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(post.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = ink)

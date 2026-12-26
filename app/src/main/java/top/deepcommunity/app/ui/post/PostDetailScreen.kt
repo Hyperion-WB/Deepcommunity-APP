@@ -113,7 +113,11 @@ import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as Text
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -159,7 +163,7 @@ internal fun PostDetailScreen(
     heroPreview: PostHeroPreview? = null,
     viewModel: PostDetailViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var writing by rememberSaveable { mutableStateOf(false) }
     val composerMotion = updateTransition(targetState = writing, label = "article-dock-to-editor")
@@ -246,6 +250,18 @@ private fun PostDetailPage(
 ) {
     val post = uiState.post
     val article = post?.let { rememberArticleBlocks(it.contentMd, it.contentHtml, it.contentType) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Wait for a settled, authorized detail and its first rendered frame.
+    // Outgoing destinations cancel the delay; a quick sidebar selection
+    // should not fan out four unrelated GETs for every intermediate article.
+    LaunchedEffect(viewModel, post?.id, lifecycle) {
+        if (post == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            withFrameNanos {}
+            delay(150)
+            viewModel.ensureReadingExtras()
+        }
+    }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
@@ -283,19 +299,37 @@ private fun PostDetailPage(
     val heading = article?.let { commentHeadingIndex(it.size) }
     val scrollMotion = rememberThemeMotionAllowed()
     var commentSheet by rememberSaveable(post?.id) { mutableStateOf(ArticleCommentStage.Hidden) }
+    var discussionRequested by rememberSaveable(post?.id) { mutableStateOf(false) }
     val showingComments = discussionLayout == ArticleDiscussionLayout.Drawer && commentSheet != ArticleCommentStage.Hidden
     BackHandler(enabled = showingComments && !writing) { commentSheet = ArticleCommentStage.Hidden }
 
     fun openDiscussion() {
+        viewModel.ensureDiscussion()
         if (inlineDiscussion && heading != null) {
             scope.launch {
                 if (scrollMotion) articleScroll.animateScrollToItem(heading)
                 else articleScroll.scrollToItem(heading)
             }
         } else if (discussionLayout == ArticleDiscussionLayout.Drawer) commentSheet = ArticleCommentStage.Half
+        else if (post != null) discussionRequested = true
+    }
+    LaunchedEffect(discussionRequested, discussionLayout) {
+        if (discussionRequested && discussionLayout != null) {
+            discussionRequested = false
+            openDiscussion()
+        }
     }
 
     val anchor = uiState.commentAnchor
+    val needsDiscussion = inlineDiscussion || showingComments || writing || anchor != null || discussionRequested
+    LaunchedEffect(viewModel, post?.id, needsDiscussion, showingComments, writing, anchor?.targetId, lifecycle) {
+        if (post == null || !needsDiscussion) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            withFrameNanos {}
+            if (inlineDiscussion && !showingComments && !writing && anchor == null && !discussionRequested) delay(150)
+            viewModel.ensureDiscussion()
+        }
+    }
     val anchorRequester = remember(anchor?.targetId) { BringIntoViewRequester() }
     var anchorPlaced by remember(anchor?.targetId, anchor?.rootId) { mutableStateOf(false) }
     var highlightedComment by remember(anchor?.targetId) { mutableStateOf<String?>(null) }
@@ -400,14 +434,16 @@ private fun PostDetailPage(
         }
         item {
             val retry = uiState.commentsError != null
-            if (uiState.loadingComments || retry || uiState.hasMoreComments) {
+            val initialPending = uiState.commentPage == 0 && !retry
+            val loading = uiState.loadingComments || initialPending
+            if (loading || retry || uiState.hasMoreComments) {
                 TextButton(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !uiState.loadingComments,
+                    enabled = !loading,
                     onClick = { viewModel.loadComments(append = uiState.commentPage > 0 && uiState.hasMoreComments) }
                 ) {
                     Text(when {
-                        uiState.loadingComments -> "正在加载评论…"
+                        loading -> "正在加载评论…"
                         retry -> "评论加载失败，点此重试"
                         else -> "加载更多评论"
                     })
@@ -421,7 +457,10 @@ private fun PostDetailPage(
             }
         }
     }
-    val commentGlass = rememberDockBackdrop()
+    // On an expanded pane, do not record the entire scrolling article for
+    // a tiny optical sample on every frame. The dock keeps its glass face,
+    // shadows and movement; compact/phone layouts retain their native lens.
+    val commentGlass = if (LocalTabletWindow.current.medium) null else rememberDockBackdrop()
     LaunchedEffect(writing, showingComments) {
         if (showingComments || writing) articleScroll.stopScroll()
         if (writing) comments.stopScroll()
@@ -510,7 +549,7 @@ private fun PostDetailPage(
                 }
             }
         ) { paddingValues ->
-            if ((post == null && (uiState.isLoading || (heroPreview != null && uiState.errorMessage == null))) || (post != null && article == null)) {
+            if (post == null && (uiState.isLoading || (heroPreview != null && uiState.errorMessage == null))) {
                 Box(Modifier.fillMaxSize().padding(top = paddingValues.calculateTopPadding())) {
                     if (heroPreview != null) Text(heroPreview.title,
                         modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 20.dp, vertical = 12.dp)
@@ -528,7 +567,7 @@ private fun PostDetailPage(
                     contentPadding = PaddingValues(bottom = paddingValues.calculateBottomPadding() + 16.dp)
                 ) {
                     if (post != null) {
-                        item {
+                        item(key = "article-heading:${post.id}", contentType = "article-heading") {
                             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                                 // 标题
                                 Text(
@@ -631,8 +670,15 @@ private fun PostDetailPage(
                             }
                         }
 
+                        // Header is already visible while Markdown parses off the UI thread.
+                        // Keep the same list and keys so its viewport does not jump.
+                        if (article == null) {
+                            item(key = "article-loading:${post.id}", contentType = "article-loading") {
+                                ArticleBodyLoading()
+                            }
+                        } else {
                         // Keep article blocks in this LazyColumn: only visible paragraphs and images are composed.
-                        val blocks = article.orEmpty()
+                        val blocks = article
                         items(count = blocks.size, key = { "article:${post.id}:$it" },
                             contentType = { blocks[it].content.javaClass }) { index ->
                             ArticleBlockView(blocks[index], Modifier.padding(horizontal = 20.dp)) { previewImageUrl = it }
@@ -738,10 +784,13 @@ private fun PostDetailPage(
                             }
                         }
                         if (inlineDiscussion) discussionRows(post.id, inline = true)
+                        }
                     } else {
                         item {
                             Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                                TextButton(onClick = viewModel::loadPostDetail) {
+                                if (uiState.errorMessage == "登录状态已变化，请返回重新打开") {
+                                    Text(uiState.errorMessage, color = DeepTheme.extended.textSecondary)
+                                } else TextButton(onClick = viewModel::loadPostDetail) {
                                     Text("正文加载失败，点此重试")
                                 }
                             }
@@ -840,6 +889,21 @@ private fun PostDetailPage(
                 }
             )
         }
+    }
+}
+
+/** Quiet, bounded placeholders: no moving shimmer or full-pane capture.
+ * The first title/author layout is already measured, so only body rows change. */
+@Composable
+private fun ArticleBodyLoading() {
+    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf(.94f, 1f, .86f, .61f, .92f, .72f).forEach { length ->
+            Box(Modifier.fillMaxWidth(length).height(12.dp).clip(RoundedCornerShape(6.dp)).background(ink))
+        }
+        Text("正在排版正文…", style = MaterialTheme.typography.labelMedium,
+            color = DeepTheme.extended.textTertiary)
     }
 }
 

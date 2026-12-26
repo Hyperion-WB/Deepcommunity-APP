@@ -18,6 +18,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
+import top.deepcommunity.app.core.common.LocalFrameVotes
+import top.deepcommunity.app.core.common.duringMotion
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -159,14 +165,25 @@ fun ConversationListScreen(
     val showMentions = filter == ConversationFilter.Mentions && signedIn
     val allowMotion = rememberThemeMotionAllowed()
     val filterReveal = remember { Animatable(1f) }
+    val tabletMotion = LocalTabletWindow.current.medium
+    val votes = LocalFrameVotes.current
+    val veil = MaterialTheme.colorScheme.background
+    val filterMotion = if (tabletMotion) Modifier.drawWithContent {
+        drawContent()
+        val p = (1f - filterReveal.value).coerceIn(0f, 1f)
+        if (p > .001f) drawRect(veil.copy(alpha = .19f * p))
+    } else Modifier.graphicsLayer { alpha = filterReveal.value }
     var shownFilter by remember { mutableStateOf(filter) }
     LaunchedEffect(filter, allowMotion) {
         val changed = shownFilter != filter
         shownFilter = filter
         if (!allowMotion) filterReveal.snapTo(1f)
         else if (changed) {
-            filterReveal.snapTo(0.37f)
-            filterReveal.animateTo(1f, tween(270, easing = DeepMotion.sceneReveal))
+            votes.duringMotion {
+                filterReveal.snapTo(0.37f)
+                if (tabletMotion) withFrameNanos { }
+                filterReveal.animateTo(1f, tween(if (tabletMotion) 220 else 270, easing = DeepMotion.sceneReveal))
+            }
         } else if (filterReveal.value < 1f) filterReveal.snapTo(1f)
     }
     val inboxState = rememberChatMentionsInboxState(generation)
@@ -249,7 +266,7 @@ fun ConversationListScreen(
                 onOpenMessage = { openMention(it.roomId, it.id) },
                 load = { mentionRepository.getMentions() },
                 loadMore = { mentionRepository.getMentions(extended = true) },
-                modifier = Modifier.weight(1f).graphicsLayer { alpha = filterReveal.value }
+                modifier = Modifier.weight(1f).then(filterMotion)
             )
         } else {
             GlassPagerTabs(
@@ -276,7 +293,7 @@ fun ConversationListScreen(
                     viewModel.pullToRefresh()
                     settings.refresh(force = true)
                 },
-                modifier = Modifier.weight(1f).graphicsLayer { alpha = filterReveal.value }
+                modifier = Modifier.weight(1f).then(filterMotion)
             ) {
                 HorizontalPager(
                     state = pagerState,
@@ -567,6 +584,8 @@ private fun PrivateChatList(
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
+    val selection = rememberUpdatedState(selectedId)
+    val selectionEnabled = selectedId != null
     if (isLoading && conversations.isEmpty()) {
         ChatLoading()
     } else if (conversations.isEmpty()) {
@@ -585,6 +604,7 @@ private fun PrivateChatList(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(conversations, key = { it.id }, contentType = { "conversation" }) { conv ->
+                val chosen by remember(conv.id) { derivedStateOf { selection.value == conv.id } }
                 val key = ConversationKey(ConversationKind.DIRECT, conv.id)
                 val pinned = prefs.isPinned(key)
                 val muted = prefs.mutes?.contains(key)
@@ -599,8 +619,8 @@ private fun PrivateChatList(
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
                         onClick = { onConversationClick(conv.id) },
-                        chosen = conv.id == selectedId,
-                        animateSelection = selectedId != null
+                        chosen = chosen,
+                        animateSelection = selectionEnabled
                     )
                     ConversationRowMenu(
                         expanded = menu == key,
@@ -636,6 +656,8 @@ private fun GroupChatList(
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
+    val selection = rememberUpdatedState(selectedId)
+    val selectionEnabled = selectedId != null
     if (isLoading && groups.isEmpty()) {
         ChatLoading()
     } else if (groups.isEmpty()) {
@@ -654,6 +676,7 @@ private fun GroupChatList(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(groups, key = { it.id }, contentType = { "group" }) { group ->
+                val chosen by remember(group.id) { derivedStateOf { selection.value == group.id } }
                 val key = ConversationKey(ConversationKind.GROUP, group.id)
                 val pinned = prefs.isPinned(key)
                 val muted = prefs.mutes?.contains(key)
@@ -668,8 +691,8 @@ private fun GroupChatList(
                         muted = muted == true,
                         onLongClick = { openMenu(key) },
                         onClick = { onGroupClick(group.id) },
-                        chosen = group.id == selectedId,
-                        animateSelection = selectedId != null
+                        chosen = chosen,
+                        animateSelection = selectionEnabled
                     )
                     ConversationRowMenu(
                         expanded = menu == key,
@@ -728,10 +751,9 @@ private fun ConversationItemCard(
     val selectionMotion = rememberThemeMotionAllowed()
     val selectedTint = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
     val selectionFill = if (animateSelection) {
-        val tint by animateColorAsState(selectedTint, tween(if (selectionMotion) 220 else 0, easing = DeepMotion.sceneReveal),
+        animateColorAsState(selectedTint, tween(if (selectionMotion) 190 else 0, easing = DeepMotion.sceneReveal),
             label = "tablet-conversation-selection")
-        tint
-    } else selectedTint
+    } else rememberUpdatedState(selectedTint)
     val preview = remember(conversation.lastMessage, conversation.lastMessagePreview) {
         latestDirectPreview(conversation)
     }
@@ -743,7 +765,7 @@ private fun ConversationItemCard(
             .conversationPress(onClick, onLongClick)
             .communityRow()
             .then(if (animateSelection || chosen) Modifier.clip(RoundedCornerShape(16.dp))
-                .background(selectionFill).semantics { selected = chosen } else Modifier)
+                .drawBehind { drawRect(selectionFill.value) }.semantics { selected = chosen } else Modifier)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -790,17 +812,16 @@ private fun GroupItemCard(
     val selectionMotion = rememberThemeMotionAllowed()
     val selectedTint = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
     val selectionFill = if (animateSelection) {
-        val tint by animateColorAsState(selectedTint, tween(if (selectionMotion) 220 else 0, easing = DeepMotion.sceneReveal),
+        animateColorAsState(selectedTint, tween(if (selectionMotion) 190 else 0, easing = DeepMotion.sceneReveal),
             label = "tablet-conversation-selection")
-        tint
-    } else selectedTint
+    } else rememberUpdatedState(selectedTint)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .conversationPress(onClick, onLongClick)
             .communityRow()
             .then(if (animateSelection || chosen) Modifier.clip(RoundedCornerShape(16.dp))
-                .background(selectionFill).semantics { selected = chosen } else Modifier)
+                .drawBehind { drawRect(selectionFill.value) }.semantics { selected = chosen } else Modifier)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

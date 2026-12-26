@@ -252,6 +252,12 @@ fun ChatScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val allowChatMotion = rememberThemeMotionAllowed()
+    val wideChatMotion = LocalTabletWindow.current.medium
+    val focusSurface = MaterialTheme.colorScheme.background
+    val focusVeil = remember(focusSurface) {
+        Brush.verticalGradient(listOf(focusSurface.copy(alpha = .16f),
+            focusSurface.copy(alpha = .31f), focusSurface.copy(alpha = .16f)))
+    }
     val expressiveReply = allowChatMotion && LocalGlyphMotionEnabled.current
     var replyFocusId by remember(viewModel) { mutableStateOf<String?>(null) }
     var replyFocusRequest by remember(viewModel) { mutableStateOf(0) }
@@ -1086,7 +1092,12 @@ fun ChatScreen(
             onReload = viewModel::reloadChatHistory,
             preferUnread = !uiState.viewingMentionHistory && uiState.mentionToPosition == null && uiState.unreadAtEntry > 0,
             modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues)
-                .then(if (focusMessage != null) Modifier.blur(10.dp) else Modifier),
+                .then(if (focusMessage != null) {
+                    if (wideChatMotion) Modifier.drawWithContent {
+                        drawContent()
+                        drawRect(focusVeil)
+                    } else Modifier.blur(10.dp)
+                } else Modifier),
             unread = {
                 val unreadTouch = remember { MutableInteractionSource() }
                 val dismissUnreadTouch = remember { MutableInteractionSource() }

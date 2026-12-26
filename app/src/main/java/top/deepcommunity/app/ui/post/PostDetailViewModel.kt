@@ -115,6 +115,7 @@ class PostDetailViewModel @Inject constructor(
     private val postId: String = checkNotNull(savedStateHandle["postId"])
     private val accountAtOpen = authRepository.getSavedUser()?.id?.takeIf(String::isNotBlank)
     private val generationAtOpen = postShareTokens.chatSessionGeneration.value
+    private val signedInAtOpen = postShareTokens.isLoggedIn.value
     private val commentDraftKey = accountAtOpen?.let { CommentDraftKey(it, postId) }
     private var commentDraftRevision: String? = null
     private var commentUserEdit = false
@@ -126,8 +127,42 @@ class PostDetailViewModel @Inject constructor(
     private var postLikesTicket = 0L
     private var collectionJob: kotlinx.coroutines.Job? = null
     private var collectionRevision = 0L
+    private var detailJob: kotlinx.coroutines.Job? = null
+    private var commentJob: kotlinx.coroutines.Job? = null
+    private var qaJob: kotlinx.coroutines.Job? = null
+    private var pollJob: kotlinx.coroutines.Job? = null
+    private var postReactionJob: kotlinx.coroutines.Job? = null
+    private var requestedCommentId: String? = null
+    private var readingExtrasStarted = false
 
-    private val _uiState = MutableStateFlow(PostDetailUiState())
+    // No secondary read can start before the detail endpoint has authorized
+    // this exact item. Never settle a response against another auth generation.
+    private fun sameReadSession(): Boolean =
+        postShareTokens.chatSessionGeneration.value == generationAtOpen &&
+            postShareTokens.isLoggedIn.value == signedInAtOpen
+
+    private fun readablePost(): Boolean =
+        sameReadSession() && _uiState.value.post?.id == postId && !_uiState.value.postRemoved
+
+    /** The settled page starts auxiliary reads once. Rapidly replaced pages
+     * never reach this entry point. Polls already embedded in detail need no GET. */
+    internal fun ensureReadingExtras() {
+        if (!readablePost() || readingExtrasStarted) return
+        readingExtrasStarted = true
+        loadQaState()
+        loadPostReactions()
+        if (!_uiState.value.post?.pollId.isNullOrBlank() && _uiState.value.poll == null) loadPoll()
+    }
+
+    /** Drawer comments are only fetched when opening them; inline and
+     * anchored discussions call this on their first visible frame. */
+    internal fun ensureDiscussion() {
+        val current = _uiState.value
+        if (readablePost() && current.commentPage == 0 && !current.loadingComments &&
+            current.commentsError == null && commentJob?.isActive != true) loadComments()
+    }
+
+    private val _uiState = MutableStateFlow(PostDetailUiState(isLoading = true))
     val uiState: StateFlow<PostDetailUiState> = _uiState.asStateFlow()
 
     private val _eventFlow = MutableSharedFlow<PostDetailEvent>()
@@ -138,6 +173,15 @@ class PostDetailViewModel @Inject constructor(
             combine(postShareTokens.isLoggedIn, postShareTokens.chatSessionGeneration) { loggedIn, generation ->
                 loggedIn && generation == generationAtOpen
             }.collect { active ->
+                if (!sameReadSession()) {
+                    detailJob?.cancel()
+                    commentJob?.cancel()
+                    commentAnchorJob?.cancel()
+                    pollJob?.cancel()
+                    qaJob?.cancel()
+                    postReactionJob?.cancel()
+                    _uiState.value = PostDetailUiState(isLoading = false, errorMessage = "登录状态已变化，请返回重新打开")
+                }
                 if (!active) {
                     commentSendJob?.cancel()
                     closePostLikes()
@@ -160,15 +204,14 @@ class PostDetailViewModel @Inject constructor(
                 replyingToAuthorName = restored.replyName) }
         }
         loadPostDetail()
-        loadComments()
-        loadPoll()
-        loadQaState()
-        loadPostReactions()
         viewModelScope.launch {
             savedStateHandle.getStateFlow<String?>("commentId", null).collect { id ->
                 val target = id?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 }
-                if (target != null) locateComment(target)
-                else {
+                requestedCommentId = target
+                if (target != null && sameReadSession()) {
+                    if (readablePost()) locateComment(target)
+                    else _uiState.update { it.copy(commentAnchor = CommentAnchorState(target)) }
+                } else {
                     commentAnchorJob?.cancel()
                     _uiState.update { it.copy(commentAnchor = null) }
                 }
@@ -181,11 +224,12 @@ class PostDetailViewModel @Inject constructor(
     }
 
     private fun locateComment(targetId: String) {
+        if (!readablePost()) return
         commentAnchorJob?.cancel()
         _uiState.update { it.copy(commentAnchor = CommentAnchorState(targetId)) }
         commentAnchorJob = viewModelScope.launch {
             postRepository.locateComment(postId, targetId).collect { result ->
-                if (_uiState.value.commentAnchor?.targetId != targetId) return@collect
+                if (!readablePost() || _uiState.value.commentAnchor?.targetId != targetId) return@collect
                 when (result) {
                     is Resource.Loading -> Unit
                     is Resource.Error -> _uiState.update { state ->
@@ -216,9 +260,11 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun loadPostReactions() {
-        viewModelScope.launch {
+        if (!readablePost()) return
+        postReactionJob?.cancel()
+        postReactionJob = viewModelScope.launch {
             postRepository.getReactionSummary(targetType = "post", targetId = postId).collect { res ->
-                if (res is Resource.Success) {
+                if (readablePost() && res is Resource.Success) {
                     _uiState.update { it.copy(postReactions = res.data) }
                 }
             }
@@ -226,10 +272,10 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun loadCommentsReactions(commentIds: List<String>) {
-        if (commentIds.isEmpty()) return
+        if (!readablePost() || commentIds.isEmpty()) return
         viewModelScope.launch {
             postRepository.getReactionBatch(targetType = "comment", targetIds = commentIds).collect { res ->
-                if (res is Resource.Success) {
+                if (readablePost() && res is Resource.Success) {
                     _uiState.update { it.copy(commentReactions = it.commentReactions + res.data.items) }
                 }
             }
@@ -237,9 +283,11 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun loadQaState() {
-        viewModelScope.launch {
+        if (!readablePost()) return
+        qaJob?.cancel()
+        qaJob = viewModelScope.launch {
             postRepository.getQaQuestionState(postId).collect { res ->
-                if (res is Resource.Success) {
+                if (readablePost() && res is Resource.Success) {
                     _uiState.update { it.copy(qaState = res.data) }
                 }
             }
@@ -247,13 +295,22 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun loadPostDetail() {
+        if (!sameReadSession()) return
+        detailJob?.cancel()
         val startingRevision = discussionWriteRevision
         val startingCollectionRevision = collectionRevision
-        viewModelScope.launch {
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        detailJob = viewModelScope.launch {
             postRepository.getPostDetail(postId).collect { result ->
+                if (!sameReadSession()) return@collect
                 when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isLoading = true) }
-                    is Resource.Success -> _uiState.update { state ->
+                    is Resource.Loading -> Unit
+                    is Resource.Success -> {
+                        if (result.data.id != postId) {
+                            _uiState.update { it.copy(isLoading = false, errorMessage = "文章数据不匹配，请重试") }
+                            return@collect
+                        }
+                        _uiState.update { state ->
                         val changedAfterFetch = startingRevision != discussionWriteRevision
                         val locallyUpdated = state.post
                         val detail = if (changedAfterFetch && locallyUpdated != null)
@@ -267,7 +324,17 @@ class PostDetailViewModel @Inject constructor(
                         else if (detail.isCollected && locallyUpdated?.isCollected == true && detail.collectionGroupName == null)
                             detail.copy(collectionGroupName = locallyUpdated.collectionGroupName)
                         else detail
-                        state.copy(post = scoped, isLoading = false)
+                        val embedded = scoped.embeddedPoll?.takeIf { it.id == scoped.pollId }
+                        val sameBallot = state.poll?.id == scoped.pollId
+                        state.copy(post = scoped.copy(embeddedPoll = null),
+                            // A re-read must not overwrite a vote already settled locally.
+                            poll = if (sameBallot) state.poll ?: embedded else embedded,
+                            selectedOptionIds = if (sameBallot) state.selectedOptionIds else emptySet(),
+                            isLoading = false, errorMessage = null)
+                        }
+                        requestedCommentId?.takeIf {
+                            _uiState.value.commentAnchor?.locating == true && commentAnchorJob?.isActive != true
+                        }?.let(::locateComment)
                     }
                     is Resource.Error -> _uiState.update { it.copy(isLoading = false, errorMessage = result.message) }
                 }
@@ -276,9 +343,13 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun loadPoll() {
-        viewModelScope.launch {
+        val expected = _uiState.value.post?.pollId?.takeIf { it.isNotBlank() } ?: return
+        if (!readablePost()) return
+        pollJob?.cancel()
+        pollJob = viewModelScope.launch {
             postRepository.getPostPoll(postId).collect { result ->
-                if (result is Resource.Success) {
+                if (readablePost() && _uiState.value.post?.pollId == expected &&
+                    result is Resource.Success && result.data.id == expected) {
                     _uiState.update { it.copy(poll = result.data) }
                 }
             }
@@ -324,15 +395,14 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
-    private var commentJob: kotlinx.coroutines.Job? = null
-
     fun loadComments(append: Boolean = false) {
-        if (append && _uiState.value.loadingComments) return
+        if (!readablePost() || (append && _uiState.value.loadingComments)) return
         commentJob?.cancel()
         val page = if (append) _uiState.value.commentPage + 1 else 1
         val atRequest = _uiState.value.comments
         commentJob = viewModelScope.launch {
             postRepository.getComments(postId, page).collect { result ->
+                if (!readablePost()) return@collect
                 when (result) {
                     is Resource.Loading -> _uiState.update { it.copy(loadingComments = true, commentsError = null) }
                     is Resource.Error -> _uiState.update { it.copy(loadingComments = false, commentsError = result.message) }

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.deepcommunity.app.core.designsystem.component.GlassBox
+import top.deepcommunity.app.core.designsystem.component.TabletStageMotion
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.component.featheredVerticalScroll
@@ -137,8 +138,7 @@ internal fun GengBrawlScreen(
         onGuide = { workspace.handbook = true },
         onPage = { workspace.page = it },
     ) {
-            Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
-                animationSpec = tween(if (!motion) 0 else if (tablet.gameWorkspace) 285 else 245, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.glide), label = "game page") { current ->
+            val scene: @Composable (String) -> Unit = { current ->
                 tabs.SaveableStateProvider(current) {
                     Column(Modifier.fillMaxSize().featheredVerticalScroll(workspace.position(current)).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -265,6 +265,11 @@ internal fun GengBrawlScreen(
                     }
                 }
             }
+            if (tablet.gameWorkspace) {
+                TabletStageMotion(page, Modifier.weight(1f).fillMaxWidth(), content = scene)
+            } else Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
+                animationSpec = tween(if (motion) 245 else 0, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.glide),
+                label = "game page", content = scene)
     }
     if (handbook) GengHandbook { workspace.handbook = false }
     if (offerSettlement && settlementPrompt) GengDialog(onDismissRequest = { settlementPrompt = false }) {

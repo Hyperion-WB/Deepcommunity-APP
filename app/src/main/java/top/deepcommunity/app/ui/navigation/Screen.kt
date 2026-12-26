@@ -13,6 +13,14 @@ sealed class Screen(val route: String) {
             return if (commentId.isNullOrBlank()) base else base + "?commentId=" + android.net.Uri.encode(commentId)
         }
     }
+    // Separate argument-bearing destination for the tablet home reading workspace.
+    // The origin is part of the route, never a second saved-state write after navigation.
+    data object FeedPostDetail : Screen("feed_post_detail/{postId}?commentId={commentId}") {
+        fun createRoute(postId: String, commentId: String? = null): String {
+            val base = "feed_post_detail/" + android.net.Uri.encode(postId)
+            return if (commentId.isNullOrBlank()) base else base + "?commentId=" + android.net.Uri.encode(commentId)
+        }
+    }
     data object CreatePost : Screen("create_post?draftId={draftId}") {
         fun createRoute(draftId: String? = null): String =
             if (draftId.isNullOrBlank()) "create_post" else "create_post?draftId=" + android.net.Uri.encode(draftId)

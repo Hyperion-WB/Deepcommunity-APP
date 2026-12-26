@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -49,6 +50,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.launch
+import top.deepcommunity.app.core.common.LocalFrameVotes
+import top.deepcommunity.app.core.common.duringMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.core.designsystem.theme.themeChangeBlend
@@ -119,6 +122,7 @@ private fun TabletOperationPanel(
 ) {
     val scope = rememberCoroutineScope()
     val motion = rememberThemeMotionAllowed()
+    val votes = LocalFrameVotes.current
     val latestDismiss by rememberUpdatedState(onDismissRequest)
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
@@ -133,7 +137,7 @@ private fun TabletOperationPanel(
             closing = true
             scope.launch {
                 try {
-                    if (motion) progress.animateTo(0f, tween(245, easing = DeepMotion.modalSettle))
+                    if (motion) votes.duringMotion { progress.animateTo(0f, tween(235, easing = DeepMotion.modalSettle)) }
                     else progress.snapTo(0f)
                     latestDismiss()
                     after()
@@ -145,7 +149,7 @@ private fun TabletOperationPanel(
     }
     LaunchedEffect(motion) {
         if (!closing) {
-            if (motion) progress.animateTo(1f, tween(330, easing = DeepMotion.modalLift))
+            if (motion) votes.duringMotion { progress.animateTo(1f, tween(285, easing = DeepMotion.modalLift)) }
             else progress.snapTo(1f)
         }
     }
@@ -162,16 +166,22 @@ private fun TabletOperationPanel(
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         DisposableEffect(window) {
             val old = window?.attributes?.dimAmount
+            val oldAnimations = window?.attributes?.windowAnimations
             window?.setDimAmount(0f)
-            onDispose { if (old != null) window?.setDimAmount(old) }
+            // This side panel owns both its entry and its exit. The default
+            // window animation would otherwise move/fade the full tablet surface.
+            window?.setWindowAnimations(0)
+            onDispose {
+                if (old != null) window?.setDimAmount(old)
+                if (oldAnimations != null) window?.setWindowAnimations(oldAnimations)
+            }
         }
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
         val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.matchParentSize()
-                    .graphicsLayer { alpha = progress.value * .34f }
-                    .background(Color.Black)
+                    .drawBehind { drawRect(Color.Black.copy(alpha = progress.value * .34f)) }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -191,8 +201,9 @@ private fun TabletOperationPanel(
                     Modifier.align(Alignment.CenterEnd).width(panelWidth).fillMaxHeight()
                         .graphicsLayer {
                             val p = progress.value.coerceIn(0f, 1f)
+                            // The glass already has a readable translucent face;
+                            // only translate it, instead of blending a large offscreen layer.
                             translationX = direction * (size.width + 12.dp.toPx()) * (1f - p)
-                            alpha = .78f + .22f * p
                         }
                         .clip(RoundedCornerShape(24.dp))
                         .background(surface)

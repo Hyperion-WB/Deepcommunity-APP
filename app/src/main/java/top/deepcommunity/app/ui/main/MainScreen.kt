@@ -18,6 +18,13 @@ import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.core.common.LocalFrameVotes
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.material3.MaterialTheme
+import kotlin.math.roundToInt
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -28,6 +35,7 @@ import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.dockSource
 import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.Manifest
 import android.content.pm.PackageManager
@@ -67,6 +75,7 @@ import top.deepcommunity.app.core.designsystem.component.GlassFloatingNavigation
 import top.deepcommunity.app.core.designsystem.component.MainTab
 import top.deepcommunity.app.ui.chat.ConversationListScreen
 import top.deepcommunity.app.ui.chat.ConversationListViewModel
+import top.deepcommunity.app.ui.chat.ConversationListSettings
 import androidx.hilt.navigation.compose.hiltViewModel
 import top.deepcommunity.app.ui.home.HomeScreen
 import top.deepcommunity.app.ui.home.HomeViewModel
@@ -172,7 +181,8 @@ fun MainScreen(
         if (!allowTabMotion) tabEntry.snapTo(1f)
         else if (tabEntry.value != 1f) {
             frames.duringMotion {
-                tabEntry.animateTo(1f, tween(if (tablet.medium) 295 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
+                if (tablet.medium) withFrameNanos { }
+                tabEntry.animateTo(1f, tween(if (tablet.medium) 245 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -235,17 +245,8 @@ fun MainScreen(
     Box(Modifier.fillMaxSize().communityCanvas().navigationBarsPadding()) {
     Row(Modifier.fillMaxSize()) {
         if (tablet.rail) {
-            val notificationCount by remember(notificationViewModel) {
-                notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
-            }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
-            val chatList by conversationViewModel.uiState.collectAsState()
-            val preferences by chatPreferences.state.collectAsState()
-            val mutes = preferences.mutes.takeIf { chatSignedIn && preferences.session == chatAccount }
-            val conversationCount = remember(chatList, chatSignedIn, mutes) {
-                if (chatSignedIn && mutes != null) chatList.unreadOutsideMute { mutes.contains(it) } else 0
-            }
-            TabletMainRail(currentTab, conversationCount, notificationCount, selectMainTab,
-                onNavigateToCreatePost, Modifier.then(previewBehind))
+            TabletRailChrome(currentTab, conversationViewModel, notificationViewModel, chatPreferences,
+                chatAccount, chatSignedIn, selectMainTab, onNavigateToCreatePost, Modifier.then(previewBehind))
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
         Box(
@@ -253,14 +254,28 @@ fun MainScreen(
             // the dock and its optical material keep the same coordinates.
             Modifier.fillMaxSize().then(previewBehind).then(if (tablet.rail) Modifier else Modifier.nestedScroll(dock).dockSource(backdrop))
         ) {
-            Box(Modifier.fillMaxSize().graphicsLayer {
+            val surface = MaterialTheme.colorScheme.background
+            val tabTravel = if (tablet.medium) {
+                // Retain the same page transition, but never blend an entire
+                // tablet-sized component as an offscreen alpha texture.
+                if (allowTabMotion) Modifier.absoluteOffset {
+                    val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
+                    val shift = 10.dp.toPx() * (if (rtl) -1f else 1f)
+                    IntOffset((shift * entryDirection * remaining).roundToInt(), (2.dp.toPx() * remaining).roundToInt())
+                }.drawWithContent {
+                    drawContent()
+                    val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
+                    if (remaining > .001f) drawRect(surface.copy(alpha = .10f * remaining))
+                } else Modifier
+            } else Modifier.graphicsLayer {
                 val incoming = if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f
                 val remaining = 1f - incoming
                 alpha = DeepMotion.tabArrivalAlpha + (1f - DeepMotion.tabArrivalAlpha) * incoming
-                val shift = minOf((if (tablet.medium) 14.dp else 10.dp).toPx(), size.width * .028f)
+                val shift = minOf(10.dp.toPx(), size.width * .028f)
                 translationX = (if (rtl) -shift else shift) * entryDirection * remaining
                 translationY = 2.dp.toPx() * remaining
-            }) {
+            }
+            Box(Modifier.fillMaxSize().then(if (tablet.medium) Modifier.clipToBounds() else Modifier).then(tabTravel)) {
                 CompositionLocalProvider(LocalPostPeek provides peekHost) {
                     tabState.SaveableStateProvider("$chatAccount:${currentTab.name}") {
                         when (currentTab) {
@@ -372,3 +387,32 @@ fun MainScreen(
     }
 }
 
+
+/** The actual badge counts are the only observable inputs to this rail. Incoming
+ * chat rows/read receipts must not recompose the tablet's whole selected tab. */
+@Composable
+private fun TabletRailChrome(
+    selected: MainTab,
+    conversations: ConversationListViewModel,
+    notifications: NotificationViewModel,
+    settings: ConversationListSettings,
+    generation: Long,
+    signedIn: Boolean,
+    onSelect: (MainTab) -> Unit,
+    onCreate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val notificationCount by remember(notifications) {
+        notifications.uiState.map { it.unreadCount }.distinctUntilChanged()
+    }.collectAsState(initial = notifications.uiState.value.unreadCount)
+    val conversationCount by remember(conversations, settings, generation, signedIn) {
+        combine(conversations.uiState, settings.state) { list, prefs ->
+            val mutes = prefs.mutes.takeIf { signedIn && prefs.session == generation }
+            if (mutes != null) list.unreadOutsideMute { mutes.contains(it) } else 0
+        }.distinctUntilChanged()
+    }.collectAsState(initial = settings.state.value.let { prefs ->
+        val mutes = prefs.mutes.takeIf { signedIn && prefs.session == generation }
+        if (mutes != null) conversations.uiState.value.unreadOutsideMute { mutes.contains(it) } else 0
+    })
+    TabletMainRail(selected, conversationCount, notificationCount, onSelect, onCreate, modifier)
+}
