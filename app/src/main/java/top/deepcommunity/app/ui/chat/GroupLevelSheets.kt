@@ -79,7 +79,7 @@ internal fun GroupLevelsSheet(
                     }
                 }
             }
-            val rows = board?.items.orEmpty()
+            val rows = board?.items.orEmpty().distinctBy { it.userId }
             if (!loading && error == null && board != null && rows.isEmpty()) Text("暂无排行。")
             FeatheredLazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
                 contentPadding = PaddingValues(bottom = 20.dp),
@@ -93,7 +93,7 @@ internal fun GroupLevelsSheet(
                             Text("@" + row.username + (row.badge?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                         }
-                        Text("Lv." + row.progress.level + " · " + row.progress.total + " XP",
+                        Text("Lv." + row.progress.level + " · " + row.progress.displayXp,
                             style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -110,7 +110,7 @@ private fun GroupLevelSummary(progress: GroupLevelProgress) {
         Text("本级 " + progress.inLevel + " / " + progress.need + " XP · 还差 " + progress.remaining + " XP",
             style = MaterialTheme.typography.bodySmall)
     } else {
-        Text("已达最高级 · 累计 " + progress.total + " XP", style = MaterialTheme.typography.bodySmall)
+        Text("已达最高级 · 累计 " + progress.displayXp, style = MaterialTheme.typography.bodySmall)
     }
 }
 

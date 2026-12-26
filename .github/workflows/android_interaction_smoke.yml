@@ -68,9 +68,9 @@ jobs:
           set -euo pipefail
           adb install -r app/build/outputs/apk/debug/app-debug.apk
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          classes=top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest
+          classes=top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest,top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest,top.deepcommunity.app.ui.farm.FarmTraderUiTest
           timeout 360 adb shell am instrument -w -r -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
-          grep -Eq '^OK \(9 tests?\)' "$RUNNER_TEMP/device-test.txt"
+          grep -Eq '^OK \(11 tests?\)' "$RUNNER_TEMP/device-test.txt"
       - name: Device output on failure
         if: failure()
         shell: bash

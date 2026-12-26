@@ -43,18 +43,20 @@ internal data class ChatTimelineEdge(val renderedCount: Int, val tailKey: String
  * pending list from different generations (they share the local stable key).
  */
 internal class ChatRenderTimeline(
-    val messages: List<ChatMessageDto>,
+    messages: List<ChatMessageDto>,
     private val pending: List<ChatQueuedMessage>,
     private val account: String?,
     val historyHeader: Boolean,
     private val viewingHistory: Boolean,
 ) {
+    private val sourceMessages = messages
+    val messages = messages.distinctBy { it.id }
     // A legacy client may have used its local id twice. Keep both distinct
     // server messages visible; only the first owns the local hand-off key.
     private val confirmedIds = HashSet<String>()
     private val aliasConflicts = HashSet<String>()
     init {
-        if (account != null) for (message in messages) {
+        if (account != null) for (message in this.messages) {
             val id = message.clientMsgId
             if (message.senderId == account && !id.isNullOrBlank() && !confirmedIds.add(id))
                 aliasConflicts.add(message.id)
@@ -69,13 +71,13 @@ internal class ChatRenderTimeline(
     /** The keyboard can resize the viewport every display frame. Reuse the projection
      * only for the very same authoritative inputs, never an old receipt/history tail. */
     fun edgeFor(state: ChatUiState): ChatTimelineEdge =
-        if (messages === state.messages && pending === state.queuedMessages &&
+        if (sourceMessages === state.messages && pending === state.queuedMessages &&
             account == state.currentUserId && viewingHistory == state.viewingMentionHistory &&
-            historyHeader == (state.isLoadingOlder || (state.hasMoreHistory && messages.isNotEmpty()))) edge
+            historyHeader == (state.isLoadingOlder || (state.hasMoreHistory && sourceMessages.isNotEmpty()))) edge
         else state.timelineEdge()
 
-    val edge = ChatTimelineEdge(messages.size + queued.size + (if (historyHeader) 1 else 0),
-        queued.lastOrNull()?.let { pendingTimelineKey(it.clientId) } ?: messages.lastOrNull()?.let(::messageKey))
+    val edge = ChatTimelineEdge(this.messages.size + queued.size + (if (historyHeader) 1 else 0),
+        queued.lastOrNull()?.let { pendingTimelineKey(it.clientId) } ?: this.messages.lastOrNull()?.let(::messageKey))
 }
 
 internal fun ChatUiState.renderTimeline() = ChatRenderTimeline(messages, queuedMessages, currentUserId,

@@ -496,6 +496,7 @@ fun ChatScreen(
     LaunchedEffect(viewModel.convId,uiState.isGroupChat,uiState.currentUserId,secondaryReady) {
         if(secondaryReady && uiState.isGroupChat && viewModel.convId == "0c47e3f2-9449-4da2-86be-57dd20b0fcc9") viewModel.ensureArtistProfile()
     }
+    var socialPanel by remember(viewModel.convId,uiState.currentUserId,uiState.viewerAccessGeneration) { mutableStateOf<ChatSocialPanel?>(null) }
     var showGroupManagement by remember { mutableStateOf(false) }
     var showGroupLevels by remember(viewModel) { mutableStateOf(false) }
     var showGroupCheckinSettings by remember(viewModel) { mutableStateOf(false) }
@@ -856,6 +857,7 @@ fun ChatScreen(
                                 title = "会话操作"
                             ) {
                                 if (!uiState.isLoading && uiState.currentUserId != null) {
+                                    GlassContextAction(text="会话手册",icon={Icon(Icons.Outlined.Article,null,Modifier.size(18.dp))},onClick={showPrivateMenu=false;socialPanel=ChatSocialPanel.Notebook()})
                                     GlassContextAction(
                                         text = "清空我的聊天记录",
                                         icon = { Icon(Icons.Default.Undo, null, Modifier.size(18.dp)) },
@@ -1248,14 +1250,15 @@ fun ChatScreen(
                         msg.effectiveReplyId != null && replyMotionMemory.shouldPlay(msg.id)
                     val rowMotion = rememberReplyArrivalModifier(msg.id, replyReveal, isMe, replyMotionMemory)
                     val sourceBounds = if (expressiveReply) remember(msg.id) { ChatRowBounds() } else null
-                    val visibleMessage=remember(msg,rowIsGroup,artistKnownName,companionKnownName) {
-                        if(!rowIsGroup) msg else {
+                    val collectionId=remember(msg.content,msg.isRecalled){socialCollectionId(msg.content).takeUnless{msg.isRecalled}}
+                    val visibleMessage=remember(msg,rowIsGroup,artistKnownName,companionKnownName,collectionId) {
+                        if(collectionId!=null)msg.copy(content="消息合集") else if(!rowIsGroup) msg else {
                             val body=if(msg.msgType=="text")displayConfiguredBotMentions(msg.content,artistKnownName,companionKnownName) else msg.content
                             val quote=displayConfiguredBotMentions(msg.replySnippet,artistKnownName,companionKnownName)
                             if(body==msg.content && quote==msg.replySnippet) msg else msg.copy(content=body,replySnippet=quote)
                         }
                     }
-                    Box((if (!replyReveal && allowChatMotion && msg.id in rowArrivalIds)
+                    Column((if (!replyReveal && allowChatMotion && msg.id in rowArrivalIds)
                         Modifier.animateItem(fadeInSpec = tween(220, easing = DeepMotion.glide), placementSpec = null, fadeOutSpec = null)
                     else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
@@ -1323,6 +1326,9 @@ fun ChatScreen(
                             replyFocusRequest++
                         },
                         onRecallClick = { viewModel.recallMessage(msg) },
+                        canRecall = viewModel.canRecallSocial(msg),
+                        onDiscussion = { socialPanel=ChatSocialPanel.Thread(msg.id) },
+                        onNotebook = { socialPanel=ChatSocialPanel.Notebook(focus=msg.id) },
                         onCopyClick = { copyText ->
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val clip = ClipData.newPlainText("聊天消息", copyText)
@@ -1353,6 +1359,16 @@ fun ChatScreen(
                             selectedChatUserId = uId
                         }
                     )
+                    if(!msg.isRecalled){
+                        val parent=msg.threadParentId
+                        val count=msg.threadReplyCount ?: 0
+                        if(rowIsGroup && (parent!=null || count>0)) TextButton(
+                            modifier=Modifier.align(if(isMe)Alignment.End else Alignment.Start).padding(horizontal=if(!isMe)44.dp else 4.dp),
+                            onClick={socialPanel=ChatSocialPanel.Thread(parent ?: msg.id,around=msg.id.takeIf{parent!=null})}){
+                            Text(if(count>0)"讨论串 · $count 条回复" else "来自讨论串",style=MaterialTheme.typography.labelSmall)
+                        }
+                        collectionId?.let{id->TextButton(modifier=Modifier.align(if(isMe)Alignment.End else Alignment.Start),onClick={socialPanel=ChatSocialPanel.Notebook(collection=id)}){Text("查看消息合集")}}
+                    }
                     }
                 }, pending = { item ->
                     Box(if (allowChatMotion && rowActiveSendId == item.clientId)
@@ -1529,6 +1545,9 @@ fun ChatScreen(
                         ({ afterGroupSheet { showGroupManagement = true } }) else null,
                     openAnnouncements = { afterGroupSheet { openAnnouncements() } },
                     onOpenLevels = { afterGroupSheet { showGroupLevels = true } },
+                    onOpenNotebook = { afterGroupSheet { socialPanel=ChatSocialPanel.Notebook() } },
+                    onOpenHighlights = { afterGroupSheet { socialPanel=ChatSocialPanel.Thread(null) } },
+                    siteRole = viewModel.siteChatRole,
                     onOpenCheckinSettings = if (canManageGroupAnnouncements(uiState.myRole, viewModel.siteChatRole))
                         ({ afterGroupSheet { showGroupCheckinSettings = true } }) else null,
                     onOpenBadges = uiState.currentUserId?.let {
@@ -1644,6 +1663,13 @@ fun ChatScreen(
             onDismissRequest = { previewChatImageUrl = null; previewChatAnchor = null; previewChatMessageId = null }
         )
 
+        if(uiState.currentUserId!=null && uiState.groupAccessNotice==null && !uiState.isLoading){
+            when(val panel=socialPanel){
+                is ChatSocialPanel.Thread -> NativeDiscussionSheet(panel,viewModel,uiState){socialPanel=null}
+                is ChatSocialPanel.Notebook -> NativeNotebookSheet(panel,viewModel,uiState,{socialPanel=null}){id,newest->socialPanel=ChatSocialPanel.Thread(id,newest=newest)}
+                null -> Unit
+            }
+        }
         // 入群审批中心抽屉
         if (showGroupLevels && uiState.isGroupChat) {
             GroupLevelsSheet(roomId = viewModel.convId, onDismiss = { showGroupLevels = false })
@@ -1941,6 +1967,9 @@ private fun ChatMessageBubble(
     onQuoteClick: (String) -> Unit,
     onReplyClick: () -> Unit,
     onRecallClick: () -> Unit,
+    canRecall: Boolean = isMe,
+    onDiscussion: () -> Unit = {},
+    onNotebook: () -> Unit = {},
     onCopyClick: (String) -> Unit,
     onImageClick: (String, () -> Rect?) -> Unit = { _, _ -> },
     onPostClick: (String) -> Unit,
@@ -2107,7 +2136,8 @@ private fun ChatMessageBubble(
                 )
                 fun openLongPress() {
                     val bounds = gestureBounds?.current()
-                    if (onLiftedMenu == null || bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
+                    if (onLiftedMenu == null || bounds == null || !bounds.left.isFinite() || !bounds.top.isFinite() ||
+                        !bounds.right.isFinite() || !bounds.bottom.isFinite() || bounds.width <= 0f || bounds.height <= 0f) {
                         showMenu = true
                     } else if (!capturing) {
                         capturing = true
@@ -2116,7 +2146,7 @@ private fun ChatMessageBubble(
                                 androidx.compose.runtime.withFrameNanos { }
                                 androidx.compose.runtime.withFrameNanos { }
                                 val liftLayer = captureRef.layer
-                                if (liftLayer == null || liftLayer.size.width <= 0 || liftLayer.size.height <= 0) {
+                                if (liftLayer == null || !safeChatCapture(liftLayer.size.width,liftLayer.size.height)) {
                                     showMenu = true
                                     return@launch
                                 }
@@ -2133,7 +2163,9 @@ private fun ChatMessageBubble(
                                         if (parsed.imageUrls.isNotEmpty()) add(LiftedChatAction("存为表情", Icons.Outlined.AutoAwesome) {
                                             onCollectSticker(parsed.imageUrls.first())
                                         })
-                                        if (isMe) add(LiftedChatAction("撤回", Icons.Default.Undo, destructive = true) { confirmRecall = true })
+                                        add(LiftedChatAction("讨论", Icons.AutoMirrored.Filled.Reply, action=onDiscussion))
+                                        add(LiftedChatAction("收藏", Icons.Outlined.Article, action=onNotebook))
+                                        if (canRecall) add(LiftedChatAction("撤回", Icons.Default.Undo, destructive = true) { confirmRecall = true })
                                     },
                                     bubbleShape = liftedShape.takeUnless { standaloneMedia }
                                 ))
@@ -2624,7 +2656,9 @@ private fun ChatMessageBubble(
                             onClick = { showMenu = false; onCollectSticker(parsed.imageUrls.first()) }
                         )
                     }
-                    if (isMe) {
+                    GlassContextAction(text="打开讨论串",icon={Icon(Icons.AutoMirrored.Filled.Reply,null,Modifier.size(18.dp))},onClick={showMenu=false;onDiscussion()})
+                    GlassContextAction(text="收藏与提醒",icon={Icon(Icons.Outlined.Article,null,Modifier.size(18.dp))},onClick={showMenu=false;onNotebook()})
+                    if (canRecall) {
                         GlassContextAction(
                             text = "撤回",
                             icon = { Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -2669,6 +2703,9 @@ private fun GroupInfoSheetContent(
     openAnnouncements: () -> Unit,
     onManage: (() -> Unit)?,
     onOpenLevels: () -> Unit,
+    onOpenNotebook: () -> Unit = {},
+    onOpenHighlights: () -> Unit = {},
+    siteRole: String? = null,
     onOpenCheckinSettings: (() -> Unit)?,
     onOpenBadges: (() -> Unit)?,
     members: List<GroupMemberDto>,
@@ -2727,6 +2764,8 @@ private fun GroupInfoSheetContent(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             TextButton(onClick = onOpenLevels) { Text("群等级榜") }
+            TextButton(onClick = onOpenNotebook) { Text("会话手册") }
+            TextButton(onClick = onOpenHighlights) { Text("群精华") }
             onOpenBadges?.let { TextButton(onClick = it) { Text("我的群铭牌") } }
             onOpenCheckinSettings?.let { TextButton(onClick = it) { Text("签到设置") } }
         }
@@ -2896,7 +2935,7 @@ private fun GroupInfoSheetContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(members, key = { it.userId }) { member ->
+                items(members.distinctBy { it.userId }, key = { it.userId }) { member ->
                     val memberInteractionSource = remember { MutableInteractionSource() }
                     val isMemberPressed by memberInteractionSource.collectIsPressedAsState()
                     val memberScale by animateFloatAsState(
@@ -2914,7 +2953,7 @@ private fun GroupInfoSheetContent(
                                 interactionSource = memberInteractionSource,
                                 indication = null,
                                 onClick = {
-                                    if (myRole in listOf("owner", "admin") && member.userId != currentUserId) {
+                                    if (mayManageChatTarget(currentUserId,myRole,siteRole,member.userId,member.role)) {
                                         selectedMemberForAction = member
                                     }
                                 },
@@ -2984,12 +3023,14 @@ private fun GroupInfoSheetContent(
     }
 
     // 成员管理操作面板 (统一极简液态质感)
-    selectedMemberForAction?.let { member ->
-        val isOwner = myRole == "owner"
+    selectedMemberForAction?.let { initial ->
+        val member=members.firstOrNull { it.userId==initial.userId } ?: return@let
+        val isOwner = myRole == "owner" || siteRole in listOf("admin","super_admin")
+        val mayModerate=mayManageChatTarget(currentUserId,myRole,siteRole,member.userId,member.role)
         val atName = member.username.takeIf { it.isNotBlank() } ?: member.displayName
         val roleDesc = if (member.role == "owner") "群主" else if (member.role == "admin") "管理员" else "普通成员"
 
-        val actionList = remember(member, isOwner) {
+        val actionList = remember(member, isOwner, mayModerate) {
             mutableListOf<DialogActionItem>().apply {
                 // @Ta
                 add(
@@ -3001,7 +3042,7 @@ private fun GroupInfoSheetContent(
                 )
 
                 // 禁言操作
-                if (member.role != "owner") {
+                if (mayModerate) {
                     add(
                         DialogActionItem(
                             title = "禁言 1 小时",
@@ -3026,7 +3067,7 @@ private fun GroupInfoSheetContent(
                 }
 
                 // 移出群聊
-                if (member.role != "owner") {
+                if (mayModerate && member.role != "owner") {
                     add(
                         DialogActionItem(
                             title = "移出群聊",

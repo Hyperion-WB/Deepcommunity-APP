@@ -7,6 +7,8 @@ import top.deepcommunity.app.ui.farm.FarmRiverState
 import top.deepcommunity.app.ui.farm.FarmEstate
 import top.deepcommunity.app.ui.farm.FarmJob
 import top.deepcommunity.app.ui.farm.FarmDailyOrder
+import top.deepcommunity.app.ui.farm.FarmTraderView
+import top.deepcommunity.app.ui.farm.FarmPlacement
 
 @Serializable
 data class FarmSnapshot(
@@ -28,6 +30,7 @@ data class FarmSnapshot(
     val estate: FarmEstate? = null,
     val forecast: List<FarmForecast> = emptyList(),
     val badges: List<FarmBadge> = emptyList(),
+    @SerialName("wandering_trader") val wanderingTrader: FarmTraderView? = null,
     @Transient val receivedAtNanos: Long = System.nanoTime()
 )
 
@@ -53,7 +56,8 @@ data class FarmState(
     val stations: Map<String, List<FarmJob?>> = emptyMap(),
     val orders: List<FarmDailyOrder> = emptyList(),
     @SerialName("order_round") val orderRound: Int = 0,
-    @SerialName("cooking_exp") val cookingExp: Int = 0
+    @SerialName("cooking_exp") val cookingExp: Int = 0,
+    val arrangement: List<FarmPlacement> = emptyList()
 ) {
     fun unlocked(plot: FarmPlot): Boolean = when (plot.zone) {
         FarmZone.Outdoor -> plot.id in 0 until unlocked

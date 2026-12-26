@@ -21,7 +21,8 @@ data class ChatQueuedMessage(
     val content: String,
     val replyId: String?,
     val group: Boolean,
-    val attachmentLabel: String? = null
+    val attachmentLabel: String? = null,
+    val strictReply: Boolean = false
 )
 
 @Serializable

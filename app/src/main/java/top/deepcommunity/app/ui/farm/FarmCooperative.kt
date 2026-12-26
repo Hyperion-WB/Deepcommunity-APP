@@ -24,13 +24,24 @@ import top.deepcommunity.app.data.model.FarmSnapshot
     val history: List<FarmCoopHistory> = emptyList(), val decorations: Map<String, FarmFestivalDecoration> = emptyMap())
 @Serializable data class FarmCoopEvent(val id: Int, val edition: Int, val name: String, val description: String = "",
     val season: String, @SerialName("ends_at") val end: Long, val roles: Map<String, FarmCoopRole> = emptyMap(), val required: Int = 2,
-    @SerialName("progress_policy") val progressPolicy: FarmCoopProgressPolicy? = null)
+    @SerialName("progress_policy") val progressPolicy: FarmCoopProgressPolicy? = null,
+    @SerialName("settlement_policy") val settlementPolicy: FarmCoopSettlementPolicy? = null,
+    @SerialName("gift_cap") val giftCap: Int? = null)
 @Serializable data class FarmCoopProgressPolicy(@SerialName("target_people") val targetPeople: Int = 3,
     @SerialName("batch_limit") val batchLimit: Int = 24)
+@Serializable data class FarmCoopSettlementPolicy(val version: Int, val cap: Int,
+    @SerialName("base_percent") val basePercent: Int, @SerialName("team_bonus_percent") val teamBonusPercent: Int)
+@Serializable data class FarmCoopSettlement(val version: Int,
+    @SerialName("base_value") val baseValue: Long = 0,
+    @SerialName("failure_gift") val failureGift: Long = 0,
+    @SerialName("success_gift") val successGift: Long = 0,
+    val claimable: Boolean = false, val status: String = "pending",
+    @SerialName("ends_at") val endsAt: Long = 0, val paid: Long? = null)
 @Serializable data class FarmCoopRole(val id: String, val name: String, val kind: String, val item: String,
     @SerialName("item_name") val itemName: String = "", val goal: Int, val limit: Int, val total: Int = 0, val mine: Int = 0)
 @Serializable data class FarmCoopHistory(val id: Int, val edition: Int, val name: String, val season: String,
-    val mine: Int, val claimed: Boolean, val complete: Boolean, val gift: Int = 0, val seals: List<String> = emptyList())
+    val mine: Int, val claimed: Boolean, val complete: Boolean, val gift: Int = 0, val seals: List<String> = emptyList(),
+    val settlement: FarmCoopSettlement? = null)
 @Serializable data class FarmCoopDelivery(@SerialName("event_id") val eventId: Int, val role: String, val amount: Int,
     @SerialName("fish_ids") val fishIds: List<String> = emptyList())
 @Serializable data class FarmCoopClaim(@SerialName("event_id") val eventId: Int)
@@ -69,8 +80,23 @@ internal fun FarmSnapshot.coopDelivery(event: Int, role: FarmCoopRole, count: In
     }
 }
 
+internal data class CoopClaimPrompt(val title: String, val description: String, val label: String)
+
+internal fun FarmCoopHistory.claimPrompt(): CoopClaimPrompt? {
+    if (mine <= 0 || claimed) return null
+    val s = settlement
+    if (s == null) return if (complete) CoopClaimPrompt("领取纪念奖励？",
+        if (gift > 0) "领取本届装饰和税前 $gift 金币。" else "领取本届纪念装饰。", "领取奖励") else null
+    if (s.version != 1 || !s.claimable) return null
+    return when {
+        s.status == "success" && complete -> CoopClaimPrompt("确认最终结算？", "领取本届纪念装饰和税前 ${s.successGift} 金币；领取后不能再交付本届物资。", "领取奖励")
+        s.status == "fallback" && !complete -> CoopClaimPrompt("领取基础物资补偿？", "本届未达合作目标，按实际物资基础价值补偿税前 ${s.failureGift} 金币，不发放达标纪念装饰。领取后不可再次领取。", "领取补偿")
+        else -> null
+    }
+}
+
 private data class CoopConfirm(val title: String, val text: String,
-    val action: suspend FarmApi.() -> Response<FarmSnapshot>)
+    val eventClaim: Int? = null, val action: suspend FarmApi.() -> Response<FarmSnapshot>)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun FarmCooperativePanel(farm: FarmSnapshot, api: FarmApi, busy: Boolean,
@@ -82,13 +108,16 @@ private data class CoopConfirm(val title: String, val text: String,
     var load by remember { mutableIntStateOf(0) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var pending by remember { mutableStateOf<CoopConfirm?>(null) }
+    var loading by remember { mutableStateOf(true) }
     LaunchedEffect(load, farm.receivedAtNanos) {
-        error = null
+        error = null; loading = true
         try { data = farmBody(api.cooperative()) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = farmFeedback(e) }
+        finally { loading = false }
     }
-    val earned = data?.history.orEmpty().filter { it.mine > 0 && it.seals.isNotEmpty() }.distinctBy { it.id }
+    val boardReady = !loading && error == null
+    val earned = data?.history.orEmpty().filter { it.mine > 0 && (it.seals.isNotEmpty() || it.settlement != null) }.distinctBy { it.id }
     val actual = page.coerceIn(0, ((earned.size - 1).coerceAtLeast(0)) / 8)
     val displayed = earned.drop(actual * 8).take(8)
     val ids = displayed.map(FarmCoopHistory::id)
@@ -117,6 +146,13 @@ private data class CoopConfirm(val title: String, val text: String,
                         Text(event.description)
                         Text("${event.season}季 · ${current.participants} 人参与 · ${farmClock(event.end)} 截止")
                         Text(if (current.complete) "已达到合作目标" else "完成 ${event.required} 个项目即可达标")
+                        event.settlementPolicy?.takeIf { it.version == 1 }?.let {
+                            Text("按实际物资基础价值 ${it.basePercent}% 返还，达标额外 ${it.teamBonusPercent}% · 每人本届税前上限 ${it.cap} 金币。", style = MaterialTheme.typography.bodySmall)
+                            Text("未达标可在活动截止后领取基础补偿，领取即完成本届最终结算。", style = MaterialTheme.typography.labelSmall)
+                        }
+                        current.history.firstOrNull { it.id == event.id }?.settlement?.let { s ->
+                            Text("本届已交基础价值 ${s.baseValue} · 预计达标 ${s.successGift} 金币（税前）", style = MaterialTheme.typography.bodySmall)
+                        }
                         event.progressPolicy?.let {
                             Text("目标按近期实际参与人数调整，预计需 ${it.targetPeople} 位村民筹备。本届交付后目标固定。",
                                 style = MaterialTheme.typography.bodySmall)
@@ -128,7 +164,8 @@ private data class CoopConfirm(val title: String, val text: String,
                         val now = farm.nowSeconds()
                         val request = farm.coopDelivery(event.id, role, count, now)
                         val max = farm.coopMaxDelivery(role, now)
-                        val available = !busy && now < event.end
+                        val finalized = event.settlementPolicy?.version == 1 && current.history.any { it.id == event.id && it.claimed }
+                        val available = !busy && boardReady && now < event.end && !finalized
                         fun confirm(delivery: FarmCoopDelivery?) {
                             if (delivery != null) pending = CoopConfirm("确认捐赠？",
                                 "送出 ${delivery.amount} 份${role.itemName.ifBlank { farmItemName(farm, role.item) }}，捐赠后不退回。") {
@@ -137,7 +174,7 @@ private data class CoopConfirm(val title: String, val text: String,
                         }
                         Text(role.name, style = MaterialTheme.typography.titleSmall)
                         Text("${role.itemName.ifBlank { farmItemName(farm, role.item) }} · 全村 ${role.total}/${role.goal} · 我已交 ${role.mine}/${role.limit}")
-                        Text("本届个人剩余 ${(role.limit - role.mine).coerceAtLeast(0)} 份 · 单次可交 $max 份",
+                        Text(if (finalized) "奖励已最终结算，不能再交付。" else "本届个人剩余 ${(role.limit - role.mine).coerceAtLeast(0)} 份 · 单次可交 $max 份",
                             style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlyphFilledTonalButton({ confirm(request) }, enabled = available && request != null) { Text("捐赠 $count 份") }
@@ -156,12 +193,14 @@ private data class CoopConfirm(val title: String, val text: String,
                         Text("贡献 ${h.mine} 份 · ${h.seals.map {
                             when (it) { "visit" -> "参与"; "harvest" -> "丰收"; "together" -> "同心"; else -> "纪念" }
                         }.joinToString("、")}")
-                        if (h.complete && !h.claimed) GlyphButton({
-                            pending = CoopConfirm("领取纪念奖励？", if (h.gift > 0) "领取本届装饰和税前 ${h.gift} 金币。" else "领取本届纪念装饰。") {
-                                coopClaim(FarmCoopClaim(h.id))
-                            }
-                        }, enabled = !busy) { Text("领取奖励") }
-                        if (h.claimed) Text("奖励已领取")
+                        h.settlement?.takeIf { it.version == 1 }?.let { s ->
+                            Text("基础价值 ${s.baseValue} · 达标 ${s.successGift} · 未达标补偿 ${s.failureGift} 金币（税前）", style = MaterialTheme.typography.bodySmall)
+                            if (s.status == "pending") Text("未达标，活动截止后可领取基础补偿。", style = MaterialTheme.typography.labelSmall)
+                        }
+                        h.claimPrompt()?.let { p -> GlyphButton({
+                            pending = CoopConfirm(p.title, p.description, eventClaim=h.id) { coopClaim(FarmCoopClaim(h.id)) }
+                        }, enabled = !busy && boardReady) { Text(p.label) } }
+                        if (h.claimed) Text(h.settlement?.paid?.let { "已结算 $it 金币（税前）" } ?: "奖励已领取")
                     } }
                     if (earned.size > 8) item("pages") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,7 +235,7 @@ private data class CoopConfirm(val title: String, val text: String,
     }
     pending?.let { p -> FarmConfirmation(p.title, p.text, { pending = null }, {
         pending = null
-        if (!busy) submit(p.action)
+        if (!busy && boardReady && (p.eventClaim == null || data?.history?.firstOrNull { it.id == p.eventClaim }?.claimPrompt()!=null)) submit(p.action)
     }) }
 }
 

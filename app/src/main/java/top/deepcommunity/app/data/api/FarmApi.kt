@@ -4,6 +4,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.PATCH
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -13,6 +14,30 @@ import top.deepcommunity.app.ui.farm.*
 interface FarmApi {
     @GET("api/farm/me")
     suspend fun me(): Response<FarmSnapshot>
+
+    @POST("api/farm/trader/action")
+    suspend fun traderAction(@Body body: FarmTraderRequest): Response<FarmSnapshot>
+
+    @GET("api/farm/visitors/journal")
+    suspend fun visitorJournal(): Response<FarmJournal>
+
+    @POST("api/farm/visitors/journal/visit")
+    suspend fun visitorVisit(@Body body: FarmVisitorRequest): Response<FarmJournal>
+
+    @PUT("api/farm/visitors/journal/preference")
+    suspend fun visitorPreference(@Body body: FarmVisitorPreference): Response<FarmJournal>
+
+    @GET("api/farm/visitors/journal/adventures")
+    suspend fun visitorAdventures(): Response<FarmVisitorAdventures>
+
+    @POST("api/farm/visitors/journal/adventures")
+    suspend fun visitorAdventure(@Body body: FarmAdventureRequest): Response<FarmVisitorAdventures>
+
+    @GET("api/farm/analytics")
+    suspend fun farmAnalytics(): Response<FarmAnalytics>
+
+    @POST("api/farm/decorations/arrange")
+    suspend fun arrangeCourtyard(@Body body: FarmArrangement): Response<FarmSnapshot>
 
     @POST("api/farm/plot/action")
     suspend fun plot(@Body body: FarmPlotRequest): Response<FarmSnapshot>

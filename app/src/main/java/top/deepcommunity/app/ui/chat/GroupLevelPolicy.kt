@@ -9,7 +9,9 @@ internal data class GroupLevelProgress(
     @SerialName("in_level") val inLevel: Int,
     val need: Int,
     val total: Long,
+    @SerialName("display_unlimited") val displayUnlimited: Boolean = false,
 ) {
+    val displayXp: String get() = if (displayUnlimited) "∞" else "$total XP"
     val fraction: Float? get() = if (need > 0) (inLevel.toFloat() / need).coerceIn(0f, 1f) else null
     val remaining: Int get() = if (need > 0) need - inLevel.coerceIn(0, need) else 0
 }
