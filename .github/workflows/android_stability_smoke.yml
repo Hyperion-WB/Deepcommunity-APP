@@ -10,7 +10,7 @@ permissions:
 jobs:
   local-fixture-tests:
     name: Synthetic Android device regressions
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
@@ -26,9 +26,15 @@ jobs:
           test -e /dev/kvm
           sudo chmod 660 /dev/kvm
           sudo chown "$USER" /dev/kvm
-          sdkmanager "platforms;android-36" "emulator" "system-images;android-35;google_apis;x86_64"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager_bin=$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
+          test -x "$sdkmanager_bin"
+          export PATH="$(dirname "$sdkmanager_bin"):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          printf '%s\n' "$(dirname "$sdkmanager_bin")" "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-36" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           echo no | avdmanager create avd --force --name dc_smoke --package "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -memory 2048 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
+          trap 'tail -100 "$RUNNER_TEMP/dc-emulator.log" || true' ERR
           timeout 240 adb wait-for-device
           for attempt in $(seq 1 120); do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi

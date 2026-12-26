@@ -23,7 +23,10 @@ import top.deepcommunity.app.data.model.FarmSnapshot
 @Serializable data class FarmCoop(val event: FarmCoopEvent, val participants: Int = 0, val complete: Boolean = false,
     val history: List<FarmCoopHistory> = emptyList(), val decorations: Map<String, FarmFestivalDecoration> = emptyMap())
 @Serializable data class FarmCoopEvent(val id: Int, val edition: Int, val name: String, val description: String = "",
-    val season: String, @SerialName("ends_at") val end: Long, val roles: Map<String, FarmCoopRole> = emptyMap(), val required: Int = 2)
+    val season: String, @SerialName("ends_at") val end: Long, val roles: Map<String, FarmCoopRole> = emptyMap(), val required: Int = 2,
+    @SerialName("progress_policy") val progressPolicy: FarmCoopProgressPolicy? = null)
+@Serializable data class FarmCoopProgressPolicy(@SerialName("target_people") val targetPeople: Int = 3,
+    @SerialName("batch_limit") val batchLimit: Int = 24)
 @Serializable data class FarmCoopRole(val id: String, val name: String, val kind: String, val item: String,
     @SerialName("item_name") val itemName: String = "", val goal: Int, val limit: Int, val total: Int = 0, val mine: Int = 0)
 @Serializable data class FarmCoopHistory(val id: Int, val edition: Int, val name: String, val season: String,
@@ -39,9 +42,20 @@ import top.deepcommunity.app.data.model.FarmSnapshot
     @SerialName("player_limit") val playerLimit: Int, @SerialName("server_limit") val serverLimit: Int)
 @Serializable data class FarmCommissionSend(val key: Long, val amount: Int)
 
+internal fun FarmSnapshot.coopMaxDelivery(role: FarmCoopRole, now: Long): Int {
+    if (role.id !in setOf("grower", "maker", "builder")) return 0
+    val stock = when (role.kind) {
+        "fish" -> river?.creel.orEmpty().count { it.quality == "normal" }.toLong()
+        "harvested", "processed" -> storage.filter { it.kind == role.kind && it.item == role.item &&
+            it.saleable && !it.giant && (it.expiresAt == null || it.expiresAt > now) }.sumOf { it.count.toLong() }
+        else -> 0L
+    }
+    return minOf(24L, stock, role.goal.toLong() - role.total, role.limit.toLong() - role.mine)
+        .coerceAtLeast(0).toInt()
+}
+
 internal fun FarmSnapshot.coopDelivery(event: Int, role: FarmCoopRole, count: Int, now: Long): FarmCoopDelivery? {
-    if (role.id !in setOf("grower", "maker", "builder") ||
-        count !in 1..minOf(24, role.goal - role.total, role.limit - role.mine)) return null
+    if (count !in 1..coopMaxDelivery(role, now)) return null
     return when (role.kind) {
         "fish" -> river?.creel.orEmpty().filter { it.quality == "normal" }
             .sortedWith(compareBy<RiverCatch> { it.price }.thenBy { it.id }).take(count)
@@ -103,19 +117,34 @@ private data class CoopConfirm(val title: String, val text: String,
                         Text(event.description)
                         Text("${event.season}季 · ${current.participants} 人参与 · ${farmClock(event.end)} 截止")
                         Text(if (current.complete) "已达到合作目标" else "完成 ${event.required} 个项目即可达标")
+                        event.progressPolicy?.let {
+                            Text("目标按近期实际参与人数调整，预计需 ${it.targetPeople} 位村民筹备。本届交付后目标固定。",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         GlassTabs(listOf("1 份", "3 份", "6 份"), listOf(1, 3, 6).indexOf(count).coerceAtLeast(0),
                             { count = listOf(1, 3, 6)[it] })
                     } }
                     items(event.roles.values.distinctBy(FarmCoopRole::id), key = { it.id }) { role -> FarmGlassCard {
-                        val request = farm.coopDelivery(event.id, role, count, farm.nowSeconds())
+                        val now = farm.nowSeconds()
+                        val request = farm.coopDelivery(event.id, role, count, now)
+                        val max = farm.coopMaxDelivery(role, now)
+                        val available = !busy && now < event.end
+                        fun confirm(delivery: FarmCoopDelivery?) {
+                            if (delivery != null) pending = CoopConfirm("确认捐赠？",
+                                "送出 ${delivery.amount} 份${role.itemName.ifBlank { farmItemName(farm, role.item) }}，捐赠后不退回。") {
+                                coopContribute(delivery)
+                            }
+                        }
                         Text(role.name, style = MaterialTheme.typography.titleSmall)
                         Text("${role.itemName.ifBlank { farmItemName(farm, role.item) }} · 全村 ${role.total}/${role.goal} · 我已交 ${role.mine}/${role.limit}")
-                        GlyphFilledTonalButton({
-                            if (request != null) pending = CoopConfirm("确认捐赠？",
-                                "送出 ${request.amount} 份${role.itemName.ifBlank { farmItemName(farm, role.item) }}，捐赠后不退回。") {
-                                coopContribute(request)
-                            }
-                        }, enabled = !busy && request != null && farm.nowSeconds() < event.end) { Text("捐赠 $count 份") }
+                        Text("本届个人剩余 ${(role.limit - role.mine).coerceAtLeast(0)} 份 · 单次可交 $max 份",
+                            style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlyphFilledTonalButton({ confirm(request) }, enabled = available && request != null) { Text("捐赠 $count 份") }
+                            if (max > 0 && max != count) GlyphTextButton({
+                                confirm(farm.coopDelivery(event.id, role, max, farm.nowSeconds()))
+                            }, enabled = available) { Text("交付最多 $max 份") }
+                        }
                     } }
                 } else if (tab == 1) {
                     if (displayed.isEmpty()) item("none") { Text("尚未获得纪念章。参与后才会显示对应届次。") }
