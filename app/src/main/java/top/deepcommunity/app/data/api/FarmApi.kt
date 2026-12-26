@@ -131,6 +131,8 @@ interface FarmApi {
 
     @POST("api/farm/estate/purchase")
     suspend fun estatePurchase(@Body body: FarmEstateBuy): Response<FarmSnapshot>
+    @POST("api/farm/estate/display")
+    suspend fun estateDisplay(@Body body: FarmEstateDisplayRequest): Response<FarmSnapshot>
     @GET("api/farm/exchange")
     suspend fun exchangeBoard(): Response<FarmExchange>
     @POST("api/farm/exchange/post")

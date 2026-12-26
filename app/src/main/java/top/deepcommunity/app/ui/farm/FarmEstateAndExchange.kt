@@ -20,8 +20,18 @@ import top.deepcommunity.app.data.model.*
 
 @Serializable data class FarmEstate(val catalog: Map<String, FarmEstateItem> = emptyMap(),
     val collection: List<FarmEstateOwned> = emptyList(), @SerialName("tax_paid") val taxPaid: Long = 0,
-    @SerialName("recent_income") val recentIncome: List<FarmEstateIncome> = emptyList())
-@Serializable data class FarmEstateItem(val name: String, val kind: String, val price: Long, val description: String = "")
+    @SerialName("recent_income") val recentIncome: List<FarmEstateIncome> = emptyList(), val display: FarmEstateDisplay? = null)
+@Serializable data class FarmEstateBuff(val effect: String, val group: String, val name: String, val value: Int,
+    val unit: String = "percent", val description: String = "")
+@Serializable data class FarmEstateActive(@SerialName("item_id") val itemId: String, val effect: String, val group: String,
+    @SerialName("item_name") val itemName: String, val name: String, val description: String = "")
+@Serializable data class FarmEstateDisplay(@SerialName("max_slots") val maxSlots: Int = 3,
+    val active: List<FarmEstateActive> = emptyList(), @SerialName("can_change") val canChange: Boolean = false,
+    @SerialName("next_change_at") val nextChangeAt: Long? = null, @SerialName("auto_water_remaining") val autoWaterRemaining: Int = 0)
+@Serializable data class FarmEstateChoice(@SerialName("item_id") val itemId: String, val effect: String)
+@Serializable data class FarmEstateDisplayRequest(val items: List<FarmEstateChoice>)
+@Serializable data class FarmEstateItem(val name: String, val kind: String, val price: Long, val description: String = "",
+    val buffs: List<FarmEstateBuff> = emptyList())
 @Serializable data class FarmEstateOwned(val id: String, val name: String, @SerialName("unlocked_at") val unlockedAt: Long)
 @Serializable data class FarmEstateIncome(val gross: Long, val tax: Long, val reserve: Long, val wallet: Long,
     val source: String, val at: Long? = null)
@@ -34,6 +44,17 @@ import top.deepcommunity.app.data.model.*
 @Serializable data class FarmExchangePost(val kind: String, val give: String, val want: String, val amount: Int)
 @Serializable data class FarmExchangeAccept(val owner: String, @SerialName("offer_id") val id: String)
 
+internal fun estateChoiceGroup(catalog: Map<String, FarmEstateItem>, choice: FarmEstateChoice): String? =
+    catalog[choice.itemId]?.buffs?.firstOrNull { it.effect == choice.effect }?.group
+
+internal fun chooseEstateDisplay(current: List<FarmEstateChoice>, itemId: String, buff: FarmEstateBuff,
+    catalog: Map<String, FarmEstateItem>, maxSlots: Int): List<FarmEstateChoice> {
+    if (current.any { it.itemId == itemId && it.effect == buff.effect })
+        return current.filterNot { it.itemId == itemId }
+    val kept = current.filterNot { it.itemId == itemId || estateChoiceGroup(catalog, it) == buff.group }
+    return if (kept.size < maxSlots.coerceIn(0, 3)) kept + FarmEstateChoice(itemId, buff.effect) else current
+}
+
 private data class FarmTradePending(val title: String, val detail: String, val use: suspend FarmApi.() -> Response<FarmSnapshot>)
 
 @Composable internal fun FarmEstatePanel(farm: FarmSnapshot, busy: Boolean,
@@ -45,13 +66,16 @@ private data class FarmTradePending(val title: String, val detail: String, val u
     var custom by remember { mutableStateOf("") }
     val own = remember(estate.collection) { estate.collection.distinctBy(FarmEstateOwned::id) }
     val ownedIds = remember(own) { own.mapTo(hashSetOf(), FarmEstateOwned::id) }
+    val display = estate.display
+    val currentChoices = display?.active.orEmpty().map { FarmEstateChoice(it.itemId, it.effect) }
+    var draft by remember(currentChoices) { mutableStateOf(currentChoices) }
     val available = remember(estate.catalog, ownedIds) {
         estate.catalog.entries.filter { it.key !in ownedIds }.sortedBy { it.value.price }
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("庄园储备 ${farm.state.estateReserve} · 累计税费 ${estate.taxPaid}")
-        FarmGameTabs(listOf("藏品", "兑换", "账本"), tab, { tab = it },
-            farmGlyphs = listOf(FarmGlyph.Prize, FarmGlyph.Basket, FarmGlyph.Orders))
+        FarmGameTabs(listOf("藏品", "兑换", "账本", "陈列"), tab, { tab = it },
+            farmGlyphs = listOf(FarmGlyph.Prize, FarmGlyph.Basket, FarmGlyph.Orders, FarmGlyph.Barn))
         key(tab) {
             FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, false), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 when (tab) {
@@ -60,15 +84,63 @@ private data class FarmTradePending(val title: String, val detail: String, val u
                         items(own, key = { it.id }) { item -> FarmGlassCard {
                             Text(item.name, style = MaterialTheme.typography.titleMedium)
                             Text("${farmClock(item.unlockedAt)} 解锁")
+                            estate.catalog[item.id]?.buffs?.forEach { Text(it.description, style = MaterialTheme.typography.bodySmall) }
+                            if (display?.active?.any { it.itemId == item.id } == true)
+                                Text("陈列生效中", color = MaterialTheme.colorScheme.primary)
                         } }
                     }
                     1 -> items(available, key = { it.key }) { (id, item) -> FarmGlassCard {
                         Text("${item.name} · ${item.price} 储备", style = MaterialTheme.typography.titleMedium)
                         if (item.description.isNotBlank()) Text(item.description)
+                        item.buffs.firstOrNull()?.let {
+                            Text(if (item.buffs.size > 1) "可选择一种高级陈列加成" else it.description,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         GlyphFilledTonalButton({ custom = ""; selected = id }, enabled = !busy && farm.state.estateReserve >= item.price) {
                             Text("兑换")
                         }
                     } }
+                    3 -> {
+                        if (display == null) item("unavailable") { Text("服务端尚未开放庄园陈列加成。") }
+                        else {
+                            item("display-controls") { FarmGlassCard {
+                                Text("庄园陈列 · ${display.active.size}/${display.maxSlots} 生效", style = MaterialTheme.typography.titleMedium)
+                                Text("最多陈列三件，同类只生效一件；每天可调整一次。已收藏的藏品无需再次购买。")
+                                display.active.forEach { row ->
+                                    Text("${row.itemName} · ${row.name}\n${row.description}", style = MaterialTheme.typography.bodySmall)
+                                    if (row.effect == "auto_water") Text("今日自动灌溉剩余 ${display.autoWaterRemaining} 次")
+                                }
+                                if (!display.canChange) Text("今日已调整" + display.nextChangeAt?.let { " · ${farmClock(it)} 后可再换" }.orEmpty())
+                                Text("已选择 ${draft.size}/${display.maxSlots} 件，确认后生效")
+                                draft.forEach { choice ->
+                                    GlyphTextButton({ draft = draft.filterNot { it.itemId == choice.itemId } },
+                                        enabled = !busy && display.canChange) {
+                                        Text("移除 " + (own.firstOrNull { it.id == choice.itemId }?.name ?: choice.itemId))
+                                    }
+                                }
+                                GlyphFilledTonalButton({
+                                    val selection = draft.toList()
+                                    submit { estateDisplay(FarmEstateDisplayRequest(selection)) }
+                                }, enabled = !busy && display.canChange && draft.toSet() != currentChoices.toSet()) { Text("确认保存陈列") }
+                            } }
+                            if (own.isEmpty()) item("no-collection") { Text("还没有可陈列的藏品。") }
+                            items(own, key = { "display:" + it.id }) { ownedItem -> FarmGlassCard {
+                                Text(ownedItem.name, style = MaterialTheme.typography.titleMedium)
+                                estate.catalog[ownedItem.id]?.buffs.orEmpty().forEach { ability ->
+                                    val selectedBuff = draft.any { it.itemId == ownedItem.id && it.effect == ability.effect }
+                                    val canReplace = draft.any { it.itemId == ownedItem.id ||
+                                        estateChoiceGroup(estate.catalog, it) == ability.group }
+                                    Text(ability.description, style = MaterialTheme.typography.bodySmall)
+                                    GlyphTextButton({
+                                        draft = chooseEstateDisplay(draft, ownedItem.id, ability, estate.catalog, display.maxSlots)
+                                    }, enabled = !busy && display.canChange &&
+                                        (selectedBuff || canReplace || draft.size < display.maxSlots)) {
+                                        Text(if (selectedBuff) "已选 · 取消" else "陈列 · ${ability.name}")
+                                    }
+                                }
+                            } }
+                        }
+                    }
                     else -> {
                         if (estate.recentIncome.isEmpty()) item("empty") { Text("没有近期流水。") }
                         items(estate.recentIncome.take(30)) { line -> FarmGlassCard {
