@@ -155,6 +155,12 @@ fun ProfileScreen(
         }
     }
     val accountId = uiState.user?.id
+    val annualVm = if (accountId != null) hiltViewModel<AnnualReportViewModel>(key = "profile-annual:$accountId") else null
+    val annualState = annualVm?.state?.collectAsState()?.value
+    LaunchedEffect(lifecycle, annualVm, accountId) {
+        if (annualVm == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { annualVm.checkAvailability() }
+    }
     val awardsVm = if (accountId != null) hiltViewModel<AvatarAwardsViewModel>(key = "profile-awards:$accountId") else null
     val awardsState = awardsVm?.state?.collectAsState()?.value
     LaunchedEffect(lifecycle, awardsVm, accountId) {
@@ -317,6 +323,11 @@ fun ProfileScreen(
         }
     }
     val profileSettings: LazyListScope.() -> Unit = {
+            if (annualState?.year != null && annualVm != null) {
+                item(key = "profile-annual-report", contentType = "profile-setting") {
+                    ShelfRow("${annualState.year} 年度星图", "私人年度报告 · 跨年限定", icon = Icons.Default.Star, onClick = annualVm::open)
+                }
+            }
             if (awardsState?.frameEnabled == true && awardsVm != null) {
                 item(key = "profile-avatar-frames", contentType = "profile-setting") {
                     ShelfRow("头像框展览墙", "解锁 · 领取与佩戴", icon = Icons.Default.AccountBox,
@@ -454,6 +465,9 @@ fun ProfileScreen(
             }
         }
 
+        if (annualState?.open == true && annualVm != null) {
+            AnnualReportDialog(annualState, annualVm)
+        }
         if (awardsState?.panel != null && awardsVm != null) {
             AvatarAwardsDialog(awardsState, awardsVm, uiState.user?.avatarUrl,
                 uiState.user?.nickname ?: uiState.user?.username)

@@ -12,6 +12,10 @@ import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import top.deepcommunity.app.data.model.AnnualReportWindow
+import top.deepcommunity.app.data.model.AnnualScenes
+import top.deepcommunity.app.data.model.AnnualArchiveEntry
+import top.deepcommunity.app.data.model.AnnualArchiveSaved
 import top.deepcommunity.app.data.model.AchievementDto
 import top.deepcommunity.app.data.model.BlockActionResponse
 import top.deepcommunity.app.data.model.BlockedUserDto
@@ -29,6 +33,21 @@ import top.deepcommunity.app.data.model.OwnReport
 import top.deepcommunity.app.data.model.UserNoticePreferences
 
 interface UserApi {
+    @GET("api/profile-studio/year-window")
+    suspend fun annualWindow(): Response<AnnualReportWindow>
+
+    @GET("api/profile-studio/year/{year}/scenes")
+    suspend fun annualScenes(@Path("year") year: Int): Response<AnnualScenes>
+
+    @GET("api/profile-studio/archives")
+    suspend fun annualArchives(): Response<List<AnnualArchiveEntry>>
+
+    @GET("api/profile-studio/archives/{year}")
+    suspend fun annualArchive(@Path("year") year: Int): Response<AnnualScenes>
+
+    @PUT("api/profile-studio/archives/{year}")
+    suspend fun saveAnnualArchive(@Path("year") year: Int): Response<AnnualArchiveSaved>
+
     @GET("api/users/me/muted")
     suspend fun getMutedGroupRooms(): Response<MutedGroupRooms>
 
