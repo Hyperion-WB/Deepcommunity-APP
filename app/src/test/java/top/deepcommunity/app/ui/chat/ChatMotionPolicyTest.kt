@@ -34,4 +34,27 @@ class ChatMotionPolicyTest {
         assertEquals(false, showChatReturnToLatest(lastVisible = 2, total = 3, canScrollForward = false))
         assertEquals(false, showChatReturnToLatest(lastVisible = -1, total = 0, canScrollForward = false))
     }
+
+    @Test fun everyImeFrameReusesOneProjectionEvenIfDraftChangesOnALongTimeline() {
+        val rows = (0 until 2_000).map { confirmed.copy(id = "m$it", clientMsgId = "c$it") }
+        val state = ChatUiState(messages = rows, currentUserId = "me",
+            queuedMessages = listOf(ChatQueuedMessage("pending", "p", null, true)))
+        val projection = state.renderTimeline()
+        repeat(120) { frame ->
+            org.junit.Assert.assertSame(projection.edge,
+                projection.edgeFor(state.copy(inputText = frame.toString())))
+        }
+    }
+
+    @Test fun newerQueueHistoryAccountOrReceiptAlwaysUsesLatestAuthoritativeEdge() {
+        val base = ChatUiState(messages = listOf(confirmed), currentUserId = "me", hasMoreHistory = false)
+        val projection = base.renderTimeline()
+        val pending = ChatQueuedMessage("p", "test", null, true)
+        val next = listOf(base.copy(queuedMessages = listOf(pending)),
+            base.copy(messages = listOf(confirmed, confirmed.copy(id = "other", clientMsgId = "duplicate"))),
+            base.copy(currentUserId = "other"), base.copy(isLoadingOlder = true),
+            base.copy(queuedMessages = listOf(pending), viewingMentionHistory = true),
+            base.copy(messages = listOf(confirmed, confirmed.copy(id = "duplicate"))))
+        for (generation in next) assertEquals(generation.renderTimeline().edge, projection.edgeFor(generation))
+    }
 }

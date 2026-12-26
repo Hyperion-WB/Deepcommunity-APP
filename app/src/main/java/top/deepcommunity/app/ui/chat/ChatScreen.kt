@@ -285,6 +285,15 @@ fun ChatScreen(
     val timeline = remember(snapshot.messages, snapshot.queuedMessages, snapshot.currentUserId,
         snapshot.hasMoreHistory, snapshot.isLoadingOlder, snapshot.viewingMentionHistory) { snapshot.renderTimeline() }
     val latestTimeline by rememberUpdatedState(timeline)
+    // Lazy items and the draw pass must not individually subscribe to all ChatUiState
+    // writes (each keystroke, composing region and transfer update included).
+    val rowAccount = snapshot.currentUserId
+    val rowIsGroup = snapshot.isGroupChat
+    val rowArrivalIds = snapshot.arrivingMessageIds
+    val rowLoading = snapshot.isLoading
+    val rowLoadingOlder = snapshot.isLoadingOlder
+    val rowActiveSendId = snapshot.activeSendId
+    val rowCanAct = !snapshot.isSending && !snapshot.isUploadingImage
     DisposableEffect(lifecycle, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -589,9 +598,11 @@ fun ChatScreen(
                     scrolling = listState.isScrollInProgress
                 )
             }.collect { frame ->
-                if (anchor.update(frame) && !listState.isScrollInProgress &&
-                    viewModel.uiState.value.timelineEdge().tailKey == frame.tailKey) {
-                    listState.requestScrollToItem(frame.renderedCount - 1)
+                if (anchor.update(frame) && !listState.isScrollInProgress) {
+                    val edge = latestTimeline.edgeFor(viewModel.uiState.value)
+                    if (edge.tailKey == frame.tailKey && edge.renderedCount == frame.renderedCount) {
+                        listState.requestScrollToItem(frame.renderedCount - 1)
+                    }
                 }
             }
         }
@@ -1195,7 +1206,7 @@ fun ChatScreen(
             if (timelinePrepared) LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().drawWithContent {
-                    if (timelineReady && !uiState.isLoading) {
+                    if (timelineReady && !rowLoading) {
                         drawContent()
                         // Draw a small, fading themed veil rather than cross-fading two
                         // entire lazy timelines/allocating a full-screen blur texture.
@@ -1220,10 +1231,10 @@ fun ChatScreen(
                         ) {
                             TextButton(
                                 onClick = { viewModel.loadOlderHistory() },
-                                enabled = !uiState.isLoadingOlder
+                                enabled = !rowLoadingOlder
                             ) {
                                 Text(
-                                    text = if (uiState.isLoadingOlder) "正在加载更早的消息…" else "加载更早的消息",
+                                    text = if (rowLoadingOlder) "正在加载更早的消息…" else "加载更早的消息",
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -1232,19 +1243,19 @@ fun ChatScreen(
                 }
 
                 chatTimelineItems(timeline, message = { msg ->
-                    val isMe = msg.senderId == uiState.currentUserId
+                    val isMe = msg.senderId == rowAccount
                     val replyReveal = expressiveReply && !isMe && !msg.isRecalled &&
                         msg.effectiveReplyId != null && replyMotionMemory.shouldPlay(msg.id)
                     val rowMotion = rememberReplyArrivalModifier(msg.id, replyReveal, isMe, replyMotionMemory)
-                    val sourceBounds = remember { ChatRowBounds() }
-                    val visibleMessage=remember(msg,uiState.isGroupChat,artistKnownName,companionKnownName) {
-                        if(!uiState.isGroupChat) msg else {
+                    val sourceBounds = if (expressiveReply) remember(msg.id) { ChatRowBounds() } else null
+                    val visibleMessage=remember(msg,rowIsGroup,artistKnownName,companionKnownName) {
+                        if(!rowIsGroup) msg else {
                             val body=if(msg.msgType=="text")displayConfiguredBotMentions(msg.content,artistKnownName,companionKnownName) else msg.content
                             val quote=displayConfiguredBotMentions(msg.replySnippet,artistKnownName,companionKnownName)
                             if(body==msg.content && quote==msg.replySnippet) msg else msg.copy(content=body,replySnippet=quote)
                         }
                     }
-                    Box((if (!replyReveal && allowChatMotion && msg.id in uiState.arrivingMessageIds)
+                    Box((if (!replyReveal && allowChatMotion && msg.id in rowArrivalIds)
                         Modifier.animateItem(fadeInSpec = tween(220, easing = DeepMotion.glide), placementSpec = null, fadeOutSpec = null)
                     else Modifier).then(rowMotion)) {
                     ChatMessageBubble(
@@ -1253,11 +1264,11 @@ fun ChatScreen(
                         communityCardMode = cardMode,
                         onIdentityCard = cardViewer::open,
                         onLiftedMenu = if (expressiveReply) ({ liftedMessage = it }) else null,
-                        onReplyBounds = if (expressiveReply) ({ sourceBounds.rect = it }) else null,
+                        gestureBounds = sourceBounds,
                         listState = listState,
                         visibleStickerKeys = visibleStickerKeys,
                         isMe = isMe,
-                        isGroup = uiState.isGroupChat,
+                        isGroup = rowIsGroup,
                         groupBadge = roomBadges[msg.senderId],
                         onReedit = if (historyActions.canReedit(msg)) ({ historyActions.reedit(msg) }) else null,
                         isHighlighted = (msg.id == highlightedMsgId),
@@ -1300,7 +1311,7 @@ fun ChatScreen(
                         },
                         onReplyClick = {
                             if (expressiveReply) {
-                                replyOrigin = sourceBounds.rect
+                                replyOrigin = sourceBounds?.current()
                                 replyDestination = null
                                 replyFocusId = msg.id
                             }
@@ -1344,13 +1355,13 @@ fun ChatScreen(
                     )
                     }
                 }, pending = { item ->
-                    Box(if (allowChatMotion && uiState.activeSendId == item.clientId)
+                    Box(if (allowChatMotion && rowActiveSendId == item.clientId)
                         Modifier.animateItem(fadeInSpec = tween(220, easing = DeepMotion.glide), placementSpec = null, fadeOutSpec = null)
                     else Modifier) {
                     ChatQueuedRow(
                         item = item,
-                        transmitting = uiState.activeSendId == item.clientId,
-                        canAct = !uiState.isSending && !uiState.isUploadingImage,
+                        transmitting = rowActiveSendId == item.clientId,
+                        canAct = rowCanAct,
                         retry = { viewModel.retryQueued(item.clientId) },
                         discard = { viewModel.discardQueued(item.clientId) }
                     )
@@ -1892,7 +1903,22 @@ private fun FoldableChatCardNote(messageId: String, body: String, color: Color, 
 
 // Bounds are queried only on a user gesture; scrolling should not invalidate
 // the composition of every message just to update its current global position.
-private class ChatRowBounds(var rect: Rect? = null)
+internal class ChatRowBounds {
+    var coordinates: androidx.compose.ui.layout.LayoutCoordinates? = null
+    // Global placement runs on list drags, IME frames and split-pane resizes. Hold
+    // coordinates cheaply; transform/clip them only for the actual gesture.
+    fun current(): Rect? = coordinates?.takeIf { it.isAttached }?.boundsInRoot()
+}
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawQuoteOutline(color: Color, progress: Float) {
+    if (progress <= 0f) return
+    val stroke = 1.5.dp.toPx()
+    val w = size.width - stroke
+    val h = size.height - stroke
+    if (w > 0f && h > 0f) drawRoundRect(
+        color.copy(alpha = progress * .72f), Offset(stroke / 2, stroke / 2),
+        Size(w, h), CornerRadius(12.dp.toPx()), style = Stroke(stroke)
+    )
+}
 private class ChatCaptureLayer(var layer: androidx.compose.ui.graphics.layer.GraphicsLayer? = null)
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1902,7 +1928,7 @@ private fun ChatMessageBubble(
     rowKey: String,
     communityCardMode: CommunityCardMode,
     onIdentityCard: (String) -> Unit,
-    onReplyBounds: ((Rect) -> Unit)? = null,
+    gestureBounds: ChatRowBounds? = null,
     onLiftedMenu: ((LiftedChatMessage) -> Unit)? = null,
     listState: LazyListState,
     visibleStickerKeys: androidx.compose.runtime.State<Set<Any>>,
@@ -1972,35 +1998,35 @@ private fun ChatMessageBubble(
     val themedOwn = themedOutgoingChat(parsed, isMe)
     val receivedFill = DeepTheme.extended.surfaceElevated
 
-    val traceEnabled = LocalGlyphMotionEnabled.current && rememberThemeMotionAllowed()
-    val trace = remember { Animatable(0f) }
-    LaunchedEffect(isHighlighted, traceEnabled) {
-        trace.snapTo(if (isHighlighted && !traceEnabled) 1f else 0f)
-        if (isHighlighted && traceEnabled) {
-            trace.animateTo(1f, tween(265))
-            delay(460)
-            trace.animateTo(0f, tween(440))
+    // Most rows are not a quote-jump target. Allocate the animation, launch a
+    // coroutine and install a drawing observer only on the highlighted row.
+    val highlight = if (isHighlighted) {
+        val traceColor = MaterialTheme.colorScheme.primary
+        val traceEnabled = LocalGlyphMotionEnabled.current && rememberThemeMotionAllowed()
+        if (!traceEnabled) Modifier.background(traceColor.copy(alpha = .18f))
+            .drawWithContent {
+                drawContent()
+                drawQuoteOutline(traceColor, 1f)
+            }
+        else {
+            val trace = remember(message.id) { Animatable(0f) }
+            LaunchedEffect(message.id) {
+                trace.animateTo(1f, tween(265))
+                delay(460)
+                trace.animateTo(0f, tween(440))
+            }
+            Modifier.background(traceColor.copy(alpha = .08f)).drawWithContent {
+                drawContent()
+                drawQuoteOutline(traceColor, trace.value)
+            }
         }
-    }
-    val traceColor = MaterialTheme.colorScheme.primary
-    val highlightColor = if (isHighlighted) traceColor.copy(alpha = if (traceEnabled) .08f else .18f) else Color.Transparent
+    } else Modifier
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(highlightColor)
-            .drawWithContent {
-                drawContent()
-                val stroke = 1.5.dp.toPx()
-                val width = size.width - stroke
-                val height = size.height - stroke
-                if (trace.value > 0f && width > 0f && height > 0f) drawRoundRect(
-                    color = traceColor.copy(alpha = trace.value * .72f),
-                    topLeft = Offset(stroke / 2, stroke / 2), size = Size(width, height),
-                    cornerRadius = CornerRadius(12.dp.toPx()), style = Stroke(stroke)
-                )
-            }
+            .then(highlight)
             .padding(vertical = 2.dp, horizontal = 4.dp),
         horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
@@ -2067,7 +2093,6 @@ private fun ChatMessageBubble(
             }
             // 气泡本体：滑动回复，长按打开操作
             SwipeReplySurface(message.id, isMe, onReplyClick) { slide ->
-                val liftBounds = remember(message.id) { ChatRowBounds() }
                 var capturing by remember(message.id) { mutableStateOf(false) }
                 val captureRef = remember(message.id) { ChatCaptureLayer() }
                 // Allocate a capture layer only for the single actively long-pressed
@@ -2081,7 +2106,7 @@ private fun ChatMessageBubble(
                     bottomEnd = if (isMe) 4.dp else 16.dp
                 )
                 fun openLongPress() {
-                    val bounds = liftBounds.rect
+                    val bounds = gestureBounds?.current()
                     if (onLiftedMenu == null || bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
                         showMenu = true
                     } else if (!capturing) {
@@ -2142,10 +2167,8 @@ private fun ChatMessageBubble(
                             else if (parsed.envelope != null) Modifier.background(envelopeSurface)
                             else Modifier.background(if (isMe) themedOwn?.fill ?: MaterialTheme.colorScheme.primary else receivedFill)
                         )
-                        .then(if (onReplyBounds != null || onLiftedMenu != null) Modifier.onGloballyPositioned {
-                            val rect = it.boundsInRoot()
-                            liftBounds.rect = rect
-                            onReplyBounds?.invoke(rect)
+                        .then(if (gestureBounds != null) Modifier.onGloballyPositioned {
+                            gestureBounds.coordinates = it
                         } else Modifier)
                         .pointerInput(message.id) {
                             detectTapGestures(onLongPress = { longPressAction() })

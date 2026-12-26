@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -41,10 +42,13 @@ internal class ChatTrayInsets(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun chatTrayInsets(): ChatTrayInsets = ChatTrayInsets(
-    WindowInsets.ime, WindowInsets.imeAnimationTarget,
-    WindowInsets.navigationBars, LocalDensity.current
-)
+internal fun chatTrayInsets(): ChatTrayInsets {
+    val ime = WindowInsets.ime
+    val target = WindowInsets.imeAnimationTarget
+    val navigation = WindowInsets.navigationBars
+    val density = LocalDensity.current
+    return remember(ime, target, navigation, density) { ChatTrayInsets(ime, target, navigation, density) }
+}
 
 /** Compose the sticker grid at its full destination every frame, revealing it in
  * a single clipped tray. Read the animated inset at layout time, not composition. */
@@ -58,7 +62,7 @@ internal fun ChatComposerTray(
 ) {
     val returningToIme = !open && handoff == ChatTrayHandoff.ToIme
     val latestFinished = rememberUpdatedState(onHandoffFinished)
-    LaunchedEffect(returningToIme) {
+    LaunchedEffect(returningToIme, insets) {
         if (!returningToIme) return@LaunchedEffect
         // On hardware/floating keyboards there might be no inset at all.
         // Only hold the old shelf briefly while asking for the system keyboard.
