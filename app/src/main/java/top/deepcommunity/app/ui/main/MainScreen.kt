@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import top.deepcommunity.app.ui.navigation.TabletMainRail
+import top.deepcommunity.app.ui.navigation.LandscapeMainRail
 import top.deepcommunity.app.ui.navigation.TabletEmptyConversation
 import top.deepcommunity.app.ui.navigation.TabletWorkspace
 import top.deepcommunity.app.ui.navigation.TabletPaneKind
@@ -181,8 +182,8 @@ fun MainScreen(
         if (!allowTabMotion) tabEntry.snapTo(1f)
         else if (tabEntry.value != 1f) {
             frames.duringMotion {
-                if (tablet.medium) withFrameNanos { }
-                tabEntry.animateTo(1f, tween(if (tablet.medium) 285 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
+                if (tablet.medium || tablet.compactLandscape) withFrameNanos { }
+                tabEntry.animateTo(1f, tween(if (tablet.compactLandscape) 235 else if (tablet.medium) 285 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -244,23 +245,23 @@ fun MainScreen(
     }
     Box(Modifier.fillMaxSize().communityCanvas().navigationBarsPadding()) {
     Row(Modifier.fillMaxSize()) {
-        if (tablet.rail) {
+        if (tablet.sideNavigation) {
             TabletRailChrome(currentTab, conversationViewModel, notificationViewModel, chatPreferences,
-                chatAccount, chatSignedIn, selectMainTab, onNavigateToCreatePost, Modifier.then(previewBehind))
+                chatAccount, chatSignedIn, selectMainTab, onNavigateToCreatePost, tablet.compactLandscape, Modifier.then(previewBehind))
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
         Box(
             // Keep the scene capture anchored to the screen. Only the page moves;
             // the dock and its optical material keep the same coordinates.
-            Modifier.fillMaxSize().then(previewBehind).then(if (tablet.rail) Modifier else Modifier.nestedScroll(dock).dockSource(backdrop))
+            Modifier.fillMaxSize().then(previewBehind).then(if (tablet.sideNavigation) Modifier else Modifier.nestedScroll(dock).dockSource(backdrop))
         ) {
             val surface = MaterialTheme.colorScheme.background
-            val tabTravel = if (tablet.medium) {
+            val tabTravel = if (tablet.medium || tablet.compactLandscape) {
                 // Retain the same page transition, but never blend an entire
                 // tablet-sized component as an offscreen alpha texture.
                 if (allowTabMotion) Modifier.absoluteOffset {
                     val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
-                    val shift = 15.dp.toPx() * (if (rtl) -1f else 1f)
+                    val shift = (if (tablet.compactLandscape) 10.dp else 15.dp).toPx() * (if (rtl) -1f else 1f)
                     IntOffset((shift * entryDirection * remaining).roundToInt(), (2.dp.toPx() * remaining).roundToInt())
                 }.drawWithContent {
                     drawContent()
@@ -275,7 +276,7 @@ fun MainScreen(
                 translationX = (if (rtl) -shift else shift) * entryDirection * remaining
                 translationY = 2.dp.toPx() * remaining
             }
-            Box(Modifier.fillMaxSize().then(if (tablet.medium) Modifier.clipToBounds() else Modifier).then(tabTravel)) {
+            Box(Modifier.fillMaxSize().then(if (tablet.medium || tablet.compactLandscape) Modifier.clipToBounds() else Modifier).then(tabTravel)) {
                 CompositionLocalProvider(LocalPostPeek provides peekHost) {
                     tabState.SaveableStateProvider("$chatAccount:${currentTab.name}") {
                         when (currentTab) {
@@ -351,7 +352,7 @@ fun MainScreen(
                 }
             }
         }
-        if (!tablet.rail) DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter).then(previewBehind)) {
+        if (!tablet.sideNavigation) DockVisibilityFrame(dock, Modifier.align(Alignment.BottomCenter).then(previewBehind)) {
             // Badge updates invalidate only the dock, not the page or its view models.
             val notificationCount by remember(notificationViewModel) {
                 notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
@@ -400,6 +401,7 @@ private fun TabletRailChrome(
     signedIn: Boolean,
     onSelect: (MainTab) -> Unit,
     onCreate: () -> Unit,
+    landscape: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val notificationCount by remember(notifications) {
@@ -414,5 +416,6 @@ private fun TabletRailChrome(
         val mutes = prefs.mutes.takeIf { signedIn && prefs.session == generation }
         if (mutes != null) conversations.uiState.value.unreadOutsideMute { mutes.contains(it) } else 0
     })
-    TabletMainRail(selected, conversationCount, notificationCount, onSelect, onCreate, modifier)
+    if (landscape) LandscapeMainRail(selected, conversationCount, notificationCount, onSelect, onCreate, modifier)
+    else TabletMainRail(selected, conversationCount, notificationCount, onSelect, onCreate, modifier)
 }

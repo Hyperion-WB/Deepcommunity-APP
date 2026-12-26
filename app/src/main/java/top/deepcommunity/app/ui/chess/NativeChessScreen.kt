@@ -340,12 +340,14 @@ internal fun NativeChessScreen(
                     control = vm::control, draw = vm::draw, onResign = { resign = true }, onLobby = vm::closeMatch)
                 }
                 val tablet = top.deepcommunity.app.ui.navigation.LocalTabletWindow.current
-                if (tablet.gameWorkspace && boardVisible) {
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
-                        val limit = minOf(620.dp, maxOf(260.dp, (maxHeight - 24.dp) *
-                            (match.kind.columns.toFloat() / match.kind.rows)))
-                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Column(Modifier.weight(1.65f).fillMaxHeight().verticalScroll(anchors.boardScroll),
+                if ((tablet.gameWorkspace || tablet.landscapeGameWorkspace) && boardVisible) {
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(if (tablet.compactLandscape) 6.dp else 12.dp)) {
+                        val limit = minOf(if (tablet.compactLandscape) 420.dp else 620.dp,
+                            maxOf(if (tablet.compactLandscape) 160.dp else 260.dp,
+                                (maxHeight - (if (tablet.compactLandscape) 12.dp else 24.dp)) *
+                                    (match.kind.columns.toFloat() / match.kind.rows)))
+                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(if (tablet.compactLandscape) 9.dp else 16.dp)) {
+                            Column(Modifier.weight(if (tablet.compactLandscape) 1.22f else 1.65f).fillMaxHeight().verticalScroll(anchors.boardScroll),
                                 horizontalAlignment = Alignment.CenterHorizontally) { board(limit) }
                             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(anchors.panelScroll),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -395,7 +397,7 @@ internal fun NativeChessScreen(
 @Composable
 private fun ChessHeader(kind: ChessKind, p: ChessPalette, title: String, subtitle: String,
     busy: Boolean, onBack: () -> Unit, onRefresh: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 54.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = if (top.deepcommunity.app.ui.navigation.LocalTabletWindow.current.compactLandscape) 48.dp else 54.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack, enabled = !busy) {
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = p.text)
@@ -765,7 +767,7 @@ private fun NativeChessBoard(game: NativeChessMatch, owner: String, selected: Ch
         }
     } else Modifier
     val motionAllowed = rememberThemeMotionAllowed()
-    val wideBoard = top.deepcommunity.app.ui.navigation.LocalTabletWindow.current.gameWorkspace
+    val wideBoard = top.deepcommunity.app.ui.navigation.LocalTabletWindow.current.let { it.gameWorkspace || it.landscapeGameWorkspace }
     // A resize or a change of workspace must not replay an already visible
     // last move. New sequences still animate normally while playing.
     var lastSequence by remember(game.id) { mutableStateOf(if (wideBoard) game.sequence else null) }

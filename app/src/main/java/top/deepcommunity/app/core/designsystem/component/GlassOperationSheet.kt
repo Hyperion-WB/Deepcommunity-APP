@@ -79,7 +79,7 @@ internal fun GlassOperationSheet(
 ) {
     val size = LocalTabletWindow.current
     val scale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
-    val expanded = if (size.widthDp > 0f) size.split
+    val expanded = if (size.widthDp > 0f) size.split || size.compactLandscape
         else LocalConfiguration.current.screenWidthDp >= (720f + (scale - 1f) * 300f)
     val latestDismiss by rememberUpdatedState(onDismissRequest)
     if (expanded) {
@@ -123,6 +123,7 @@ private fun TabletOperationPanel(
 ) {
     val scope = rememberCoroutineScope()
     val motion = rememberThemeMotionAllowed()
+    val compactLandscape = LocalTabletWindow.current.compactLandscape
     val votes = LocalFrameVotes.current
     val latestDismiss by rememberUpdatedState(onDismissRequest)
     val colors = MaterialTheme.colorScheme
@@ -138,7 +139,7 @@ private fun TabletOperationPanel(
             closing = true
             scope.launch {
                 try {
-                    if (motion) votes.duringMotion { progress.animateTo(0f, tween(250, easing = DeepMotion.modalSettle)) }
+                    if (motion) votes.duringMotion { progress.animateTo(0f, tween(if (compactLandscape) 200 else 250, easing = DeepMotion.modalSettle)) }
                     else progress.snapTo(0f)
                     latestDismiss()
                     after()
@@ -150,7 +151,7 @@ private fun TabletOperationPanel(
     }
     LaunchedEffect(motion) {
         if (!closing) {
-            if (motion) votes.duringMotion { progress.animateTo(1f, tween(320, easing = DeepMotion.modalLift)) }
+            if (motion) votes.duringMotion { progress.animateTo(1f, tween(if (compactLandscape) 260 else 320, easing = DeepMotion.modalLift)) }
             else progress.snapTo(1f)
         }
     }
@@ -191,12 +192,13 @@ private fun TabletOperationPanel(
                     ) { closeThen {} }
             )
             BoxWithConstraints(
-                Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp)
+                Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(if (compactLandscape) 6.dp else 12.dp)
             ) {
                 // Use this dialog's measured window, including freeform and
                 // system split screen; don't infer anything from device model.
-                val desired = (maxWidth.value * .49f)
-                    .coerceIn(400f + (fontScale - 1f) * 128f, 580f)
+                val desired = if (compactLandscape) (maxWidth.value * .62f)
+                    .coerceIn(310f + (fontScale - 1f) * 90f, 440f)
+                else (maxWidth.value * .49f).coerceIn(400f + (fontScale - 1f) * 128f, 580f)
                 val panelWidth = desired.coerceAtMost(maxWidth.value).coerceAtLeast(1f).dp
                 Column(
                     Modifier.align(Alignment.CenterEnd).width(panelWidth).fillMaxHeight()
@@ -206,7 +208,7 @@ private fun TabletOperationPanel(
                             // only translate it, instead of blending a large offscreen layer.
                             translationX = direction * (size.width + 12.dp.toPx()) * (1f - p)
                         }
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(if (compactLandscape) 19.dp else 24.dp))
                         .background(surface)
                         .border(1.dp, colors.outlineVariant.copy(alpha = .45f), RoundedCornerShape(24.dp))
                         .themeChangeBlend(sheet = true)

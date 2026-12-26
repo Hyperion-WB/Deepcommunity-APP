@@ -26,6 +26,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
+import top.deepcommunity.app.core.common.LocalFrameVotes
+import top.deepcommunity.app.core.common.duringMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -62,6 +69,10 @@ internal fun articleCommentSpringVelocity(from: Float, to: Float, speed: Float):
 @Composable
 internal fun ArticleCommentTrackingSheet(stage: ArticleCommentStage, onStage: (ArticleCommentStage) -> Unit,
     count: Int, writing: Boolean, onWrite: () -> Unit, backdrop: DockBackdrop? = null, list: @Composable () -> Unit) {
+    if (LocalTabletWindow.current.compactLandscape) {
+        LandscapeArticleComments(stage, onStage, count, writing, onWrite, list)
+        return
+    }
     val move = rememberThemeMotionAllowed()
     val position = remember { androidx.compose.animation.core.Animatable(0f) }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -184,6 +195,68 @@ internal fun ArticleCommentTrackingSheet(stage: ArticleCommentStage, onStage: (A
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()
                     .background(colors.surface.copy(alpha = if (dark) .40f else .34f))) { list() }
+            }
+        }
+    }
+}
+
+/** A short landscape phone window needs the entire comment viewport height,
+ * not a half-height sheet covering the article's tiny remaining space. This
+ * is an in-window side panel so its existing writing editor can still open. */
+@Composable
+private fun LandscapeArticleComments(
+    stage: ArticleCommentStage,
+    onStage: (ArticleCommentStage) -> Unit,
+    count: Int,
+    writing: Boolean,
+    onWrite: () -> Unit,
+    list: @Composable () -> Unit,
+) {
+    val motion = rememberThemeMotionAllowed()
+    val votes = LocalFrameVotes.current
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    val shown = stage != ArticleCommentStage.Hidden
+    LaunchedEffect(shown, motion) {
+        if (motion) votes.duringMotion {
+            progress.animateTo(if (shown) 1f else 0f, tween(if (shown) 260 else 200, easing = DeepMotion.sceneReveal))
+        } else progress.snapTo(if (shown) 1f else 0f)
+    }
+    val visible by remember { derivedStateOf { progress.value > .001f } }
+    if (!shown && !visible) return
+    val colors = MaterialTheme.colorScheme
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val dark = DeepTheme.extended.dark
+    val shape = RoundedCornerShape(18.dp)
+    val interactions = remember { MutableInteractionSource() }
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+        val density = LocalDensity.current
+        val panelWidth = (maxWidth.value * .59f).coerceIn(300f + (density.fontScale.coerceIn(1f, 2f) - 1f) * 70f, 440f)
+            .coerceAtMost(maxWidth.value).dp
+        Box(Modifier.matchParentSize().drawBehind {
+            drawRect(Color.Black.copy(alpha = (if (dark) .44f else .28f) * progress.value))
+        }.clickable(enabled = !writing, interactionSource = interactions, indication = null,
+            onClickLabel = "关闭评论", onClick = { onStage(ArticleCommentStage.Hidden) }))
+        Surface(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp, bottom = 5.dp)
+            .width(panelWidth).fillMaxHeight().graphicsLayer {
+                translationX = direction * (size.width + 6.dp.toPx()) * (1f - progress.value)
+            }.then(if (writing) Modifier.clearAndSetSemantics {} else Modifier.semantics { paneTitle = "横屏评论" })
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+            shape = shape, color = colors.surface, shadowElevation = 6.dp) {
+            Column(Modifier.fillMaxSize().border(.8.dp, colors.outlineVariant.copy(alpha = .50f), shape)
+                .navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("评论 · $count", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    GlassIconButton(onClick = onWrite, enabled = !writing) {
+                        GlyphIcon(Icons.Outlined.Edit, "写评论", Modifier.size(19.dp))
+                    }
+                    GlassIconButton(onClick = { onStage(ArticleCommentStage.Hidden) }, enabled = !writing) {
+                        GlyphIcon(Icons.Default.Close, "关闭评论", Modifier.size(19.dp))
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant.copy(alpha = .45f)))
+                Box(Modifier.weight(1f).fillMaxWidth()) { list() }
             }
         }
     }

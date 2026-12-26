@@ -324,6 +324,47 @@ internal fun TabletWorkspace(
     }
 }
 
+/** A mode change is one layout pass, followed by a small visual settle. Keep
+ * the same navigation/content slot across compact, landscape and tablet
+ * windows, rather than crossfading two heavy trees or scaling text. */
+@Composable
+internal fun AdaptiveWindowTransition(profile: TabletWindowProfile, content: @Composable () -> Unit) {
+    val mode = when {
+        profile.compactLandscape -> "landscape-phone"
+        profile.rail -> "tablet-rail"
+        profile.split -> "tablet-split"
+        profile.medium -> "tablet-compact"
+        else -> "phone"
+    }
+    val motion = rememberThemeMotionAllowed()
+    val votes = LocalFrameVotes.current
+    val surface = MaterialTheme.colorScheme.background
+    var previousMode by rememberSaveable { mutableStateOf(mode) }
+    val arrival = remember(mode) { Animatable(if (motion && previousMode != mode) 0f else 1f) }
+    LaunchedEffect(mode, motion) {
+        val changed = previousMode != mode
+        previousMode = mode
+        if (changed && motion) votes.duringMotion {
+            // Wait for the final constraints to be measured before easing in.
+            withFrameNanos { }
+            arrival.animateTo(1f, tween(if (profile.compactLandscape) 245 else 285, easing = DeepMotion.sceneReveal))
+        } else arrival.snapTo(1f)
+    }
+    val active by remember(arrival) { derivedStateOf { arrival.value < .999f } }
+    val sheen = remember(surface) {
+        Brush.verticalGradient(listOf(surface.copy(alpha = .16f), surface.copy(alpha = .06f), Color.Transparent))
+    }
+    val transition = if (motion && active) Modifier.graphicsLayer {
+        val remaining = 1f - arrival.value.coerceIn(0f, 1f)
+        translationY = 6.dp.toPx() * remaining
+    }.drawWithContent {
+        drawContent()
+        val remaining = 1f - arrival.value.coerceIn(0f, 1f)
+        if (remaining > .001f) drawRect(sheen, alpha = remaining)
+    } else Modifier
+    Box(Modifier.fillMaxSize().clipToBounds().then(transition)) { content() }
+}
+
 @Composable
 internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composable () -> Unit) {
     val motion = rememberThemeMotionAllowed() && enabled
@@ -407,12 +448,46 @@ internal fun TabletMainRail(
 /** Small, local press and selection motion. The rail never animates the page's
  * dimensions, and badge updates leave the selection marker in place. */
 @Composable
+internal fun LandscapeMainRail(
+    selected: MainTab, unreadChat: Int, unreadNotice: Int,
+    onSelect: (MainTab) -> Unit, onCreate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    // Short phone windows use icon-only targets, not the tablet's brand
+    // header/tall labels or the bottom dock competing with the keyboard.
+    Column(modifier.width(60.dp).fillMaxHeight().background(colors.surface.copy(alpha = .92f))
+        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 4.dp)
+        .testTag("landscape-navigation-rail"), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+        MainTab.entries.forEach { tab ->
+            val (icon, label) = when (tab) {
+                MainTab.HOME -> Icons.Outlined.Home to "首页"
+                MainTab.CHAT -> Icons.Outlined.ChatBubbleOutline to "消息"
+                MainTab.CREATE -> Icons.Outlined.Add to "发布"
+                MainTab.NOTIFICATION -> Icons.Outlined.Notifications to "通知"
+                MainTab.PROFILE -> Icons.Outlined.Person to "我的"
+            }
+            val count = when (tab) {
+                MainTab.CHAT -> unreadChat
+                MainTab.NOTIFICATION -> unreadNotice
+                else -> 0
+            }
+            TabletRailDestination(icon, label, count, selected == tab, tab == MainTab.CREATE, compact = true) {
+                if (tab == MainTab.CREATE) onCreate() else onSelect(tab)
+            }
+        }
+    }
+}
+
+@Composable
 private fun TabletRailDestination(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     count: Int,
     selected: Boolean,
     create: Boolean,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -432,13 +507,13 @@ private fun TabletRailDestination(
     val scale = animateFloatAsState(if (motion && pressed) .92f else 1f,
         if (motion) DeepMotion.press(pressed) else tween(0), label = "tablet-rail-press")
     val ink = if (selected) colors.onPrimaryContainer else if (create) colors.primary else colors.onSurfaceVariant
-    val shape = RoundedCornerShape(19.dp)
+    val shape = RoundedCornerShape(if (compact) 15.dp else 19.dp)
     val haptic = LocalHapticFeedback.current
     val activate = { haptic.givePulse(Pulse.Selection); onClick() }
     val target = if (create) Modifier.clickable(interactionSource = interaction, indication = null,
         role = Role.Button, onClick = activate) else Modifier.selectable(selected, interactionSource = interaction,
         indication = null, role = Role.Tab, onClick = activate)
-    Box(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape).hoverable(interaction)
+    Box(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 68.dp).clip(shape).hoverable(interaction)
         .drawBehind {
             drawRect(fill.value)
             val p = marker.value.coerceIn(0f, 1f)
@@ -449,14 +524,14 @@ private fun TabletRailDestination(
                     topLeft = Offset(if (rtl) size.width - width else 0f, (size.height - height) / 2f),
                     size = Size(width, height), cornerRadius = CornerRadius(2.dp.toPx()))
             }
-        }.then(target).padding(vertical = 8.dp, horizontal = 3.dp),
+        }.then(target).padding(vertical = if (compact) 5.dp else 8.dp, horizontal = 3.dp),
         contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             BadgedBox(badge = { if (count > 0) Badge { Text(if (count > 99) "99+" else count.toString()) } }) {
-                Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(25.dp)
+                Icon(icon, contentDescription = if (compact) label else null, tint = ink, modifier = Modifier.size(if (compact) 24.dp else 25.dp)
                     .graphicsLayer { scaleX = scale.value; scaleY = scale.value })
             }
-            Text(label, color = ink, style = MaterialTheme.typography.labelMedium,
+            if (!compact) Text(label, color = ink, style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected || create) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

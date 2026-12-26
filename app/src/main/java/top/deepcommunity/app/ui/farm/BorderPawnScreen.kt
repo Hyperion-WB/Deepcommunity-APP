@@ -424,7 +424,7 @@ private fun PawnGameSession(
                 val scene: @Composable (List<Any>) -> Unit = {
                     PawnView(data, mode, pane, busy, week, notice, stationScroll, { workspace.week = it }, { advisor = it }) { action -> confirmation = action }
                 }
-                if (LocalTabletWindow.current.gameWorkspace) {
+                if (LocalTabletWindow.current.let { it.gameWorkspace || it.landscapeGameWorkspace }) {
                     TabletStageMotion(listOf(mode, pane, slot, week), Modifier.fillMaxSize(), content = scene)
                 } else key(mode, pane, slot, week) { scene(listOf(mode, pane, slot, week)) }
             }
@@ -504,13 +504,30 @@ internal fun PawnGameShell(
     canOpenStorage: Boolean, onPane: (String) -> Unit, travelReady: Boolean = controlsReady,
     content: @Composable () -> Unit,
 ) {
-    val wide = LocalTabletWindow.current.gameWorkspace
+    val window = LocalTabletWindow.current
+    val landscape = window.compactLandscape
+    val wide = window.gameWorkspace || window.landscapeGameWorkspace
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PawnInk.Night, PawnInk.Harbor, PawnInk.Night)))
         .statusBarsPadding().navigationBarsPadding()) {
         // Native game chrome rather than the community header. The physical dock
         // keeps travel and save access fixed without stealing the gameplay scroll.
         Column(Modifier.fillMaxWidth().background(PawnInk.Night).padding(horizontal = 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (landscape) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    PawnButton("返回", onBack, Modifier.widthIn(min = 48.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("边境当铺", style = MaterialTheme.typography.titleMedium, color = PawnInk.Gold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(location, color = PawnInk.Muted, style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    PawnButton("地图", onTravel, enabled = travelReady && !busy, prominent = true)
+                    PawnButton("手册", onHandbook)
+                    PawnButton("云存档", onStorage, enabled = canOpenStorage)
+                }
+            } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 PawnButton("返回", onBack, Modifier.widthIn(min = 54.dp))
@@ -528,14 +545,15 @@ internal fun PawnGameShell(
                 PawnButton("手册", onHandbook)
                 PawnButton("云存档", onStorage, enabled = canOpenStorage)
             }
+            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(PawnInk.Edge))
         Row(Modifier.weight(1f).fillMaxWidth()) {
             if (wide && shop && controlsReady) {
-                Column(Modifier.width(154.dp).fillMaxHeight().background(PawnInk.Night)
-                    .verticalScroll(rememberScrollState()).padding(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("当铺工作台", color = PawnInk.Gold, style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(vertical = 6.dp))
+                Column(Modifier.width(if (landscape) 112.dp else 154.dp).fillMaxHeight().background(PawnInk.Night)
+                    .verticalScroll(rememberScrollState()).padding(if (landscape) 5.dp else 9.dp), verticalArrangement = Arrangement.spacedBy(if (landscape) 5.dp else 8.dp)) {
+                    Text(if (landscape) "工作台" else "当铺工作台", color = PawnInk.Gold, style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(vertical = if (landscape) 3.dp else 6.dp))
                     quickShopPanes.forEach { (id, label) ->
                         PawnButton(label, { onPane(id) }, Modifier.fillMaxWidth(), enabled = !busy, selected = id == currentPane)
                     }

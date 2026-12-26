@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -141,7 +142,8 @@ fun DiscoverScreen(
         contentAlignment = Alignment.TopCenter) {
     val contentWidth = minOf(maxWidth.value, 1200f)
     val scale = LocalDensity.current.fontScale
-    val wideHeader = contentWidth >= 750f + (scale.coerceIn(1f, 2f) - 1f) * 200f
+    val landscape = LocalTabletWindow.current.compactLandscape
+    val wideHeader = contentWidth >= (if (landscape) 580f else 750f) + (scale.coerceIn(1f, 2f) - 1f) * 200f
     val gridColumns = adaptiveCardColumns(contentWidth - (if (wideHeader) 48f else 36f), scale)
     val header: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +154,7 @@ fun DiscoverScreen(
             Column {
                 Text("发现", style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground)
-                if (wideHeader) Text("技术话题与社区百宝箱", style = MaterialTheme.typography.labelMedium,
+                if (wideHeader && !landscape) Text("技术话题与社区百宝箱", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -166,14 +168,14 @@ fun DiscoverScreen(
         )
     }
     Column(Modifier.widthIn(max = 1200.dp).fillMaxSize().padding(horizontal = if (wideHeader) 24.dp else 18.dp)) {
-        Spacer(modifier = Modifier.height(if (wideHeader) 15.dp else 8.dp))
+        Spacer(modifier = Modifier.height(if (landscape) 5.dp else if (wideHeader) 15.dp else 8.dp))
         if (wideHeader) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 header(Modifier.weight(1f))
                 search(Modifier.weight(1.3f))
             }
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(if (landscape) 8.dp else 18.dp))
         } else {
             header(Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(10.dp))

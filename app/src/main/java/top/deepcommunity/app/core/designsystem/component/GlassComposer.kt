@@ -111,6 +111,7 @@ internal fun GlassComposer(
     dismissOnDownDrag: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
+    val compactLandscape = top.deepcommunity.app.ui.navigation.LocalTabletWindow.current.compactLandscape
     val haptic = LocalHapticFeedback.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -131,7 +132,7 @@ internal fun GlassComposer(
             if (panelOpen) onPanelChange(false)
         }) else null
     )
-    val bottomAir = 10.dp
+    val bottomAir = if (compactLandscape) 5.dp else 10.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var sendSequence by remember { mutableIntStateOf(0) }
     val sendFlight = rememberSendGlyphFlight(sendSequence)
@@ -168,7 +169,7 @@ internal fun GlassComposer(
         requestedKeyboard = false
         onPanelChange(false)
     }
-    Box(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = bottomAir), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = if (compactLandscape) 4.dp else 8.dp, bottom = bottomAir), contentAlignment = Alignment.Center) {
         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().observeContact(contact, allowMotion) { dismissInput }) {
             ComposerSurface(Modifier.matchParentSize(), contact, backdrop, navInset + bottomAir, editing || panelOpen)
             Row(
@@ -250,13 +251,13 @@ internal fun GlassComposer(
                 if (value != null && onTextFieldValueChange != null) {
                     BasicTextField(
                         value = value, onValueChange = onTextFieldValueChange,
-                        textStyle = fieldStyle, cursorBrush = SolidColor(colors.primary), maxLines = 3,
+                        textStyle = fieldStyle, cursorBrush = SolidColor(colors.primary), maxLines = if (compactLandscape) 2 else 3,
                         modifier = fieldModifier, decorationBox = decorateField
                     )
                 } else {
                     BasicTextField(
                         value = text, onValueChange = onTextChange,
-                        textStyle = fieldStyle, cursorBrush = SolidColor(colors.primary), maxLines = 3,
+                        textStyle = fieldStyle, cursorBrush = SolidColor(colors.primary), maxLines = if (compactLandscape) 2 else 3,
                         modifier = fieldModifier, decorationBox = decorateField
                     )
                 }

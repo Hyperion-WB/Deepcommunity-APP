@@ -41,4 +41,29 @@ class TabletWindowProfileTest {
         assertTrue(TabletWindowProfile(1100f, 1.6f).rail)
         assertFalse(TabletWindowProfile(Float.NaN).split)
     }
+
+    @Test fun shortLandscapePhonesDoNotInheritTabletSplitOrTallRail() {
+        for (width in listOf(640f, 720f, 840f, 960f)) {
+            val p = TabletWindowProfile(width, heightDp = 360f, smallestWidthDp = 390f)
+            assertTrue(p.compactLandscape)
+            assertTrue(p.sideNavigation)
+            assertEquals(60f, p.sideNavigationWidth, 0f)
+            assertFalse(p.medium)
+            assertFalse(p.split)
+            assertFalse(p.rail)
+            assertFalse(p.gameWorkspace)
+            assertTrue(p.landscapeGameWorkspace)
+        }
+    }
+
+    @Test fun landscapeTabletKeepsItsDistinctWorkspaceAndPortraitImeDoesNotChangeMode() {
+        val tablet = TabletWindowProfile(1280f, heightDp = 800f, smallestWidthDp = 800f)
+        assertFalse(tablet.compactLandscape)
+        assertTrue(tablet.split)
+        assertTrue(tablet.rail)
+        val portrait = TabletWindowProfile(800f, heightDp = 330f, smallestWidthDp = 800f, landscapeWindow = false)
+        assertFalse(portrait.compactLandscape)
+        assertTrue(portrait.split)
+        assertFalse(TabletWindowProfile(390f, heightDp = 180f, smallestWidthDp = 390f, landscapeWindow = false).sideNavigation)
+    }
 }

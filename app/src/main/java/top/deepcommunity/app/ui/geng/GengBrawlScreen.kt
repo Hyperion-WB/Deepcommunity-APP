@@ -265,7 +265,7 @@ internal fun GengBrawlScreen(
                     }
                 }
             }
-            if (tablet.gameWorkspace) {
+            if (tablet.gameWorkspace || tablet.landscapeGameWorkspace) {
                 TabletStageMotion(page, Modifier.weight(1f).fillMaxWidth(), content = scene)
             } else Crossfade(page, Modifier.weight(1f).fillMaxWidth(),
                 animationSpec = tween(if (motion) 245 else 0, easing = top.deepcommunity.app.core.designsystem.theme.DeepMotion.glide),
@@ -315,7 +315,9 @@ internal fun GengGameScaffold(
     GengGameTheme {
         val c = MaterialTheme.colorScheme
         val destination = gengDestinations.firstOrNull { it.key == page } ?: gengDestinations.first()
-        val wide = LocalTabletWindow.current.gameWorkspace
+        val window = LocalTabletWindow.current
+        val landscape = window.compactLandscape
+        val wide = window.gameWorkspace || window.landscapeGameWorkspace
         Column(Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(c.surfaceVariant, c.background, c.background)))
             .statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -341,14 +343,14 @@ internal fun GengGameScaffold(
                 }
             }
             if (view != null) Column(Modifier.widthIn(max = if (wide) 1160.dp else 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                GengWalletBar(view)
+                GengWalletBar(view, compact = landscape)
             }
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (wide) {
-                    Column(Modifier.width(156.dp).fillMaxHeight().background(c.surface)
-                        .verticalScroll(rememberScrollState()).padding(horizontal = 9.dp, vertical = 10.dp)
-                        .testTag("geng-tabs"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("作战指挥台", color = c.secondary, style = MaterialTheme.typography.titleSmall,
+                    Column(Modifier.width(if (landscape) 112.dp else 156.dp).fillMaxHeight().background(c.surface)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = if (landscape) 5.dp else 9.dp, vertical = if (landscape) 4.dp else 10.dp)
+                         .testTag("geng-tabs"), verticalArrangement = Arrangement.spacedBy(if (landscape) 5.dp else 10.dp)) {
+                        if (!landscape) Text("作战指挥台", color = c.secondary, style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(4.dp))
                         gengDestinations.forEach { item ->
                             val label = when (item.key) {
@@ -359,7 +361,15 @@ internal fun GengGameScaffold(
                                 "community" -> "社区与邮件"
                                 else -> item.chapter
                             }
-                            GengAction(label, { onPage(item.key) }, Modifier.fillMaxWidth(), isPrimary = item.key == page)
+                            val shortLabel = if (!landscape) label else when (item.key) {
+                                "campaign" -> "作战"
+                                "team" -> "阵容"
+                                "operations" -> "日常"
+                                "recruit" -> "招募"
+                                "community" -> "社区"
+                                else -> label
+                            }
+                            GengAction(shortLabel, { onPage(item.key) }, Modifier.fillMaxWidth(), isPrimary = item.key == page)
                         }
                     }
                 }

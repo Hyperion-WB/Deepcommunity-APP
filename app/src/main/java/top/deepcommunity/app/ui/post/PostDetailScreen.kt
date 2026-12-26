@@ -211,7 +211,7 @@ internal fun PostDetailScreen(
     // multiline growth never change the reading viewport or its trailing padding.
     val tablet = LocalTabletWindow.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = if (tablet.medium) 920.dp else 1600.dp).fillMaxSize()) {
+        Box(Modifier.widthIn(max = if (tablet.compactLandscape) 820.dp else if (tablet.medium) 920.dp else 1600.dp).fillMaxSize()) {
         PostDetailPage(uiState, viewModel, snackbar, writing, composerMotion, onBackClick, heroPreview, onWrite = { writing = true })
         ArticleCommentEditor(
             visible = writing,
@@ -460,7 +460,7 @@ private fun PostDetailPage(
     // On an expanded pane, do not record the entire scrolling article for
     // a tiny optical sample on every frame. The dock keeps its glass face,
     // shadows and movement; compact/phone layouts retain their native lens.
-    val commentGlass = if (LocalTabletWindow.current.medium) null else rememberDockBackdrop()
+    val commentGlass = if (LocalTabletWindow.current.medium || LocalTabletWindow.current.compactLandscape) null else rememberDockBackdrop()
     LaunchedEffect(writing, showingComments) {
         if (showingComments || writing) articleScroll.stopScroll()
         if (writing) comments.stopScroll()

@@ -159,8 +159,8 @@ fun HomeScreen(
     }
     val tablet = LocalTabletWindow.current
     var feedLayoutOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val compactFeed = feedLayoutOverride ?: tablet.medium
-    val feedWidth = (tablet.widthDp - (if (tablet.rail) 94f else 0f)).coerceAtMost(1280f)
+    val feedWidth = (tablet.widthDp - tablet.sideNavigationWidth).coerceAtMost(1280f)
+    val compactFeed = feedLayoutOverride ?: (tablet.medium || (tablet.compactLandscape && feedWidth >= 650f))
     val preferredColumns = if (tablet.medium && feedWidth >= 1120f * LocalDensity.current.fontScale.coerceIn(1f, 1.35f)) 3 else 2
     var allowPaging by remember { mutableStateOf(true) }
     val allowFeedMotion = rememberThemeMotionAllowed()
@@ -214,7 +214,7 @@ fun HomeScreen(
     }
 
     Box(Modifier.fillMaxSize().communityCanvas(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = if (preferredColumns == 3) 1280.dp else if (tablet.medium) 1100.dp else 760.dp).fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.widthIn(max = if (preferredColumns == 3) 1280.dp else if (tablet.medium) 1100.dp else if (tablet.compactLandscape) 1000.dp else 760.dp).fillMaxSize().statusBarsPadding()) {
             HomeChrome(
                 searching = uiState.isSearchActive,
                 openSettings = onOpenDrawer,
@@ -231,6 +231,9 @@ fun HomeScreen(
                 leaderboards = { showLeaderboards = true }
             )
 
+            val landscapeInline = tablet.compactLandscape && feedWidth >= 620f * density.fontScale.coerceIn(1f, 1.3f) &&
+                uiState.feedType == "recommend"
+            val feedControls: @Composable () -> Unit = {
             HomeFeedControls(
                 following = uiState.feedType != "recommend",
                 compactFeed = compactFeed,
@@ -245,6 +248,21 @@ fun HomeScreen(
                     }
                 },
             )
+            }
+            val sortControls: @Composable () -> Unit = {
+            if (uiState.feedType == "recommend") FilterChipsRow(
+                selectedFilter = uiState.selectedFilter,
+                onFilterSelected = viewModel::selectFilter,
+                categories = uiState.categories,
+                selectedCategoryId = uiState.selectedCategoryId,
+                onCategorySelected = viewModel::selectCategory
+            )
+            }
+            if (landscapeInline) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(.95f)) { feedControls() }
+                Box(Modifier.weight(1.05f)) { sortControls() }
+            } else feedControls()
+
 
             // 展开实时搜索输入条与历史/推荐
             AnimatedVisibility(
@@ -353,15 +371,9 @@ fun HomeScreen(
             SiteAnnouncementBanner(uiState.announcement, viewModel.announcementAccount)
 
             // 排序筛选与分类下拉胶囊栏
-            if (uiState.feedType == "recommend") FilterChipsRow(
-                selectedFilter = uiState.selectedFilter,
-                onFilterSelected = viewModel::selectFilter,
-                categories = uiState.categories,
-                selectedCategoryId = uiState.selectedCategoryId,
-                onCategorySelected = viewModel::selectCategory
-            )
+            if (!landscapeInline) sortControls()
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (tablet.compactLandscape) 4.dp else 8.dp))
 
             // 帖子流展示区（集成现代 Material 3 下拉手势刷新）
             Box(Modifier.fillMaxSize()) {
@@ -377,12 +389,12 @@ fun HomeScreen(
                             columns = GridCells.Fixed(if (compactFeed) preferredColumns else 1),
                             state = listState,
                             modifier = Modifier.fillMaxSize().viewportEdgeFeather(
-                                topDepth = 30.dp,
+                                topDepth = if (tablet.compactLandscape) 18.dp else 30.dp,
                                 showTop = { listState.canScrollBackward },
-                                bottomDepth = 36.dp,
+                                bottomDepth = if (tablet.compactLandscape) 18.dp else 36.dp,
                                 showBottom = { listState.canScrollForward },
                             ),
-                            contentPadding = PaddingValues(bottom = if (tablet.rail) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 8.dp),
+                            contentPadding = PaddingValues(bottom = if (tablet.sideNavigation) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(11.dp),
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {

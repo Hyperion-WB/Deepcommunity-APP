@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
@@ -168,8 +170,10 @@ fun LoginScreen(
             contentAlignment = Alignment.Center
         ) {
             val density = LocalDensity.current
-            val metrics = loginLayout(maxWidth.value, maxHeight.value, density.fontScale)
-            val panelWidth = minOf(maxWidth.value, 460f) - 2f * (metrics.edgeDp + metrics.paneDp)
+            val landscape = LocalTabletWindow.current.compactLandscape && maxWidth >= 520.dp
+            val formWidth = if (landscape) minOf(maxWidth.value * .62f, 460f) else minOf(maxWidth.value, 460f)
+            val metrics = loginLayout(if (landscape) formWidth else maxWidth.value, maxHeight.value, density.fontScale)
+            val panelWidth = formWidth - 2f * (metrics.edgeDp + metrics.paneDp)
             val inlineActions = adaptiveInlineFits(panelWidth, density.fontScale, labelDp = 244f, fixedDp = 24f)
             val scroll = rememberScrollState()
             // A single hardware/battery capability check, shared with the small emblem.
@@ -183,17 +187,10 @@ fun LoginScreen(
                     parked = true
                 }
             }
-            val optics = loginOpticsBudget(Build.VERSION.SDK_INT, emblemScene != null, stationary && parked,
+            val optics = loginOpticsBudget(Build.VERSION.SDK_INT, emblemScene != null, stationary && parked && !landscape,
                 uiState.providers.isNotEmpty(), uiState.appQrAvailable,
                 !uiState.isLoading && uiState.awaitingBrowser == null)
-            Column(
-                modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
-                    .featheredVerticalScroll(scroll)
-                    .padding(horizontal = metrics.edgeDp.dp, vertical = metrics.gapDp.dp),
-                verticalArrangement = Arrangement.spacedBy(metrics.gapDp.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                LoginBrand(metrics, emblemScene.takeIf { optics.emblem })
+            val loginForm: @Composable () -> Unit = {
                 GlassBox(shape = DeepCorners.Panel, modifier = Modifier.fillMaxWidth(), elevation = 2.dp) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = metrics.paneDp.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -246,6 +243,37 @@ fun LoginScreen(
                         }
                     }
                     }
+                }
+            }
+            if (landscape) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(.78f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            LoginBrandGlass(compact = true, scene = null)
+                            Text("深度社区", style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.semantics { heading() },
+                                textAlign = TextAlign.Center)
+                            if (maxHeight >= 200.dp) Text("欢迎回来", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        }
+                    }
+                    Box(Modifier.weight(1.32f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().featheredVerticalScroll(scroll)
+                            .padding(horizontal = metrics.edgeDp.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) { loginForm() }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
+                        .featheredVerticalScroll(scroll)
+                        .padding(horizontal = metrics.edgeDp.dp, vertical = metrics.gapDp.dp),
+                    verticalArrangement = Arrangement.spacedBy(metrics.gapDp.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    LoginBrand(metrics, emblemScene.takeIf { optics.emblem })
+                    loginForm()
                 }
             }
         }

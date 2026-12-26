@@ -91,7 +91,8 @@ internal fun StickerPicker(
     officialError: String?,
     retryOfficial: () -> Unit,
     onStickerClick: (StickerItemDto) -> Unit,
-    forComment: Boolean = false
+    forComment: Boolean = false,
+    fillPanel: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -109,14 +110,14 @@ internal fun StickerPicker(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val compact = stickerHeight(windowHeight.value, reserve.value, false).dp
     val large = stickerHeight(windowHeight.value, reserve.value, true).dp
-    val resizable = large - compact >= 36.dp
+    val resizable = !fillPanel && large - compact >= 36.dp
     val height by animateDpAsState(if (expanded && resizable) large else compact,
         tween(210, easing = DeepMotion.glide), label = "sticker-space")
     val drag = remember { mutableFloatStateOf(0f) }
     val dragState = rememberDraggableState { drag.floatValue += it }
     val dark = DeepTheme.extended.dark
     val body = themedGlassBody(GlassPlane.Sheet, dark)
-    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().height(height)
+    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().then(if (fillPanel) Modifier.fillMaxHeight() else Modifier.height(height))
         .clip(DeepCorners.Panel)
         // A sheet over an article must not imitate the fixed text behind it.
         // Retain the shared glass tint and reflections over a neutral backing.

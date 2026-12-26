@@ -146,7 +146,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
 }
 
 /** The game wallet is a fixed HUD rather than a line of wrapping page text. */
-@Composable internal fun GengWalletBar(view: GengView) {
+@Composable internal fun GengWalletBar(view: GengView, compact: Boolean = false) {
     val w = view.wallet
     val colors = MaterialTheme.colorScheme
     val resources = listOf(Triple("铜币", w.coins, GengIcon.Coin), Triple("经验", w.experience, GengIcon.Exp),
@@ -155,6 +155,12 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
     Row(Modifier.fillMaxWidth().testTag("geng-wallet"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         resources.forEachIndexed { i, (name, amount, mark) ->
             GengPlate(Modifier.weight(1f)) {
+                if (compact) Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)) {
+                    GengMark(mark, Modifier.size(13.dp), accents[i])
+                    Text("$name $amount", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -163,6 +169,7 @@ private val gengYardCache = android.util.LruCache<String, ImageBitmap>(1)
                     }
                     Text(amount.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black,
                         color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 }
             }
         }

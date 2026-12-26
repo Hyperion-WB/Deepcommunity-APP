@@ -26,6 +26,7 @@ import top.deepcommunity.app.ui.navigation.SharedImageReview
 import top.deepcommunity.app.ui.navigation.SharedImageTarget
 
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
+import top.deepcommunity.app.core.designsystem.component.GlassOperationSheet
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.viewportEdgeFeather
 import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
@@ -252,7 +253,8 @@ fun ChatScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val allowChatMotion = rememberThemeMotionAllowed()
-    val wideChatMotion = LocalTabletWindow.current.medium
+    val landscapeChat = LocalTabletWindow.current.compactLandscape
+    val wideChatMotion = LocalTabletWindow.current.medium || landscapeChat
     val focusSurface = MaterialTheme.colorScheme.background
     val focusVeil = remember(focusSurface) {
         Brush.verticalGradient(listOf(focusSurface.copy(alpha = .16f),
@@ -721,6 +723,41 @@ fun ChatScreen(
             viewModel.loadOlderHistory()
         }
     }
+    val stickerPanel: @Composable (Boolean) -> Unit = { fillPanel ->
+                    Box(Modifier.padding(horizontal = if (fillPanel) 4.dp else 12.dp)
+                .then(if (fillPanel) Modifier.fillMaxSize() else Modifier)) {
+                        StickerPicker(
+                            windowHeight = pickerHeight,
+                            // Reply/banner changes must not retarget the picker.
+                            // The tray also obeys the available parent constraints.
+                            reserve = if (fillPanel) 0.dp else if (uiState.isGroupChat) 274.dp else 218.dp,
+                            fillPanel = fillPanel,
+                            pickerState = pickerState, emoji = DEFAULT_EMOJIS, shelf = viewModel.stickerShelf,
+                            selectedTab = uiState.stickerTab,
+                            onTabChange = viewModel::setStickerTab,
+                            onEmojiClick = { emoji ->
+                                if (viewModel.uiState.value.showStickerPanel) {
+                                    val text = viewModel.uiState.value.inputText
+                                    val range = if (draftField.text == text) draftField.selection else TextRange(text.length)
+                                    val edit = insertCommentEmoji(text, range.start, range.end, emoji)
+                                    viewModel.onInputTextChange(edit.text)
+                                    if (viewModel.uiState.value.inputText == edit.text) {
+                                        draftField = TextFieldValue(edit.text, TextRange(edit.cursor))
+                                        composerHaptic.givePulse(Pulse.Tick)
+                                    }
+                                }
+                            },
+                            official = uiState.officialStickers,
+                            officialLoading = uiState.loadingOfficial || (!uiState.officialLoaded && uiState.officialError == null),
+                            officialError = uiState.officialError,
+                            retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
+                            onStickerClick = {
+                                composerHaptic.givePulse(Pulse.Selection)
+                                viewModel.sendSticker(it)
+                            }
+                        )
+                    }
+    }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -910,7 +947,7 @@ fun ChatScreen(
                 if (uiState.isGroupChat) {
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)) {
                         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                        val iconOnly = groupComposerIconOnly(maxWidth.value, fontScale, gameToResume != null, artistReferenceAvailable)
+                        val iconOnly = landscapeChat || groupComposerIconOnly(maxWidth.value, fontScale, gameToResume != null, artistReferenceAvailable)
                         val resumeIconOnly = artistReferenceAvailable && (maxWidth < 340.dp || fontScale > 1.5f)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1020,7 +1057,10 @@ fun ChatScreen(
                     panelOpen = uiState.showStickerPanel,
                     onPanelChange = { open ->
                         if (open != viewModel.uiState.value.showStickerPanel) {
-                            trayHandoff = if (open) {
+                            trayHandoff = if (landscapeChat) {
+                                if (open) keyboard?.hide()
+                                ChatTrayHandoff.None
+                            } else if (open) {
                                 val ime = trayInsets.current()
                                 keyboard?.hide()
                                 if (ime > 0) ChatTrayHandoff.FromIme(ime) else ChatTrayHandoff.None
@@ -1039,48 +1079,18 @@ fun ChatScreen(
                     },
                     onEditingChange = { composerFocused = it },
                     onKeyboardRequested = {
-                        if (viewModel.uiState.value.showStickerPanel) trayHandoff = ChatTrayHandoff.ToIme
+                        if (viewModel.uiState.value.showStickerPanel && !landscapeChat) trayHandoff = ChatTrayHandoff.ToIme
                     },
                     dismissOnDownDrag = true
                 )
 
-                ChatComposerTray(
+                if (!landscapeChat) ChatComposerTray(
                     open = uiState.showStickerPanel,
                     handoff = trayHandoff,
                     insets = trayInsets,
                     onHandoffFinished = { if (trayHandoff == ChatTrayHandoff.ToIme) trayHandoff = ChatTrayHandoff.None }
                 ) {
-                    Box(Modifier.padding(horizontal = 12.dp)) {
-                        StickerPicker(
-                            windowHeight = pickerHeight,
-                            // Reply/banner changes must not retarget the picker.
-                            // The tray also obeys the available parent constraints.
-                            reserve = if (uiState.isGroupChat) 274.dp else 218.dp,
-                            pickerState = pickerState, emoji = DEFAULT_EMOJIS, shelf = viewModel.stickerShelf,
-                            selectedTab = uiState.stickerTab,
-                            onTabChange = viewModel::setStickerTab,
-                            onEmojiClick = { emoji ->
-                                if (viewModel.uiState.value.showStickerPanel) {
-                                    val text = viewModel.uiState.value.inputText
-                                    val range = if (draftField.text == text) draftField.selection else TextRange(text.length)
-                                    val edit = insertCommentEmoji(text, range.start, range.end, emoji)
-                                    viewModel.onInputTextChange(edit.text)
-                                    if (viewModel.uiState.value.inputText == edit.text) {
-                                        draftField = TextFieldValue(edit.text, TextRange(edit.cursor))
-                                        composerHaptic.givePulse(Pulse.Tick)
-                                    }
-                                }
-                            },
-                            official = uiState.officialStickers,
-                            officialLoading = uiState.loadingOfficial || (!uiState.officialLoaded && uiState.officialError == null),
-                            officialError = uiState.officialError,
-                            retryOfficial = { viewModel.loadOfficialStickers(refresh = true) },
-                            onStickerClick = {
-                                composerHaptic.givePulse(Pulse.Selection)
-                                viewModel.sendSticker(it)
-                            }
-                        )
-                    }
+                    stickerPanel(false)
                 }
             }
         }
@@ -1700,6 +1710,21 @@ fun ChatScreen(
         }
     }
 
+    if (landscapeChat && uiState.showStickerPanel && !uiState.viewingMentionHistory) {
+        // Keep the conversation and composer visible at their full height.
+        // The short landscape sticker viewport is a separate lateral panel.
+        GlassOperationSheet(title = "表情与表情包", onDismissRequest = {
+            trayHandoff = ChatTrayHandoff.None
+            viewModel.toggleStickerPanel(false)
+        }) { _, closeThen ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("表情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { closeThen {} }) { Text("完成") }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { stickerPanel(true) }
+        }
+    }
     if (focusMessage != null) {
         ReplyTransferLayer(replyFocusRequest, replyOrigin, replyDestination, Modifier.matchParentSize())
     }
@@ -1876,6 +1901,7 @@ private fun ChatMessageBubble(
     }
     val standaloneMedia = parsed.drawStandaloneMedia && communityCard == null
     val tabletBubble = LocalTabletWindow.current.medium
+    val landscapeBubble = LocalTabletWindow.current.compactLandscape
     val themedOwn = themedOutgoingChat(parsed, isMe)
     val receivedFill = DeepTheme.extended.surfaceElevated
 
@@ -2028,7 +2054,7 @@ private fun ChatMessageBubble(
                 val longPressAction by rememberUpdatedState(::openLongPress)
                 Column(
                     modifier = slide
-                        .widthIn(max = if (tabletBubble && !standaloneMedia) 420.dp else 280.dp)
+                        .widthIn(max = if (tabletBubble && !standaloneMedia) 420.dp else if (landscapeBubble && !standaloneMedia) 360.dp else 280.dp)
                         // Capture the finished bubble, including its fill and original clipping.
                         .then(if (onLiftedMenu != null) Modifier.drawWithContent {
                             if (capturing) {

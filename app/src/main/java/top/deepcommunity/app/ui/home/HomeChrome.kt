@@ -102,7 +102,8 @@ internal fun HomeChrome(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val placement = homeShortcutLayout(maxWidth.value, titleDp)
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = placement.sidePaddingDp.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = placement.sidePaddingDp.dp,
+                vertical = if (top.deepcommunity.app.ui.navigation.LocalTabletWindow.current.compactLandscape) 1.dp else 4.dp),
             horizontalArrangement = Arrangement.spacedBy(GAP_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

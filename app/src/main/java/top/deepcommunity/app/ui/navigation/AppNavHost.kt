@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import android.os.Build
+import android.content.res.Configuration
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.channels.Channel
@@ -32,6 +33,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 
 import top.deepcommunity.app.core.common.InteractionFrames
 import androidx.compose.runtime.Composable
@@ -192,7 +199,11 @@ internal fun AppNavHost(
     InteractionFrames(navController) {
         val paneSizing = rememberTabletPaneSizing()
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val profile = TabletWindowProfile(maxWidth.value, LocalDensity.current.fontScale)
+            val configuration = LocalConfiguration.current
+            val profile = TabletWindowProfile(maxWidth.value, LocalDensity.current.fontScale,
+                heightDp = configuration.screenHeightDp.toFloat().takeIf { it > 0f } ?: maxHeight.value,
+                smallestWidthDp = configuration.smallestScreenWidthDp.toFloat(),
+                landscapeWindow = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
             val active by navController.currentBackStackEntryAsState()
             // Observe the Flow for invalidation, but always use the authoritative
             // entry after a same-frame navigate. The master must never flash off
@@ -228,8 +239,11 @@ internal fun AppNavHost(
             }
             CompositionLocalProvider(LocalTabletWindow provides profile, LocalTabletPaneSizing provides paneSizing,
                 LocalTabletMasterControl provides masterControl) {
+                AdaptiveWindowTransition(profile) {
                 TabletWorkspace(
                     showMaster = chatMaster || postMaster,
+                    modifier = if (profile.compactLandscape) Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier,
                     masterWidth = profile.masterWidth,
                     paneKind = if (postAvailable) TabletPaneKind.Article else TabletPaneKind.Chat,
                     masterStateKey = main?.id ?: "signed-out",
@@ -273,6 +287,7 @@ internal fun AppNavHost(
                         }
                     },
                 )
+                }
             }
         }
     }
@@ -314,13 +329,14 @@ private fun CommunityGraph(
     }
     val allowPageMotion by rememberUpdatedState(rememberThemeMotionAllowed())
     val splitWindow by rememberUpdatedState(LocalTabletWindow.current.split)
-    val tabletWindow by rememberUpdatedState(LocalTabletWindow.current.medium)
+    val compactLandscape by rememberUpdatedState(LocalTabletWindow.current.compactLandscape)
+    val tabletWindow by rememberUpdatedState(LocalTabletWindow.current.medium || LocalTabletWindow.current.compactLandscape)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val travel by rememberUpdatedState(with(LocalDensity.current) { 24.dp.roundToPx() } * (if (rtl) -1 else 1))
+    val travel by rememberUpdatedState(with(LocalDensity.current) { (if (compactLandscape) 12.dp else 24.dp).roundToPx() } * (if (rtl) -1 else 1))
     fun tabletEnter(back: Boolean = false): EnterTransition =
-        slideInHorizontally(tween(280, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
+        slideInHorizontally(tween(if (compactLandscape) 230 else 280, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
     fun tabletExit(back: Boolean = false): ExitTransition =
-        slideOutHorizontally(tween(195, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
+        slideOutHorizontally(tween(if (compactLandscape) 160 else 195, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
     fun splitTransition(from: NavBackStackEntry, to: NavBackStackEntry): Boolean = splitWindow &&
         (from.destination.route == Screen.ChatDetail.route || isArticleRoute(from.destination.route) ||
             to.destination.route == Screen.ChatDetail.route || isArticleRoute(to.destination.route))

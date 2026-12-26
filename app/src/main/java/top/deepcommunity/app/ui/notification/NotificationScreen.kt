@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -313,7 +314,7 @@ fun NotificationScreen(
         }
         if (busy && !uiState.displayedReady) {
             LazyColumn(Modifier.fillMaxSize().semantics { hideFromAccessibility() },
-                contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
+                contentPadding = PaddingValues(bottom = if (LocalTabletWindow.current.sideNavigation) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp), userScrollEnabled = false) {
                 items(6) { index ->
                     Box(Modifier.fillMaxWidth().height(maxOf(86.dp, detailHeight + 10.dp))) {
@@ -341,7 +342,7 @@ fun NotificationScreen(
                         alpha = amount
                         translationY = 20.dp.toPx() * (1f - amount)
                     }.then(if (categoryChanging) Modifier.semantics { hideFromAccessibility() } else Modifier),
-                    contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
+                    contentPadding = PaddingValues(bottom = if (LocalTabletWindow.current.sideNavigation) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (shownRows.isEmpty()) {

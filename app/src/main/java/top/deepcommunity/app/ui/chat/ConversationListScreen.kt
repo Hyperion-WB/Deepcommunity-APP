@@ -584,7 +584,7 @@ private fun PrivateChatList(
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
-    val compactBottom = LocalTabletWindow.current.rail || selectedId != null
+    val compactBottom = LocalTabletWindow.current.sideNavigation || selectedId != null
     val selection = rememberUpdatedState(selectedId)
     val selectionEnabled = selectedId != null
     if (isLoading && conversations.isEmpty()) {
@@ -657,7 +657,7 @@ private fun GroupChatList(
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
-    val compactBottom = LocalTabletWindow.current.rail || selectedId != null
+    val compactBottom = LocalTabletWindow.current.sideNavigation || selectedId != null
     val selection = rememberUpdatedState(selectedId)
     val selectionEnabled = selectedId != null
     if (isLoading && groups.isEmpty()) {

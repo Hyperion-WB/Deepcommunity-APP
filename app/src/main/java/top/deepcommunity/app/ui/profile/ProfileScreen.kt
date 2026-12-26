@@ -385,14 +385,19 @@ fun ProfileScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         BoxWithConstraints(Modifier.fillMaxSize().communityCanvas().padding(paddingValues)) {
-            val desktopProfile = LocalTabletWindow.current.medium &&
-                maxWidth.value >= 796f + (LocalDensity.current.fontScale.coerceIn(1f, 2f) - 1f) * 240f
+            val window = LocalTabletWindow.current
+            val compactProfile = window.compactLandscape &&
+                maxWidth.value >= 615f + (LocalDensity.current.fontScale.coerceIn(1f, 2f) - 1f) * 200f
+            val desktopProfile = compactProfile || (window.medium &&
+                maxWidth.value >= 796f + (LocalDensity.current.fontScale.coerceIn(1f, 2f) - 1f) * 240f)
             if (desktopProfile) {
                 // Identity and account controls stay at the left while the
                 // user's posts/collections/series own a full-height reader.
-                val profileWidth = (maxWidth.value * .36f).coerceIn(300f, 390f).dp
-                Row(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                val profileWidth = if (compactProfile) (maxWidth.value * .36f).coerceIn(220f, 275f).dp
+                    else (maxWidth.value * .36f).coerceIn(300f, 390f).dp
+                Row(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (compactProfile) 9.dp else 18.dp,
+                    vertical = if (compactProfile) 6.dp else 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactProfile) 9.dp else 18.dp)) {
                     LazyColumn(
                         state = profileScrollState,
                         modifier = Modifier.width(profileWidth).fillMaxHeight().viewportEdgeFeather(
@@ -402,7 +407,7 @@ fun ProfileScreen(
                         contentPadding = PaddingValues(bottom = 26.dp)
                     ) {
                         item(key = "profile-heading") {
-                            Text("个人中心", style = MaterialTheme.typography.headlineSmall,
+                            Text("个人中心", style = if (compactProfile) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
                         }
                         item(key = "identity", contentType = "identity") { identityCard() }
@@ -414,11 +419,11 @@ fun ProfileScreen(
                         profileSettings()
                     }
                     Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .44f)))
-                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (compactProfile) 5.dp else 12.dp)) {
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("我的内容", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                                Text("动态、收藏与专栏", style = MaterialTheme.typography.labelMedium,
+                                Text("我的内容", style = if (compactProfile) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                                if (!compactProfile) Text("动态、收藏与专栏", style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -435,7 +440,7 @@ fun ProfileScreen(
                         bottomDepth = 30.dp,
                         showBottom = { profileScrollState.canScrollForward },
                     ),
-                    contentPadding = PaddingValues(bottom = if (LocalTabletWindow.current.rail) 24.dp else 100.dp,
+                    contentPadding = PaddingValues(bottom = if (LocalTabletWindow.current.sideNavigation) 24.dp else 100.dp,
                         start = 16.dp, end = 16.dp, top = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
