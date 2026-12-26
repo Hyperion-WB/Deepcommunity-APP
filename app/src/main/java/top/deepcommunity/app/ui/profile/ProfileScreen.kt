@@ -52,6 +52,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import top.deepcommunity.app.core.designsystem.component.viewportTopFeather
 import top.deepcommunity.app.core.designsystem.component.viewportEdgeFeather
 import androidx.compose.foundation.lazy.items
@@ -213,26 +218,10 @@ fun ProfileScreen(
     val profileListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f)
         .coerceIn(280f, 640f).dp
     val profileScrollState = androidx.compose.runtime.key(accountId) { rememberLazyListState() }
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        LazyColumn(
-            state = profileScrollState,
-            modifier = Modifier
-                .fillMaxSize()
-                .communityCanvas()
-                .padding(paddingValues)
-                .viewportEdgeFeather(
-                    topDepth = 24.dp,
-                    showTop = { profileScrollState.canScrollBackward },
-                    bottomDepth = 30.dp,
-                    showBottom = { profileScrollState.canScrollForward },
-                ),
-            contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "identity", contentType = "identity") {
+    // One set of actions, data and pager state serves both the compact page
+    // and the expanded profile workspace. No duplicate ViewModels or feeds.
+    val pagerMemory = rememberSaveableStateHolder()
+    val identityCard: @Composable () -> Unit = {
                 CompactProfileCard(
                     state = uiState,
                     frameCode = awardsState?.profileFrame,
@@ -250,23 +239,19 @@ fun ProfileScreen(
                     onRetryCheckin = viewModel::loadCheckinStatus,
                     onMakeup = viewModel::makeupCheckin,
                 )
-            }
-
-            item(key = "profile-segments") {
+    }
+    val profileTabs: @Composable () -> Unit = {
                 GlassPagerTabs(
                     tabs = listOf("我的动态", "我的收藏", "我的专栏"),
                     pagerState = pagerState,
                     adaptiveLabels = true
                 )
-            }
-
-            // 动态、收藏和专栏支持左右滑动切换
-            item(key = "profile-content", contentType = "profile-content") {
+    }
+    val profileContent: @Composable (Modifier) -> Unit = { contentModifier ->
+        pagerMemory.SaveableStateProvider("profile-content:${accountId ?: "guest"}") {
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(profileListHeight)
+                    modifier = contentModifier
                 ) { page ->
                     if (page != 0) {
                         if (shelfState != null && shelfViewModel != null && accountId != null) {
@@ -329,8 +314,9 @@ fun ProfileScreen(
                         }
                     }
                 }
-            }
-
+        }
+    }
+    val profileSettings: LazyListScope.() -> Unit = {
             if (awardsState?.frameEnabled == true && awardsVm != null) {
                 item(key = "profile-avatar-frames", contentType = "profile-setting") {
                     ShelfRow("头像框展览墙", "解锁 · 领取与佩戴", icon = Icons.Default.AccountBox,
@@ -391,6 +377,74 @@ fun ProfileScreen(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.error
                     )
+                }
+            }
+    }
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { paddingValues ->
+        BoxWithConstraints(Modifier.fillMaxSize().communityCanvas().padding(paddingValues)) {
+            val desktopProfile = LocalTabletWindow.current.medium &&
+                maxWidth.value >= 796f + (LocalDensity.current.fontScale.coerceIn(1f, 2f) - 1f) * 240f
+            if (desktopProfile) {
+                // Identity and account controls stay at the left while the
+                // user's posts/collections/series own a full-height reader.
+                val profileWidth = (maxWidth.value * .36f).coerceIn(300f, 390f).dp
+                Row(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    LazyColumn(
+                        state = profileScrollState,
+                        modifier = Modifier.width(profileWidth).fillMaxHeight().viewportEdgeFeather(
+                            topDepth = 20.dp, showTop = { profileScrollState.canScrollBackward },
+                            bottomDepth = 28.dp, showBottom = { profileScrollState.canScrollForward }),
+                        verticalArrangement = Arrangement.spacedBy(11.dp),
+                        contentPadding = PaddingValues(bottom = 26.dp)
+                    ) {
+                        item(key = "profile-heading") {
+                            Text("个人中心", style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+                        }
+                        item(key = "identity", contentType = "identity") { identityCard() }
+                        item(key = "profile-settings-heading") {
+                            Text("个人与设置", Modifier.padding(top = 8.dp),
+                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        profileSettings()
+                    }
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .44f)))
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("我的内容", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                                Text("动态、收藏与专栏", style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        profileTabs()
+                        profileContent(Modifier.weight(1f).fillMaxWidth())
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = profileScrollState,
+                    modifier = Modifier.fillMaxSize().viewportEdgeFeather(
+                        topDepth = 24.dp,
+                        showTop = { profileScrollState.canScrollBackward },
+                        bottomDepth = 30.dp,
+                        showBottom = { profileScrollState.canScrollForward },
+                    ),
+                    contentPadding = PaddingValues(bottom = if (LocalTabletWindow.current.rail) 24.dp else 100.dp,
+                        start = 16.dp, end = 16.dp, top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "identity", contentType = "identity") { identityCard() }
+                    item(key = "profile-segments") { profileTabs() }
+                    item(key = "profile-content", contentType = "profile-content") {
+                        profileContent(Modifier.fillMaxWidth().height(profileListHeight))
+                    }
+                    profileSettings()
                 }
             }
         }

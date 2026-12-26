@@ -584,6 +584,7 @@ private fun PrivateChatList(
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
+    val compactBottom = LocalTabletWindow.current.rail || selectedId != null
     val selection = rememberUpdatedState(selectedId)
     val selectionEnabled = selectedId != null
     if (isLoading && conversations.isEmpty()) {
@@ -600,7 +601,7 @@ private fun PrivateChatList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
-            contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
+            contentPadding = PaddingValues(bottom = if (compactBottom) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(conversations, key = { it.id }, contentType = { "conversation" }) { conv ->
@@ -656,6 +657,7 @@ private fun GroupChatList(
     selectedId: String? = null
 ) {
     val motionAllowed = rememberThemeMotionAllowed()
+    val compactBottom = LocalTabletWindow.current.rail || selectedId != null
     val selection = rememberUpdatedState(selectedId)
     val selectionEnabled = selectedId != null
     if (isLoading && groups.isEmpty()) {
@@ -672,7 +674,7 @@ private fun GroupChatList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().viewportTopFeather { listState.canScrollBackward },
-            contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
+            contentPadding = PaddingValues(bottom = if (compactBottom) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(groups, key = { it.id }, contentType = { "group" }) { group ->

@@ -160,6 +160,8 @@ fun HomeScreen(
     val tablet = LocalTabletWindow.current
     var feedLayoutOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val compactFeed = feedLayoutOverride ?: tablet.medium
+    val feedWidth = (tablet.widthDp - (if (tablet.rail) 94f else 0f)).coerceAtMost(1280f)
+    val preferredColumns = if (tablet.medium && feedWidth >= 1120f * LocalDensity.current.fontScale.coerceIn(1f, 1.35f)) 3 else 2
     var allowPaging by remember { mutableStateOf(true) }
     val allowFeedMotion = rememberThemeMotionAllowed()
     val density = LocalDensity.current
@@ -212,7 +214,7 @@ fun HomeScreen(
     }
 
     Box(Modifier.fillMaxSize().communityCanvas(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = if (tablet.medium) 1100.dp else 760.dp).fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.widthIn(max = if (preferredColumns == 3) 1280.dp else if (tablet.medium) 1100.dp else 760.dp).fillMaxSize().statusBarsPadding()) {
             HomeChrome(
                 searching = uiState.isSearchActive,
                 openSettings = onOpenDrawer,
@@ -232,6 +234,7 @@ fun HomeScreen(
             HomeFeedControls(
                 following = uiState.feedType != "recommend",
                 compactFeed = compactFeed,
+                gridColumns = preferredColumns,
                 refreshing = uiState.isRefreshing,
                 onFeedSelect = { viewModel.selectFeedType(if (it) "following" else "recommend") },
                 onLayoutChange = { toggleFeedLayout() },
@@ -371,7 +374,7 @@ fun HomeScreen(
                         ListSkeleton(feed = true)
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(if (compactFeed) 2 else 1),
+                            columns = GridCells.Fixed(if (compactFeed) preferredColumns else 1),
                             state = listState,
                             modifier = Modifier.fillMaxSize().viewportEdgeFeather(
                                 topDepth = 30.dp,
@@ -379,7 +382,7 @@ fun HomeScreen(
                                 bottomDepth = 36.dp,
                                 showBottom = { listState.canScrollForward },
                             ),
-                            contentPadding = PaddingValues(bottom = 100.dp, start = 16.dp, end = 16.dp, top = 8.dp),
+                            contentPadding = PaddingValues(bottom = if (tablet.rail) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(11.dp),
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
@@ -567,6 +570,7 @@ private fun HomeReturnFab(visible: Boolean, modifier: Modifier, onClick: () -> U
 private fun HomeFeedControls(
     following: Boolean,
     compactFeed: Boolean,
+    gridColumns: Int = 2,
     refreshing: Boolean,
     onFeedSelect: (Boolean) -> Unit,
     onLayoutChange: () -> Unit,
@@ -594,13 +598,13 @@ private fun HomeFeedControls(
             GlassChoicePill(
                 selected = null, emphasized = compactFeed, compact = true,
                 modifier = Modifier.widthIn(min = 48.dp).semantics {
-                    stateDescription = if (compactFeed) "当前两列卡片" else "当前列表"
+                    stateDescription = if (compactFeed) if (gridColumns == 3) "当前三列卡片" else "当前两列卡片" else "当前列表"
                 },
                 onClick = onLayoutChange,
             ) {
                 Icon(
                     if (compactFeed) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
-                    if (compactFeed) "切换到列表布局" else "切换到两列卡片布局",
+                    if (compactFeed) "切换到列表布局" else if (gridColumns == 3) "切换到三列卡片布局" else "切换到两列卡片布局",
                     Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface,
                 )
             }

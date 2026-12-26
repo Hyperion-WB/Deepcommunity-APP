@@ -182,7 +182,7 @@ fun MainScreen(
         else if (tabEntry.value != 1f) {
             frames.duringMotion {
                 if (tablet.medium) withFrameNanos { }
-                tabEntry.animateTo(1f, tween(if (tablet.medium) 245 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
+                tabEntry.animateTo(1f, tween(if (tablet.medium) 285 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -260,7 +260,7 @@ fun MainScreen(
                 // tablet-sized component as an offscreen alpha texture.
                 if (allowTabMotion) Modifier.absoluteOffset {
                     val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
-                    val shift = 10.dp.toPx() * (if (rtl) -1f else 1f)
+                    val shift = 15.dp.toPx() * (if (rtl) -1f else 1f)
                     IntOffset((shift * entryDirection * remaining).roundToInt(), (2.dp.toPx() * remaining).roundToInt())
                 }.drawWithContent {
                     drawContent()
@@ -336,7 +336,7 @@ fun MainScreen(
                                 }
                             }
                             MainTab.PROFILE -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                                Box(Modifier.widthIn(max = if (tablet.medium) 1000.dp else 1200.dp).fillMaxSize()) { ProfileScreen(
+                                Box(Modifier.widthIn(max = 1200.dp).fillMaxSize()) { ProfileScreen(
                                 onLogoutSuccess = onLogoutSuccess,
                                 onPostClick = onNavigateToPostDetail,
                                 onAccountSecurity = { onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.AccountSecurity.route) },

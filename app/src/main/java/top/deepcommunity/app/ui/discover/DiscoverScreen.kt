@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -136,38 +137,49 @@ fun DiscoverScreen(
     val isFiltering = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null
     fun rememberAnchor() = viewModel.recordScrollAnchor(uiState, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
 
-    BoxWithConstraints(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().imePadding()) {
-    val gridColumns = adaptiveCardColumns(maxWidth.value - 36f, LocalDensity.current.fontScale)
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 顶部标题栏
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    BoxWithConstraints(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter) {
+    val contentWidth = minOf(maxWidth.value, 1200f)
+    val scale = LocalDensity.current.fontScale
+    val wideHeader = contentWidth >= 750f + (scale.coerceIn(1f, 2f) - 1f) * 200f
+    val gridColumns = adaptiveCardColumns(contentWidth - (if (wideHeader) 48f else 36f), scale)
+    val header: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
             if (onBackClick != null) {
                 GlassBackButton(onClick = onBackClick)
                 Spacer(modifier = Modifier.width(4.dp))
             }
-            Text(
-                text = "发现",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            Column {
+                Text("发现", style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground)
+                if (wideHeader) Text("技术话题与社区百宝箱", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 极客搜索框
+    }
+    val search: @Composable (Modifier) -> Unit = { modifier ->
         GlassSearchField(
             value = uiState.searchQuery,
             onValueChange = { rememberAnchor(); viewModel.onSearchQueryChange(it) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier,
             hint = "搜索技术话题、文章或关键词…"
         )
-
-        Spacer(modifier = Modifier.height(14.dp))
+    }
+    Column(Modifier.widthIn(max = 1200.dp).fillMaxSize().padding(horizontal = if (wideHeader) 24.dp else 18.dp)) {
+        Spacer(modifier = Modifier.height(if (wideHeader) 15.dp else 8.dp))
+        if (wideHeader) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                header(Modifier.weight(1f))
+                search(Modifier.weight(1.3f))
+            }
+            Spacer(modifier = Modifier.height(18.dp))
+        } else {
+            header(Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(10.dp))
+            search(Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         FeatheredLazyColumn(
             state = listState,

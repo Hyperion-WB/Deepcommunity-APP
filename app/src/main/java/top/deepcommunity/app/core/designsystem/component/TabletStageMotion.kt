@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,10 @@ internal fun <T> TabletStageMotion(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val direction = if (rtl xor backwards) -1f else 1f
     val veil = MaterialTheme.colorScheme.background
+    val sheen = remember(veil, direction) {
+        val colors = listOf(veil.copy(alpha = .20f), veil.copy(alpha = .08f), Color.Transparent)
+        Brush.horizontalGradient(if (direction > 0f) colors else colors.reversed())
+    }
     Box(modifier.clipToBounds()) {
         key(target) {
             val arrival = remember { Animatable(if (motion) 0f else 1f) }
@@ -49,16 +55,16 @@ internal fun <T> TabletStageMotion(
                     // asset setup or measurement for a newly selected pane.
                     withFrameNanos { }
                     withFrameNanos { }
-                    arrival.animateTo(1f, tween(235, easing = DeepMotion.sceneReveal))
+                    arrival.animateTo(1f, tween(285, easing = DeepMotion.sceneReveal))
                 } else arrival.snapTo(1f)
             }
             Box(Modifier.fillMaxSize().graphicsLayer {
                 val p = if (motion) arrival.value.coerceIn(0f, 1f) else 1f
-                translationX = direction * 12.dp.toPx() * (1f - p)
+                translationX = direction * 16.dp.toPx() * (1f - p)
                 translationY = 3.dp.toPx() * (1f - p)
             }.drawWithContent {
                 drawContent()
-                if (motion && arrival.value < 1f) drawRect(veil.copy(alpha = .12f * (1f - arrival.value)))
+                if (motion && arrival.value < 1f) drawRect(sheen, alpha = 1f - arrival.value)
             }) { content(target) }
         }
     }

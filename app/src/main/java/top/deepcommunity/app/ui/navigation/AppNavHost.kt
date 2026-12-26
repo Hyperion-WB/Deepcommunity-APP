@@ -233,6 +233,7 @@ internal fun AppNavHost(
                     masterWidth = profile.masterWidth,
                     paneKind = if (postAvailable) TabletPaneKind.Article else TabletPaneKind.Chat,
                     masterStateKey = main?.id ?: "signed-out",
+                    detailKey = entry?.id,
                     master = {
                         if (chatMaster && main != null) {
                             val conversations: ConversationListViewModel = hiltViewModel(main)
@@ -315,11 +316,11 @@ private fun CommunityGraph(
     val splitWindow by rememberUpdatedState(LocalTabletWindow.current.split)
     val tabletWindow by rememberUpdatedState(LocalTabletWindow.current.medium)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val travel by rememberUpdatedState(with(LocalDensity.current) { 18.dp.roundToPx() } * (if (rtl) -1 else 1))
+    val travel by rememberUpdatedState(with(LocalDensity.current) { 24.dp.roundToPx() } * (if (rtl) -1 else 1))
     fun tabletEnter(back: Boolean = false): EnterTransition =
-        slideInHorizontally(tween(245, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
+        slideInHorizontally(tween(280, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
     fun tabletExit(back: Boolean = false): ExitTransition =
-        slideOutHorizontally(tween(170, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
+        slideOutHorizontally(tween(195, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
     fun splitTransition(from: NavBackStackEntry, to: NavBackStackEntry): Boolean = splitWindow &&
         (from.destination.route == Screen.ChatDetail.route || isArticleRoute(from.destination.route) ||
             to.destination.route == Screen.ChatDetail.route || isArticleRoute(to.destination.route))

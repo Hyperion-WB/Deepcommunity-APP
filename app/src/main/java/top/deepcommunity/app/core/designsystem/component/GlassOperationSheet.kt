@@ -3,6 +3,7 @@ package top.deepcommunity.app.core.designsystem.component
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -137,7 +138,7 @@ private fun TabletOperationPanel(
             closing = true
             scope.launch {
                 try {
-                    if (motion) votes.duringMotion { progress.animateTo(0f, tween(235, easing = DeepMotion.modalSettle)) }
+                    if (motion) votes.duringMotion { progress.animateTo(0f, tween(250, easing = DeepMotion.modalSettle)) }
                     else progress.snapTo(0f)
                     latestDismiss()
                     after()
@@ -149,7 +150,7 @@ private fun TabletOperationPanel(
     }
     LaunchedEffect(motion) {
         if (!closing) {
-            if (motion) votes.duringMotion { progress.animateTo(1f, tween(285, easing = DeepMotion.modalLift)) }
+            if (motion) votes.duringMotion { progress.animateTo(1f, tween(320, easing = DeepMotion.modalLift)) }
             else progress.snapTo(1f)
         }
     }
@@ -207,6 +208,7 @@ private fun TabletOperationPanel(
                         }
                         .clip(RoundedCornerShape(24.dp))
                         .background(surface)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = .45f), RoundedCornerShape(24.dp))
                         .themeChangeBlend(sheet = true)
                         .glassFaceLighting(GlassPlane.Sheet, dark, opticalGain = if (dark) .72f else .60f)
                         .semantics { paneTitle = title }

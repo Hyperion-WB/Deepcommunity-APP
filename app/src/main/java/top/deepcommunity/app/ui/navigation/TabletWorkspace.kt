@@ -2,14 +2,20 @@ package top.deepcommunity.app.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,6 +47,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -50,11 +57,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import top.deepcommunity.app.core.common.Pulse
+import top.deepcommunity.app.core.common.givePulse
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
 import top.deepcommunity.app.core.common.LocalFrameVotes
 import top.deepcommunity.app.core.common.duringMotion
 import top.deepcommunity.app.core.common.watchMotion
@@ -66,6 +76,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.MainTab
@@ -131,6 +142,7 @@ internal fun TabletWorkspace(
     paneKind: TabletPaneKind = TabletPaneKind.Chat,
     masterIsPrimary: Boolean = false,
     masterStateKey: String = "workspace",
+    detailKey: String? = null,
     master: @Composable () -> Unit,
     detail: @Composable () -> Unit,
 ) {
@@ -152,11 +164,24 @@ internal fun TabletWorkspace(
         }
     }
     val reveal = remember { Animatable(if (showMaster && !allowMotion) 1f else 0f) }
-    LaunchedEffect(showMaster, allowMotion) {
+    var previousDetail by remember { mutableStateOf(detailKey) }
+    var previousMaster by remember { mutableStateOf(showMaster) }
+    var coordinatePane by remember { mutableStateOf(false) }
+    LaunchedEffect(showMaster, detailKey, allowMotion) {
+        // An explicit expand/collapse of the same reader gets a coordinated
+        // tiny parallax. New article navigation already owns its own entrance,
+        // so it never gets a second stacked transform.
+        coordinatePane = allowMotion && !masterIsPrimary && previousDetail == detailKey && previousMaster != showMaster
+        previousDetail = detailKey
+        previousMaster = showMaster
         val target = if (showMaster) 1f else 0f
-        if (allowMotion && reveal.value != target) votes.duringMotion {
-            reveal.animateTo(target, tween(245, easing = DeepMotion.sceneReveal))
-        } else reveal.snapTo(target)
+        try {
+            if (allowMotion && reveal.value != target) votes.duringMotion {
+                reveal.animateTo(target, tween(if (showMaster) 295 else 235, easing = DeepMotion.sceneReveal))
+            } else reveal.snapTo(target)
+        } finally {
+            coordinatePane = false
+        }
     }
 
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
@@ -174,7 +199,7 @@ internal fun TabletWorkspace(
         LaunchedEffect(settled, desired, split, dragging, allowMotion) {
             if (split && !dragging) {
                 if (allowMotion && settled.value != desired) votes.duringMotion {
-                    settled.animateTo(desired, tween(205, easing = DeepMotion.modalSettle))
+                    settled.animateTo(desired, tween(240, easing = DeepMotion.modalSettle))
                 } else settled.snapTo(desired)
             }
         }
@@ -223,11 +248,12 @@ internal fun TabletWorkspace(
             if (split) {
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsDraggedAsState()
+                val hovered by interaction.collectIsHoveredAsState()
                 val dragState = rememberDraggableState { delta ->
                     dragWidth = limits.clamp(dragWidth + direction * delta / density.density)
                 }
                 val tint = animateColorAsState(
-                    if (dragging || pressed) colors.primary else colors.outlineVariant,
+                    if (dragging || pressed || hovered) colors.primary else colors.outlineVariant,
                     tween(if (allowMotion) 150 else 0), label = "divider-color")
                 Box(Modifier.width(TabletDividerDp.dp).fillMaxHeight()
                     .testTag("tablet-divider")
@@ -244,7 +270,7 @@ internal fun TabletWorkspace(
                             Key.DirectionRight -> { sizing.store(paneKind, limits.clamp(activeWidth() + direction * 24f), referenceWidth); true }
                             else -> false
                         }
-                    }.focusable()
+                    }.focusable().hoverable(interactionSource = interaction)
                     .draggable(state = dragState, orientation = Orientation.Horizontal, interactionSource = interaction,
                         onDragStarted = { settled.stop(); dragWidth = activeWidth(); dragging = true },
                         onDragStopped = {
@@ -254,14 +280,32 @@ internal fun TabletWorkspace(
                             dragging = false
                         }),
                     contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(1.dp).fillMaxHeight().drawBehind { drawRect(tint.value.copy(alpha = .65f)) })
-                    Box(Modifier.width(if (pressed || dragging) 6.dp else 4.dp).height(42.dp)
-                        .clip(RoundedCornerShape(8.dp)).drawBehind { drawRect(tint.value) })
+                    Box(Modifier.width(1.dp).fillMaxHeight().drawBehind { drawRect(tint.value.copy(alpha = .55f)) })
+                    val handleScale = animateFloatAsState(
+                        if (allowMotion && (pressed || dragging || hovered)) 1.10f else 1f,
+                        tween(if (allowMotion) 180 else 0, easing = DeepMotion.glide), label = "divider-handle-lift")
+                    val handleShape = RoundedCornerShape(12.dp)
+                    Box(Modifier.width(17.dp).height(52.dp)
+                        .graphicsLayer { scaleY = handleScale.value }
+                        .clip(handleShape).background(colors.surfaceVariant.copy(alpha = .84f))
+                        .border(1.dp, colors.outlineVariant.copy(alpha = .58f), handleShape)
+                        .drawBehind {
+                            val radius = 1.7.dp.toPx()
+                            for (step in -1..1) drawCircle(tint.value, radius,
+                                Offset(size.width / 2f, size.height / 2f + step * 7.dp.toPx()))
+                        })
                 }
             }
-            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().testTag("tablet-detail")) {
-                // The destination owns its own entry motion. Do not stack a
-                // second fullscreen alpha layer over it, or move its hitboxes.
+            val paneParallax = if (coordinatePane && allowMotion) Modifier.graphicsLayer {
+                val p = reveal.value.coerceIn(0f, 1f)
+                translationX = direction * 8.dp.toPx() * (if (split) 1f - p else p)
+            }.drawWithContent {
+                drawContent()
+                val p = reveal.value.coerceIn(0f, 1f)
+                val alpha = .065f * (if (split) 1f - p else p)
+                if (alpha > .001f) drawRect(colors.surface.copy(alpha = alpha))
+            } else Modifier
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().testTag("tablet-detail").then(paneParallax)) {
                 if (!masterIsPrimary || split) detail()
             }
         }
@@ -286,24 +330,31 @@ internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composab
     val votes = LocalFrameVotes.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val surface = MaterialTheme.colorScheme.background
+    val sheen = remember(surface, direction) {
+        val tones = listOf(surface.copy(alpha = .20f), surface.copy(alpha = .07f), Color.Transparent)
+        Brush.horizontalGradient(if (direction > 0) tones else tones.reversed())
+    }
     var entered by rememberSaveable { mutableStateOf(false) }
     val arrival = remember(key) { Animatable(if (motion && !entered) 0f else 1f) }
     LaunchedEffect(key, motion) {
         entered = true
         if (motion && arrival.value < 1f) votes.duringMotion {
             withFrameNanos { }
-            arrival.animateTo(1f, tween(250, easing = DeepMotion.sceneReveal))
+            arrival.animateTo(1f, tween(290, easing = DeepMotion.sceneReveal))
         } else arrival.snapTo(1f)
     }
     // Layout-only travel and a directly drawn fading veil, not an alpha
     // composition of the entire article/chat. No motion on handset routes.
-    val travel = if (motion) Modifier.absoluteOffset {
+    val travel = if (motion) Modifier.graphicsLayer {
         val p = 1f - arrival.value.coerceIn(0f, 1f)
-        IntOffset((direction * 10.dp.toPx() * p).roundToInt(), (2.dp.toPx() * p).roundToInt())
+        // Compositor-only motion with an inexpensive directional sheen.
+        // Never alpha-composite the entire reader or chat surface.
+        translationX = direction * 16.dp.toPx() * p
+        translationY = 3.dp.toPx() * p
     }.drawWithContent {
         drawContent()
         val p = 1f - arrival.value.coerceIn(0f, 1f)
-        if (p > .001f) drawRect(surface.copy(alpha = .12f * p))
+        if (p > .001f) drawRect(sheen, alpha = p)
     } else Modifier
     Box(Modifier.fillMaxSize().then(travel)) { content() }
 }
@@ -315,14 +366,24 @@ internal fun TabletMainRail(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    // Scroll only at unusually short/freeform sizes, and never depend on IME
-    // height for the decision to show this rail.
-    Column(modifier.width(94.dp).fillMaxHeight().background(colors.surface.copy(alpha = .92f))
-        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 12.dp)
+    val surface = remember(colors.surface, colors.surfaceVariant) {
+        Brush.verticalGradient(listOf(colors.surface, colors.surfaceVariant.copy(alpha = .68f), colors.surface))
+    }
+    Column(modifier.width(94.dp).fillMaxHeight().background(surface)
+        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
         .testTag("tablet-navigation-rail"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("深度", style = MaterialTheme.typography.titleMedium, color = colors.primary, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(vertical = 6.dp), maxLines = 1)
+        val brand = RoundedCornerShape(16.dp)
+        Box(Modifier.size(48.dp).clip(brand)
+            .background(Brush.verticalGradient(listOf(colors.primary.copy(alpha = .18f), colors.primary.copy(alpha = .055f))))
+            .border(1.dp, colors.primary.copy(alpha = .24f), brand), contentAlignment = Alignment.Center) {
+            Text("D", style = MaterialTheme.typography.headlineMedium, color = colors.primary, fontWeight = FontWeight.ExtraBold)
+        }
+        Text("深度社区", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(3.dp))
+        HorizontalDivider(Modifier.width(46.dp), thickness = 1.dp, color = colors.outlineVariant.copy(alpha = .5f))
+        Spacer(Modifier.height(2.dp))
         MainTab.entries.forEach { tab ->
             val (icon, label) = when (tab) {
                 MainTab.HOME -> Icons.Outlined.Home to "首页"
@@ -336,30 +397,93 @@ internal fun TabletMainRail(
                 MainTab.NOTIFICATION -> unreadNotice
                 else -> 0
             }
-            NavigationRailItem(
-                selected = selected == tab,
-                onClick = { if (tab == MainTab.CREATE) onCreate() else onSelect(tab) },
-                icon = {
-                    BadgedBox(badge = { if (count > 0) Badge { Text(if (count > 99) "99+" else count.toString()) } }) {
-                        Icon(icon, contentDescription = label)
-                    }
-                },
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                alwaysShowLabel = true,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            )
+            TabletRailDestination(icon, label, count, selected == tab, tab == MainTab.CREATE) {
+                if (tab == MainTab.CREATE) onCreate() else onSelect(tab)
+            }
+        }
+    }
+}
+
+/** Small, local press and selection motion. The rail never animates the page's
+ * dimensions, and badge updates leave the selection marker in place. */
+@Composable
+private fun TabletRailDestination(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    count: Int,
+    selected: Boolean,
+    create: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = rememberThemeMotionAllowed()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val fill = animateColorAsState(when {
+        selected -> colors.primaryContainer.copy(alpha = .85f)
+        create -> colors.primary.copy(alpha = if (hovered) .20f else .12f)
+        hovered || pressed -> colors.surfaceVariant.copy(alpha = .70f)
+        else -> Color.Transparent
+    }, tween(if (motion) 200 else 0, easing = DeepMotion.sceneReveal), label = "tablet-rail-fill")
+    val marker = animateFloatAsState(if (selected) 1f else 0f,
+        tween(if (motion) 240 else 0, easing = DeepMotion.sceneReveal), label = "tablet-rail-marker")
+    val scale = animateFloatAsState(if (motion && pressed) .92f else 1f,
+        if (motion) DeepMotion.press(pressed) else tween(0), label = "tablet-rail-press")
+    val ink = if (selected) colors.onPrimaryContainer else if (create) colors.primary else colors.onSurfaceVariant
+    val shape = RoundedCornerShape(19.dp)
+    val haptic = LocalHapticFeedback.current
+    val activate = { haptic.givePulse(Pulse.Selection); onClick() }
+    val target = if (create) Modifier.clickable(interactionSource = interaction, indication = null,
+        role = Role.Button, onClick = activate) else Modifier.selectable(selected, interactionSource = interaction,
+        indication = null, role = Role.Tab, onClick = activate)
+    Box(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape).hoverable(interaction)
+        .drawBehind {
+            drawRect(fill.value)
+            val p = marker.value.coerceIn(0f, 1f)
+            if (p > .001f) {
+                val height = 29.dp.toPx() * p
+                val width = 3.dp.toPx()
+                drawRoundRect(colors.primary.copy(alpha = p),
+                    topLeft = Offset(if (rtl) size.width - width else 0f, (size.height - height) / 2f),
+                    size = Size(width, height), cornerRadius = CornerRadius(2.dp.toPx()))
+            }
+        }.then(target).padding(vertical = 8.dp, horizontal = 3.dp),
+        contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            BadgedBox(badge = { if (count > 0) Badge { Text(if (count > 99) "99+" else count.toString()) } }) {
+                Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(25.dp)
+                    .graphicsLayer { scaleX = scale.value; scaleY = scale.value })
+            }
+            Text(label, color = ink, style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected || create) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
 internal fun TabletEmptyConversation() {
-    Box(Modifier.fillMaxSize().communityCanvas().padding(28.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("选择一个会话", style = MaterialTheme.typography.titleLarge)
-            Text("消息、表情与群聊工具将在这里显示", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium)
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().communityCanvas().padding(24.dp), contentAlignment = Alignment.Center) {
+        val card = RoundedCornerShape(28.dp)
+        Column(Modifier.widthIn(max = 410.dp).fillMaxWidth().clip(card)
+            .background(Brush.verticalGradient(listOf(colors.surfaceVariant.copy(alpha = .50f), colors.surface.copy(alpha = .76f))))
+            .border(1.dp, colors.outlineVariant.copy(alpha = .44f), card).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(76.dp).clip(RoundedCornerShape(24.dp)).background(
+                Brush.verticalGradient(listOf(colors.primary.copy(alpha = .2f), colors.primary.copy(alpha = .06f)))),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(38.dp), tint = colors.primary)
+            }
+            Text("消息工作区", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center)
+            Text("从左侧选择一个会话，消息和群聊工具会在这里打开。",
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .48f))
+            Text("拖动分隔线调整阅读宽度 · 横竖屏自动适配", color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
         }
     }
 }
@@ -377,8 +501,10 @@ internal fun TabletPostIndex(
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = rememberThemeMotionAllowed()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val rows = remember(posts) { posts.distinctBy { it.id } }
     val selection = rememberUpdatedState(selectedId)
+    val haptic = LocalHapticFeedback.current
     val select = rememberUpdatedState(onSelect)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
     LaunchedEffect(selectedId) {
@@ -388,27 +514,71 @@ internal fun TabletPostIndex(
         }
     }
     Column(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回原列表") }
-            Text("文章列表", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 7.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回原列表") }
+            Column(Modifier.weight(1f)) {
+                Text("文章列表", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("已载入 ${rows.size} 篇 · 选择后在右侧阅读", style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = colors.outlineVariant.copy(alpha = .45f))
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
             items(rows, key = { it.id }, contentType = { "tablet-post-index" }) { post ->
                 val selected by remember(post.id) { derivedStateOf { selection.value == post.id } }
-                val fill = animateColorAsState(if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .34f),
-                    tween(if (motion) 220 else 0, easing = DeepMotion.sceneReveal), label = "tablet-post-selection")
-                val ink by animateColorAsState(if (selected) colors.onPrimaryContainer else colors.onSurface,
-                    tween(if (motion) 220 else 0), label = "tablet-post-title")
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .drawBehind { drawRect(fill.value) }
-                    .selectable(selected, onClick = { select.value(post.id) }, role = Role.Tab)
-                    .padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(post.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        color = ink)
-                    Text(post.authorNickname ?: post.authorUsername ?: post.author?.nickname ?: "居民",
-                        style = MaterialTheme.typography.labelMedium, color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val hovered by interaction.collectIsHoveredAsState()
+                val fill = animateColorAsState(when {
+                    selected -> colors.primaryContainer.copy(alpha = .82f)
+                    hovered || pressed -> colors.surfaceVariant.copy(alpha = .82f)
+                    else -> colors.surfaceVariant.copy(alpha = .36f)
+                }, tween(if (motion) 220 else 0, easing = DeepMotion.sceneReveal), label = "tablet-post-selection")
+                val highlight = animateFloatAsState(if (selected) 1f else 0f,
+                    tween(if (motion) 240 else 0, easing = DeepMotion.sceneReveal), label = "tablet-post-accent")
+                val scale = animateFloatAsState(if (motion && pressed) .985f else 1f,
+                    if (motion) DeepMotion.press(pressed) else tween(0), label = "tablet-post-press")
+                val textInk = if (selected) colors.onPrimaryContainer else colors.onSurface
+                val secondaryInk = if (selected) colors.onPrimaryContainer.copy(alpha = .84f) else colors.onSurfaceVariant
+                val summary = remember(post.summary) { post.summary?.replace('\n', ' ')?.trim()?.take(92)?.takeIf { it.isNotEmpty() } }
+                val category = post.categoryName?.takeIf { it.isNotBlank() }
+                Column(Modifier.fillMaxWidth().heightIn(min = 88.dp)
+                    .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                    .clip(RoundedCornerShape(16.dp)).hoverable(interaction)
+                    .drawBehind {
+                        drawRect(fill.value)
+                        val p = highlight.value.coerceIn(0f, 1f)
+                        if (p > .001f) {
+                            val markerWidth = 3.dp.toPx()
+                            val markerHeight = size.height * .64f * p
+                            drawRoundRect(colors.primary.copy(alpha = p),
+                                topLeft = Offset(if (rtl) size.width - markerWidth else 0f, (size.height - markerHeight) / 2f),
+                                size = Size(markerWidth, markerHeight), cornerRadius = CornerRadius(2.dp.toPx()))
+                        }
+                    }
+                    .selectable(selected, interactionSource = interaction, indication = null,
+                        onClick = { haptic.givePulse(Pulse.Selection); select.value(post.id) }, role = Role.Tab)
+                    .padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(post.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = textInk)
+                    summary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondaryInk,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (category != null) {
+                            Text(category, style = MaterialTheme.typography.labelSmall, color = colors.primary,
+                                modifier = Modifier.widthIn(max = 86.dp).clip(RoundedCornerShape(6.dp))
+                                    .background(colors.primary.copy(alpha = .08f)).padding(horizontal = 6.dp, vertical = 3.dp),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(post.authorNickname ?: post.authorUsername ?: post.author?.nickname ?: "居民",
+                            modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = secondaryInk,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(post.createdAt.take(10), style = MaterialTheme.typography.labelSmall, color = secondaryInk,
+                            maxLines = 1)
+                    }
                 }
             }
             if (posts.isEmpty() && !loading) item { Text(error ?: "当前列表暂无文章", Modifier.padding(12.dp)) }
