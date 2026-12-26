@@ -1,5 +1,8 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import top.deepcommunity.app.ui.navigation.LocalNavigationMotion
+import top.deepcommunity.app.ui.navigation.LocalTabletWindow
+
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import top.deepcommunity.app.core.common.watchMotion
@@ -195,7 +198,7 @@ internal fun rememberGlassPosition(
     liquidTravel: Boolean = false
 ): GlassPosition {
     val landing = scrub.landing
-    val motionAllowed = rememberThemeMotionAllowed()
+    val motionAllowed = LocalNavigationMotion.current
     if (pagerState != null) {
         // A plain tap must not launch an independent lens animation before
         // animateScrollToPage begins. Source position directly from the pager.
@@ -256,7 +259,9 @@ internal fun GlassPagerTabs(
     adaptiveLabels: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val motionAllowed = rememberThemeMotionAllowed()
+    val motionAllowed = LocalNavigationMotion.current
+    val window = LocalTabletWindow.current
+    val duration = if (window.medium) 335 else if (window.compactLandscape) 320 else 300
     val frames = LocalFrameVotes.current
     LaunchedEffect(pagerState, frames) {
         frames?.watchMotion(snapshotFlow { pagerState.isScrollInProgress })
@@ -268,7 +273,7 @@ internal fun GlassPagerTabs(
             if (index != pagerState.targetPage || (!pagerState.isScrollInProgress && index != pagerState.currentPage)) {
                 scope.launch {
                     if (motionAllowed) pagerState.animateScrollToPage(index,
-                        animationSpec = tween(DeepMotion.pagerTravelMillis, easing = glide))
+                        animationSpec = tween(duration, easing = glide))
                     else pagerState.scrollToPage(index)
                 }
             }

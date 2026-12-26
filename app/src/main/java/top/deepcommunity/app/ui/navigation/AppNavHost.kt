@@ -363,9 +363,12 @@ private fun CommunityGraph(
             fadeIn(tween(220, easing = DeepMotion.glide), initialAlpha = .76f)
     fun tabletExit(back: Boolean = false): ExitTransition =
         slideOutHorizontally(tween(185, easing = DeepMotion.glide)) { if (back) travel / 3 else -travel / 3 }
-    fun splitTransition(from: NavBackStackEntry, to: NavBackStackEntry): Boolean = splitWindow &&
-        (from.destination.route == Screen.ChatDetail.route || isArticleRoute(from.destination.route) ||
-            to.destination.route == Screen.ChatDetail.route || isArticleRoute(to.destination.route))
+    // Entry motion belongs to newly mounted chat/expanded article scenes.
+    // It must NOT suppress unrelated destinations opened from a detail, or
+    // a return to an already-entered detail whose own arrival is saved.
+    fun ownsDetailArrival(entry: NavBackStackEntry): Boolean =
+        entry.destination.route == Screen.ChatDetail.route ||
+            (splitWindow && isArticleRoute(entry.destination.route))
     fun openMention(entry: NavBackStackEntry, roomId: String, messageId: String) {
         if (navController.currentBackStackEntry == entry) {
             navController.navigate(Screen.ChatDetail.createRoute(roomId, messageId)) { launchSingleTop = true }
@@ -377,32 +380,28 @@ private fun CommunityGraph(
         enterTransition = {
             // Chat owns a single incoming scene animation. Avoid drawing the
             // heavy conversation list underneath a newly mounting timeline.
-            if (targetState.destination.route == Screen.ChatDetail.route || splitTransition(initialState, targetState)) EnterTransition.None else
-            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
+            if (ownsDetailArrival(targetState)) EnterTransition.None else
+            if (allowPageMotion && !splitWindow && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletEnter() else pageEnter()
             } else EnterTransition.None
         },
         exitTransition = {
-            if (targetState.destination.route == Screen.ChatDetail.route || splitTransition(initialState, targetState)) ExitTransition.None else
-            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
+            if (ownsDetailArrival(targetState) || ownsDetailArrival(initialState)) ExitTransition.None else
+            if (allowPageMotion && !splitWindow && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletExit() else pageExit()
             } else ExitTransition.None
         },
         popEnterTransition = {
-            if (targetState.destination.route == Screen.ChatDetail.route) EnterTransition.None else
-            if (splitTransition(initialState, targetState)) {
-                if (allowPageMotion && !isArticleRoute(targetState.destination.route)) tabletEnter(back = true) else EnterTransition.None
-            } else
-            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
+            if (allowPageMotion && !splitWindow && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletEnter(back = true) else pageEnter(back = true)
             } else EnterTransition.None
         },
         popExitTransition = {
-            if (targetState.destination.route == Screen.ChatDetail.route || splitTransition(initialState, targetState)) ExitTransition.None else
-            if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
+            if (ownsDetailArrival(targetState) || ownsDetailArrival(initialState)) ExitTransition.None else
+            if (allowPageMotion && !splitWindow && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletExit(back = true) else pageExit(back = true)
             } else ExitTransition.None

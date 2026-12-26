@@ -15,6 +15,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import top.deepcommunity.app.core.designsystem.component.sceneArrival
+import top.deepcommunity.app.core.designsystem.component.rememberSceneArrival
+import top.deepcommunity.app.ui.navigation.LocalNavigationMotion
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -154,7 +157,7 @@ fun ConversationListScreen(
     val adminScope = rememberVerifiedMobileAdminScope(enabled = signedIn, surface = "group-list")
     var showAllGroups by remember(generation, adminScope) { mutableStateOf(false) }
     val compactLandscape = LocalTabletWindow.current.compactLandscape
-    val preserveTabletList = LocalTabletWindow.current.split && signedIn
+    val preserveTabletList = LocalTabletWindow.current.detailSplit && signedIn
     var filter by rememberSaveable(generation, signedIn) {
         mutableStateOf(if (preserveTabletList) viewModel.tabletListFilter(generation) ?: ConversationFilter.All else ConversationFilter.All)
     }
@@ -166,28 +169,10 @@ fun ConversationListScreen(
     }
     val showMentions = filter == ConversationFilter.Mentions && signedIn
     val allowMotion = rememberThemeMotionAllowed()
-    val filterReveal = remember { Animatable(1f) }
-    val tabletMotion = LocalTabletWindow.current.medium
-    val votes = LocalFrameVotes.current
-    val veil = MaterialTheme.colorScheme.background
-    val filterMotion = if (tabletMotion) Modifier.drawWithContent {
-        drawContent()
-        val p = (1f - filterReveal.value).coerceIn(0f, 1f)
-        if (p > .001f) drawRect(veil.copy(alpha = .19f * p))
-    } else Modifier.graphicsLayer { alpha = filterReveal.value }
-    var shownFilter by remember { mutableStateOf(filter) }
-    LaunchedEffect(filter, allowMotion) {
-        val changed = shownFilter != filter
-        shownFilter = filter
-        if (!allowMotion) filterReveal.snapTo(1f)
-        else if (changed) {
-            votes.duringMotion {
-                filterReveal.snapTo(0.37f)
-                if (tabletMotion) withFrameNanos { }
-                filterReveal.animateTo(1f, tween(if (tabletMotion) 220 else 270, easing = DeepMotion.sceneReveal))
-            }
-        } else if (filterReveal.value < 1f) filterReveal.snapTo(1f)
-    }
+    val navigationMotion = LocalNavigationMotion.current
+    val filterReveal = rememberSceneArrival(filter, navigationMotion, if (compactLandscape) 285 else 310)
+    val filterMotion = Modifier.sceneArrival(filterReveal, navigationMotion,
+        MaterialTheme.colorScheme.background, 0f, 10f, .20f)
     val inboxState = rememberChatMentionsInboxState(generation)
     val openMention = LocalMentionNavigation.current
     val mentionRepository = rememberChatMentionsRepository()
@@ -200,6 +185,14 @@ fun ConversationListScreen(
     val unreadGroupList = rememberTabletConversationList(viewModel, generation, 3, preserveTabletList)
     val unreadOnly = filter == ConversationFilter.Unread
     val pagerState = rememberPagerState(initialPage = if (startInGroups) 1 else uiState.selectedTab) { 2 }
+    // Saved wide master-list state must not override the newly selected group.
+    // Do not reselect on unread updates or compete with later user swipes.
+    LaunchedEffect(selectedConversationId) {
+        if (selectedConversationId != null) {
+            val target = if (startInGroups) 1 else if (uiState.conversations.any { it.id == selectedConversationId }) 0 else null
+            if (target != null && pagerState.currentPage != target) pagerState.scrollToPage(target)
+        }
+    }
     LaunchedEffect(openGroupChats) {
         if (openGroupChats) {
             filter = ConversationFilter.All

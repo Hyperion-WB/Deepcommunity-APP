@@ -31,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
+import top.deepcommunity.app.core.designsystem.component.sceneArrival
+import top.deepcommunity.app.core.designsystem.component.rememberSceneArrival
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
 import top.deepcommunity.app.core.designsystem.component.dockSource
 import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
@@ -184,8 +186,7 @@ fun MainScreen(
         if (!allowTabMotion) tabEntry.snapTo(1f)
         else if (tabEntry.value != 1f) {
             frames.duringMotion {
-                if (tablet.medium || tablet.compactLandscape) withFrameNanos { }
-                tabEntry.animateTo(1f, tween(if (tablet.compactLandscape) 315 else if (tablet.medium) 350 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
+                tabEntry.animateTo(1f, tween(if (tablet.compactLandscape) 325 else if (tablet.medium) 350 else 310, easing = DeepMotion.glide))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -258,28 +259,10 @@ fun MainScreen(
             Modifier.fillMaxSize().then(previewBehind).then(if (tablet.sideNavigation) Modifier else Modifier.nestedScroll(dock).dockSource(backdrop))
         ) {
             val surface = MaterialTheme.colorScheme.background
-            val tabTravel = if (tablet.medium || tablet.compactLandscape) {
-                // Retain the same page transition, but never blend an entire
-                // tablet-sized component as an offscreen alpha texture.
-                if (allowTabMotion) Modifier.graphicsLayer {
-                    val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
-                    val shift = (if (tablet.compactLandscape) 38.dp else 52.dp).toPx() * (if (rtl) -1f else 1f)
-                    translationX = shift * entryDirection * remaining
-                    translationY = 6.dp.toPx() * remaining
-                }.drawWithContent {
-                    drawContent()
-                    val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
-                    if (remaining > .001f) drawRect(surface.copy(alpha = .18f * remaining))
-                } else Modifier
-            } else Modifier.graphicsLayer {
-                val incoming = if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f
-                val remaining = 1f - incoming
-                alpha = DeepMotion.tabArrivalAlpha + (1f - DeepMotion.tabArrivalAlpha) * incoming
-                val shift = minOf(10.dp.toPx(), size.width * .028f)
-                translationX = (if (rtl) -shift else shift) * entryDirection * remaining
-                translationY = 2.dp.toPx() * remaining
-            }
-            Box(Modifier.fillMaxSize().then(if (tablet.medium || tablet.compactLandscape) Modifier.clipToBounds() else Modifier).then(tabTravel)) {
+            val shift = if (tablet.compactLandscape) 38f else if (tablet.medium) 50f else 22f
+            val tabTravel = Modifier.sceneArrival(tabEntry.asState(), allowTabMotion, surface,
+                shift * entryDirection * (if (rtl) -1f else 1f), if (tablet.sideNavigation) 6f else 3f, .20f)
+            Box(Modifier.fillMaxSize().clipToBounds().then(tabTravel)) {
                 CompositionLocalProvider(LocalPostPeek provides peekHost) {
                     tabState.SaveableStateProvider("$chatAccount:${currentTab.name}") {
                         when (currentTab) {
@@ -361,12 +344,15 @@ fun MainScreen(
             val notificationCount by remember(notificationViewModel) {
                 notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
             }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
-            val chatList by conversationViewModel.uiState.collectAsState()
-            val preferences by chatPreferences.state.collectAsState()
-            val mutes = preferences.mutes.takeIf { chatSignedIn && preferences.session == chatAccount }
-            val conversationCount = remember(chatList, chatSignedIn, mutes) {
-                if (chatSignedIn && mutes != null) chatList.unreadOutsideMute { mutes.contains(it) } else 0
-            }
+            val conversationCount by remember(conversationViewModel, chatPreferences, chatAccount, chatSignedIn) {
+                combine(conversationViewModel.uiState, chatPreferences.state) { list, prefs ->
+                    val mutes = prefs.mutes.takeIf { chatSignedIn && prefs.session == chatAccount }
+                    if (mutes != null) list.unreadOutsideMute { mutes.contains(it) } else 0
+                }.distinctUntilChanged()
+            }.collectAsState(initial = chatPreferences.state.value.let { prefs ->
+                val mutes = prefs.mutes.takeIf { chatSignedIn && prefs.session == chatAccount }
+                if (mutes != null) conversationViewModel.uiState.value.unreadOutsideMute { mutes.contains(it) } else 0
+            })
             GlassFloatingNavigationBar(
                 currentTab = currentTab,
                 backdrop = backdrop,

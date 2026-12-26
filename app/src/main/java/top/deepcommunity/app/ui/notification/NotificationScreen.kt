@@ -77,6 +77,9 @@ import top.deepcommunity.app.core.designsystem.component.MoreDotsGlyph
 import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.sceneArrival
+import top.deepcommunity.app.core.designsystem.component.rememberSceneArrival
+import top.deepcommunity.app.ui.navigation.LocalNavigationMotion
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.core.designsystem.component.DeepConfirmDialog
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
@@ -134,18 +137,10 @@ fun NotificationScreen(
 
     val listStateHolder = rememberSaveableStateHolder()
     val visibleKey = InboxPageKey(uiState.category, uiState.page)
-    var renderedKey by remember { mutableStateOf(visibleKey) }
-    val reveal = remember { Animatable(1f) }
-    LaunchedEffect(visibleKey, shouldAnimate) {
-        if (!shouldAnimate) reveal.snapTo(1f)
-        if (renderedKey != visibleKey) {
-            renderedKey = visibleKey
-            if (shouldAnimate) {
-                reveal.snapTo(.955f)
-                reveal.animateTo(1f, tween(155, easing = DeepMotion.glide))
-            }
-        }
-    }
+    val navigationMotion = LocalNavigationMotion.current
+    val reveal = rememberSceneArrival(visibleKey, navigationMotion, 280)
+    val inboxScene = Modifier.sceneArrival(reveal, navigationMotion, MaterialTheme.colorScheme.background,
+        0f, 12f, .20f)
     val busy = uiState.isLoading || uiState.isRefreshing || uiState.isUpdating
     LaunchedEffect(busy) { if (busy) menuOpen = false }
     val pendingCategory = uiState.requested
@@ -337,11 +332,7 @@ fun NotificationScreen(
                         showTop = { listState.canScrollBackward },
                         bottomDepth = 32.dp,
                         showBottom = { listState.canScrollForward },
-                    ).graphicsLayer {
-                        val amount = reveal.value
-                        alpha = amount
-                        translationY = 20.dp.toPx() * (1f - amount)
-                    }.then(if (categoryChanging) Modifier.semantics { hideFromAccessibility() } else Modifier),
+                    ).then(inboxScene).then(if (categoryChanging) Modifier.semantics { hideFromAccessibility() } else Modifier),
                     contentPadding = PaddingValues(bottom = if (LocalTabletWindow.current.sideNavigation) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

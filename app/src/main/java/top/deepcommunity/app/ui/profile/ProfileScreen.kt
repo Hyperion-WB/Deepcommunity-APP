@@ -666,13 +666,14 @@ private fun CompactProfileCard(
                 val bioAction = if (expanded) "收起简介" else "展开完整简介"
                 Row(
                     Modifier.fillMaxWidth()
-                        .then(if (motion) Modifier.animateContentSize(tween(175, easing = DeepMotion.glide)) else Modifier)
+                        .then(if (motion) Modifier.animateContentSize(tween(230, easing = DeepMotion.glide)) else Modifier)
+                        .heightIn(min = 48.dp)
                         .then(
                             if (expandable) Modifier.clip(RoundedCornerShape(10.dp)).clickable(
                                 role = Role.Button,
                                 onClickLabel = bioAction,
                                 onClick = { expanded = !expanded },
-                            ).heightIn(min = 48.dp)
+                            )
                             else Modifier
                         ),
                     verticalAlignment = Alignment.CenterVertically,

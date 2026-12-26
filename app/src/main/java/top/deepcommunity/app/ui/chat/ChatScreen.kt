@@ -115,6 +115,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import top.deepcommunity.app.ui.navigation.LocalNavigationMotion
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 import top.deepcommunity.app.ui.navigation.TabletMasterToggleButton
 import androidx.compose.foundation.lazy.LazyColumn
@@ -418,8 +419,9 @@ fun ChatScreen(
     // This is state-driven: an event emitted before navigation RESUMED is not lost.
     var timelinePrepared by rememberSaveable(viewModel.convId, uiState.timelineReset) { mutableStateOf(false) }
     var timelineReady by rememberSaveable(viewModel.convId, uiState.timelineReset) { mutableStateOf(false) }
+    val entryMotion = LocalNavigationMotion.current
     val entryReveal = animateFloatAsState(if (timelineReady) 1f else 0f,
-        tween(if (allowChatMotion) 200 else 0, easing = DeepMotion.glide), label = "chat-initial-page")
+        tween(if (entryMotion) 190 else 0, easing = DeepMotion.glide), label = "chat-initial-page")
     LaunchedEffect(viewModel, uiState.timelineReset, uiState.isLoading, uiState.mentionToPosition) {
         if (uiState.isLoading || timelineReady) return@LaunchedEffect
         val loaded = viewModel.uiState.value
@@ -1355,8 +1357,15 @@ fun ChatScreen(
                 }
             }
 
-            if ((!timelineReady || uiState.isLoading) && uiState.realtimeSync != ChatRealtimeSync.Reload) {
-                Box(Modifier.fillMaxSize().semantics { contentDescription = "正在加载聊天记录" }, contentAlignment = Alignment.Center) {
+            // Keep the small waiting indicator through the initial reveal.
+            // Only this 28dp node fades, not an entire chat list or overlay.
+            AnimatedVisibility(
+                visible = (!timelineReady || uiState.isLoading) && uiState.realtimeSync != ChatRealtimeSync.Reload,
+                enter = fadeIn(tween(if (entryMotion) 120 else 0)),
+                exit = fadeOut(tween(if (entryMotion) 170 else 0, easing = DeepMotion.glide)),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Box(Modifier.semantics { contentDescription = "正在加载聊天记录" }) {
                     GlassWaitingMark(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                 }
             }

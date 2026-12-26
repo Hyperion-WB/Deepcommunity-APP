@@ -79,6 +79,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import top.deepcommunity.app.core.designsystem.component.sceneArrival
+import top.deepcommunity.app.core.designsystem.component.rememberSceneArrival
 import top.deepcommunity.app.core.designsystem.component.MainTab
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
@@ -322,7 +324,17 @@ internal fun TabletWorkspace(
                 val alpha = .065f * (if (split) 1f - p else p)
                 if (alpha > .001f) drawRect(colors.surface.copy(alpha = alpha))
             } else Modifier
-            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().testTag("tablet-detail").then(paneParallax)) {
+            // The reader is measured at the final width throughout explicit
+            // pane reveal, so every message/article line does not wrap per frame.
+            // The divider still follows pointer-driven resizing normally.
+            val stableReaderMeasure = if (manualResize) Modifier.layout { measurable, constraints ->
+                val width = constraints.maxWidth
+                val finalWidth = tabletReaderFinalWidth(total, limits.clamp(settled.value), split).dp.roundToPx().coerceAtLeast(1)
+                val child = measurable.measure(constraints.copy(minWidth = finalWidth, maxWidth = finalWidth))
+                layout(width, child.height) { child.placeRelative(width - child.width, 0) }
+            } else Modifier
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(colors.background)
+                .testTag("tablet-detail").then(stableReaderMeasure).then(paneParallax)) {
                 if (!masterIsPrimary || split) detail()
             }
         }
@@ -387,24 +399,12 @@ internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composab
     LaunchedEffect(key, motion) {
         entered = true
         if (motion && arrival.value < 1f) votes.duringMotion {
-            withFrameNanos { }
-            arrival.animateTo(1f, tween(if (wide) 345 else 310, easing = DeepMotion.sceneReveal))
+            arrival.animateTo(1f, tween(if (wide) 345 else 310, easing = DeepMotion.glide))
         } else arrival.snapTo(1f)
     }
-    // Layout-only travel and a directly drawn fading veil, not an alpha
-    // composition of the entire article/chat. No motion on handset routes.
-    val travel = if (motion) Modifier.graphicsLayer {
-        val p = 1f - arrival.value.coerceIn(0f, 1f)
-        // Compositor-only motion with an inexpensive directional sheen.
-        // Never alpha-composite the entire reader or chat surface.
-        translationX = direction * (if (wide) 42.dp else 30.dp).toPx() * p
-        translationY = (if (wide) 8.dp else 5.dp).toPx() * p
-    }.drawWithContent {
-        drawContent()
-        val p = 1f - arrival.value.coerceIn(0f, 1f)
-        if (p > .001f) drawRect(sheen, alpha = p)
-    } else Modifier
-    Box(Modifier.fillMaxSize().clipToBounds().then(travel)) { content() }
+    val travel = Modifier.sceneArrival(arrival.asState(), motion, surface,
+        direction * (if (wide) 42f else 30f), if (wide) 8f else 5f, .22f)
+    Box(Modifier.fillMaxSize().clipToBounds().background(surface).then(travel)) { content() }
 }
 
 @Composable

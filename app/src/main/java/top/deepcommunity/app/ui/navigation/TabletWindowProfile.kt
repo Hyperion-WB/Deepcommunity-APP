@@ -57,3 +57,11 @@ internal fun tabletPaneRestWidth(width: Float, workspace: Float, limits: TabletP
     val nearest = targets.minByOrNull { kotlin.math.abs(it - clamped) } ?: clamped
     return if (kotlin.math.abs(nearest - clamped) <= 26f) nearest else clamped
 }
+
+/** Geometry for a single measurement through manual pane animation. Its
+ * viewport can reveal independently without forcing the text to rewrap. */
+internal fun tabletReaderFinalWidth(workspace: Float, master: Float, expanded: Boolean): Float {
+    val available = workspace.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
+    val index = master.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+    return (available - if (expanded) index + TabletDividerDp else 0f).coerceIn(1f, available)
+}
