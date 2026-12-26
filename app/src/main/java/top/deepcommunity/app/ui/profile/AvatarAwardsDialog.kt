@@ -188,7 +188,7 @@ private fun FrameGalleryRow(item: AvatarFrameItem, coins: Long, equipped: Boolea
                     contentAlignment = Alignment.Center) {
                     if (request != null) AsyncImage(model = request, contentDescription = null,
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    if (item.code.startsWith("year_")) Text(item.code.removePrefix("year_"),
+                    if (item.code.startsWith("year_") && item.code != "year_2027") Text(item.code.removePrefix("year_"),
                         style = MaterialTheme.typography.labelSmall)
                 }
                 Column(Modifier.weight(1f)) {

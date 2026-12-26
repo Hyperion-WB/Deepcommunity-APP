@@ -50,7 +50,7 @@ fun UserAvatar(
     val context = LocalContext.current
     val art = remember(frameUrl, context) { ImageRequest.Builder(context).data(frameUrl).crossfade(false).build() }
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        AvatarFace(avatarUrl, displayName, Modifier, size * .735f, borderWidth)
+        AvatarFace(avatarUrl, displayName, Modifier, size * .735f, if (frameCode == "year_2027") 0.dp else borderWidth)
         AsyncImage(model = art, contentDescription = null,
             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
     }

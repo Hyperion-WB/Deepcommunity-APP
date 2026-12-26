@@ -11,6 +11,13 @@ class AvatarAwardsTest {
     @Test fun knownArtworkOnlyUsesOfficialCompactPaths() {
         assertTrue(avatarFrameArtUrl("sprout")!!.endsWith("/avatar-frames/sprout.small.webp?v=20261223a"))
         assertTrue(avatarFrameArtUrl("year_2026", gallery = true)!!.endsWith("/avatar-frames/annual.gallery.webp?v=20261223a"))
+        val dedicated2027 = avatarFrameArtUrl("year_2027")!!
+        val gallery2027 = avatarFrameArtUrl("year_2027", gallery = true)!!
+        assertTrue(dedicated2027.endsWith("/avatar-frames/year_2027.small.webp?v=20261227a"))
+        assertTrue(gallery2027.endsWith("/avatar-frames/year_2027.gallery.webp?v=20261227a"))
+        assertTrue(dedicated2027 in top.deepcommunity.app.core.designsystem.component.publicFrameArtwork)
+        assertTrue(gallery2027 in top.deepcommunity.app.core.designsystem.component.publicFrameArtwork)
+        assertTrue(avatarFrameArtUrl("year_2028")!!.endsWith("/avatar-frames/annual.small.webp?v=20261223a"))
         assertNull(avatarFrameArtUrl("../secret"))
         assertNull(avatarFrameArtUrl("https://elsewhere.test/picture.webp"))
         assertNull(avatarFrameArtUrl("unknown_code"))
