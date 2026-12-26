@@ -31,7 +31,14 @@ import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.common.ARTIST_MESSAGE_TYPE
 import top.deepcommunity.app.core.common.newerArtistContent
 import top.deepcommunity.app.data.model.ArtistProfileDto
+import top.deepcommunity.app.data.api.ChatSocialApi
 import top.deepcommunity.app.data.model.ChatMessageDto
+import top.deepcommunity.app.data.model.NotebookWaiting
+import top.deepcommunity.app.data.model.SocialThreadMetaRequest
+import top.deepcommunity.app.data.model.MuteMemberRequest
+import top.deepcommunity.app.data.model.KickMemberRequest
+import top.deepcommunity.app.data.model.UpdateMemberRoleRequest
+import retrofit2.Response
 import top.deepcommunity.app.data.model.GroupCheckinStatusDto
 import top.deepcommunity.app.data.model.GroupMemberDto
 import top.deepcommunity.app.data.model.StickerItemDto
@@ -106,7 +113,8 @@ data class ChatUiState(
     val mentionUnavailable: Boolean = false,
     // Route hints are layout/fetch routing only, never membership proof.
     val entryGroupHint: Boolean = false,
-    val timelineReset: Long = 0L
+    val timelineReset: Long = 0L,
+    val socialRevision: Long = 0L
 )
 
 sealed interface ChatEvent {
@@ -182,6 +190,13 @@ class ChatViewModel @Inject constructor(
     ))
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
+    internal val socialAttempts = SocialAttemptBook()
+    private var notebookClaimJob: kotlinx.coroutines.Job? = null
+    private var notebookTimer: kotlinx.coroutines.Job? = null
+    private var notebookWaiting: List<NotebookWaiting> = emptyList()
+    private var lastNotebookClaim = 0L
+    private val threadMetaIds = LinkedHashSet<String>()
+    private var threadMetaJob: kotlinx.coroutines.Job? = null
     private val _eventFlow = MutableSharedFlow<ChatEvent>()
     val eventFlow: SharedFlow<ChatEvent> = _eventFlow.asSharedFlow()
 
@@ -198,6 +213,8 @@ class ChatViewModel @Inject constructor(
             }.collect { sameSession ->
                 if (!sameSession) {
                     artistProfileJob?.cancel(); artistUpdates.clear(); artistProfileAt = 0L
+                    groupMembersJob?.cancel(); notebookClaimJob?.cancel(); notebookTimer?.cancel(); threadMetaJob?.cancel()
+                    notebookWaiting = emptyList(); threadMetaIds.clear(); socialAttempts.clear()
                     automaticCatchupJob?.cancel()
                     galleryChanges.clear()
                     historyEpoch++
@@ -232,6 +249,120 @@ class ChatViewModel @Inject constructor(
 
     private fun sameSession() = workKey != null && tokens.isLoggedIn.value &&
         tokens.chatSessionGeneration.value == sessionGeneration
+
+    /** Every request retains the original account, conversation type and generation. */
+    internal suspend fun <T> social(call: suspend ChatSocialApi.(String, String) -> Response<T>): T {
+        val group = knownGroup ?: error("会话尚未加载")
+        if (!sameSession() || !historyReady || (group && !groupMembership)) error("当前会话不可访问")
+        val bearer = currentBearer() ?: error("登录已失效")
+        val epoch = historyEpoch
+        val result = chatRepository.socialRequest { call(bearer, if (group) "group" else "direct") }
+        if (!sameSession() || epoch != historyEpoch || knownGroup != group || (group && !groupMembership))
+            throw CancellationException()
+        return when (result) {
+            is Resource.Success -> result.data
+            is Resource.Error -> error(result.message)
+            Resource.Loading -> error("暂时未能确认")
+        }
+    }
+
+    internal fun canRecallSocial(message: ChatMessageDto): Boolean {
+        val state = _uiState.value
+        if (!sameSession() || message.isRecalled || message.id.isBlank() || !historyReady ||
+            state.messages.none { it.id == message.id && !it.isRecalled }) return false
+        if (message.senderId == state.currentUserId) return true
+        if (!state.isGroupChat || !groupMembership) return false
+        return mayManageChatTarget(state.currentUserId,state.myRole,siteChatRole,message.senderId,
+            state.groupMembers.firstOrNull { it.userId == message.senderId }?.role)
+    }
+
+    private fun mayManageTarget(target: String) = _uiState.value.let { state ->
+        sameSession() && groupMembership && state.isGroupChat &&
+            mayManageChatTarget(state.currentUserId,state.myRole,siteChatRole,target,
+                state.groupMembers.firstOrNull { it.userId == target }?.role)
+    }
+
+    /** Persist a strict discussion reply or standalone collection card in the original
+     * outbox. Do not touch the main chat draft or quote, even on weak networks. */
+    internal suspend fun sendSocialText(content: String, parent: String? = null): Boolean {
+        val normalized = content.trim()
+        if (!validOutgoingChatText(normalized)) { messageToast("请输入有效消息（最多 5000 字符）"); return false }
+        val key = workKey ?: return false
+        val group = knownGroup ?: return false
+        if (!sameSession() || !historyReady || !draftReady || (group && !groupMembership) ||
+            _uiState.value.isSending || _uiState.value.isUploadingImage || !chatWork.reserve(key)) return false
+        val item = ChatQueuedMessage(UUID.randomUUID().toString(), normalized, parent, group,
+            if (parent != null) "讨论回复" else "消息合集", strictReply = parent != null)
+        _uiState.update { it.copy(isSending = true, activeSendId = item.clientId) }
+        try {
+            val snapshot = try { chatWork.queue(key,item,readDraft(),null,false) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { messageToast("无法保存待发消息，内容已保留"); return false }
+            if (snapshot == null) { messageToast("待发箱已满，请先核对旧消息"); return false }
+            if (!sameSession()) return false
+            val tail = _uiState.value.timelineEdge().tailKey
+            _uiState.update { it.copy(queuedMessages = snapshot.pending) }
+            _eventFlow.emit(ChatEvent.TimelineGrew(tail))
+            transmit(key,item)
+            return true // durable outbox owns retry, even if the HTTP write was not confirmed
+        } finally { finishSending(key) }
+    }
+
+    internal fun refreshNotebookAlerts() {
+        if (!sameSession() || !_routeActive.value || notebookClaimJob?.isActive == true) return
+        notebookTimer?.cancel()
+        notebookClaimJob=viewModelScope.launch {
+            val elapsed=android.os.SystemClock.elapsedRealtime()-lastNotebookClaim
+            if (lastNotebookClaim != 0L && elapsed<5000) delay((5000-elapsed).coerceAtLeast(0))
+            val bearer=currentBearer() ?: return@launch
+            if (!_routeActive.value) return@launch
+            lastNotebookClaim=android.os.SystemClock.elapsedRealtime()
+            val result=chatRepository.socialRequest { claimReminders(bearer) }
+            if (!sameSession() || !_routeActive.value) return@launch
+            if (result is Resource.Success) {
+                notebookWaiting=result.data.waiting.distinctBy { Triple(it.scope,it.room,it.message) }.take(1000)
+                if (result.data.due>0) messageToast("有 ${result.data.due} 条会话提醒，请在通知中心或会话手册查看")
+                if (result.data.followed>0) messageToast("有 ${result.data.followed} 个订阅讨论收到新回复")
+                val next=notebookWaiting.mapNotNull { item -> item.remindAt?.let {
+                    runCatching { java.time.Instant.parse(it).toEpochMilli()-System.currentTimeMillis()+100 }.getOrNull()
+                }}.minOrNull()
+                val wait=listOfNotNull(next,120000L.takeIf { notebookWaiting.any { it.following } }).minOrNull()
+                if(wait!=null) notebookTimer=viewModelScope.launch { delay(wait.coerceIn(5000L,120000L));refreshNotebookAlerts() }
+            }
+        }
+    }
+
+    private fun refreshThreadMetadata(vararg values: String?) {
+        if (!sameSession() || !groupMembership || !_routeActive.value) return
+        val visible = _uiState.value.messages.mapTo(HashSet()) { it.id }
+        values.filterNotNull().filter { it in visible }.forEach { if(threadMetaIds.size<100) threadMetaIds.add(it) }
+        if (threadMetaIds.isEmpty() || threadMetaJob?.isActive == true) return
+        threadMetaJob = viewModelScope.launch {
+            delay(250)
+            while (threadMetaIds.isNotEmpty() && sameSession() && groupMembership && _routeActive.value) {
+                val ids=threadMetaIds.take(100)
+                threadMetaIds.removeAll(ids.toSet())
+                val epoch=historyEpoch
+                val bearer=currentBearer() ?: return@launch
+                val result=chatRepository.socialRequest { threadMeta(bearer,convId,SocialThreadMetaRequest(ids)) }
+                if (!sameSession() || epoch!=historyEpoch || !groupMembership) return@launch
+                if (result is Resource.Success) {
+                    val byId=result.data.items.associateBy { it.id }
+                    _uiState.update { state ->
+                        var changed=false
+                        val rows=state.messages.map { row ->
+                            val meta=byId[row.id]
+                            if(row.isRecalled || row.id !in ids || row.id in threadMetaIds ||
+                                (row.threadParentId==meta?.parent && row.threadReplyCount==meta?.replies)) row
+                            else { changed=true;row.copy(threadParentId=meta?.parent,threadReplyCount=meta?.replies ?: 0) }
+                        }
+                        if(changed) state.copy(messages=rows) else state
+                    }
+                }
+                if(threadMetaIds.isNotEmpty()) delay(250)
+            }
+        }
+    }
 
     private fun readDraft(): ChatDraftWork {
         val state = _uiState.value
@@ -452,58 +583,44 @@ class ChatViewModel @Inject constructor(
     }
 
     fun loadGroupMembers() {
-        if (!_uiState.value.isGroupChat || groupMembersJob?.isActive == true) return
+        if (!sameSession() || !groupMembership || !_uiState.value.isGroupChat || groupMembersJob?.isActive == true) return
+        val epoch=historyEpoch
         groupMembersJob = viewModelScope.launch {
-            chatRepository.getGroupMembers(convId).collect { result ->
-                when (result) {
-                    is Resource.Loading -> _uiState.update { it.copy(isLoadingGroupMembers = true, groupMembersError = false) }
-                    is Resource.Success -> {
-                        val members = result.data
-                        val myRole = members.find { it.userId == _uiState.value.currentUserId }?.role
-                        _uiState.update {
-                            it.copy(
-                                groupMembers = members,
-                                groupMembersReady = true,
-                                groupMembersError = false,
-                                myRole = myRole ?: it.myRole,
-                                isLoadingGroupMembers = false
-                            )
-                        }
-                    }
-                    is Resource.Error -> _uiState.update { it.copy(isLoadingGroupMembers = false, groupMembersError = true) }
-                }
-            }
+            _uiState.update { it.copy(isLoadingGroupMembers=true,groupMembersError=false) }
+            try {
+                val members=social { bearer,_ -> this.members(bearer,convId) }.distinctBy { it.userId }
+                if (!sameSession() || epoch!=historyEpoch || !groupMembership) return@launch
+                val myRole=members.firstOrNull { it.userId==_uiState.value.currentUserId }?.role
+                _uiState.update { it.copy(groupMembers=members,groupMembersReady=true,groupMembersError=false,
+                    myRole=myRole ?: it.myRole) }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if(sameSession() && epoch==historyEpoch) _uiState.update { it.copy(groupMembersError=true) } }
+            finally { if(sameSession() && epoch==historyEpoch) _uiState.update { it.copy(isLoadingGroupMembers=false) } }
+        }
+    }
+
+    private var moderationJob: kotlinx.coroutines.Job? = null
+    private fun moderate(target: String, call: suspend ChatSocialApi.(String) -> Response<top.deepcommunity.app.data.model.SocialActionReceipt>) {
+        if (!mayManageTarget(target) || moderationJob?.isActive==true) return
+        moderationJob=viewModelScope.launch {
+            try {
+                val result=social { bearer,_ -> call(bearer) }
+                messageToast(result.message ?: "操作已完成")
+                loadGroupMembers()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { messageToast(e.message ?: "操作未确认，请核对") }
         }
     }
 
     fun kickMember(userId: String) {
-        viewModelScope.launch {
-            chatRepository.kickGroupMember(convId, userId).collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        _eventFlow.emit(ChatEvent.ShowToast(result.data))
-                        loadGroupMembers()
-                    }
-                    is Resource.Error -> _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    else -> {}
-                }
-            }
-        }
+        if (_uiState.value.groupMembers.firstOrNull { it.userId==userId }?.role=="owner") return
+        moderate(userId) { bearer -> kick(bearer,convId,KickMemberRequest(userId)) }
     }
 
     fun updateMemberRole(userId: String, newRole: String) {
-        viewModelScope.launch {
-            chatRepository.updateMemberRole(convId, userId, newRole).collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        _eventFlow.emit(ChatEvent.ShowToast(result.data))
-                        loadGroupMembers()
-                    }
-                    is Resource.Error -> _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    else -> {}
-                }
-            }
-        }
+        if (_uiState.value.myRole!="owner" && siteChatRole !in listOf("admin","super_admin")) return
+        if (_uiState.value.groupMembers.firstOrNull { it.userId==userId }?.role=="owner" || newRole !in listOf("member","admin")) return
+        moderate(userId) { bearer -> role(bearer,convId,userId,UpdateMemberRoleRequest(newRole)) }
     }
 
     fun leaveCurrentGroup(onSuccess: () -> Unit) {
@@ -534,28 +651,20 @@ class ChatViewModel @Inject constructor(
     }
 
     // 消息撤回
+    private var recallJob: kotlinx.coroutines.Job? = null
     fun recallMessage(message: ChatMessageDto) {
-        val group = _uiState.value.isGroupChat
-        val epoch = historyEpoch
-        viewModelScope.launch {
-            val flow = if (group) {
-                chatRepository.recallGroupMessage(convId, message.id)
-            } else {
-                chatRepository.recallMessage(message.id)
-            }
-            flow.collect { result ->
-                when (result) {
-                    is Resource.Loading -> {}
-                    is Resource.Success -> {
-                        if (!sameSession() || epoch != historyEpoch) return@collect
-                        applyRealtimeRecall(group, message.id)
-                        _eventFlow.emit(ChatEvent.ShowToast("已撤回一条消息"))
-                    }
-                    is Resource.Error -> {
-                        _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    }
-                }
-            }
+        if (!canRecallSocial(message) || recallJob?.isActive==true) return
+        val group=_uiState.value.isGroupChat
+        val epoch=historyEpoch
+        recallJob=viewModelScope.launch {
+            try {
+                social { bearer,_ -> if(group) recallGroup(bearer,convId,message.id) else recallDirect(bearer,message.id) }
+                if (!sameSession() || epoch!=historyEpoch) return@launch
+                applyRealtimeRecall(group,message.id)
+                if(group) refreshThreadMetadata(message.threadParentId)
+                messageToast("已撤回一条消息")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if(sameSession() && epoch==historyEpoch) messageToast(e.message ?: "撤回未确认") }
         }
     }
 
@@ -761,35 +870,11 @@ class ChatViewModel @Inject constructor(
     fun collectSticker(url: String) = stickerShelf.collect(url, ::messageToast)
 
     // 禁言与解禁
-    fun muteMember(targetUserId: String, durationMinutes: Int = 60) {
-        viewModelScope.launch {
-            chatRepository.muteMember(convId, targetUserId, durationMinutes).collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        _eventFlow.emit(ChatEvent.ShowToast(result.data))
-                        loadGroupMembers()
-                    }
-                    is Resource.Error -> _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    else -> {}
-                }
-            }
-        }
-    }
+    fun muteMember(targetUserId: String, durationMinutes: Int = 60) =
+        moderate(targetUserId) { bearer -> mute(bearer,convId,targetUserId,MuteMemberRequest(durationMinutes)) }
 
-    fun unmuteMember(targetUserId: String) {
-        viewModelScope.launch {
-            chatRepository.unmuteMember(convId, targetUserId).collect { result ->
-                when (result) {
-                    is Resource.Success -> {
-                        _eventFlow.emit(ChatEvent.ShowToast(result.data))
-                        loadGroupMembers()
-                    }
-                    is Resource.Error -> _eventFlow.emit(ChatEvent.ShowToast(result.message))
-                    else -> {}
-                }
-            }
-        }
-    }
+    fun unmuteMember(targetUserId: String) =
+        moderate(targetUserId) { bearer -> unmute(bearer,convId,targetUserId) }
 
     private var checkinRefreshJob: kotlinx.coroutines.Job? = null
     private var lastCheckinFetchMs = Long.MIN_VALUE
@@ -1300,11 +1385,18 @@ class ChatViewModel @Inject constructor(
                     }
                     val recalled = signal.recallId
                     if (recalled != null) {
+                        val parent=_uiState.value.messages.firstOrNull { it.id==recalled }?.threadParentId
                         applyRealtimeRecall(signal.group, recalled)
+                        if(signal.group)refreshThreadMetadata(parent)
                     } else {
                         signal.message?.let { row ->
                             if (signal.group && groupMembership) recordGalleryRows(listOf(row))
                             if (_routeActive.value) paintLiveMessage(signal.group, row)
+                            if(row.effectiveReplyId!=null) _uiState.update { it.copy(socialRevision=it.socialRevision+1) }
+                            if(signal.group && row.threadParentId!=null){
+                                refreshThreadMetadata(row.threadParentId,row.id)
+                                if(notebookWaiting.any { it.scope=="group" && it.room==convId && it.message==row.threadParentId && it.following })refreshNotebookAlerts()
+                            }
                         }
                         // Even when the row is already visible, HTTP is the
                         // only authority to bridge gaps and confirm read tail.
@@ -1357,7 +1449,12 @@ class ChatViewModel @Inject constructor(
         _uiState.update { state ->
             state.withViewerRecalls(listOf(id), refreshGallery = false).copy(
                 galleryRevision = state.galleryRevision + if (changed) 1 else 0,
-                messages = if (knownGroup == group) state.messages.map { if (it.id == id) it.recalled() else it } else state.messages,
+                socialRevision = state.socialRevision + 1,
+                messages = if (knownGroup == group) state.messages.map { row ->
+                    when { row.id==id -> row.recalled()
+                        row.effectiveReplyId==id || row.threadParentId==id -> row.copy(replySnippet="消息已撤回",threadParentId=row.threadParentId.takeUnless { it==id })
+                        else -> row }
+                } else state.messages,
                 replyingToMessage = state.replyingToMessage?.let { if (knownGroup == group && it.id == id) it.recalled() else it }
             )
         }
@@ -1467,6 +1564,7 @@ class ChatViewModel @Inject constructor(
         if (_routeActive.value == active) return
         _routeActive.value = active
         if (!active) {
+            notebookTimer?.cancel();threadMetaJob?.cancel();threadMetaIds.clear()
             bridgeVisibilityGeneration++
             resetAutomaticCatchup()
             liveBridgePending = true
@@ -1474,6 +1572,7 @@ class ChatViewModel @Inject constructor(
             return
         }
         if (!sameSession()) return
+        refreshNotebookAlerts()
         val returning = routeWasActive
         routeWasActive = true
         if (_uiState.value.viewingMentionHistory) {
@@ -1630,8 +1729,10 @@ class ChatViewModel @Inject constructor(
 
     private fun mergeConversationMessages(current: List<ChatMessageDto>, rows: List<ChatMessageDto>, group: Boolean) =
         mergeLiveChat(current, rows, { ChatOrder(it.createdAt, it.seqId, it.id) }) { before, incoming ->
-            val identified = if (incoming.clientMsgId == null && before?.clientMsgId != null &&
+            val rawIdentified = if (incoming.clientMsgId == null && before?.clientMsgId != null &&
                 incoming.senderId == before.senderId) incoming.copy(clientMsgId = before.clientMsgId) else incoming
+            val identified=if(group && rawIdentified.threadReplyCount==null && before!=null)
+                rawIdentified.copy(threadReplyCount=before.threadReplyCount,threadParentId=rawIdentified.threadParentId ?: before.threadParentId) else rawIdentified
             if (before?.isRecalled == true || identified.isRecalled) identified.recalled()
             else if (group && identified.msgType==ARTIST_MESSAGE_TYPE && before?.msgType==ARTIST_MESSAGE_TYPE) {
                 rememberRecall(group, identified.copy(content=newerArtistContent(identified.content,before.content)?:identified.content))
@@ -1647,8 +1748,8 @@ class ChatViewModel @Inject constructor(
         return message
     }
 
-    private fun ChatMessageDto.recalled() = if (isRecalled && content == "[该消息已撤回]") this
-        else copy(isRecalled = true, content = "[该消息已撤回]")
+    private fun ChatMessageDto.recalled() = if (isRecalled && content == "[该消息已撤回]" && threadParentId==null && threadReplyCount==0) this
+        else copy(isRecalled = true, content = "[该消息已撤回]",threadParentId=null,threadReplyCount=0)
 
     private fun rememberConversationKind(group: Boolean) {
         knownGroup = group
@@ -1798,7 +1899,10 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 clearQueued(key, setOf(item.clientId))
-                if (sameSession() && epoch == historyEpoch) scheduleChatCatchup()
+                if (sameSession() && epoch == historyEpoch) {
+                    if(item.strictReply){_uiState.update { it.copy(socialRevision=it.socialRevision+1) };if(item.group)refreshThreadMetadata(item.replyId,sent.id)}
+                    scheduleChatCatchup()
+                }
             }
             is Resource.Error -> if (sameSession() && _uiState.value.queuedMessages.any { it.clientId == item.clientId }) {
                 messageToast(result.message)

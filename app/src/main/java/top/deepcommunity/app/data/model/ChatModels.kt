@@ -165,7 +165,9 @@ data class ChatMessageDto(
     @SerialName("created_at")
     val createdAt: String,
     @SerialName("seq_id")
-    val seqId: Long? = null
+    val seqId: Long? = null,
+    @SerialName("thread_parent_id") val threadParentId: String? = null,
+    @SerialName("thread_reply_count") val threadReplyCount: Int? = null
 ) {
     val effectiveReplyId: String?
         get() = replyToId ?: replyToMessageId
@@ -192,7 +194,8 @@ data class SendMessageRequest(
     @SerialName("client_msg_id")
     val clientMsgId: String,
     @SerialName("reply_to_message_id")
-    val replyToMessageId: String? = null
+    val replyToMessageId: String? = null,
+    @SerialName("strict_reply") val strictReply: Boolean = false
 )
 
 @Serializable

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.network.WebSocketManager
 import top.deepcommunity.app.data.api.ChatApi
+import top.deepcommunity.app.data.api.ChatSocialApi
 import top.deepcommunity.app.data.model.ChatMessageDto
 import top.deepcommunity.app.data.model.ConversationDto
 import top.deepcommunity.app.data.model.DrawGuessBoardStateDto
@@ -121,6 +122,20 @@ class ChatRepository @Inject constructor(
             .build()).build().create(SignedChatApi::class.java)
     }
 
+    private val signedSocial by lazy {
+        retrofit.newBuilder().client(client.newBuilder()
+            .apply { interceptors().clear(); networkInterceptors().clear() }
+            .authenticator(Authenticator.NONE)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()).build().create(ChatSocialApi::class.java)
+    }
+
+    internal suspend fun <T> socialRequest(call: suspend ChatSocialApi.() -> Response<T>): Resource<T> =
+        signedRequest("会话操作未确认，请核对后重试") { signedSocial.call() }
+
     private val signedDice by lazy {
         retrofit.newBuilder().client(client.newBuilder()
             .apply { interceptors().clear(); networkInterceptors().clear() }
@@ -135,7 +150,7 @@ class ChatRepository @Inject constructor(
 
     internal suspend fun sendQueued(convId: String, bearer: String, queued: ChatQueuedMessage): Resource<ChatMessageDto> =
         signedRequest("消息未确认") {
-            val body = SendMessageRequest(queued.content, queued.clientId, queued.replyId)
+            val body = SendMessageRequest(queued.content, queued.clientId, queued.replyId, queued.strictReply)
             if (queued.group) signedMessageChat.sendGroup(bearer, convId, body)
             else signedMessageChat.sendDirect(bearer, convId, body)
         }
