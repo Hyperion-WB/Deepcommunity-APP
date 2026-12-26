@@ -130,6 +130,8 @@ class PostRepository @Inject constructor(
             } else {
                 emit(Resource.Error(parseError(response.errorBody()?.string())))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "获取文章详情失败"))
         }
@@ -245,6 +247,8 @@ class PostRepository @Inject constructor(
             } else {
                 emit(Resource.Error("暂无投票或加载失败"))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "加载投票失败"))
         }
@@ -510,6 +514,8 @@ class PostRepository @Inject constructor(
             } else {
                 emit(Resource.Error("加载表情回应失败"))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "加载表情回应网络异常"))
         }
@@ -529,6 +535,8 @@ class PostRepository @Inject constructor(
             } else {
                 emit(Resource.Success(ReactionBatchDto()))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Success(ReactionBatchDto()))
         }
@@ -636,6 +644,8 @@ class PostRepository @Inject constructor(
             } else {
                 emit(Resource.Error("获取问答状态失败"))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))
         }

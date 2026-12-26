@@ -17,11 +17,20 @@ internal fun articleDiscussionLayout(
     var height = if (hasPoll) 4 else 0
     val gallery = album.mapNotNull(ArticleParser::webUrl).toMutableSet()
     val columns = (52f / (fontScale.takeIf { it.isFinite() } ?: 1f).coerceIn(1f, 2f)).toInt()
+    // Only the distinction above 19 rows matters. A single huge code or
+    // rich-text paragraph must not spend a frame counting the unused tail.
     fun textRows(text: String): Int {
-        return text.lineSequence().sumOf { line ->
-            val size = line.sumOf { ch -> if (ch.code > 0xff) 2L else 1L }.coerceAtMost(100_000).toInt()
-            maxOf(1, (size + columns - 1) / columns)
+        var rows = 0
+        for (line in text.lineSequence()) {
+            var size = 0
+            for (ch in line) {
+                size += if (ch.code > 0xff) 2 else 1
+                if (rows + (size + columns - 1) / columns > 19) return 20
+            }
+            rows += maxOf(1, (size + columns - 1) / columns)
+            if (rows > 19) return 20
         }
+        return rows
     }
     for (block in blocks) {
         height += when (val content = block.content) {
