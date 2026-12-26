@@ -1,9 +1,6 @@
 package top.deepcommunity.app.core.network
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,80 +12,49 @@ import javax.inject.Singleton
 
 @Singleton
 class TokenManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val store: DeviceSessionStore
 ) {
-    private val prefs: SharedPreferences by lazy {
-        try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-
-            EncryptedSharedPreferences.create(
-                context,
-                Constants.PREFS_SECURE_AUTH,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (e: Exception) {
-            // 兼容异常降级
-            context.getSharedPreferences(Constants.PREFS_SECURE_AUTH, Context.MODE_PRIVATE)
-        }
-    }
-
-    private val backupPrefs: SharedPreferences by lazy {
-        context.getSharedPreferences("deep_auth_fallback_prefs", Context.MODE_PRIVATE)
-    }
-
     private val _isLoggedIn = MutableStateFlow(!getAccessToken().isNullOrBlank())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
     private val _chatSessionGeneration = MutableStateFlow(0L)
     internal val chatSessionGeneration = _chatSessionGeneration.asStateFlow()
 
-    fun getAccessToken(): String? {
-        val primary = try {
-            prefs.getString(Constants.KEY_ACCESS_TOKEN, null)
-        } catch (e: Exception) {
-            null
-        }
-        return primary ?: backupPrefs.getString(Constants.KEY_ACCESS_TOKEN, null)
-    }
+    @Synchronized fun getAccessToken(): String? = store.read(Constants.KEY_ACCESS_TOKEN)
 
-    fun saveAccessToken(token: String) {
-        try {
-            prefs.edit().putString(Constants.KEY_ACCESS_TOKEN, token).apply()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        backupPrefs.edit().putString(Constants.KEY_ACCESS_TOKEN, token).apply()
+    @Synchronized fun saveAccessToken(token: String) {
+        val previous = getAccessToken()
+        if (previous != token) store.forgetPreviousWhenMemoryOnly()
+        if (previous != null && previous != token) _chatSessionGeneration.update { it + 1 }
+        store.set(Constants.KEY_ACCESS_TOKEN to token)
         _isLoggedIn.value = true
     }
 
-    fun saveCurrentUserJson(userJson: String) {
-        try {
-            prefs.edit().putString(Constants.KEY_CURRENT_USER_JSON, userJson).apply()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        backupPrefs.edit().putString(Constants.KEY_CURRENT_USER_JSON, userJson).apply()
+    // Only invoked inside ifCurrent for a successful refresh of this same account.
+    @Synchronized internal fun setRefreshedToken(token: String) {
+        store.set(Constants.KEY_ACCESS_TOKEN to token)
     }
 
-    fun getCurrentUserJson(): String? {
-        val primary = try {
-            prefs.getString(Constants.KEY_CURRENT_USER_JSON, null)
-        } catch (e: Exception) {
-            null
-        }
-        return primary ?: backupPrefs.getString(Constants.KEY_CURRENT_USER_JSON, null)
+    @Synchronized fun saveCurrentUserJson(userJson: String) {
+        store.set(Constants.KEY_CURRENT_USER_JSON to userJson)
     }
 
-    fun clearAll() {
-        try {
-            prefs.edit().clear().apply()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        backupPrefs.edit().clear().apply()
+    @Synchronized fun getCurrentUserJson(): String? = store.read(Constants.KEY_CURRENT_USER_JSON)
+
+    @Synchronized internal fun requestSession(): SessionStamp? =
+        getAccessToken()?.takeIf { it.isNotBlank() }?.let { SessionStamp(_chatSessionGeneration.value, it) }
+
+    // Serialize installing/expiring a refresh result with logout and local account changes,
+    // but never hold this lock for network I/O.
+    @Synchronized internal fun ifCurrent(stamp: SessionStamp, action: () -> Unit): Boolean {
+        if (requestSession() != stamp) return false
+        action()
+        return true
+    }
+
+    @Synchronized fun clearAll() {
+        store.forgetPreviousWhenMemoryOnly()
+        store.set(Constants.KEY_ACCESS_TOKEN to null, Constants.KEY_CURRENT_USER_JSON to null)
         _isLoggedIn.value = false
         // StateFlow may conflate a rapid false/true account switch. The
         // monotonic generation also invalidates any in-flight batch.

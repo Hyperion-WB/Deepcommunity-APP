@@ -1,10 +1,9 @@
 package top.deepcommunity.app.core.network
 
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import top.deepcommunity.app.core.common.Constants
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -12,10 +11,9 @@ import javax.inject.Singleton
 
 @Singleton
 class PersistentCookieJar @Inject constructor(
-    @ApplicationContext private val context: Context
+    private val secrets: DeviceSessionStore
 ) : CookieJar {
 
-    private val prefs = context.getSharedPreferences(Constants.COOKIE_PREFS_NAME, Context.MODE_PRIVATE)
     private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
 
     init {
@@ -35,7 +33,7 @@ class PersistentCookieJar @Inject constructor(
                 currentList.add(newCookie)
             }
         }
-        persistCookiesToPrefs(host, currentList)
+        persistCookiesToPrefs(currentList)
     }
 
     @Synchronized
@@ -49,28 +47,25 @@ class PersistentCookieJar @Inject constructor(
         val validCookies = cookies.filter { it.expiresAt > now }
         if (validCookies.size != cookies.size) {
             cookieStore[host] = validCookies.toMutableList()
-            persistCookiesToPrefs(host, validCookies)
+            persistCookiesToPrefs(validCookies)
         }
         return validCookies.filter { it.matches(url) }
     }
 
-    fun clearAllCookies() {
+    @Synchronized fun clearAllCookies() {
         cookieStore.clear()
-        prefs.edit().clear().apply()
+        secrets.set(DeviceSessionStore.COOKIES to null)
     }
 
-    private fun persistCookiesToPrefs(host: String, cookies: List<Cookie>) {
+    private fun persistCookiesToPrefs(cookies: List<Cookie>) {
         val encoded = cookies.joinToString("|||") { encodeCookie(it) }
-        prefs.edit().putString(host, encoded).apply()
+        secrets.set(DeviceSessionStore.COOKIES to encoded.takeIf { it.isNotEmpty() })
     }
 
     private fun loadCookiesFromPrefs() {
-        for ((host, serialized) in prefs.all) {
-            if (serialized is String && serialized.isNotEmpty()) {
-                val list = serialized.split("|||").mapNotNull { decodeCookie(it) }
-                cookieStore[host] = list.toMutableList()
-            }
-        }
+        val serialized = secrets.read(DeviceSessionStore.COOKIES) ?: return
+        cookieStore[Constants.BASE_URL.toHttpUrl().host] =
+            serialized.split("|||").mapNotNull { decodeCookie(it) }.toMutableList()
     }
 
     private fun encodeCookie(cookie: Cookie): String {

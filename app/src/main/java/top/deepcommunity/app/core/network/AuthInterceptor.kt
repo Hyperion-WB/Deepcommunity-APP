@@ -22,10 +22,11 @@ class AuthInterceptor @Inject constructor(
             return chain.proceed(originalRequest)
         }
 
-        val token = tokenManager.getAccessToken()
-        return if (!token.isNullOrBlank()) {
+        val session = tokenManager.requestSession()
+        return if (session != null) {
             val authenticatedRequest = originalRequest.newBuilder()
-                .header("Authorization", "Bearer $token")
+                .tag(RequestEpoch::class.java, RequestEpoch(session.generation))
+                .header("Authorization", "Bearer ${session.token}")
                 .build()
             chain.proceed(authenticatedRequest)
         } else {

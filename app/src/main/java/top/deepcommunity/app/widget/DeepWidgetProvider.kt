@@ -266,81 +266,39 @@ class DeepWidgetProvider : AppWidgetProvider() {
                 null
             }
 
-            val tokenManager = entryPoint?.tokenManager() ?: TokenManager(appContext)
-            val token = tokenManager.getAccessToken()
-
-            if (token.isNullOrBlank()) {
+            val active = entryPoint ?: return "请打开深度社区后再试"
+            if (active.tokenManager().getAccessToken().isNullOrBlank()) {
                 return "请先打开深度社区登录账号"
             }
-
             val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-
-            // 优先通过注入的 UserRepository 执行打卡（自动享受 CookieJar、TokenAuthenticator 自动静默刷新）
-            if (entryPoint != null) {
-                var message = "✓ 今日已经完成打卡"
-                entryPoint.userRepository().checkIn().collect { res ->
-                    when (res) {
-                        is top.deepcommunity.app.core.common.Resource.Success -> {
+            var message = "✓ 今日已经完成打卡"
+            active.userRepository().checkIn().collect { res ->
+                when (res) {
+                    is top.deepcommunity.app.core.common.Resource.Success -> {
+                        try {
+                            appContext.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
+                                .edit().putString("last_checkin_date", todayStr).apply()
+                        } catch (e: Exception) { e.printStackTrace() }
+                        message = "⚡ 今日签到成功！经验 +5"
+                    }
+                    is top.deepcommunity.app.core.common.Resource.Error -> {
+                        val err = res.message
+                        if (err.contains("已经") || err.contains("已完成") || err.contains("已签到")) {
                             try {
                                 appContext.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
                                     .edit().putString("last_checkin_date", todayStr).apply()
                             } catch (e: Exception) { e.printStackTrace() }
-                            message = "⚡ 今日签到成功！经验 +5"
+                            message = "✓ 今日已经完成签到打卡"
+                        } else if (res.code == 401) {
+                            message = "登录已过期，请打开应用重新登录"
+                        } else {
+                            message = err.ifBlank { "今日已完成签到打卡" }
                         }
-                        is top.deepcommunity.app.core.common.Resource.Error -> {
-                            val err = res.message
-                            if (err.contains("已经") || err.contains("已完成") || err.contains("已签到")) {
-                                try {
-                                    appContext.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
-                                        .edit().putString("last_checkin_date", todayStr).apply()
-                                } catch (e: Exception) { e.printStackTrace() }
-                                message = "✓ 今日已经完成签到打卡"
-                            } else if (res.code == 401) {
-                                message = "登录已过期，请打开应用重新登录"
-                            } else {
-                                message = err.ifBlank { "今日已完成签到打卡" }
-                            }
-                        }
-                        else -> {}
                     }
-                }
-                return message
-            }
-
-            // 兜底直接网络请求
-            val client = OkHttpClient.Builder()
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(6, TimeUnit.SECONDS)
-                .build()
-            val url = "${Constants.BASE_URL.trimEnd('/')}/api/users/checkin"
-            val emptyBody = okhttp3.RequestBody.create(null, ByteArray(0))
-            val request = Request.Builder()
-                .url(url)
-                .post(emptyBody)
-                .header("Authorization", "Bearer $token")
-                .build()
-
-            val response = client.newCall(request).execute()
-            if (response.isSuccessful) {
-                try {
-                    appContext.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
-                        .edit().putString("last_checkin_date", todayStr).apply()
-                } catch (e: Exception) { e.printStackTrace() }
-                "⚡ 今日签到成功！经验 +5"
-            } else {
-                val errorBody = response.body?.string() ?: ""
-                if (errorBody.contains("已经") || errorBody.contains("今日已经") || response.code == 400) {
-                    try {
-                        appContext.getSharedPreferences("app_checkin_prefs", Context.MODE_PRIVATE)
-                            .edit().putString("last_checkin_date", todayStr).apply()
-                    } catch (e: Exception) { e.printStackTrace() }
-                    "✓ 今日已经完成签到打卡"
-                } else if (response.code == 401) {
-                    "登录已过期，请打开应用重新登录"
-                } else {
-                    "今日已签到或打卡异常"
+                    else -> {}
                 }
             }
+            message
         } catch (e: Exception) {
             "打卡网络连接异常"
         }
