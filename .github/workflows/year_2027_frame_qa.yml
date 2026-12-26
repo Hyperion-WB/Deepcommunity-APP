@@ -1,7 +1,7 @@
 name: Native 2027 frame asset mapping QA
 on:
   push:
-    branches: ["candidate/android-year-2027-frame-20261227"]
+    branches: ["candidate/android-year-2027-frame-premium-20261227"]
 permissions:
   contents: read
 jobs:

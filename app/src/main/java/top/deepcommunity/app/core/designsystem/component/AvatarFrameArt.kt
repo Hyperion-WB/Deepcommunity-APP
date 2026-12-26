@@ -20,7 +20,7 @@ internal fun avatarFrameArtUrl(code: String?, gallery: Boolean = false): String?
 
 private fun frameAssetUrl(file: String, gallery: Boolean): String =
     Constants.BASE_URL.trimEnd('/') + "/avatar-frames/" + file +
-        (if (gallery) ".gallery.webp" else ".small.webp") + if (file == "year_2027") "?v=20261227a" else "?v=20261223a"
+        (if (gallery) ".gallery.webp" else ".small.webp") + if (file == "year_2027") "?v=20261227b" else "?v=20261223a"
 
 /** Exact URLs the app itself builds, including variant and revision. */
 internal val publicFrameArtwork: Set<String> by lazy {
