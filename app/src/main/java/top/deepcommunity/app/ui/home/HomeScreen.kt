@@ -158,10 +158,22 @@ fun HomeScreen(
         }
     }
     val tablet = LocalTabletWindow.current
-    var feedLayoutOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // Portrait's manual list/grid choice must not force a single stretched
+    // list on a landscape phone or overwrite the tablet's separate preference.
+    var portraitLayout by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var landscapeLayout by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var tabletLayout by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val feedWidth = (tablet.widthDp - tablet.sideNavigationWidth).coerceAtMost(1280f)
-    val compactFeed = feedLayoutOverride ?: (tablet.medium || (tablet.compactLandscape && feedWidth >= 650f))
-    val preferredColumns = if (tablet.medium && feedWidth >= 1120f * LocalDensity.current.fontScale.coerceIn(1f, 1.35f)) 3 else 2
+    val textScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+    val feedLayoutOverride = when {
+        tablet.compactLandscape -> landscapeLayout
+        tablet.medium -> tabletLayout
+        else -> portraitLayout
+    }
+    val landscapeGridFits = feedWidth >= 510f * textScale
+    val compactFeed = if (tablet.compactLandscape && !landscapeGridFits) false
+        else feedLayoutOverride ?: (tablet.medium || (tablet.compactLandscape && landscapeGridFits))
+    val preferredColumns = if (tablet.medium && feedWidth >= 1060f * textScale) 3 else 2
     var allowPaging by remember { mutableStateOf(true) }
     val allowFeedMotion = rememberThemeMotionAllowed()
     val density = LocalDensity.current
@@ -179,7 +191,11 @@ fun HomeScreen(
             listState.requestScrollToItem(first, anchoredOffset)
         }
         allowPaging = false
-        feedLayoutOverride = next
+        when {
+            tablet.compactLandscape -> if (landscapeGridFits) landscapeLayout = next
+            tablet.medium -> tabletLayout = next
+            else -> portraitLayout = next
+        }
     }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -231,13 +247,14 @@ fun HomeScreen(
                 leaderboards = { showLeaderboards = true }
             )
 
-            val landscapeInline = tablet.compactLandscape && feedWidth >= 620f * density.fontScale.coerceIn(1f, 1.3f) &&
+            val landscapeInline = tablet.compactLandscape && feedWidth >= 565f * density.fontScale.coerceIn(1f, 1.3f) &&
                 uiState.feedType == "recommend"
             val feedControls: @Composable () -> Unit = {
             HomeFeedControls(
                 following = uiState.feedType != "recommend",
                 compactFeed = compactFeed,
                 gridColumns = preferredColumns,
+                canChangeLayout = !tablet.compactLandscape || landscapeGridFits,
                 refreshing = uiState.isRefreshing,
                 onFeedSelect = { viewModel.selectFeedType(if (it) "following" else "recommend") },
                 onLayoutChange = { toggleFeedLayout() },
@@ -394,8 +411,10 @@ fun HomeScreen(
                                 bottomDepth = if (tablet.compactLandscape) 18.dp else 36.dp,
                                 showBottom = { listState.canScrollForward },
                             ),
-                            contentPadding = PaddingValues(bottom = if (tablet.sideNavigation) 24.dp else 100.dp, start = 16.dp, end = 16.dp, top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(11.dp),
+                            contentPadding = PaddingValues(bottom = if (tablet.compactLandscape) 12.dp else if (tablet.sideNavigation) 24.dp else 100.dp,
+                                start = if (tablet.compactLandscape) 10.dp else 16.dp, end = if (tablet.compactLandscape) 10.dp else 16.dp,
+                                top = if (tablet.compactLandscape) 4.dp else 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (tablet.compactLandscape) 8.dp else 11.dp),
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                             if (uiState.posts.isEmpty()) {
@@ -583,6 +602,7 @@ private fun HomeFeedControls(
     following: Boolean,
     compactFeed: Boolean,
     gridColumns: Int = 2,
+    canChangeLayout: Boolean = true,
     refreshing: Boolean,
     onFeedSelect: (Boolean) -> Unit,
     onLayoutChange: () -> Unit,
@@ -607,7 +627,7 @@ private fun HomeFeedControls(
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            GlassChoicePill(
+            if (canChangeLayout) GlassChoicePill(
                 selected = null, emphasized = compactFeed, compact = true,
                 modifier = Modifier.widthIn(min = 48.dp).semantics {
                     stateDescription = if (compactFeed) if (gridColumns == 3) "当前三列卡片" else "当前两列卡片" else "当前列表"

@@ -149,7 +149,7 @@ internal fun TabletWorkspace(
     val parentSizing = LocalTabletPaneSizing.current
     val privateSizing = rememberTabletPaneSizing()
     val sizing = parentSizing ?: privateSizing
-    val allowMotion = rememberThemeMotionAllowed()
+    val allowMotion = LocalNavigationMotion.current
     val votes = LocalFrameVotes.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val direction = if (rtl) -1f else 1f
@@ -187,7 +187,8 @@ internal fun TabletWorkspace(
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val total = maxWidth.value
         val referenceWidth = maxOf(total, LocalTabletWindow.current.widthDp)
-        val limits = tabletPaneLimits(total, density.fontScale)
+        val compactLandscape = LocalTabletWindow.current.compactLandscape
+        val limits = tabletPaneLimits(total, density.fontScale, compactLandscape)
         val split = showMaster && limits.maximum > 0f
         val desired = limits.clamp(sizing.fraction(paneKind).takeIf { it > 0f }?.let { referenceWidth * it } ?: masterWidth)
         // Only a measured workspace width change creates a fresh width holder.
@@ -204,15 +205,22 @@ internal fun TabletWorkspace(
             }
         }
         LaunchedEffect(settled, votes) { votes.watchMotion(snapshotFlow { dragging }) }
+        // Explicit expand and collapse of the current route animate real allocated
+        // width. Do not keep an outgoing account or destination in composition.
+        val manualResize = allowMotion && !masterIsPrimary && detailKey != null &&
+            previousDetail == detailKey && (coordinatePane || previousMaster != showMaster)
+        val revealVisible by remember { derivedStateOf { reveal.value > .001f } }
+        val keepClosingMaster = manualResize && !split && revealVisible
         val activeWidth: () -> Float = {
-            if (split) limits.clamp(if (dragging) dragWidth else settled.value)
-            else if (masterIsPrimary) total else 0f
+            val full = limits.clamp(if (dragging) dragWidth else settled.value)
+            when {
+                manualResize -> full * reveal.value.coerceIn(0f, 1f)
+                split -> full
+                masterIsPrimary -> total
+                else -> 0f
+            }
         }
-        var oldMasterWidth by remember(masterStateKey) { mutableFloatStateOf(0f) }
-        LaunchedEffect(settled, split, masterStateKey) {
-            if (split) snapshotFlow { activeWidth() }.collect { oldMasterWidth = it }
-        }
-        val masterVisible = split || masterIsPrimary
+        val masterVisible = split || masterIsPrimary || keepClosingMaster
 
         fun settle(width: Float) {
             sizing.store(paneKind, tabletPaneRestWidth(width, total, limits), referenceWidth)
@@ -223,10 +231,14 @@ internal fun TabletWorkspace(
                 // route retain their original composition and click handlers.
                 Box(Modifier.fillMaxHeight().layout { measurable, constraints ->
                     val width = activeWidth().dp.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
-                    val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                    // Keep the list itself measured at its final width while revealing;
+                    // its wrapped names and rows should not reflow on each frame.
+                    val contentWidth = if (manualResize) limits.clamp(if (dragging) dragWidth else settled.value)
+                        .dp.roundToPx().coerceIn(width, constraints.maxWidth) else width
+                    val child = measurable.measure(constraints.copy(minWidth = contentWidth, maxWidth = contentWidth))
                     layout(width, child.height) { child.placeRelative(0, 0) }
                 }.clipToBounds().testTag("tablet-master")) {
-                    val revealPane = split && !masterIsPrimary
+                    val revealPane = split && !masterIsPrimary && !manualResize
                     // Draw a small reveal directly; a tablet-sized alpha
                     // graphicsLayer creates a full offscreen render target.
                     val revealModifier = if (revealPane && allowMotion) Modifier.drawWithContent {
@@ -245,7 +257,7 @@ internal fun TabletWorkspace(
                     }
                 }
             }
-            if (split) {
+            if (split || keepClosingMaster) {
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsDraggedAsState()
                 val hovered by interaction.collectIsHoveredAsState()
@@ -255,8 +267,12 @@ internal fun TabletWorkspace(
                 val tint = animateColorAsState(
                     if (dragging || pressed || hovered) colors.primary else colors.outlineVariant,
                     tween(if (allowMotion) 150 else 0), label = "divider-color")
-                Box(Modifier.width(TabletDividerDp.dp).fillMaxHeight()
-                    .testTag("tablet-divider")
+                Box(Modifier.fillMaxHeight().layout { measurable, constraints ->
+                    val fixed = TabletDividerDp.dp.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+                    val width = if (manualResize) (fixed * reveal.value.coerceIn(0f, 1f)).toInt() else fixed
+                    val child = measurable.measure(constraints.copy(minWidth = fixed, maxWidth = fixed))
+                    layout(width, child.height) { child.placeRelative(0, 0) }
+                }.clipToBounds().testTag("tablet-divider")
                     .semantics {
                         contentDescription = "调整左右分栏宽度"
                         if (limits.maximum > limits.minimum) {
@@ -272,6 +288,7 @@ internal fun TabletWorkspace(
                         }
                     }.focusable().hoverable(interactionSource = interaction)
                     .draggable(state = dragState, orientation = Orientation.Horizontal, interactionSource = interaction,
+                        enabled = split && !manualResize,
                         onDragStarted = { settled.stop(); dragWidth = activeWidth(); dragging = true },
                         onDragStopped = {
                             val finalWidth = limits.clamp(dragWidth)
@@ -296,7 +313,7 @@ internal fun TabletWorkspace(
                         })
                 }
             }
-            val paneParallax = if (coordinatePane && allowMotion) Modifier.graphicsLayer {
+            val paneParallax = if (coordinatePane && allowMotion && !manualResize) Modifier.graphicsLayer {
                 val p = reveal.value.coerceIn(0f, 1f)
                 translationX = direction * 8.dp.toPx() * (if (split) 1f - p else p)
             }.drawWithContent {
@@ -309,18 +326,7 @@ internal fun TabletWorkspace(
                 if (!masterIsPrimary || split) detail()
             }
         }
-        val veilVisible by remember { derivedStateOf { reveal.value > .001f } }
-        if (!split && !masterIsPrimary && allowMotion && oldMasterWidth > 0f && veilVisible) {
-            // An inert, directly drawn closing veil. Never keep a departed
-            // account's master content around, nor create an offscreen layer.
-            Box(Modifier.align(Alignment.CenterStart).width(minOf(oldMasterWidth + TabletDividerDp, total).dp)
-                .fillMaxHeight().drawBehind {
-                    val p = reveal.value.coerceIn(0f, 1f)
-                    val width = size.width * p
-                    if (width > 0f) drawRect(colors.surface.copy(alpha = .17f * p),
-                        topLeft = Offset(if (rtl) size.width - width else 0f, 0f), size = Size(width, size.height))
-                })
-        }
+
     }
 }
 
@@ -336,7 +342,7 @@ internal fun AdaptiveWindowTransition(profile: TabletWindowProfile, content: @Co
         profile.medium -> "tablet-compact"
         else -> "phone"
     }
-    val motion = rememberThemeMotionAllowed()
+    val motion = LocalNavigationMotion.current
     val votes = LocalFrameVotes.current
     val surface = MaterialTheme.colorScheme.background
     var previousMode by rememberSaveable { mutableStateOf(mode) }
@@ -347,7 +353,7 @@ internal fun AdaptiveWindowTransition(profile: TabletWindowProfile, content: @Co
         if (changed && motion) votes.duringMotion {
             // Wait for the final constraints to be measured before easing in.
             withFrameNanos { }
-            arrival.animateTo(1f, tween(if (profile.compactLandscape) 245 else 285, easing = DeepMotion.sceneReveal))
+            arrival.animateTo(1f, tween(if (profile.compactLandscape) 320 else 360, easing = DeepMotion.sceneReveal))
         } else arrival.snapTo(1f)
     }
     val active by remember(arrival) { derivedStateOf { arrival.value < .999f } }
@@ -356,7 +362,7 @@ internal fun AdaptiveWindowTransition(profile: TabletWindowProfile, content: @Co
     }
     val transition = if (motion && active) Modifier.graphicsLayer {
         val remaining = 1f - arrival.value.coerceIn(0f, 1f)
-        translationY = 6.dp.toPx() * remaining
+        translationY = 16.dp.toPx() * remaining
     }.drawWithContent {
         drawContent()
         val remaining = 1f - arrival.value.coerceIn(0f, 1f)
@@ -367,21 +373,22 @@ internal fun AdaptiveWindowTransition(profile: TabletWindowProfile, content: @Co
 
 @Composable
 internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composable () -> Unit) {
-    val motion = rememberThemeMotionAllowed() && enabled
+    val motion = LocalNavigationMotion.current && enabled
     val votes = LocalFrameVotes.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val wide = LocalTabletWindow.current.medium || LocalTabletWindow.current.compactLandscape
     val surface = MaterialTheme.colorScheme.background
     val sheen = remember(surface, direction) {
-        val tones = listOf(surface.copy(alpha = .20f), surface.copy(alpha = .07f), Color.Transparent)
+        val tones = listOf(surface.copy(alpha = .25f), surface.copy(alpha = .12f), Color.Transparent)
         Brush.horizontalGradient(if (direction > 0) tones else tones.reversed())
     }
-    var entered by rememberSaveable { mutableStateOf(false) }
+    var entered by rememberSaveable(key) { mutableStateOf(false) }
     val arrival = remember(key) { Animatable(if (motion && !entered) 0f else 1f) }
     LaunchedEffect(key, motion) {
         entered = true
         if (motion && arrival.value < 1f) votes.duringMotion {
             withFrameNanos { }
-            arrival.animateTo(1f, tween(290, easing = DeepMotion.sceneReveal))
+            arrival.animateTo(1f, tween(if (wide) 345 else 310, easing = DeepMotion.sceneReveal))
         } else arrival.snapTo(1f)
     }
     // Layout-only travel and a directly drawn fading veil, not an alpha
@@ -390,14 +397,14 @@ internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composab
         val p = 1f - arrival.value.coerceIn(0f, 1f)
         // Compositor-only motion with an inexpensive directional sheen.
         // Never alpha-composite the entire reader or chat surface.
-        translationX = direction * 16.dp.toPx() * p
-        translationY = 3.dp.toPx() * p
+        translationX = direction * (if (wide) 42.dp else 30.dp).toPx() * p
+        translationY = (if (wide) 8.dp else 5.dp).toPx() * p
     }.drawWithContent {
         drawContent()
         val p = 1f - arrival.value.coerceIn(0f, 1f)
         if (p > .001f) drawRect(sheen, alpha = p)
     } else Modifier
-    Box(Modifier.fillMaxSize().then(travel)) { content() }
+    Box(Modifier.fillMaxSize().clipToBounds().then(travel)) { content() }
 }
 
 @Composable
@@ -456,7 +463,7 @@ internal fun LandscapeMainRail(
     val colors = MaterialTheme.colorScheme
     // Short phone windows use icon-only targets, not the tablet's brand
     // header/tall labels or the bottom dock competing with the keyboard.
-    Column(modifier.width(60.dp).fillMaxHeight().background(colors.surface.copy(alpha = .92f))
+    Column(modifier.width(60.dp).fillMaxHeight().background(colors.surface)
         .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 4.dp)
         .testTag("landscape-navigation-rail"), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
@@ -491,7 +498,7 @@ private fun TabletRailDestination(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val motion = rememberThemeMotionAllowed()
+    val motion = LocalNavigationMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -575,7 +582,7 @@ internal fun TabletPostIndex(
     onMore: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val motion = rememberThemeMotionAllowed()
+    val motion = LocalNavigationMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val rows = remember(posts) { posts.distinctBy { it.id } }
     val selection = rememberUpdatedState(selectedId)

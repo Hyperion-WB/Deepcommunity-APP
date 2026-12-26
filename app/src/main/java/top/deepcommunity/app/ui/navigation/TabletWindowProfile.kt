@@ -21,9 +21,13 @@ internal data class TabletWindowProfile(
     val medium: Boolean get() = !compactLandscape && safeWidth >= 600f
     val split: Boolean get() = !compactLandscape && safeWidth >= 720f + (textScale - 1f) * 300f
     val rail: Boolean get() = !compactLandscape && safeWidth >= 840f + (textScale - 1f) * 260f
+    // Wide phones can fit a compact reading/chat index alongside the detail,
+    // while normal short landscape screens retain a single focused pane.
+    val landscapeDetailSplit: Boolean get() = compactLandscape && safeWidth >= 820f + (textScale - 1f) * 240f
+    val detailSplit: Boolean get() = split || landscapeDetailSplit
     val sideNavigation: Boolean get() = rail || compactLandscape
     val sideNavigationWidth: Float get() = if (compactLandscape) 60f else if (rail) 94f else 0f
-    val masterWidth: Float get() = (safeWidth * .36f).coerceIn(306f, 420f)
+    val masterWidth: Float get() = if (landscapeDetailSplit) (safeWidth * .29f).coerceIn(225f, 300f) else (safeWidth * .36f).coerceIn(306f, 420f)
     val gameWorkspace: Boolean get() = !compactLandscape && safeWidth >= 810f + (textScale - 1f) * 250f
     val landscapeGameWorkspace: Boolean get() = compactLandscape && safeWidth >= 640f + (textScale - 1f) * 150f
 }
@@ -36,11 +40,13 @@ internal data class TabletPaneLimits(val minimum: Float, val maximum: Float) {
     fun clamp(width: Float): Float = width.takeIf { it.isFinite() }?.coerceIn(minimum, maximum) ?: minimum
 }
 
-internal fun tabletPaneLimits(workspace: Float, fontScale: Float): TabletPaneLimits {
+internal fun tabletPaneLimits(workspace: Float, fontScale: Float, compactLandscape: Boolean = false): TabletPaneLimits {
     val available = workspace.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
     val scale = fontScale.takeIf { it.isFinite() }?.coerceIn(1f, 2f) ?: 1f
-    val max = (available - TabletDividerDp - (364f + (scale - 1f) * 180f)).coerceIn(0f, 560f)
-    return TabletPaneLimits(minOf(280f + (scale - 1f) * 90f, max), max)
+    val minimumDetail = if (compactLandscape) 420f else 364f
+    val max = (available - TabletDividerDp - (minimumDetail + (scale - 1f) * 180f)).coerceIn(0f, if (compactLandscape) 340f else 560f)
+    val minimumMaster = if (compactLandscape) 210f else 280f
+    return TabletPaneLimits(minOf(minimumMaster + (scale - 1f) * 90f, max), max)
 }
 
 /** Only snap when close to a useful berth; arbitrary user widths are retained. */

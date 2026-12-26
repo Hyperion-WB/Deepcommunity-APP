@@ -25,6 +25,12 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.material3.MaterialTheme
+import top.deepcommunity.app.navigationOwnsHorizontalInsets
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.platform.LocalDensity
@@ -102,7 +108,7 @@ import top.deepcommunity.app.ui.toolbox.OwnReportsScreen
 
 private enum class TabletSelectionOrigin { Chat, Home, Discover }
 private data class TabletSelectionScope(val origin: TabletSelectionOrigin, val ownerId: String)
-private data class TabletSelection(val scope: TabletSelectionScope, val id: String, val mentionId: String? = null)
+private data class TabletSelection(val scope: TabletSelectionScope, val id: String, val mentionId: String? = null, val groupHint: Boolean? = null, val titleHint: String? = null)
 
 private fun isArticleRoute(route: String?): Boolean =
     route == Screen.PostDetail.route || route == Screen.FeedPostDetail.route
@@ -131,7 +137,7 @@ private fun replaceTabletSelection(navController: NavHostController, request: Ta
     else args?.getString("postId") == request.id && args?.getString("commentId").isNullOrBlank()
     if (same) return true
     val destination = when (request.scope.origin) {
-        TabletSelectionOrigin.Chat -> Screen.ChatDetail.createRoute(request.id, request.mentionId)
+        TabletSelectionOrigin.Chat -> Screen.ChatDetail.createRoute(request.id, request.mentionId, request.groupHint, request.titleHint)
         TabletSelectionOrigin.Home -> Screen.FeedPostDetail.createRoute(request.id)
         TabletSelectionOrigin.Discover -> Screen.PostDetail.createRoute(request.id)
     }
@@ -200,7 +206,14 @@ internal fun AppNavHost(
         val paneSizing = rememberTabletPaneSizing()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val configuration = LocalConfiguration.current
-            val profile = TabletWindowProfile(maxWidth.value, LocalDensity.current.fontScale,
+            val landscapeInsets = navigationOwnsHorizontalInsets(configuration.orientation)
+            val density = LocalDensity.current
+            val direction = LocalLayoutDirection.current
+            val safe = WindowInsets.safeDrawing
+            val safeWidth = if (landscapeInsets) with(density) {
+                (maxWidth.value - (safe.getLeft(this, direction) + safe.getRight(this, direction)).toDp().value).coerceAtLeast(0f)
+            } else maxWidth.value
+            val profile = TabletWindowProfile(safeWidth, density.fontScale,
                 heightDp = configuration.screenHeightDp.toFloat().takeIf { it > 0f } ?: maxHeight.value,
                 smallestWidthDp = configuration.smallestScreenWidthDp.toFloat(),
                 landscapeWindow = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
@@ -213,8 +226,8 @@ internal fun AppNavHost(
             val main = remember(entry) { runCatching { navController.getBackStackEntry(Screen.Main.route) }.getOrNull() }
             val previous = navController.previousBackStackEntry
             val scope = tabletSelectionScope(navController, entry)
-            val chatAvailable = profile.split && scope?.origin == TabletSelectionOrigin.Chat
-            val postAvailable = profile.split && scope?.origin in setOf(TabletSelectionOrigin.Home, TabletSelectionOrigin.Discover)
+            val chatAvailable = profile.detailSplit && scope?.origin == TabletSelectionOrigin.Chat
+            val postAvailable = profile.detailSplit && scope?.origin in setOf(TabletSelectionOrigin.Home, TabletSelectionOrigin.Discover)
             var chatExpanded by rememberSaveable(main?.id) { mutableStateOf(true) }
             var postExpanded by rememberSaveable(main?.id) { mutableStateOf(true) }
             val chatMaster = chatAvailable && chatExpanded
@@ -224,9 +237,9 @@ internal fun AppNavHost(
                 postAvailable -> TabletMasterControl(postExpanded) { postExpanded = !postExpanded }
                 else -> null
             }
-            fun enqueue(id: String, mentionId: String? = null) {
+            fun enqueue(id: String, mentionId: String? = null, groupHint: Boolean? = null, titleHint: String? = null) {
                 val owner = scope ?: return
-                val request = TabletSelection(owner, id, mentionId)
+                val request = TabletSelection(owner, id, mentionId, groupHint, titleHint)
                 if (id.isBlank() || tabletSelectionScope(navController, navController.currentBackStackEntry) != owner) return
                 pending = request
                 if (!selections.trySend(request).isSuccess && pending == request) pending = null
@@ -237,19 +250,30 @@ internal fun AppNavHost(
                 while (selections.tryReceive().isSuccess) Unit
                 navController.popBackStack()
             }
+            val navigationMotion = rememberNavigationMotionPolicy()
+            val colors = MaterialTheme.colorScheme
+            val insetPaint = if (landscapeInsets) Modifier.drawBehind {
+                drawRect(colors.background)
+                if (entry?.destination?.route == Screen.Main.route && profile.sideNavigation) {
+                    val edge = if (direction == LayoutDirection.Rtl) safe.getRight(this, direction).toFloat()
+                        else safe.getLeft(this, direction).toFloat()
+                    if (edge > 0f) drawRect(colors.surface,
+                        topLeft = Offset(if (direction == LayoutDirection.Rtl) size.width - edge else 0f, 0f),
+                        size = Size(edge, size.height))
+                }
+            }.windowInsetsPadding(safe.only(WindowInsetsSides.Horizontal)) else Modifier
             CompositionLocalProvider(LocalTabletWindow provides profile, LocalTabletPaneSizing provides paneSizing,
-                LocalTabletMasterControl provides masterControl) {
+                LocalTabletMasterControl provides masterControl, LocalNavigationMotion provides navigationMotion) {
                 AdaptiveWindowTransition(profile) {
                 TabletWorkspace(
                     showMaster = chatMaster || postMaster,
-                    modifier = if (profile.compactLandscape) Modifier.windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier,
+                    modifier = insetPaint,
                     masterWidth = profile.masterWidth,
                     paneKind = if (postAvailable) TabletPaneKind.Article else TabletPaneKind.Chat,
                     masterStateKey = main?.id ?: "signed-out",
                     detailKey = entry?.id,
                     master = {
-                        if (chatMaster && main != null) {
+                        if (chatAvailable && main != null) {
                             val conversations: ConversationListViewModel = hiltViewModel(main)
                             val state by conversations.uiState.collectAsState()
                             val selected = pending?.takeIf { it.scope == scope }?.id ?: entry?.arguments?.getString("convId").orEmpty()
@@ -260,11 +284,12 @@ internal fun AppNavHost(
                                         startInGroups = state.groups.any { it.id == selected },
                                         selectedConversationId = selected,
                                         onConversationClick = { enqueue(it) },
+                                        onTypedConversationClick = { id, group, title -> enqueue(id, groupHint = group, titleHint = title) },
                                         onBack = { closeWorkspace() },
                                     )
                                 }
                             }
-                        } else if (postMaster) {
+                        } else if (postAvailable) {
                             val selected = pending?.takeIf { it.scope == scope }?.id ?: entry?.arguments?.getString("postId").orEmpty()
                             val back = { closeWorkspace() }
                             if (previous?.destination?.route == Screen.Discover.route) {
@@ -327,16 +352,17 @@ private fun CommunityGraph(
         return hero.value?.id == post.arguments?.getString("postId") &&
             post.arguments?.getString("commentId").isNullOrBlank()
     }
-    val allowPageMotion by rememberUpdatedState(rememberThemeMotionAllowed())
-    val splitWindow by rememberUpdatedState(LocalTabletWindow.current.split)
+    val allowPageMotion by rememberUpdatedState(LocalNavigationMotion.current)
+    val splitWindow by rememberUpdatedState(LocalTabletWindow.current.detailSplit)
     val compactLandscape by rememberUpdatedState(LocalTabletWindow.current.compactLandscape)
     val tabletWindow by rememberUpdatedState(LocalTabletWindow.current.medium || LocalTabletWindow.current.compactLandscape)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val travel by rememberUpdatedState(with(LocalDensity.current) { (if (compactLandscape) 12.dp else 24.dp).roundToPx() } * (if (rtl) -1 else 1))
+    val travel by rememberUpdatedState(with(LocalDensity.current) { (if (compactLandscape) 44.dp else 56.dp).roundToPx() } * (if (rtl) -1 else 1))
     fun tabletEnter(back: Boolean = false): EnterTransition =
-        slideInHorizontally(tween(if (compactLandscape) 230 else 280, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel }
+        slideInHorizontally(tween(if (compactLandscape) 300 else 340, easing = DeepMotion.sceneReveal)) { if (back) -travel else travel } +
+            fadeIn(tween(220, easing = DeepMotion.glide), initialAlpha = .76f)
     fun tabletExit(back: Boolean = false): ExitTransition =
-        slideOutHorizontally(tween(if (compactLandscape) 160 else 195, easing = DeepMotion.glide)) { if (back) travel / 2 else -travel / 2 }
+        slideOutHorizontally(tween(185, easing = DeepMotion.glide)) { if (back) travel / 3 else -travel / 3 }
     fun splitTransition(from: NavBackStackEntry, to: NavBackStackEntry): Boolean = splitWindow &&
         (from.destination.route == Screen.ChatDetail.route || isArticleRoute(from.destination.route) ||
             to.destination.route == Screen.ChatDetail.route || isArticleRoute(to.destination.route))
@@ -349,28 +375,33 @@ private fun CommunityGraph(
         navController = navController,
         startDestination = startDestination,
         enterTransition = {
-            if (splitTransition(initialState, targetState)) EnterTransition.None else
+            // Chat owns a single incoming scene animation. Avoid drawing the
+            // heavy conversation list underneath a newly mounting timeline.
+            if (targetState.destination.route == Screen.ChatDetail.route || splitTransition(initialState, targetState)) EnterTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletEnter() else pageEnter()
             } else EnterTransition.None
         },
         exitTransition = {
-            if (splitTransition(initialState, targetState)) ExitTransition.None else
+            if (targetState.destination.route == Screen.ChatDetail.route || splitTransition(initialState, targetState)) ExitTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletExit() else pageExit()
             } else ExitTransition.None
         },
         popEnterTransition = {
-            if (splitTransition(initialState, targetState)) EnterTransition.None else
+            if (targetState.destination.route == Screen.ChatDetail.route) EnterTransition.None else
+            if (splitTransition(initialState, targetState)) {
+                if (allowPageMotion && !isArticleRoute(targetState.destination.route)) tabletEnter(back = true) else EnterTransition.None
+            } else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeIn(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletEnter(back = true) else pageEnter(back = true)
             } else EnterTransition.None
         },
         popExitTransition = {
-            if (splitTransition(initialState, targetState)) ExitTransition.None else
+            if (targetState.destination.route == Screen.ChatDetail.route || splitTransition(initialState, targetState)) ExitTransition.None else
             if (allowPageMotion && isFeedHero(initialState, targetState)) fadeOut(tween(305)) else
             if (allowPageMotion && targetState.destination.route != Screen.Login.route) {
                 if (tabletWindow) tabletExit(back = true) else pageExit(back = true)
@@ -441,6 +472,10 @@ private fun CommunityGraph(
                     onNavigateToChatDetail = { convId ->
                         navController.navigate(Screen.ChatDetail.createRoute(convId)) { launchSingleTop = true }
                     },
+                    onNavigateToTypedChat = { convId, group, title ->
+                        if (navController.currentBackStackEntry == entry) navController.navigate(
+                            Screen.ChatDetail.createRoute(convId, groupHint = group, titleHint = title))
+                    },
                     onNavigateToDiscover = {
                         navController.navigate(Screen.Discover.route)
                     },
@@ -503,6 +538,10 @@ private fun CommunityGraph(
                         onBack = { navController.popBackStack() },
                         onConversationClick = {
                             navController.navigate(Screen.ChatDetail.createRoute(it)) { launchSingleTop = true }
+                        },
+                        onTypedConversationClick = { id, group, title ->
+                            if (navController.currentBackStackEntry == entry) navController.navigate(
+                                Screen.ChatDetail.createRoute(id, groupHint = group, titleHint = title))
                         }
                     )
                 }
@@ -780,12 +819,14 @@ private fun CommunityGraph(
             route = Screen.ChatDetail.route,
             arguments = listOf(
                 navArgument("convId") { type = NavType.StringType },
-                navArgument("mentionId") { type = NavType.StringType; nullable = true; defaultValue = null }
+                navArgument("mentionId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("groupHint") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("titleHint") { type = NavType.StringType; nullable = true; defaultValue = null }
             )
         ) { entry ->
             val main = remember(entry) { navController.getBackStackEntry(Screen.Main.route) }
             val conversationList: ConversationListViewModel = hiltViewModel(main)
-            TabletDetailArrival(entry, splitWindow) { ChatScreen(
+            TabletDetailArrival(entry, enabled = true) { ChatScreen(
                 lifecycle = entry.lifecycle,
                 onGroupsChanged = conversationList::refreshAll,
                 onPostClick = { postId ->

@@ -64,10 +64,17 @@ sealed class Screen(val route: String) {
     data object ChatHistory : Screen("chat_history/{conversation}/{group}") {
         fun createRoute(conversation: String, group: Boolean) = "chat_history/"+android.net.Uri.encode(conversation)+"/"+group
     }
-    data object ChatDetail : Screen("chat_detail/{convId}?mentionId={mentionId}") {
-        fun createRoute(convId: String, mentionId: String? = null): String {
+    data object ChatDetail : Screen("chat_detail/{convId}?mentionId={mentionId}&groupHint={groupHint}&titleHint={titleHint}") {
+        fun createRoute(convId: String, mentionId: String? = null, groupHint: Boolean? = null, titleHint: String? = null): String {
             val chat = "chat_detail/${android.net.Uri.encode(convId)}"
-            return mentionId?.let { "$chat?mentionId=${android.net.Uri.encode(it)}" } ?: chat
+            val query = buildList {
+                mentionId?.takeIf { it.isNotBlank() }?.let { add("mentionId=" + android.net.Uri.encode(it)) }
+                groupHint?.let { add("groupHint=" + if (it) "group" else "private") }
+                titleHint?.filterNot { it.isISOControl() }?.trim()?.take(80)?.takeIf { it.isNotEmpty() }?.let {
+                    add("titleHint=" + android.net.Uri.encode(it))
+                }
+            }
+            return if (query.isEmpty()) chat else chat + "?" + query.joinToString("&")
         }
     }
     data object WebView : Screen("web_view?url={url}&title={title}") {

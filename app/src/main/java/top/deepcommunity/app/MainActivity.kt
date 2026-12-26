@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -152,6 +154,13 @@ class MainActivity : ComponentActivity() {
         }
         groupAlerts.start()
         enableEdgeToEdge()
+        // Keep the window edge-to-edge on pre-35 devices as well. System
+        // cutouts exclude unsafe hit targets, not the application's canvas.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = supportedCutoutMode(Build.VERSION.SDK_INT)
+            }
+        }
         // Each page paints under the status icons; its own controls consume
         // the top inset. Keep icons visible and let the theme choose contrast.
         if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
@@ -173,14 +182,32 @@ class MainActivity : ComponentActivity() {
             ) {
                 DeepCommunityTheme(darkTheme = isDark) {
                     UpdateDialog(this@MainActivity, updates)
+                    // Paint the entire window before any safe-content padding.
+                    // Otherwise Surface's own background begins after the cutout
+                    // and exposes the default white window in landscape/dark mode.
+                    val landscape = navigationOwnsHorizontalInsets(LocalConfiguration.current.orientation)
                     Surface(
-                        modifier = Modifier.fillMaxSize()
-                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                        modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.fillMaxSize().then(
+                                if (landscape) Modifier
+                                else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                            )
+                        ) {
+                            // Landscape navigation places its camera/system-bar
+                            // inset inside the themed rail or content canvas,
+                            // and consumes it once for all descendants.
                             AppContent()
-                            PerformanceGuardNoticeHost(performanceStatusApi, lifecycle, Modifier.align(Alignment.TopCenter))
+                            PerformanceGuardNoticeHost(
+                                performanceStatusApi, lifecycle,
+                                Modifier.align(Alignment.TopCenter).then(
+                                    if (landscape) Modifier.windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                                    ) else Modifier
+                                )
+                            )
                         }
                     }
                 }

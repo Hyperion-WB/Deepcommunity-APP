@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.LocalFrameVotes
 import top.deepcommunity.app.core.common.duringMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
-import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import top.deepcommunity.app.ui.navigation.LocalNavigationMotion
 import top.deepcommunity.app.core.designsystem.theme.themeChangeBlend
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
 
@@ -122,7 +122,7 @@ private fun TabletOperationPanel(
     content: @Composable ColumnScope.((() -> Unit) -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val motion = rememberThemeMotionAllowed()
+    val motion = LocalNavigationMotion.current
     val compactLandscape = LocalTabletWindow.current.compactLandscape
     val votes = LocalFrameVotes.current
     val latestDismiss by rememberUpdatedState(onDismissRequest)
@@ -151,7 +151,7 @@ private fun TabletOperationPanel(
     }
     LaunchedEffect(motion) {
         if (!closing) {
-            if (motion) votes.duringMotion { progress.animateTo(1f, tween(if (compactLandscape) 260 else 320, easing = DeepMotion.modalLift)) }
+            if (motion) votes.duringMotion { progress.animateTo(1f, tween(if (compactLandscape) 315 else 360, easing = DeepMotion.modalLift)) }
             else progress.snapTo(1f)
         }
     }

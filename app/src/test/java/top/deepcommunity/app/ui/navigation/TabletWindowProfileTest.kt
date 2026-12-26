@@ -56,6 +56,19 @@ class TabletWindowProfileTest {
         }
     }
 
+    @Test fun compactLandscapeOnlySplitsWhenUsefulDetailWidthRemains() {
+        val normal = TabletWindowProfile(760f, heightDp = 365f, smallestWidthDp = 390f)
+        assertFalse(normal.detailSplit)
+        val wide = TabletWindowProfile(900f, heightDp = 365f, smallestWidthDp = 390f)
+        assertTrue(wide.landscapeDetailSplit)
+        assertTrue(wide.detailSplit)
+        assertFalse(wide.split)
+        val limits = tabletPaneLimits(wide.widthDp, 1f, compactLandscape = true)
+        assertTrue(limits.clamp(wide.masterWidth) in 210f..340f)
+        assertTrue(wide.widthDp - limits.clamp(wide.masterWidth) - TabletDividerDp >= 420f)
+        assertFalse(TabletWindowProfile(900f, 1.6f, 365f, 390f).detailSplit)
+    }
+
     @Test fun landscapeTabletKeepsItsDistinctWorkspaceAndPortraitImeDoesNotChangeMode() {
         val tablet = TabletWindowProfile(1280f, heightDp = 800f, smallestWidthDp = 800f)
         assertFalse(tablet.compactLandscape)

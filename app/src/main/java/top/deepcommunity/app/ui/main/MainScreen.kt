@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import top.deepcommunity.app.ui.navigation.LocalTabletWindow
+import top.deepcommunity.app.ui.navigation.LocalNavigationMotion
 import top.deepcommunity.app.ui.navigation.TabletMainRail
 import top.deepcommunity.app.ui.navigation.LandscapeMainRail
 import top.deepcommunity.app.ui.navigation.TabletEmptyConversation
@@ -92,6 +93,7 @@ fun MainScreen(
     onNavigateToPostDetail: (String) -> Unit,
     onNavigateToCreatePost: () -> Unit,
     onNavigateToChatDetail: (String) -> Unit,
+    onNavigateToTypedChat: (String, Boolean, String) -> Unit = { id, _, _ -> onNavigateToChatDetail(id) },
     onNavigateToComment: (String, String) -> Unit = { postId, _ -> onNavigateToPostDetail(postId) },
     onNavigateToDiscover: () -> Unit = {},
     onNavigateRoute: (String) -> Unit = {},
@@ -149,7 +151,7 @@ fun MainScreen(
     // refreshes. The canvas and glass dock are outside that animation.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var entryDirection by remember { mutableStateOf(0f) }
-    val allowTabMotion = rememberThemeMotionAllowed()
+    val allowTabMotion = LocalNavigationMotion.current
     val tabEntry = remember(currentTab) {
         // On a route pop, the host is already revealing this entire screen.
         Animatable(if (allowTabMotion && entryDirection != 0f) 0f else 1f)
@@ -183,7 +185,7 @@ fun MainScreen(
         else if (tabEntry.value != 1f) {
             frames.duringMotion {
                 if (tablet.medium || tablet.compactLandscape) withFrameNanos { }
-                tabEntry.animateTo(1f, tween(if (tablet.compactLandscape) 235 else if (tablet.medium) 285 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
+                tabEntry.animateTo(1f, tween(if (tablet.compactLandscape) 315 else if (tablet.medium) 350 else DeepMotion.tabTravelMillis, easing = DeepMotion.sceneReveal))
             }
         }
         // Fast switches cancel this effect before it can enqueue a refresh.
@@ -259,14 +261,15 @@ fun MainScreen(
             val tabTravel = if (tablet.medium || tablet.compactLandscape) {
                 // Retain the same page transition, but never blend an entire
                 // tablet-sized component as an offscreen alpha texture.
-                if (allowTabMotion) Modifier.absoluteOffset {
+                if (allowTabMotion) Modifier.graphicsLayer {
                     val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
-                    val shift = (if (tablet.compactLandscape) 10.dp else 15.dp).toPx() * (if (rtl) -1f else 1f)
-                    IntOffset((shift * entryDirection * remaining).roundToInt(), (2.dp.toPx() * remaining).roundToInt())
+                    val shift = (if (tablet.compactLandscape) 38.dp else 52.dp).toPx() * (if (rtl) -1f else 1f)
+                    translationX = shift * entryDirection * remaining
+                    translationY = 6.dp.toPx() * remaining
                 }.drawWithContent {
                     drawContent()
                     val remaining = 1f - tabEntry.value.coerceIn(0f, 1f)
-                    if (remaining > .001f) drawRect(surface.copy(alpha = .10f * remaining))
+                    if (remaining > .001f) drawRect(surface.copy(alpha = .18f * remaining))
                 } else Modifier
             } else Modifier.graphicsLayer {
                 val incoming = if (allowTabMotion) tabEntry.value.coerceIn(0f, 1f) else 1f
@@ -306,6 +309,7 @@ fun MainScreen(
                                 master = {
                                     ConversationListScreen(
                                         onConversationClick = onNavigateToChatDetail,
+                                        onTypedConversationClick = onNavigateToTypedChat,
                                         viewModel = conversationViewModel,
                                         openGroupChats = openGroupChats,
                                         groupChatsHandled = groupChatsHandled
