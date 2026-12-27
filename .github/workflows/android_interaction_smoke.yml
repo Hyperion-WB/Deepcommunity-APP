@@ -104,7 +104,9 @@ jobs:
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/dc_smoke.avd" > "$ANDROID_AVD_HOME/dc_smoke.ini"
           fi
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx dc_smoke
-          "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -feature -Vulkan -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
+          gpu=swiftshader_indirect
+          if [[ -n "${{ matrix.layout }}" ]]; then gpu=off; fi
+          "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$gpu" -feature -Vulkan -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
           trap 'tail -100 "$RUNNER_TEMP/dc-emulator.log" || true' ERR
           timeout 240 adb wait-for-device
           for attempt in $(seq 1 120); do
@@ -140,6 +142,10 @@ jobs:
           timeout 90 adb install -r "$(find fixtures -name app-debug-androidTest.apk -type f -print -quit)"
           classes='${{ matrix.classes }}'
           adb logcat -b crash -v brief > "$RUNNER_TEMP/crashes.log" &
+          if [[ -n "${{ matrix.layout }}" ]]; then
+            adb logcat -v brief FeedbackQA:I AndroidRuntime:E ActivityManager:W '*:S' > "$RUNNER_TEMP/feedback.log" &
+            (while true; do free -m; ps -C qemu-system-x86_64 -o pid,rss,pcpu || true; sleep 4; done) > "$RUNNER_TEMP/memory.log" &
+          fi
           timeout 360 adb shell am instrument -w -r -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
           grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
       - name: Capture feedback layout
@@ -164,6 +170,8 @@ jobs:
         run: |
           tail -100 "$RUNNER_TEMP/dc-emulator.log" || true
           tail -80 "$RUNNER_TEMP/crashes.log" || true
+          tail -60 "$RUNNER_TEMP/feedback.log" || true
+          tail -45 "$RUNNER_TEMP/memory.log" || true
           adb devices || true
           timeout 12 adb logcat -b crash -d -t 200 || true
           timeout 12 adb logcat -d -s AndroidRuntime:E || true

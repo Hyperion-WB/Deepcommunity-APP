@@ -26,6 +26,10 @@ class FeedbackInteractionTest {
     private val release = CountDownLatch(1)
     private val started = CountDownLatch(1)
 
+    private fun step(label: String) {
+        android.util.Log.i("FeedbackQA", label)
+    }
+
     private fun launch(delayFirst: Boolean = false) {
         val json = Json { ignoreUnknownKeys = true }
         val mime = "application/json".toMediaType()
@@ -33,6 +37,7 @@ class FeedbackInteractionTest {
             val request = chain.request()
             val path = request.url.encodedPath
             val page = request.url.queryParameter("page")
+            step(request.method + " " + path)
             if (delayFirst && path.endsWith("/a/comments")) {
                 started.countDown()
                 release.await(60, TimeUnit.SECONDS)
@@ -56,18 +61,21 @@ class FeedbackInteractionTest {
         val api = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
             .addConverterFactory(json.asConverterFactory(mime)).build().create(CommunityApi::class.java)
         val vm = ToolboxViewModel(CommunityRepository(api, json))
+        step("mount")
         compose.setContent { DeepCommunityTheme { FeedbackScreen({}, vm) } }
-        awaitText("Alpha").performClick()
+        awaitText("Alpha").performScrollTo().performClick()
         compose.waitUntil(30000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         if (!delayFirst) awaitText("first")
     }
 
     private fun awaitText(value: String): SemanticsNodeInteraction {
+        step("waiting for " + value)
         compose.waitUntil(30000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
         return compose.onNodeWithText(value)
     }
 
     private fun screenshot() {
+        step("screenshot")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitForIdle()
         val file = File(instrumentation.targetContext.filesDir, "feedback.png")
@@ -79,9 +87,10 @@ class FeedbackInteractionTest {
         try {
             compose.waitUntil(30000) { started.count == 0L }
             compose.waitForIdle()
+            step("closing")
             compose.onNodeWithContentDescription("关闭讨论").performClick()
             compose.waitUntil(20000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
-            awaitText("Beta").performClick()
+            awaitText("Beta").performScrollTo().performClick()
             awaitText("only B")
         } finally {
             release.countDown()
@@ -98,6 +107,7 @@ class FeedbackInteractionTest {
         compose.onAllNodesWithText("first").assertCountEquals(1)
         screenshot()
         val input = compose.onNode(hasSetTextAction())
+        step("editing")
         input.performTextReplacement("one")
         compose.onNodeWithContentDescription("发送评论").performClick()
         try {
