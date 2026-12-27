@@ -107,6 +107,9 @@ class FeedbackInteractionTest {
             step("closing")
             compose.onNodeWithContentDescription("关闭讨论").performClick()
             compose.waitUntil(20000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+            // A short landscape viewport may not compose the next card until scrolled.
+            compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("Alpha")))
+                .performScrollToIndex(1)
             awaitText("Beta").performScrollTo().performClick()
             awaitText("only B")
         } finally {
