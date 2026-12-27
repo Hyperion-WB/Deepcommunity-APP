@@ -79,7 +79,7 @@ class FeedbackInteractionTest {
         try {
             compose.waitUntil(30000) { started.count == 0L }
             compose.waitForIdle()
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.onNodeWithContentDescription("关闭讨论").performClick()
             compose.waitUntil(20000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
             awaitText("Beta").performClick()
             awaitText("only B")

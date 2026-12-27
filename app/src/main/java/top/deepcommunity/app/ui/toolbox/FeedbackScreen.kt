@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbUp
 import top.deepcommunity.app.core.designsystem.component.GlassAlertDialog
@@ -351,7 +352,12 @@ fun FeedbackScreen(
                     ) {
                         item {
                             Column {
-                                Text(fb.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(fb.title, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    GlassIconButton(onClick = { discussion = null }) {
+                                        Icon(Icons.Default.Close, contentDescription = "关闭讨论")
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(fb.content, fontSize = 13.sp, color = DeepTheme.extended.textSecondary)
                                 if (!fb.adminReply.isNullOrBlank()) {
