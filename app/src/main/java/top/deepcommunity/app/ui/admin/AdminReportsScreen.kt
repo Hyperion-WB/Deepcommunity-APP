@@ -66,6 +66,7 @@ import top.deepcommunity.app.ui.toolbox.ToolboxSegmentedTabs
 fun AdminReportsScreen(
     onBackClick: () -> Unit,
     onOpenPost: (String) -> Unit,
+    onFullWebsite: () -> Unit,
     viewModel: AdminReportsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -99,10 +100,10 @@ fun AdminReportsScreen(
                 Row(Modifier.weight(1f).fillMaxWidth().imePadding()) {
                     ReportQueuePane(state, viewModel, queueScroll, Modifier.weight(.9f))
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ReportReviewPane(state, viewModel, onOpenPost, Modifier.weight(1.1f))
+                    ReportReviewPane(state, viewModel, onOpenPost, onFullWebsite, Modifier.weight(1.1f))
                 }
             } else if (narrowDetail) {
-                ReportReviewPane(state, viewModel, onOpenPost, Modifier.weight(1f).imePadding())
+                ReportReviewPane(state, viewModel, onOpenPost, onFullWebsite, Modifier.weight(1f).imePadding())
             } else {
                 ReportQueuePane(state, viewModel, queueScroll, Modifier.weight(1f))
             }
@@ -194,7 +195,7 @@ private fun ReportQueuePane(state: AdminReportsUiState, vm: AdminReportsViewMode
 
 @Composable
 private fun ReportReviewPane(
-    state: AdminReportsUiState, vm: AdminReportsViewModel, onOpenPost: (String) -> Unit, modifier: Modifier
+    state: AdminReportsUiState, vm: AdminReportsViewModel, onOpenPost: (String) -> Unit, onFullWebsite: () -> Unit, modifier: Modifier
 ) {
     val id = state.selectedId
     val report = state.detail
@@ -291,7 +292,8 @@ private fun ReportReviewPane(
                     }
                 }
             } else item {
-                Text("当前 App 不支持处置这类举报。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("仅帖子和评论支持直接下架，其他类型请在后台核对可用操作。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AdminGlassAction(onClick = onFullWebsite) { Text("打开完整后台") }
             }
         }
     }

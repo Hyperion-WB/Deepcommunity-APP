@@ -16,7 +16,6 @@
             android:padding="5dp"
             android:background="@drawable/bg_widget_btn"
             android:src="@drawable/ic_widget_community"
-            android:tint="@color/widget_ink"
             android:scaleType="centerInside"
             android:contentDescription="@string/widget_open" />
     <include
@@ -34,7 +33,6 @@
             android:padding="5dp"
             android:background="@drawable/bg_widget_btn"
             android:src="@drawable/ic_widget_refresh"
-            android:tint="@color/widget_ink"
             android:scaleType="centerInside"
             android:contentDescription="@string/widget_refresh" />
 </LinearLayout>

@@ -15,6 +15,7 @@ import top.deepcommunity.app.data.model.CommunityRulesDto
 import top.deepcommunity.app.data.model.ErrorResponse
 import top.deepcommunity.app.data.model.FeedbackCommentCreateRequest
 import top.deepcommunity.app.data.model.FeedbackCommentDto
+import top.deepcommunity.app.data.model.FeedbackCommentListResponse
 import top.deepcommunity.app.data.model.FeedbackCreateRequest
 import top.deepcommunity.app.data.model.FeedbackItemDto
 import top.deepcommunity.app.data.model.FeedbackUpvoteResponse
@@ -216,10 +217,10 @@ class CommunityRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // ---------- 反馈与建议 ----------
-    fun getFeedbacks(type: String? = null, sortBy: String = "hot"): Flow<Resource<List<FeedbackItemDto>>> = flow {
+    fun getFeedbacks(type: String? = null, sortBy: String = "hot", page: Int = 1): Flow<Resource<List<FeedbackItemDto>>> = flow {
         emit(Resource.Loading)
         try {
-            val res = communityApi.getFeedbacks(feedbackType = type, sortBy = sortBy)
+            val res = communityApi.getFeedbacks(feedbackType = type, sortBy = sortBy, page = page)
             if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
             else emit(Resource.Error(parseError(res.errorBody()?.string())))
         } catch (e: Exception) {
@@ -249,11 +250,11 @@ class CommunityRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun getFeedbackComments(feedbackId: String): Flow<Resource<List<FeedbackCommentDto>>> = flow {
+    fun getFeedbackComments(feedbackId: String, page: Int = 1): Flow<Resource<FeedbackCommentListResponse>> = flow {
         emit(Resource.Loading)
         try {
-            val res = communityApi.getFeedbackComments(feedbackId)
-            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!.items))
+            val res = communityApi.getFeedbackComments(feedbackId, page)
+            if (res.isSuccessful && res.body() != null) emit(Resource.Success(res.body()!!))
             else emit(Resource.Error(parseError(res.errorBody()?.string())))
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "网络错误"))

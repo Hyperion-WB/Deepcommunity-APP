@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web", "release/android-2.3.26", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
+    branches: [ "main", "master", "feature/android-glass-and-web", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -43,18 +43,29 @@ jobs:
       - name: Run Unit Tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
+      - name: Lint both Android variants
+        run: ./gradlew :app:lintDebug :app:lintRelease --continue --stacktrace
+
+      - name: Preserve Android verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-verification
+          path: app/build/reports/
+          retention-days: 7
+
       - name: Build Debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.26'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web'"
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Copy debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.26'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web'"
         run: |
           mkdir -p output_apk
           cp app/build/outputs/apk/debug/app-debug.apk output_apk/DeepCommunity-debug.apk
 
       - name: Upload debug APK
-        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web' && github.ref != 'refs/heads/release/android-2.3.26'"
+        if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/feature/android-glass-and-web'"
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-APK
@@ -76,7 +87,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.26'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -89,10 +100,6 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Missing Android release version"; exit 1; }
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "The APK version and release tag must match."
-            exit 1
-          fi
-          if [[ "$GITHUB_REF" == refs/heads/release/android-2.3.26 && "$version" != "2.3.26" ]]; then
-            echo "The APK version and one-time release branch must match."
             exit 1
           fi
           : "${DC_ANDROID_KEYSTORE_B64:?Android release keystore is not configured}"
@@ -127,7 +134,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/release/android-2.3.26'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -137,7 +144,7 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.26'
+    if: startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -161,8 +168,6 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
-          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.26 ]]; then
-            tag=v2.3.26
           else
             echo "This ref is not authorized to publish."
             exit 1
@@ -202,13 +207,12 @@ jobs:
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### 深度社区 Android 2.3.26
+            ### 深度社区 Android 2.3.27
 
-            - 新增原生菜园流浪商人、旅行纪念戳、合作补偿、访客手记、庭院和经营报表。
-            - 优化群聊讨论与群功能，修复消息重复回执、重复列表键及弱网状态，保留原有手势和动画。
-            - 新增私人年度星图及存档、更新头像与 2027 头像框的兼容显示。
-            - 改善弱网恢复、按需资源加载与手机/平板/横屏状态恢复。
-            - 本次仅 Android 客户端更新，不涉及网站或服务器。
+            - 修复反馈串评、发送后丢失新输入、多选投票异常草稿恢复和快速点赞问题。
+            - 反馈与讨论支持分页，长正文可滚动，工具箱增加网络失败重试。
+            - 支持原生选择头像、通过邮箱找回密码，通知偏好离开前提醒保存。
+            - 个人帖子和收藏点图可放大，改善减动模式、打卡徽标和桌面小组件配色。
 
             在 Assets 直接下载 DeepCommunity.apk，无需解压。
           draft: false

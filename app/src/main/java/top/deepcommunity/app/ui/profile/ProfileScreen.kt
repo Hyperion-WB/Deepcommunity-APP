@@ -154,7 +154,16 @@ fun ProfileScreen(
             }
         }
     }
+    var previewUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    top.deepcommunity.app.core.designsystem.component.ImageViewerDialog(previewUrl) { previewUrl = null }
     val accountId = uiState.user?.id
+    var pickerOwner by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val chooseAvatar = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null && accountId != null && accountId == pickerOwner) viewModel.updateAvatar(uri)
+        pickerOwner = null
+    }
     val annualVm = if (accountId != null) hiltViewModel<AnnualReportViewModel>(key = "profile-annual:$accountId") else null
     val annualState = annualVm?.state?.collectAsState()?.value
     LaunchedEffect(lifecycle, annualVm, accountId) {
@@ -226,6 +235,7 @@ fun ProfileScreen(
     val profileScrollState = androidx.compose.runtime.key(accountId) { rememberLazyListState() }
     // One set of actions, data and pager state serves both the compact page
     // and the expanded profile workspace. No duplicate ViewModels or feeds.
+    val listMotion = rememberThemeMotionAllowed()
     val pagerMemory = rememberSaveableStateHolder()
     val identityCard: @Composable () -> Unit = {
                 CompactProfileCard(
@@ -233,8 +243,14 @@ fun ProfileScreen(
                     frameCode = awardsState?.profileFrame,
                     medalName = awardsState?.wornMedal?.name,
                     onAvatarClick = {
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("个人头像需前往社区网页端更换 (deepcommunity.top)")
+                        if (accountId != null && !uiState.isUploadingAvatar) {
+                            pickerOwner = accountId
+                            try {
+                                chooseAvatar.launch("image/*")
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                pickerOwner = null
+                                coroutineScope.launch { snackbarHostState.showSnackbar("未找到图片选择器") }
+                            }
                         }
                     },
                     onEdit = { viewModel.setShowEditDialog(true) },
@@ -311,9 +327,9 @@ fun ProfileScreen(
                                         post = post,
                                         onClick = { onPostClick(post.id) },
                                         onLikeClick = null,
-                                        onImageClick = { onPostClick(post.id) },
-                                        modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
-                                            placementSpec = tween(205))
+                                        onImageClick = { previewUrl = it },
+                                        modifier = if (listMotion) Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
+                                            placementSpec = tween(205)) else Modifier
                                     )
                                 }
                             }
@@ -630,8 +646,8 @@ private fun CompactProfileCard(
                     Modifier.size(if (frameCode != null) 61.dp else 48.dp).clip(RoundedCornerShape(14.dp)).clickable(
                         interactionSource = avatarTouch,
                         indication = null,
-                        enabled = user != null,
-                        onClickLabel = "了解如何更换头像",
+                        enabled = user != null && !state.isUploadingAvatar,
+                        onClickLabel = "选择图片更换头像",
                         onClick = onAvatarClick,
                     ),
                     contentAlignment = Alignment.Center,

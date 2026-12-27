@@ -76,6 +76,8 @@ internal fun OwnCollectionPane(
     listState: LazyListState,
     onOpenPost: (String) -> Unit,
 ) {
+    var previewUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    top.deepcommunity.app.core.designsystem.component.ImageViewerDialog(previewUrl) { previewUrl = null }
     var selectedFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf<CollectionSheet?>(null) }
     val scope = rememberCoroutineScope()
@@ -136,7 +138,7 @@ internal fun OwnCollectionPane(
                 items(posts, key = { it.id }, contentType = { "collection" }) { post ->
                     Column {
                         PostCard(post = post, onClick = { onOpenPost(post.id) }, onLikeClick = null,
-                            onImageClick = { onOpenPost(post.id) }, enablePeek = true)
+                            onImageClick = { previewUrl = it }, enablePeek = true)
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(post.collectionGroupName ?: DEFAULT_COLLECTION_FOLDER, Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,

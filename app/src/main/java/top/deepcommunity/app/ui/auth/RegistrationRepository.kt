@@ -31,6 +31,14 @@ internal interface RegistrationApi {
     @Headers("Cache-Control: no-store")
     suspend fun sendCode(@Body request: RegistrationEmailRequest): Response<RegistrationEmailResponse>
 
+    @POST("api/auth/password/forgot")
+    @Headers("Cache-Control: no-store")
+    suspend fun forgot(@Body request: Map<String, String>): Response<RegistrationEmailResponse>
+
+    @POST("api/auth/password/reset")
+    @Headers("Cache-Control: no-store")
+    suspend fun reset(@Body request: Map<String, String>): Response<top.deepcommunity.app.data.model.MessageResponse>
+
     @POST("api/auth/register")
     @Headers("Cache-Control: no-store")
     suspend fun register(@Body request: RegistrationRequest): Response<LoginResponse>
@@ -57,6 +65,11 @@ class RegistrationRepository @Inject constructor(retrofit: Retrofit, client: OkH
             .build()
     ).build().create(RegistrationApi::class.java)
 
+    internal suspend fun forgot(email: String) = checked { api.forgot(mapOf("email" to email)) }
+    internal suspend fun reset(email: String, code: String, password: String) = checked {
+        api.reset(mapOf("email" to email, "code" to code, "new_password" to password))
+    }
+
     internal suspend fun emailConfig(): RegistrationEmailConfig = checked { api.emailConfig() }
     internal suspend fun challenge(): RegistrationChallengeResponse = checked { api.challenge() }
     internal suspend fun sendCode(request: RegistrationEmailRequest): RegistrationEmailResponse = checked { api.sendCode(request) }
@@ -70,8 +83,8 @@ class RegistrationRepository @Inject constructor(retrofit: Retrofit, client: OkH
             }
             val fallback = when (response.code()) {
                 429 -> "请求过于频繁，请稍后重试"
-                503 -> "注册验证暂不可用，请稍后重试"
-                404, 405 -> "此网站版本暂不支持 APP 注册，请使用网页版"
+                503 -> "验证服务暂不可用，请稍后重试"
+                404, 405 -> "此网站版本暂不支持该操作，请使用网页版"
                 else -> "操作失败（${response.code()}）"
             }
             // FastAPI can return either a string or a validation-error array.
@@ -90,7 +103,8 @@ class RegistrationRepository @Inject constructor(retrofit: Retrofit, client: OkH
                 }
             }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }?.take(200) ?: fallback
             throw RegistrationFailure(
-                detail = detail,
+                detail = if (response.headers()["X-Captcha-Required"] == "1")
+                    "需要网站人机验证，请在社区网站选择登录 → 找回密码。" else detail,
                 code = response.code(),
                 proofExpired = response.headers()["X-Registration-Proof-Expired"] == "1",
                 retrySeconds = registrationRetrySeconds(response.headers()["Retry-After"], detail)

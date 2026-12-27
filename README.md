@@ -25,7 +25,7 @@
 
 ## 🔐 认证与持久化策略（登录一次，永久保持）
 
-- **账号来源**：客户端严格遵守开放 API 契约，仅保留**登录功能**（账号创建、邮箱验证由网页端完成）。
+- **账号来源**：Android 支持登录、注册、邮箱验证码和找回密码。需要网站人机验证时，请按界面提示继续操作。
 - **双重加密持久化**：
   - `access_token` 存入 Android Keystore 加密的 `EncryptedSharedPreferences`（AES-256-GCM）。
   - HttpOnly 刷新凭证由自定义 `PersistentCookieJar` 实现离线存储与跨会话常驻。

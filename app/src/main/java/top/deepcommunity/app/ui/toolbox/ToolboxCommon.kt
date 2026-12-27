@@ -1,5 +1,7 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
+
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
@@ -164,5 +166,13 @@ fun ToolboxEmptyBox(message: String, modifier: Modifier = Modifier) {
             fontSize = 13.sp,
             color = DeepTheme.extended.textTertiary
         )
+    }
+}
+
+@Composable
+internal fun ToolboxLoadError(message: String, retry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(message, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = retry) { Text("重试") }
     }
 }

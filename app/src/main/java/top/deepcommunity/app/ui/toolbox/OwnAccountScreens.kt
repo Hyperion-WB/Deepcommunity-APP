@@ -187,7 +187,36 @@ fun NoticePreferencesScreen(onBackClick: () -> Unit, vm: NoticePreferencesViewMo
         )
     }
 
-    ToolboxPageScaffold(title = "通知偏好", subtitle = "提醒与静音", onBackClick = onBackClick) {
+    var confirmExit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var exitAfterSave by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val dirty = prefs != ui.saved
+    androidx.compose.runtime.LaunchedEffect(exitAfterSave, ui.busy, dirty, ui.error) {
+        if (exitAfterSave && !ui.busy) {
+            exitAfterSave = false
+            if (!dirty && ui.error == null) onBackClick()
+        }
+    }
+    val leave: () -> Unit = {
+        if (!dirty) onBackClick() else if (!ui.busy) confirmExit = true
+    }
+    androidx.activity.compose.BackHandler(dirty && timeChoice == null, onBack = leave)
+    if (dirty && confirmExit) GlassAlertDialog(
+        onDismissRequest = { confirmExit = false },
+        title = { Text("放弃未保存的通知偏好？") },
+        text = {
+            Column {
+                Text(ui.error ?: "返回后将丢失本次修改。")
+                TextButton(enabled = !ui.busy && prefs?.canSave() == true, onClick = {
+                    confirmExit = false
+                    vm.save()
+                    exitAfterSave = true
+                }) { Text("保存并返回") }
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("继续编辑") } },
+        confirmButton = { TextButton(onClick = onBackClick) { Text("放弃修改") } }
+    )
+    ToolboxPageScaffold(title = "通知偏好", subtitle = "提醒与静音", onBackClick = leave) {
         if (prefs == null && ui.busy) {
             ToolboxLoadingBox()
         } else {

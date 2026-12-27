@@ -24,6 +24,34 @@ import top.deepcommunity.app.ui.post.CreatePostUiState
 
 /** Run the real Retrofit declarations and repository against an in-memory HTTP interceptor. */
 class PostFlowContractTest {
+    @Test fun restoresShortMultipleChoiceDraftWithoutLosingText() {
+        for (options in listOf(emptyList(), listOf("保留"), listOf("A", "B"), List(8) { it.toString() })) {
+            val poll = top.deepcommunity.app.data.model.PollDraft(
+                enabled = true, isMultiple = true, options = options, maxChoices = 9
+            )
+            val state = CreatePostUiState().restore(DraftItemDto("short", pollDraft = poll))
+            assertEquals(options, state.pollOptions.take(options.size))
+            assertEquals(maxOf(2, options.size), state.pollOptions.size)
+            assertEquals(state.pollOptions.size, state.pollMaxChoices)
+            assertEquals(state.pollOptions, state.draftRequest().pollDraft.options)
+        }
+    }
+
+    @Test fun repeatedLikesQueueOnlyTheFinalChangeAndNeverReplayUnknownWrites() {
+        val likes = top.deepcommunity.app.ui.post.PostLikeQueue()
+        assertTrue(likes.start("a"))
+        assertFalse(likes.start("a"))
+        assertTrue(likes.start("b"))
+        assertTrue(likes.finish("a", true))
+        assertTrue(likes.start("a"))
+        assertFalse(likes.start("a"))
+        assertFalse(likes.start("a"))
+        assertFalse(likes.finish("a", true))
+        assertFalse(likes.start("b"))
+        assertFalse(likes.finish("b", false))
+        assertTrue(likes.start("b"))
+    }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
     private val contentType = "application/json".toMediaType()
 

@@ -14,7 +14,7 @@ class GlyphMaterialButtonCoverageTest {
         for (file in files) {
             val kotlin = file.readText()
             // Design-system bases own their own effects; never wrap their buttons twice.
-            if ("package ${component}\n" in kotlin) continue
+            if (kotlin.lineSequence().any { it.trim() == "package $component" }) continue
             for (button in buttons) {
                 val qualified = Regex("""\bandroidx\.compose\.material3\.$button\b""")
                 val bareCall = Regex("""(?<![\w.])$button\s*\(""")

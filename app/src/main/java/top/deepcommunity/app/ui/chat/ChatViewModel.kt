@@ -457,6 +457,8 @@ class ChatViewModel @Inject constructor(
                 (confirmedServerTail == _uiState.value.messages.lastOrNull()?.id)
         })
 
+    fun currentComposerText(): String = uiState.value.inputText
+
     fun onInputTextChange(text: String) {
         if (text == _uiState.value.inputText || !sameSession()) return
         if (text.length > 12_000) {

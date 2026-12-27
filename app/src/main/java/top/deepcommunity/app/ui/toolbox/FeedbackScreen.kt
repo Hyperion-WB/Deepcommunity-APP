@@ -6,6 +6,18 @@ import top.deepcommunity.app.core.designsystem.component.MicroIcon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
+import top.deepcommunity.app.core.designsystem.component.GlassChassis
+import top.deepcommunity.app.core.designsystem.component.GlassPlane
+import top.deepcommunity.app.core.designsystem.component.dockSource
+import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,52 +107,47 @@ fun FeedbackScreen(
     val repo = viewModel.communityRepo
 
     val tabs = listOf("all" to "全部", "feature" to "功能建议", "bug" to "Bug 反馈")
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var sortBy by remember { mutableStateOf("hot") }
-    var itemsList by remember { mutableStateOf<List<FeedbackItemDto>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var sortBy by rememberSaveable { mutableStateOf("hot") }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var discussion by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeItem = remember(discussion) {
+        discussion?.let { encoded ->
+            runCatching { kotlinx.serialization.json.Json.decodeFromString(FeedbackItemDto.serializer(), encoded) }.getOrNull()
+        }
+    }
+    val votes = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val confirmed = remember { androidx.compose.runtime.mutableStateMapOf<String, top.deepcommunity.app.data.model.FeedbackUpvoteResponse>() }
+    var itemsList by remember(selectedTab, sortBy) { mutableStateOf<List<FeedbackItemDto>>(emptyList()) }
+    var page by remember(selectedTab, sortBy) { mutableIntStateOf(1) }
+    var retry by remember { mutableIntStateOf(0) }
+    var more by remember(selectedTab, sortBy) { mutableStateOf(false) }
+    var isLoading by remember(selectedTab, sortBy) { mutableStateOf(true) }
+    var error by remember(selectedTab, sortBy) { mutableStateOf<String?>(null) }
 
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var activeFeedback by remember { mutableStateOf<FeedbackItemDto?>(null) }
-    var comments by remember { mutableStateOf<List<FeedbackCommentDto>>(emptyList()) }
-    var isLoadingComments by remember { mutableStateOf(false) }
-
-    var listJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    fun loadFeedbacks() {
-        listJob?.cancel()
-        val target = selectedTab
-        val order = sortBy
+    LaunchedEffect(selectedTab, sortBy, page, retry) {
         isLoading = true
-        listJob = scope.launch {
-            val typeParam = tabs[target].first.takeIf { it != "all" }
-            repo.getFeedbacks(type = typeParam, sortBy = order).collect { res ->
-                if (selectedTab != target || sortBy != order) return@collect
-                if (res !is Resource.Loading) isLoading = false
-                if (res is Resource.Success) itemsList = res.data
+        error = null
+        val type = tabs[selectedTab].first.takeIf { it != "all" }
+        repo.getFeedbacks(type, sortBy, page).collect { res ->
+            when (res) {
+                is Resource.Success -> {
+                    val previous = if (page == 1) emptyList() else itemsList
+                    itemsList = (previous + res.data).distinctBy { it.id }
+                    more = res.data.size == 30 && itemsList.size > previous.size
+                }
+                is Resource.Error -> error = res.message
+                else -> Unit
             }
+            if (res !is Resource.Loading) isLoading = false
         }
-    }
-
-    fun openComments(item: FeedbackItemDto) {
-        activeFeedback = item
-        scope.launch {
-            isLoadingComments = true
-            repo.getFeedbackComments(item.id).collect { res ->
-                if (res !is Resource.Loading) isLoadingComments = false
-                if (res is Resource.Success) comments = res.data
-            }
-        }
-    }
-
-    LaunchedEffect(selectedTab, sortBy) {
-        loadFeedbacks()
     }
 
     ToolboxPageScaffold(
         title = "反馈与建议",
         subtitle = "谏言堂 · 社区共建渠道",
         onBackClick = onBackClick,
-        onRefreshClick = { loadFeedbacks() },
+        onRefreshClick = { page = 1; retry++ },
         trailingAction = {
             GlassIconButton(onClick = { showCreateDialog = true }) {
                 Icon(
@@ -171,8 +178,10 @@ fun FeedbackScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
 
-            if (isLoading) {
+            if (itemsList.isEmpty() && isLoading) {
                 ToolboxLoadingBox()
+            } else if (itemsList.isEmpty() && error != null) {
+                FeedbackPageAction(false, error, false) { retry++ }
             } else if (itemsList.isEmpty()) {
                 ToolboxEmptyBox("暂无反馈记录，点击右上角 + 提交第一条建议吧")
             } else {
@@ -182,27 +191,39 @@ fun FeedbackScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(itemsList, key = { it.id }) { fb ->
+                        val vote = confirmed[fb.id]
+                        val item = if (vote == null) fb else fb.copy(
+                            hasUpvoted = vote.hasUpvoted, upvotesCount = vote.upvotesCount
+                        )
                         FeedbackCard(
-                            item = fb,
-                            onClick = { openComments(fb) },
-                            onUpvoteClick = {
+                            item = item,
+                            onClick = {
+                                discussion = kotlinx.serialization.json.Json.encodeToString(FeedbackItemDto.serializer(), item)
+                            },
+                            onUpvoteClick = voteClick@{
+                                if (votes.put(fb.id, true) != null) return@voteClick
                                 ThemeManager.hapticIfEnabled(haptic)
                                 scope.launch {
-                                    repo.upvoteFeedback(fb.id).collect { res ->
-                                        if (res is Resource.Success) {
-                                            itemsList = itemsList.map {
-                                                if (it.id == fb.id) {
-                                                    it.copy(
-                                                        hasUpvoted = res.data.hasUpvoted,
-                                                        upvotesCount = res.data.upvotesCount
-                                                    )
-                                                } else it
+                                    try {
+                                        repo.upvoteFeedback(fb.id).collect { res ->
+                                            when (res) {
+                                                is Resource.Success -> confirmed[fb.id] = res.data
+                                                is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                                else -> Unit
                                             }
                                         }
+                                    } finally {
+                                        votes.remove(fb.id)
                                     }
                                 }
                             }
                         )
+                    }
+                    item {
+                        FeedbackPageAction(isLoading, error, more) {
+                            if (!isLoading) { if (error != null) retry++ else page++ }
+                            isLoading = true
+                        }
                     }
                 }
             }
@@ -210,9 +231,9 @@ fun FeedbackScreen(
     }
 
     if (showCreateDialog) {
-        var fbType by remember { mutableStateOf("feature") }
-        var title by remember { mutableStateOf("") }
-        var content by remember { mutableStateOf("") }
+        var fbType by rememberSaveable { mutableStateOf("feature") }
+        var title by rememberSaveable { mutableStateOf("") }
+        var content by rememberSaveable { mutableStateOf("") }
         var submitting by remember { mutableStateOf(false) }
 
         GlassAlertDialog(
@@ -220,21 +241,21 @@ fun FeedbackScreen(
 
             title = { Text("提交反馈或建议", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ToolboxSegmentedTabs(
                         tabs = listOf("功能建议", "Bug 反馈"),
                         selectedIndex = if (fbType == "feature") 0 else 1,
                         onSelect = { if (!submitting) fbType = if (it == 0) "feature" else "bug" }
                     )
                     OutlinedTextField(
-                        value = title,
+                        value = title, enabled = !submitting,
                         onValueChange = { title = it },
                         label = { Text("标题（至少 2 个字）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = content,
+                        value = content, enabled = !submitting,
                         onValueChange = { content = it },
                         label = { Text("详细描述（至少 5 个字）") },
                         minLines = 3,
@@ -255,7 +276,8 @@ fun FeedbackScreen(
                                     is Resource.Success -> {
                                         showCreateDialog = false
                                         Toast.makeText(context, "感谢你的反馈！", Toast.LENGTH_SHORT).show()
-                                        loadFeedbacks()
+                                        page = 1
+                                        retry++
                                     }
                                     is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
                                     else -> Unit
@@ -275,116 +297,171 @@ fun FeedbackScreen(
         )
     }
 
-    activeFeedback?.let { fb ->
-        var commentInput by remember { mutableStateOf("") }
-        var sendingComment by remember { mutableStateOf(false) }
+    activeItem?.let { fb ->
+        key(fb.id) {
+            val discussionScope = rememberCoroutineScope()
+            var commentInput by rememberSaveable { mutableStateOf("") }
+            var revision by remember { mutableIntStateOf(0) }
+            var sendingComment by remember { mutableStateOf(false) }
+            var comments by remember { mutableStateOf<List<FeedbackCommentDto>>(emptyList()) }
+            var commentPage by remember { mutableIntStateOf(1) }
+            var commentRetry by remember { mutableIntStateOf(0) }
+            var loading by remember { mutableStateOf(true) }
+            var hasMore by remember { mutableStateOf(false) }
+            var commentError by remember { mutableStateOf<String?>(null) }
 
-        GlassBottomSheet(
-            onDismissRequest = { activeFeedback = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .heightIn(max = 580.dp)
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            LaunchedEffect(commentPage, commentRetry) {
+                loading = true
+                commentError = null
+                repo.getFeedbackComments(fb.id, commentPage).collect { res ->
+                    when (res) {
+                        is Resource.Success -> {
+                            val oldSize = comments.size
+                            comments = (comments + res.data.items).distinctBy { it.id }
+                            hasMore = res.data.hasMore && comments.size > oldSize
+                        }
+                        is Resource.Error -> commentError = res.message
+                        else -> Unit
+                    }
+                    if (res !is Resource.Loading) loading = false
+                }
+            }
+
+            GlassBottomSheet(
+                onDismissRequest = { discussion = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ) {
-                Text(fb.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(fb.content, fontSize = 13.sp, color = DeepTheme.extended.textSecondary)
-                if (!fb.adminReply.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            text = "站方回复：${fb.adminReply}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("讨论区 (${comments.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Box(modifier = Modifier.weight(1f, fill = false)) {
-                    if (isLoadingComments) {
-                        Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
-                            GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-                        }
-                    } else if (comments.isEmpty()) {
-                        Text("暂无评论", fontSize = 12.sp, color = DeepTheme.extended.textTertiary)
-                    } else {
-                        FeatheredLazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(comments, key = { it.id }) { c ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(DeepTheme.extended.surfaceElevated)
-                                        .padding(10.dp)
-                                ) {
-                                    Text(
-                                        text = c.nickname ?: c.username,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = DeepTheme.extended.textTertiary
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(text = c.content, fontSize = 13.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                val motion = rememberThemeMotionAllowed()
+                val scene = if (motion) rememberDockBackdrop() else null
+                var composerHeight by remember { mutableIntStateOf(0) }
+                var focused by remember { mutableStateOf(false) }
+                val clearance = with(LocalDensity.current) { composerHeight.toDp() } + 10.dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .heightIn(max = 680.dp)
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
-                    OutlinedTextField(
-                        value = commentInput,
-                        onValueChange = { commentInput = it },
-                        placeholder = { Text("发表你的看法…", fontSize = 13.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    GlassIconButton(
-                        enabled = !sendingComment && commentInput.isNotBlank(),
-                        onClick = {
-                            val txt = commentInput.trim()
-                            scope.launch {
-                                sendingComment = true
-                                repo.addFeedbackComment(fb.id, txt).collect { res ->
-                                    if (res !is Resource.Loading) sendingComment = false
-                                    if (res is Resource.Success) {
-                                        commentInput = ""
-                                        comments = comments + res.data
-                                    } else if (res is Resource.Error) {
-                                        Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                    FeatheredLazyColumn(
+                        modifier = Modifier.fillMaxWidth().dockSource(scene),
+                        contentPadding = PaddingValues(bottom = clearance),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            Column {
+                                Text(fb.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(fb.content, fontSize = 13.sp, color = DeepTheme.extended.textSecondary)
+                                if (!fb.adminReply.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                                            .padding(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "站方回复：${fb.adminReply}",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text("讨论区 · 已加载 ${comments.size} 条", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(modifier = Modifier.height(8.dp))
                             }
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "发送评论",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        items(comments, key = { it.id }) { c ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(DeepTheme.extended.surfaceElevated)
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = c.nickname ?: c.username,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = DeepTheme.extended.textTertiary
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(text = c.content, fontSize = 13.sp)
+                            }
+                        }
+                        item {
+                            if (!loading && commentError == null && comments.isEmpty()) {
+                                Text("暂无评论", color = DeepTheme.extended.textTertiary)
+                            }
+                            FeedbackPageAction(loading, commentError, hasMore) {
+                                if (!loading) { if (commentError != null) commentRetry++ else commentPage++ }
+                                loading = true
+                            }
+                        }
+                    }
+
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .onSizeChanged { composerHeight = it.height }) {
+                        GlassChassis(Modifier.matchParentSize(), GlassPlane.Composer, scene, active = focused && motion)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = commentInput,
+                                onValueChange = { revision++; commentInput = it },
+                                placeholder = { Text("发表你的看法…", fontSize = 13.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            GlassIconButton(
+                                enabled = !sendingComment && commentInput.isNotBlank(),
+                                onClick = {
+                                    if (sendingComment) return@GlassIconButton
+                                    val txt = commentInput.trim()
+                                    val sentRevision = revision
+                                    sendingComment = true
+                                    discussionScope.launch {
+                                        repo.addFeedbackComment(fb.id, txt).collect { res ->
+                                            if (res !is Resource.Loading) sendingComment = false
+                                            if (res is Resource.Success) {
+                                                if (revision == sentRevision) commentInput = ""
+                                                comments = (comments + res.data).distinctBy { it.id }
+                                            } else if (res is Resource.Error) {
+                                                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "发送评论",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FeedbackPageAction(loading: Boolean, error: String?, more: Boolean, onClick: () -> Unit) {
+    if (!loading && error == null && !more) return
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (loading) GlassWaitingMark(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+        else {
+            if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onClick) { Text(if (error != null) "重试" else "加载更多") }
         }
     }
 }

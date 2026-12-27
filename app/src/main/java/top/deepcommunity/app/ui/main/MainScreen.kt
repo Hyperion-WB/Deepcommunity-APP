@@ -343,16 +343,13 @@ fun MainScreen(
             // Badge updates invalidate only the dock, not the page or its view models.
             val notificationCount by remember(notificationViewModel) {
                 notificationViewModel.uiState.map { it.unreadCount }.distinctUntilChanged()
-            }.collectAsState(initial = notificationViewModel.uiState.value.unreadCount)
+            }.collectAsState(initial = 0)
             val conversationCount by remember(conversationViewModel, chatPreferences, chatAccount, chatSignedIn) {
                 combine(conversationViewModel.uiState, chatPreferences.state) { list, prefs ->
                     val mutes = prefs.mutes.takeIf { chatSignedIn && prefs.session == chatAccount }
                     if (mutes != null) list.unreadOutsideMute { mutes.contains(it) } else 0
                 }.distinctUntilChanged()
-            }.collectAsState(initial = chatPreferences.state.value.let { prefs ->
-                val mutes = prefs.mutes.takeIf { chatSignedIn && prefs.session == chatAccount }
-                if (mutes != null) conversationViewModel.uiState.value.unreadOutsideMute { mutes.contains(it) } else 0
-            })
+            }.collectAsState(initial = 0)
             GlassFloatingNavigationBar(
                 currentTab = currentTab,
                 backdrop = backdrop,
@@ -396,16 +393,13 @@ private fun TabletRailChrome(
 ) {
     val notificationCount by remember(notifications) {
         notifications.uiState.map { it.unreadCount }.distinctUntilChanged()
-    }.collectAsState(initial = notifications.uiState.value.unreadCount)
+    }.collectAsState(initial = 0)
     val conversationCount by remember(conversations, settings, generation, signedIn) {
         combine(conversations.uiState, settings.state) { list, prefs ->
             val mutes = prefs.mutes.takeIf { signedIn && prefs.session == generation }
             if (mutes != null) list.unreadOutsideMute { mutes.contains(it) } else 0
         }.distinctUntilChanged()
-    }.collectAsState(initial = settings.state.value.let { prefs ->
-        val mutes = prefs.mutes.takeIf { signedIn && prefs.session == generation }
-        if (mutes != null) conversations.uiState.value.unreadOutsideMute { mutes.contains(it) } else 0
-    })
+    }.collectAsState(initial = 0)
     if (landscape) LandscapeMainRail(selected, conversationCount, notificationCount, onSelect, onCreate, modifier)
     else TabletMainRail(selected, conversationCount, notificationCount, onSelect, onCreate, modifier)
 }

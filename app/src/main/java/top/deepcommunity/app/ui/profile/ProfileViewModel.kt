@@ -234,7 +234,7 @@ class ProfileViewModel @Inject constructor(
             try {
                 val part = withContext(Dispatchers.IO) {
                     val resolver = context.contentResolver
-                    val type = resolver.getType(uri)?.lowercase()?.takeIf { it in setOf("image/jpeg", "image/png", "image/webp", "image/gif") } ?: "image/jpeg"
+                    val type = resolver.getType(uri)?.lowercase()?.takeIf { it in setOf("image/jpeg", "image/png", "image/webp", "image/gif") } ?: throw IllegalArgumentException("请选择 JPEG、PNG、WebP 或 GIF 图片")
                     val extension = when (type) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "jpg" }
                     val bytes = readProfileAvatar(resolver.openInputStream(uri) ?: throw IllegalArgumentException("无法打开图片"))
                     MultipartBody.Part.createFormData("file", "avatar_${System.currentTimeMillis()}.$extension", bytes.toRequestBody(type.toMediaTypeOrNull()))

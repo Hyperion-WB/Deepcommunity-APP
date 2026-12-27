@@ -88,12 +88,20 @@ fun HelpCenterScreen(
     }
     BackHandler(enabled = selectedGuide != null || isDetailLoading) { closeGuide() }
 
+    var catalogError by remember { mutableStateOf<String?>(null) }
+    var catalogJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun loadCatalog() {
-        scope.launch {
+        catalogJob?.cancel()
+        catalogJob = scope.launch {
+            catalogError = null
             isLoading = true
             repo.getHelpCatalog().collect { res ->
                 if (res !is Resource.Loading) isLoading = false
                 if (res is Resource.Success) catalog = res.data
+                if (res is Resource.Error) {
+                    catalogError = res.message
+                    if (catalog != null) Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -165,6 +173,8 @@ fun HelpCenterScreen(
                     }
                 } else if (isLoading && catalog == null) {
                     ToolboxLoadingBox()
+                } else if (catalog == null && catalogError != null) {
+                    ToolboxLoadError(catalogError.orEmpty()) { loadCatalog() }
                 } else {
                     val cat = catalog
                     if (cat == null || cat.guides.isEmpty()) {

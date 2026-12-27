@@ -1,0 +1,114 @@
+package top.deepcommunity.app.ui.toolbox
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Rule
+import org.junit.Test
+import retrofit2.Retrofit
+import top.deepcommunity.app.core.designsystem.theme.DeepCommunityTheme
+import top.deepcommunity.app.data.api.CommunityApi
+import top.deepcommunity.app.data.repository.CommunityRepository
+
+class FeedbackInteractionTest {
+    @get:Rule val compose = createComposeRule()
+    private val release = CountDownLatch(1)
+    private val started = CountDownLatch(1)
+
+    private fun launch(delayFirst: Boolean = false) {
+        val json = Json { ignoreUnknownKeys = true }
+        val mime = "application/json".toMediaType()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            val page = request.url.queryParameter("page")
+            if (delayFirst && path.endsWith("/a/comments")) {
+                started.countDown()
+                release.await(15, TimeUnit.SECONDS)
+            }
+            val response = when {
+                request.method == "POST" -> {
+                    started.countDown()
+                    check(release.await(20, TimeUnit.SECONDS))
+                    """{"id":"new","content":"sent","username":"test"}"""
+                }
+                path.endsWith("/b/comments") -> """{"items":[{"id":"b1","content":"only B"}]}"""
+                path.endsWith("/a/comments") && page == "2" ->
+                    """{"items":[{"id":"a1","content":"first"},{"id":"a2","content":"second"}]}"""
+                path.endsWith("/a/comments") ->
+                    """{"items":[{"id":"a1","content":"first"}],"has_more":true}"""
+                else -> """[{"id":"a","title":"Alpha","content":"Example A"},{"id":"b","title":"Beta","content":"Example B"}]"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(response.toResponseBody(mime)).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
+            .addConverterFactory(json.asConverterFactory(mime)).build().create(CommunityApi::class.java)
+        val vm = ToolboxViewModel(CommunityRepository(api, json))
+        compose.setContent { DeepCommunityTheme { FeedbackScreen({}, vm) } }
+        awaitText("Alpha").performClick()
+        if (!delayFirst) awaitText("first")
+    }
+
+    private fun awaitText(value: String): SemanticsNodeInteraction {
+        compose.waitUntil(12000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNodeWithText(value)
+    }
+
+    private fun screenshot() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        val file = File(instrumentation.targetContext.filesDir, "feedback.png")
+        file.outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun dismissingASlowDiscussionCannotPopulateAnotherOne() {
+        launch(delayFirst = true)
+        try {
+            check(started.await(10, TimeUnit.SECONDS))
+            compose.waitForIdle()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(6000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+            awaitText("Beta").performClick()
+            awaitText("only B")
+        } finally {
+            release.countDown()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("first").assertDoesNotExist()
+        compose.onNodeWithText("only B").assertExists()
+    }
+
+    @Test fun pagesAndRetainsEditsDuringSend() {
+        launch()
+        awaitText("加载更多").performScrollTo().performClick()
+        awaitText("second")
+        compose.onAllNodesWithText("first").assertCountEquals(1)
+        screenshot()
+        val input = compose.onNode(hasSetTextAction())
+        input.performTextInput("one")
+        compose.onNodeWithContentDescription("发送评论").performClick()
+        try {
+            check(started.await(10, TimeUnit.SECONDS))
+            input.performTextReplacement("two")
+        } finally {
+            release.countDown()
+        }
+        compose.onNodeWithContentDescription("发送评论").let { send ->
+            compose.waitUntil(10000) { compose.onAllNodes(hasContentDescription("发送评论") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            send.assertIsEnabled()
+        }
+        input.assertTextContains("two")
+    }
+}

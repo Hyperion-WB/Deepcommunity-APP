@@ -76,39 +76,46 @@ fun HabitCheckinScreen(
     val haptic = LocalHapticFeedback.current
     val repo = viewModel.communityRepo
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     var todayProgress by remember { mutableStateOf(HabitTodayDto()) }
     var myGoals by remember { mutableStateOf<List<HabitGoalDto>>(emptyList()) }
     var feedEntries by remember { mutableStateOf<List<HabitEntryDto>>(emptyList()) }
     var ranks by remember { mutableStateOf<List<HabitRankDto>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember(selectedTab) { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var isLoading by remember(selectedTab) { mutableStateOf(true) }
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var checkinTargetGoal by remember { mutableStateOf<HabitGoalDto?>(null) }
 
-    fun loadAll() {
-        scope.launch {
-            isLoading = true
-            repo.getHabitToday().collect { if (it is Resource.Success) todayProgress = it.data }
-            when (selectedTab) {
-                0 -> repo.getMyHabitGoals().collect { res ->
-                    if (res !is Resource.Loading) isLoading = false
-                    if (res is Resource.Success) myGoals = res.data
-                }
-                1 -> repo.getHabitFeed("public").collect { res ->
-                    if (res !is Resource.Loading) isLoading = false
-                    if (res is Resource.Success) feedEntries = res.data
-                }
-                else -> repo.getHabitLeaderboard().collect { res ->
-                    if (res !is Resource.Loading) isLoading = false
-                    if (res is Resource.Success) ranks = res.data
-                }
-            }
+    fun loadAll() { refresh++ }
+
+    LaunchedEffect(refresh) {
+        repo.getHabitToday().collect {
+            if (it is Resource.Success) todayProgress = it.data
+            if (it is Resource.Error) Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show()
         }
     }
-
-    LaunchedEffect(selectedTab) {
-        loadAll()
+    LaunchedEffect(selectedTab, refresh) {
+        loadError = null
+        isLoading = true
+        when (selectedTab) {
+            0 -> repo.getMyHabitGoals().collect { res ->
+                if (res !is Resource.Loading) isLoading = false
+                if (res is Resource.Error) loadError = res.message
+                if (res is Resource.Success) myGoals = res.data
+            }
+            1 -> repo.getHabitFeed("public").collect { res ->
+                if (res !is Resource.Loading) isLoading = false
+                if (res is Resource.Error) loadError = res.message
+                if (res is Resource.Success) feedEntries = res.data
+            }
+            else -> repo.getHabitLeaderboard().collect { res ->
+                if (res !is Resource.Loading) isLoading = false
+                if (res is Resource.Error) loadError = res.message
+                if (res is Resource.Success) ranks = res.data
+            }
+        }
     }
 
     ToolboxPageScaffold(
@@ -141,6 +148,8 @@ fun HabitCheckinScreen(
 
             if (isLoading) {
                 ToolboxLoadingBox()
+            } else if (loadError != null) {
+                ToolboxLoadError(loadError.orEmpty()) { loadAll() }
             } else {
                 FeatheredLazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -374,18 +383,18 @@ private fun HabitGoalCard(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF10B981).copy(alpha = 0.14f))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = Color(0xFF10B981),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("已打卡", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF10B981))
+                    Text("已打卡", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             } else {
                 DeepButton(

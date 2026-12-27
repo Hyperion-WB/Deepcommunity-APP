@@ -74,21 +74,25 @@ fun FriendLinksScreen(
     val repo = viewModel.communityRepo
 
     var links by remember { mutableStateOf<List<FriendLinkDto>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember(Unit) { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    var isLoading by remember(Unit) { mutableStateOf(true) }
     var showApplyDialog by remember { mutableStateOf(false) }
 
-    fun loadLinks() {
-        scope.launch {
-            isLoading = true
-            repo.getFriendLinks().collect { res ->
-                if (res !is Resource.Loading) isLoading = false
-                if (res is Resource.Success) links = res.data
-            }
+    fun loadLinks() { refresh++ }
+    LaunchedEffect(Unit, refresh) {
+        loadError = null
+        val cached = links.isNotEmpty()
+        fun failed(message: String) {
+            if (cached) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            else loadError = message
         }
-    }
-
-    LaunchedEffect(Unit) {
-        loadLinks()
+        isLoading = true
+        repo.getFriendLinks().collect { res ->
+            if (res !is Resource.Loading) isLoading = false
+                if (res is Resource.Error) failed(res.message)
+            if (res is Resource.Success) links = res.data
+        }
     }
 
     ToolboxPageScaffold(
@@ -108,6 +112,8 @@ fun FriendLinksScreen(
     ) {
         if (isLoading) {
             ToolboxLoadingBox()
+        } else if (loadError != null) {
+            ToolboxLoadError(loadError.orEmpty()) { loadLinks() }
         } else if (links.isEmpty()) {
             ToolboxEmptyBox("暂无友情链接")
         } else {

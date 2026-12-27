@@ -563,19 +563,24 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
+    private val likes = PostLikeQueue()
+
     fun toggleLike() {
         val currentPost = _uiState.value.post ?: return
+        if (!likes.start(postId)) return
         val newIsLiked = !currentPost.isLiked
         val newLikeCount = if (newIsLiked) currentPost.likeCount + 1 else (currentPost.likeCount - 1).coerceAtLeast(0)
 
         _uiState.update { it.copy(post = currentPost.copy(isLiked = newIsLiked, likeCount = newLikeCount)) }
 
         viewModelScope.launch {
+            var confirmed = false
             postRepository.toggleLike(postId).collect { result ->
                 when (result) {
                     is Resource.Success -> {
                         val likeResp = result.data
                         if (likeResp != null) {
+                            confirmed = true
                             _uiState.update {
                                 it.copy(
                                     post = _uiState.value.post?.copy(
@@ -595,6 +600,7 @@ class PostDetailViewModel @Inject constructor(
                     else -> {}
                 }
             }
+            if (likes.finish(postId, confirmed && sameCommentSession(verifyIdentity = true))) toggleLike()
         }
     }
 
@@ -821,7 +827,10 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
+    private val pendingCommentLikes = mutableSetOf<String>()
+
     fun toggleCommentLike(commentId: String) {
+        if (!pendingCommentLikes.add(commentId)) return
         // 本地乐观更新点赞状态与点赞数
         val currentComments = _uiState.value.comments
         val updated = currentComments.map { comment ->
@@ -871,7 +880,7 @@ class PostDetailViewModel @Inject constructor(
                     else -> {}
                 }
             }
-        }
+        }.invokeOnCompletion { pendingCommentLikes.remove(commentId) }
     }
 
     internal fun mayManagePost(): Boolean {

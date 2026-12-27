@@ -17,7 +17,6 @@
             android:layout_width="19dp"
             android:layout_height="19dp"
             android:src="@drawable/ic_widget_bolt"
-            android:tint="@color/widget_ink"
             android:importantForAccessibility="no" />
         <TextView
             android:id="@+id/widget_label_checkin"
@@ -47,7 +46,6 @@
             android:layout_width="19dp"
             android:layout_height="19dp"
             android:src="@drawable/ic_widget_edit"
-            android:tint="@color/widget_ink"
             android:importantForAccessibility="no" />
         <TextView
             android:id="@+id/widget_label_compose"
@@ -77,7 +75,6 @@
             android:layout_width="19dp"
             android:layout_height="19dp"
             android:src="@drawable/ic_widget_chat"
-            android:tint="@color/widget_ink"
             android:importantForAccessibility="no" />
         <TextView
             android:id="@+id/widget_label_chat"

@@ -108,6 +108,7 @@ fun LoginScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     var showQrLogin by rememberSaveable { mutableStateOf(false) }
+    var showRecovery by rememberSaveable { mutableStateOf(false) }
     var showRegistration by rememberSaveable { mutableStateOf(false) }
     fun openSystemBrowser(url: String): Boolean {
         return try {
@@ -144,6 +145,18 @@ fun LoginScreen(
         )
     }
 
+    if (showRecovery) {
+        PasswordRecoveryDialog(
+            onClose = { showRecovery = false },
+            openSite = { if (!openSystemBrowser(Constants.BASE_URL)) viewModel.onBrowserUnavailable() },
+            onSuccess = { email ->
+                viewModel.onUsernameOrEmailChange(email)
+                viewModel.onPasswordChange("")
+                showRecovery = false
+                android.widget.Toast.makeText(context, "密码已重置，请使用新密码登录", android.widget.Toast.LENGTH_LONG).show()
+            }
+        )
+    }
     if (showRegistration) {
         RegistrationDialog(
             onDismiss = { showRegistration = false },
@@ -226,10 +239,11 @@ fun LoginScreen(
                     val recoveryAction: @Composable () -> Unit = {
                         TextButton(
                             onClick = {
-                                if (!openSystemBrowser(Constants.BASE_URL)) viewModel.onBrowserUnavailable()
+                                keyboardController?.hide()
+                                showRecovery = true
                             },
                             modifier = Modifier.heightIn(min = 48.dp)
-                        ) { Text("社区网站 · 找回密码", textAlign = TextAlign.Center) }
+                        ) { Text("找回密码", textAlign = TextAlign.Center) }
                     }
                     if (inlineActions) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,

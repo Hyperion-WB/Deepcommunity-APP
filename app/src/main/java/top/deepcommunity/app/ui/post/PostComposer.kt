@@ -85,14 +85,15 @@ data class CreatePostUiState(
 
     fun restore(draft: DraftItemDto): CreatePostUiState {
         val poll = draft.pollDraft ?: PollDraft()
+        val restored = poll.options + List((2 - poll.options.size).coerceAtLeast(0)) { "" }
         return copy(
             title = draft.title.orEmpty(), content = draft.contentMd.orEmpty(),
             currentDraftId = draft.id, categoryId = draft.categoryId,
             bookDraft = draft.book?.let { if (it.requestId == null) it.copy(requestId = draft.id) else it },
             imageUrls = draft.imageUrls, tagsText = draft.tags.joinToString("，"),
             declaration = draft.declaration, contentType = draft.contentType,
-            attachPoll = poll.enabled, pollTitle = poll.title, pollOptions = poll.options,
-            pollIsMultiple = poll.isMultiple, pollMaxChoices = poll.maxChoices,
+            attachPoll = poll.enabled, pollTitle = poll.title, pollOptions = restored,
+            pollIsMultiple = poll.isMultiple, pollMaxChoices = poll.maxChoices.coerceIn(2, restored.size),
             pollDays = poll.durationDays, showDraftsSheet = false
         )
     }
@@ -157,7 +158,7 @@ data class CreatePostUiState(
         commentPolicy = if (currentDraftId == null || bookDraft != null) "open" else null,
         poll = if (!attachPoll) null else InlinePoll(
             ballotTitle, options, pollIsMultiple,
-            if (pollIsMultiple) pollMaxChoices.coerceIn(2, options.size) else 1, pollDays
+            if (pollIsMultiple) pollMaxChoices.coerceIn(2, options.size.coerceAtLeast(2)) else 1, pollDays
         )
     )
 }

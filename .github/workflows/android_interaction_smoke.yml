@@ -1,7 +1,7 @@
 name: Android isolated interaction QA
 on:
   push:
-    branches: [ "qa/android-2.3.26" ]
+    branches: [ "candidate/android-2.3.27" ]
 permissions:
   contents: read
 jobs:
@@ -48,6 +48,9 @@ jobs:
           - name: Duplicate receipt timeline
             classes: top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest
             count: 1
+          - name: Feedback discussion
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
+            count: 2
           - name: Native trader compact entry
             classes: top.deepcommunity.app.ui.farm.FarmTraderUiTest
             count: 1
@@ -106,6 +109,32 @@ jobs:
           classes='${{ matrix.classes }}'
           timeout 360 adb shell am instrument -w -r -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
           grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
+      - name: Capture feedback layouts
+        if: matrix.name == 'Feedback discussion'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          adb exec-out run-as top.deepcommunity.app cat files/feedback.png > evidence/tablet.png
+          adb shell wm density 320
+          adb shell settings put system font_scale 1.5
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put system accelerometer_rotation 0
+          adb shell wm size 1080x2160
+          for rotation in 0 1 3; do
+            adb shell settings put system user_rotation "$rotation"
+            if [[ "$rotation" == 1 ]]; then adb shell cmd uimode night yes; fi
+            sleep 2
+            timeout 150 adb shell am instrument -w -r -e class top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "evidence/run-$rotation.txt"
+            grep -Eq '^OK \(2 tests\)' "evidence/run-$rotation.txt"
+            adb exec-out run-as top.deepcommunity.app cat files/feedback.png > "evidence/phone-$rotation.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.name == 'Feedback discussion'
+        with:
+          name: feedback-evidence
+          path: evidence/
+          retention-days: 7
       - name: Device output on failure
         if: failure()
         shell: bash

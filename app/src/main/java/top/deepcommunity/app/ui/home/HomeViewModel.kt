@@ -461,7 +461,12 @@ class HomeViewModel @Inject constructor(
         loadPosts(isRefresh = false)
     }
 
+    private val likeErrors = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val likeFailures: kotlinx.coroutines.flow.Flow<String> = likeErrors
+    private val likes = top.deepcommunity.app.ui.post.PostLikeQueue()
+
     fun toggleLike(postId: String) {
+        if (!likes.start(postId)) return
         feedCache.clear()
         val generation = session.chatSessionGeneration.value
         val currentPosts = _uiState.value.posts
@@ -475,6 +480,7 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(posts = updated) }
 
         viewModelScope.launch {
+            var confirmed = false
             postRepository.toggleLike(postId).collect { result ->
                 if (generation != session.chatSessionGeneration.value) return@collect
                 feedCache.clear()
@@ -482,6 +488,7 @@ class HomeViewModel @Inject constructor(
                     is Resource.Success -> {
                         val likeResp = result.data
                         if (likeResp != null) {
+                            confirmed = true
                             val calibrated = _uiState.value.posts.map {
                                 if (it.id == postId) {
                                     it.copy(isLiked = likeResp.isLiked, likeCount = likeResp.likeCount)
@@ -491,6 +498,7 @@ class HomeViewModel @Inject constructor(
                         }
                     }
                     is Resource.Error -> {
+                        likeErrors.tryEmit("点赞未确认，请刷新核对：" + result.message)
                         val original = currentPosts.firstOrNull { it.id == postId }
                         if (original != null) _uiState.update { state ->
                             state.copy(posts = state.posts.map {
@@ -501,6 +509,7 @@ class HomeViewModel @Inject constructor(
                     else -> {}
                 }
             }
+            if (likes.finish(postId, confirmed && generation == session.chatSessionGeneration.value)) toggleLike(postId)
         }
     }
 }

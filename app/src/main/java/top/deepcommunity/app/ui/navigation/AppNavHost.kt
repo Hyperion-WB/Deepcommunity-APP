@@ -665,7 +665,13 @@ private fun CommunityGraph(
         destination(Screen.AdminReports.route) { entry ->
             val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
             AdminAccessGate(back) {
-                AdminReportsScreen(onBackClick = back, onOpenPost = { postId ->
+                AdminReportsScreen(onBackClick = back, onFullWebsite = {
+                    if (navController.currentBackStackEntry == entry) {
+                        navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=admin", "完整网页后台")) {
+                            launchSingleTop = true
+                        }
+                    }
+                }, onOpenPost = { postId ->
                     if (navController.currentBackStackEntry == entry) {
                         navController.navigate(Screen.PostDetail.createRoute(postId)) { launchSingleTop = true }
                     }

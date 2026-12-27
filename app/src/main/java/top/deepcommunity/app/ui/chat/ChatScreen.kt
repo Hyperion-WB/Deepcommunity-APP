@@ -347,7 +347,7 @@ fun ChatScreen(
     var composerFocused by remember(viewModel) { mutableStateOf(false) }
     // The local field updates immediately; collectAsState can be a frame behind
     // the synchronous ViewModel write. Compare against its current value.
-    val currentDraft = viewModel.uiState.value.inputText
+    val currentDraft = viewModel.currentComposerText()
     val displayedDraft = if (draftField.text == currentDraft) draftField
         else TextFieldValue(currentDraft, TextRange(currentDraft.length))
     val keyboard = LocalSoftwareKeyboardController.current

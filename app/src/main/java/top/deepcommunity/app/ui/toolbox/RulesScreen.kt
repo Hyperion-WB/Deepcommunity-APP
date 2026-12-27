@@ -48,31 +48,36 @@ fun RulesScreen(
     val scope = rememberCoroutineScope()
     val repo = viewModel.communityRepo
 
-    var selectedTab by remember { mutableIntStateOf(initialTab) }
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(initialTab) }
     var rules by remember { mutableStateOf<CommunityRulesDto?>(null) }
     var legal by remember { mutableStateOf<SiteContentDto?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember(selectedTab) { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    var isLoading by remember(selectedTab) { mutableStateOf(true) }
     var isEndorsing by remember { mutableStateOf(false) }
 
-    fun loadData() {
-        scope.launch {
-            isLoading = true
-            if (selectedTab == 0) {
-                repo.getCommunityRules().collect { res ->
-                    if (res !is Resource.Loading) isLoading = false
-                    if (res is Resource.Success) rules = res.data
-                }
-            } else {
-                repo.getLegalDisclaimer().collect { res ->
-                    if (res !is Resource.Loading) isLoading = false
-                    if (res is Resource.Success) legal = res.data
-                }
+    fun loadData() { refresh++ }
+    LaunchedEffect(selectedTab, refresh) {
+        loadError = null
+        val cached = if (selectedTab == 0) rules != null else legal != null
+        fun failed(message: String) {
+            if (cached) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            else loadError = message
+        }
+        isLoading = true
+        if (selectedTab == 0) {
+            repo.getCommunityRules().collect { res ->
+                if (res !is Resource.Loading) isLoading = false
+                if (res is Resource.Error) failed(res.message)
+                if (res is Resource.Success) rules = res.data
+            }
+        } else {
+            repo.getLegalDisclaimer().collect { res ->
+                if (res !is Resource.Loading) isLoading = false
+                if (res is Resource.Error) failed(res.message)
+                if (res is Resource.Success) legal = res.data
             }
         }
-    }
-
-    LaunchedEffect(selectedTab) {
-        loadData()
     }
 
     ToolboxPageScaffold(
@@ -96,6 +101,8 @@ fun RulesScreen(
 
             if (isLoading) {
                 ToolboxLoadingBox()
+            } else if (loadError != null) {
+                ToolboxLoadError(loadError.orEmpty()) { loadData() }
             } else {
                 Column(
                     modifier = Modifier

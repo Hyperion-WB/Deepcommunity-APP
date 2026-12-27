@@ -206,6 +206,9 @@ fun HomeScreen(
         }
     }
     val context = LocalContext.current
+    LaunchedEffect(viewModel, context) {
+        viewModel.likeFailures.collect { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
+    }
     val coroutineScope = rememberCoroutineScope()
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var showLeaderboards by remember { mutableStateOf(false) }

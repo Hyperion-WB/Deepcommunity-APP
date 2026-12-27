@@ -304,6 +304,8 @@ object DeepNotificationHelper {
                 .build()
             if (active != null) QuickReplyActions.revoke(id)
             NotificationManagerCompat.from(context).notify(id, resultCard)
+        } catch (_: SecurityException) {
+            Toast.makeText(context, result.label, Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
             Toast.makeText(context, result.label, Toast.LENGTH_SHORT).show()
         }
