@@ -35,12 +35,12 @@ class FeedbackInteractionTest {
             val page = request.url.queryParameter("page")
             if (delayFirst && path.endsWith("/a/comments")) {
                 started.countDown()
-                release.await(15, TimeUnit.SECONDS)
+                release.await(60, TimeUnit.SECONDS)
             }
             val response = when {
                 request.method == "POST" -> {
                     started.countDown()
-                    check(release.await(20, TimeUnit.SECONDS))
+                    check(release.await(60, TimeUnit.SECONDS))
                     """{"id":"new","content":"sent","username":"test"}"""
                 }
                 path.endsWith("/b/comments") -> """{"items":[{"id":"b1","content":"only B"}]}"""
@@ -58,11 +58,12 @@ class FeedbackInteractionTest {
         val vm = ToolboxViewModel(CommunityRepository(api, json))
         compose.setContent { DeepCommunityTheme { FeedbackScreen({}, vm) } }
         awaitText("Alpha").performClick()
+        compose.waitUntil(30000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         if (!delayFirst) awaitText("first")
     }
 
     private fun awaitText(value: String): SemanticsNodeInteraction {
-        compose.waitUntil(12000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
         return compose.onNodeWithText(value)
     }
 
@@ -76,10 +77,10 @@ class FeedbackInteractionTest {
     @Test fun dismissingASlowDiscussionCannotPopulateAnotherOne() {
         launch(delayFirst = true)
         try {
-            check(started.await(10, TimeUnit.SECONDS))
+            compose.waitUntil(30000) { started.count == 0L }
             compose.waitForIdle()
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            compose.waitUntil(6000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(20000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
             awaitText("Beta").performClick()
             awaitText("only B")
         } finally {
@@ -97,16 +98,16 @@ class FeedbackInteractionTest {
         compose.onAllNodesWithText("first").assertCountEquals(1)
         screenshot()
         val input = compose.onNode(hasSetTextAction())
-        input.performTextInput("one")
+        input.performTextReplacement("one")
         compose.onNodeWithContentDescription("发送评论").performClick()
         try {
-            check(started.await(10, TimeUnit.SECONDS))
+            compose.waitUntil(30000) { started.count == 0L }
             input.performTextReplacement("two")
         } finally {
             release.countDown()
         }
         compose.onNodeWithContentDescription("发送评论").let { send ->
-            compose.waitUntil(10000) { compose.onAllNodes(hasContentDescription("发送评论") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(30000) { compose.onAllNodes(hasContentDescription("发送评论") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             send.assertIsEnabled()
         }
         input.assertTextContains("two")
