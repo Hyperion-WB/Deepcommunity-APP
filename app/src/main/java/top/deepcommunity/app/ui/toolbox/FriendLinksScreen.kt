@@ -75,7 +75,7 @@ fun FriendLinksScreen(
 
     var links by remember { mutableStateOf<List<FriendLinkDto>>(emptyList()) }
     var loadError by remember(Unit) { mutableStateOf<String?>(null) }
-    var refresh by remember { mutableStateOf(0) }
+    var refresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var isLoading by remember(Unit) { mutableStateOf(true) }
     var showApplyDialog by remember { mutableStateOf(false) }
 
@@ -90,7 +90,7 @@ fun FriendLinksScreen(
         isLoading = true
         repo.getFriendLinks().collect { res ->
             if (res !is Resource.Loading) isLoading = false
-                if (res is Resource.Error) failed(res.message)
+            if (res is Resource.Error) failed(res.message)
             if (res is Resource.Success) links = res.data
         }
     }

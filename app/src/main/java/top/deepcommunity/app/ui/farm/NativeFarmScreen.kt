@@ -290,7 +290,7 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
 
             harvestZone?.let { picking ->
                 val offered = remember(farm, picking) { farm.harvestablePlots(picking) }
-                var selected by rememberSaveable(picking) { mutableStateOf(arrayListOf<Int>()) }
+                var selected by rememberSaveable(picking) { mutableStateOf<List<Int>>(emptyList()) }
                 val ids = remember(offered) { offered.mapTo(hashSetOf(), FarmPlot::id) }
                 val valid = selected.filter(ids::contains)
                 var sweeping by remember(picking) { mutableStateOf(false) }
@@ -300,8 +300,8 @@ fun NativeFarmScreen(onBack: () -> Unit, onWeb: () -> Unit, vm: NativeFarmViewMo
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FarmLocationHeading(FarmGlyph.Harvest, "${picking.label} · 选地收获")
                         FarmPlotSweep(offered, valid, canAct,
-                            onSelect = { selected = ArrayList(it) },
-                            onToggle = { selected = ArrayList(if (it in valid) valid - it else valid + it) },
+                            onSelect = { selected = it.toList() },
+                            onToggle = { selected = if (it in valid) valid - it else valid + it },
                             emptyLabel = "本区没有可收获的地块。", selectLabel = "全选可收地块",
                             onSweeping = { sweeping = it })
                         FarmFeedback(ui.error, ui.message)

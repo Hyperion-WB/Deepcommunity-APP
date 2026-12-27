@@ -52,7 +52,7 @@ fun RulesScreen(
     var rules by remember { mutableStateOf<CommunityRulesDto?>(null) }
     var legal by remember { mutableStateOf<SiteContentDto?>(null) }
     var loadError by remember(selectedTab) { mutableStateOf<String?>(null) }
-    var refresh by remember { mutableStateOf(0) }
+    var refresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var isLoading by remember(selectedTab) { mutableStateOf(true) }
     var isEndorsing by remember { mutableStateOf(false) }
 

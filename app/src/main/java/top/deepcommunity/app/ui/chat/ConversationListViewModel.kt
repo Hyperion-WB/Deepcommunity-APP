@@ -88,7 +88,7 @@ class ConversationListViewModel @Inject constructor(
     val uiState: StateFlow<ConversationListUiState> = _uiState.asStateFlow()
 
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
-    private var foregroundLifecycle: Lifecycle? = null
+    private var foregroundLifecycle: java.lang.ref.WeakReference<Lifecycle>? = null
     private var foregroundJob: Job? = null
     private var readGeneration = 0L
     private val recentReads = RecentConversationReads()
@@ -138,8 +138,8 @@ class ConversationListViewModel @Inject constructor(
 
     /** Observe the activity, not the chat tab or a navigation destination. */
     internal fun bindForeground(lifecycle: Lifecycle) {
-        if (foregroundLifecycle === lifecycle && foregroundJob?.isActive == true) return
-        foregroundLifecycle = lifecycle
+        if (foregroundLifecycle?.get() === lifecycle && foregroundJob?.isActive == true) return
+        foregroundLifecycle = java.lang.ref.WeakReference(lifecycle)
         foregroundJob?.cancel()
         foregroundJob = viewModelScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
