@@ -122,7 +122,8 @@ jobs:
           elif [[ -n "$layout" ]]; then
             adb shell wm size 420x860
             adb shell settings put system accelerometer_rotation 0
-            adb shell settings put system user_rotation '${{ matrix.rotation }}'
+            adb shell wm set-ignore-orientation-request false
+            adb shell wm user-rotation lock '${{ matrix.rotation }}'
             adb shell settings put system font_scale 1.5
             if [[ "$layout" == landscape-* ]]; then
               adb shell cmd uimode night yes
@@ -131,7 +132,7 @@ jobs:
           else
             adb shell wm size 1280x800
           fi
-          sleep 3
+          sleep 7
           adb shell svc wifi disable
           adb shell svc data disable
       - name: Run device fixtures directly without Gradle daemon or UTP
@@ -146,7 +147,9 @@ jobs:
             adb logcat -v brief FeedbackQA:I AndroidRuntime:E ActivityManager:W '*:S' > "$RUNNER_TEMP/feedback.log" &
             (while true; do free -m; ps -C qemu-system-x86_64 -o pid,rss,pcpu || true; sleep 4; done) > "$RUNNER_TEMP/memory.log" &
           fi
-          timeout 360 adb shell am instrument -w -r -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
+          args=()
+          if [[ -n "${{ matrix.layout }}" ]]; then args=(-e feedbackRotation '${{ matrix.rotation }}'); fi
+          timeout 360 adb shell am instrument -w -r "${args[@]}" -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
           grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
       - name: Capture feedback layout
         if: matrix.layout != ''
@@ -157,7 +160,8 @@ jobs:
           cp "$RUNNER_TEMP/device-test.txt" evidence/
           adb exec-out run-as top.deepcommunity.app cat files/feedback.png > "evidence/${{ matrix.layout }}.png"
           file evidence/*.png | grep 'PNG image data'
-          adb shell dumpsys display | grep -m1 'DisplayInfo{' > evidence/display.txt || true
+          grep 'FeedbackQA' "$RUNNER_TEMP/feedback.log" > evidence/display.txt || true
+          if [[ "${{ matrix.layout }}" == landscape-* ]]; then file evidence/*.png | grep '860 x 420'; fi
       - uses: actions/upload-artifact@v4
         if: always() && matrix.layout != ''
         with:

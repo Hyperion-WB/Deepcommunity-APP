@@ -2,7 +2,9 @@ package top.deepcommunity.app.ui.toolbox
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.io.File
@@ -22,7 +24,7 @@ import top.deepcommunity.app.data.api.CommunityApi
 import top.deepcommunity.app.data.repository.CommunityRepository
 
 class FeedbackInteractionTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val release = CountDownLatch(1)
     private val started = CountDownLatch(1)
 
@@ -30,7 +32,19 @@ class FeedbackInteractionTest {
         android.util.Log.i("FeedbackQA", label)
     }
 
+    private val rotation = InstrumentationRegistry.getArguments().getString("feedbackRotation")?.toIntOrNull() ?: 0
+
     private fun launch(delayFirst: Boolean = false) {
+        if (rotation != 0) {
+            compose.runOnUiThread {
+                compose.activity.requestedOrientation = if (rotation == 1) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            }
+            compose.waitUntil(20000) {
+                compose.activity.window.decorView.display?.rotation == rotation &&
+                    compose.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            }
+        }
         val json = Json { ignoreUnknownKeys = true }
         val mime = "application/json".toMediaType()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -79,7 +93,10 @@ class FeedbackInteractionTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitForIdle()
         val file = File(instrumentation.targetContext.filesDir, "feedback.png")
-        file.outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val screen = instrumentation.uiAutomation.takeScreenshot()
+        if (rotation != 0) check(screen.width > screen.height)
+        step("capture " + screen.width + "x" + screen.height + " rotation=" + rotation)
+        file.outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun dismissingASlowDiscussionCannotPopulateAnotherOne() {
@@ -102,8 +119,11 @@ class FeedbackInteractionTest {
 
     @Test fun pagesAndRetainsEditsDuringSend() {
         launch()
+        compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("first")))
+            .performScrollToIndex(2)
         awaitText("加载更多").performScrollTo().performClick()
-        awaitText("second")
+        awaitText("second").performScrollTo()
+        compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("second"))).performScrollToIndex(2)
         compose.onAllNodesWithText("first").assertCountEquals(1)
         screenshot()
         val input = compose.onNode(hasSetTextAction())
