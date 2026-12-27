@@ -48,7 +48,24 @@ jobs:
           - name: Duplicate receipt timeline
             classes: top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest
             count: 1
-          - name: Feedback discussion
+          - name: Feedback tablet
+            layout: tablet
+            rotation: 0
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
+            count: 2
+          - name: Feedback portrait
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
+            count: 2
+          - name: Feedback landscape-left
+            layout: landscape-left
+            rotation: 1
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
+            count: 2
+          - name: Feedback landscape-right
+            layout: landscape-right
+            rotation: 3
             classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
             count: 2
           - name: Native trader compact entry
@@ -96,12 +113,23 @@ jobs:
           done
           [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
           adb shell input keyevent 82
-          if [[ "${{ matrix.name }}" == "Feedback discussion" ]]; then
+          adb shell wm density 160
+          layout='${{ matrix.layout }}'
+          if [[ "$layout" == tablet ]]; then
             adb shell wm size 960x640
+          elif [[ -n "$layout" ]]; then
+            adb shell wm size 420x860
+            adb shell settings put system accelerometer_rotation 0
+            adb shell settings put system user_rotation '${{ matrix.rotation }}'
+            adb shell settings put system font_scale 1.5
+            if [[ "$layout" == landscape-* ]]; then
+              adb shell cmd uimode night yes
+              adb shell settings put global animator_duration_scale 0
+            fi
           else
             adb shell wm size 1280x800
           fi
-          adb shell wm density 160
+          sleep 3
           adb shell svc wifi disable
           adb shell svc data disable
       - name: Run device fixtures directly without Gradle daemon or UTP
@@ -114,30 +142,20 @@ jobs:
           adb logcat -b crash -v brief > "$RUNNER_TEMP/crashes.log" &
           timeout 360 adb shell am instrument -w -r -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
           grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
-      - name: Capture feedback layouts
-        if: matrix.name == 'Feedback discussion'
+      - name: Capture feedback layout
+        if: matrix.layout != ''
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p evidence
-          adb exec-out run-as top.deepcommunity.app cat files/feedback.png > evidence/tablet.png
-          adb shell wm density 160
-          adb shell settings put system font_scale 1.5
-          adb shell settings put global animator_duration_scale 0
-          adb shell settings put system accelerometer_rotation 0
-          adb shell wm size 420x860
-          for rotation in 0 1 3; do
-            adb shell settings put system user_rotation "$rotation"
-            if [[ "$rotation" == 1 ]]; then adb shell cmd uimode night yes; fi
-            sleep 2
-            timeout 180 adb shell am instrument -w -r -e class top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "evidence/run-$rotation.txt"
-            grep -Eq '^OK \(2 tests\)' "evidence/run-$rotation.txt"
-            adb exec-out run-as top.deepcommunity.app cat files/feedback.png > "evidence/phone-$rotation.png"
-          done
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          adb exec-out run-as top.deepcommunity.app cat files/feedback.png > "evidence/${{ matrix.layout }}.png"
+          file evidence/*.png | grep 'PNG image data'
+          adb shell dumpsys display | grep -m1 'DisplayInfo{' > evidence/display.txt || true
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.name == 'Feedback discussion'
+        if: always() && matrix.layout != ''
         with:
-          name: feedback-evidence
+          name: feedback-${{ matrix.layout }}
           path: evidence/
           retention-days: 7
       - name: Device output on failure
