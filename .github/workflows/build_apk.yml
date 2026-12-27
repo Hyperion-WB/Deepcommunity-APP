@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "candidate/android-dot-polish-20261227", "main", "master", "feature/android-glass-and-web", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
+    branches: [ "candidate/android-dot-polish-20261227", "release/android-2.3.28", "main", "master", "feature/android-glass-and-web", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -87,7 +87,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-dot-polish-20261227'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-dot-polish-20261227' || github.ref == 'refs/heads/release/android-2.3.28'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -134,7 +134,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-dot-polish-20261227'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-dot-polish-20261227' || github.ref == 'refs/heads/release/android-2.3.28'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -144,11 +144,12 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.28'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -168,13 +169,15 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
+          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.28 ]]; then
+            tag="v2.3.28"
           else
             echo "This ref is not authorized to publish."
             exit 1
           fi
           TAG="$tag" node --input-type=module <<'JS'
           import { appendFileSync } from 'node:fs'
-          const { GITHUB_REPOSITORY, GITHUB_SHA, GH_TOKEN, GITHUB_OUTPUT, TAG } = process.env
+          const { GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_REF, GH_TOKEN, GITHUB_OUTPUT, TAG } = process.env
           if (GITHUB_REPOSITORY !== 'Hyperion-WB/Deepcommunity-APP' ||
               !/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(TAG) ||
               !/^[a-f0-9]{40}$/.test(GITHUB_SHA)) throw new Error('Unexpected release destination')
@@ -182,7 +185,41 @@ jobs:
           const headers = { Authorization: 'Bearer ' + GH_TOKEN, Accept: 'application/vnd.github+json',
                             'User-Agent': 'DeepCommunity-Android-Release' }
           const get = path => fetch(base + path, { headers, redirect: 'error', signal: AbortSignal.timeout(12000) })
+          // Tag pushes retain the normal generic release path. This narrowly scoped
+          // branch is only for the approved 2.3.28 promotion after candidate QA.
+          const oneTime = GITHUB_REF === 'refs/heads/release/android-2.3.28'
+          const candidate = 'candidate/android-dot-polish-20261227'
+          async function checkedJson(path) {
+            const result = await get(path)
+            if (result.status !== 200) throw new Error('Cannot verify release prerequisite; HTTP ' + result.status)
+            return result.json()
+          }
+          if (oneTime) {
+            if (TAG !== 'v2.3.28') throw new Error('One-time version mismatch')
+            for (const ref of ['main', candidate, 'release/android-2.3.28']) {
+              const info = await checkedJson('/git/ref/heads/' + encodeURIComponent(ref))
+              if (info.object?.sha !== GITHUB_SHA) throw new Error('Release ref is not the approved candidate commit')
+            }
+            const readVersion = async ref => {
+              const file = await checkedJson('/contents/app/build.gradle.kts?ref=' + encodeURIComponent(ref))
+              const text = Buffer.from(file.content, 'base64').toString('utf8')
+              return [text.match(/^\s*versionCode = (\d+)$/m)?.[1], text.match(/^\s*versionName = "([^"]+)"$/m)?.[1]]
+            }
+            const prior = await readVersion('578a67d5c67d23bc1983112fadd2a0cb425dbacf')
+            const next = await readVersion(GITHUB_SHA)
+            if (prior.join('/') !== '64/2.3.27' || next.join('/') !== '65/2.3.28')
+              throw new Error('Expected version increment 64 to 65')
+            for (const workflow of ['android_interaction_smoke.yml','build_apk.yml']) {
+              const runs = await checkedJson('/actions/workflows/' + workflow + '/runs?head_sha=' + GITHUB_SHA +
+                '&branch=' + encodeURIComponent(candidate) + '&event=push&per_page=5')
+              const run = runs.workflow_runs?.[0]
+              if (!run || run.head_sha !== GITHUB_SHA || run.head_branch !== candidate ||
+                  run.status !== 'completed' || run.conclusion !== 'success' || run.event !== 'push')
+                throw new Error('Required candidate QA/signing workflow did not pass: ' + workflow)
+            }
+          }
           const tag = await get('/git/ref/tags/' + encodeURIComponent(TAG))
+          if (oneTime && tag.status !== 404) throw new Error('One-time release tag already exists or could not be checked')
           if (tag.status === 200) {
             const commit = await get('/commits/' + encodeURIComponent(TAG))
             if (commit.status !== 200 || (await commit.json()).sha !== GITHUB_SHA) {
@@ -193,6 +230,15 @@ jobs:
           }
           const release = await get('/releases/tags/' + encodeURIComponent(TAG))
           if (release.status !== 404) throw new Error('Release already exists or could not be verified; HTTP ' + release.status)
+          if (oneTime) {
+            const created = await fetch(base + '/git/refs', {
+              method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ref: 'refs/tags/v2.3.28', sha: GITHUB_SHA }),
+              redirect: 'error', signal: AbortSignal.timeout(12000)
+            })
+            if (created.status !== 201 || (await created.json()).object?.sha !== GITHUB_SHA)
+              throw new Error('Could not create the approved exact release tag')
+          }
           appendFileSync(GITHUB_OUTPUT, 'tag=' + TAG + '\n')
           JS
 
