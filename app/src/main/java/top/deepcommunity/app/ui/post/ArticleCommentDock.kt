@@ -194,7 +194,10 @@ internal fun ArticleCommentDock(
                         GlassContextMenu(moreOpen, { moreOpen = false }, "更多帖子操作") {
                             if (fit.inlineSlots < 3) {
                                 GlassContextAction(if (liked) "取消点赞" else "点赞",
-                                    icon = { Icon(Icons.Outlined.FavoriteBorder, null) },
+                                    icon = {
+                                        if (liked) Icon(Icons.Filled.Favorite, null, tint = AccentLike)
+                                        else Icon(Icons.Outlined.FavoriteBorder, null)
+                                    },
                                     onClick = { moreOpen = false; onLike() })
                             }
                             GlassContextAction(if (collectPending) "正在更新收藏" else if (saved) "管理收藏夹" else "收藏到…",

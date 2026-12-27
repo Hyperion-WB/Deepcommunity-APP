@@ -13,13 +13,13 @@ internal data class GlassOpticProfile(
 
 internal fun glassOpticProfile(plane: GlassPlane, dark: Boolean): GlassOpticProfile {
     val opacity = when (plane) {
-        GlassPlane.Dock -> if (dark) .71f else .67f
-        GlassPlane.Composer -> if (dark) .81f else .73f
-        GlassPlane.Segments -> if (dark) .64f else .61f
-        GlassPlane.Search -> if (dark) .73f else .67f
-        GlassPlane.Tool -> if (dark) .70f else .61f
+        GlassPlane.Dock -> if (dark) .71f else .63f
+        GlassPlane.Composer -> if (dark) .81f else .69f
+        GlassPlane.Segments -> if (dark) .64f else .57f
+        GlassPlane.Search -> if (dark) .73f else .63f
+        GlassPlane.Tool -> if (dark) .70f else .58f
         GlassPlane.Action -> .98f
-        GlassPlane.Panel -> if (dark) .66f else .58f
+        GlassPlane.Panel -> if (dark) .66f else .52f
         GlassPlane.Sheet -> if (dark) .955f else .965f
     }
     return GlassOpticProfile(
@@ -27,10 +27,10 @@ internal fun glassOpticProfile(plane: GlassPlane, dark: Boolean): GlassOpticProf
         keyLight = when (plane) {
             GlassPlane.Action -> if (dark) .22f else .28f
             GlassPlane.Sheet -> if (dark) .34f else .70f
-            else -> if (dark) .39f else .82f
+            else -> if (dark) .39f else .64f
         },
-        rimLight = if (dark) .34f else .56f,
-        shadowLobe = if (dark) .32f else .16f
+        rimLight = if (dark) .34f else .67f,
+        shadowLobe = if (dark) .32f else .21f
     )
 }
 
@@ -45,7 +45,9 @@ internal data class GlassSceneProfile(
 internal fun glassSceneProfile(dark: Boolean): GlassSceneProfile = if (dark) {
     GlassSceneProfile(brightness = -.31f, contrast = .31f, saturation = .48f)
 } else {
-    GlassSceneProfile(brightness = .44f, contrast = .30f, saturation = .48f)
+    // Keep the live image just light enough for dark ink, without clipping
+    // almost every bright pixel to white (the previous milky film).
+    GlassSceneProfile(brightness = .28f, contrast = .46f, saturation = .68f)
 }
 
 
@@ -55,12 +57,29 @@ internal fun glassBackingOpacity(plane: GlassPlane, dark: Boolean, hasBackdrop: 
     val base = glassOpticProfile(plane, dark).bodyOpacity
     if (!hasBackdrop) return base
     return when (plane) {
-        GlassPlane.Dock -> base - if (dark) .045f else .035f
-        GlassPlane.Composer -> base - if (dark) .035f else .025f
-        GlassPlane.Search -> base - .025f
+        GlassPlane.Dock -> base - if (dark) .045f else .09f
+        GlassPlane.Composer -> base - if (dark) .035f else .075f
+        GlassPlane.Search -> base - if (dark) .025f else .07f
         else -> base
     }
 }
+
+/** AGSL lens parameters in physical dp, scaled only into the bounded sample.
+ * Old renderers retain a clear static shell and a subtle blur, not fake refraction. */
+internal data class GlassLensProfile(val shoulderDp: Float, val offsetDp: Float, val fallbackBlurDp: Float)
+
+internal fun glassLensProfile(dark: Boolean): GlassLensProfile =
+    if (dark) GlassLensProfile(12f, 24f, 1f)
+    else GlassLensProfile(14f, 29f, .45f)
+
+/** Only the center of a sampled input needs a neutral supporting veil.
+ * The navigation dock and glass shoulders remain clear and retain the live lens. */
+internal fun glassReadabilityOpacity(plane: GlassPlane, dark: Boolean, sampled: Boolean): Float =
+    if (dark || !sampled) 0f else when (plane) {
+        GlassPlane.Composer -> .42f
+        GlassPlane.Search -> .44f
+        else -> 0f
+    }
 
 internal fun glassContactStrength(rawPressure: Float): Float {
     val p = if (rawPressure.isFinite()) rawPressure.coerceIn(0f, 1f) else 0f

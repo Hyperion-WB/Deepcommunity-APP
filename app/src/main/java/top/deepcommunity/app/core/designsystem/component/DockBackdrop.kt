@@ -125,6 +125,8 @@ internal fun Modifier.dockGlass(
             }
         }
         val film = glassSceneProfile(dark)
+        val lensProfile = glassLensProfile(dark)
+        val detailed = sdk >= 33
         Modifier.onSizeChanged { hostSize.value = it }
             .layout { measurable, constraints ->
                 // Every caller uses matchParentSize, so these are the fixed,
@@ -135,14 +137,14 @@ internal fun Modifier.dockGlass(
                     val child = measurable.measure(constraints)
                     layout(child.width, child.height) { child.place(0, 0) }
                 } else {
-                    val sample = DockSample.fit(w, h)
+                    val sample = DockSample.fit(w, h, detailed)
                     val child = measurable.measure(Constraints.fixed(sample.width, sample.height))
                     layout(w, h) {
                         child.placeWithLayer(0, 0) {
                             transformOrigin = TransformOrigin(0f, 0f)
                             scaleX = w.toFloat() / sample.width
                             scaleY = h.toFloat() / sample.height
-                            alpha = dockSceneOpacity(sdk)
+                            alpha = dockSceneOpacity(sdk, dark)
                         }
                     }
                 }
@@ -153,7 +155,7 @@ internal fun Modifier.dockGlass(
                     val host = hostSize.value
                     if (corner == null || host.width <= 0 || host.height <= 0) CircleShape
                     else {
-                        val sample = DockSample.fit(host.width, host.height)
+                        val sample = DockSample.fit(host.width, host.height, detailed)
                         RoundedCornerShape(corner * minOf(sample.width.toFloat() / host.width,
                             sample.height.toFloat() / host.height))
                     }
@@ -169,18 +171,18 @@ internal fun Modifier.dockGlass(
                         if (sdk >= 33) {
                             try {
                                 lens(
-                                    refractionHeight = minOf(size.height * .43f, 12.dp.toPx() * ratio),
-                                    refractionAmount = 24.dp.toPx() * ratio,
+                                    refractionHeight = minOf(size.height * .43f, lensProfile.shoulderDp.dp.toPx() * ratio),
+                                    refractionAmount = lensProfile.offsetDp.dp.toPx() * ratio,
                                     depthEffect = true,
                                     chromaticAberration = true
                                 )
                             } catch (_: IllegalArgumentException) {
-                                blur(1.dp.toPx() * ratio)
+                                blur(lensProfile.fallbackBlurDp.dp.toPx() * ratio)
                             } catch (_: IllegalStateException) {
-                                blur(1.dp.toPx() * ratio)
+                                blur(lensProfile.fallbackBlurDp.dp.toPx() * ratio)
                             }
                         } else {
-                            blur(1.dp.toPx() * ratio)
+                            blur(lensProfile.fallbackBlurDp.dp.toPx() * ratio)
                         }
                         colorControls(film.brightness, film.contrast, film.saturation)
                     }

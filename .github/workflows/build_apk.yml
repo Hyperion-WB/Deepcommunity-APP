@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "main", "master", "feature/android-glass-and-web", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
+    branches: [ "candidate/android-dot-polish-20261227", "main", "master", "feature/android-glass-and-web", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -87,7 +87,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-dot-polish-20261227'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -134,7 +134,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-dot-polish-20261227'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -207,13 +207,13 @@ jobs:
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### 深度社区 Android 2.3.27
+            ### 深度社区 Android 2.3.28
 
-            - 修复反馈串评、发送后丢失新输入、多选投票异常草稿恢复和快速点赞问题。
-            - 反馈与讨论支持分页，长正文可滚动，工具箱增加网络失败重试。
-            - 支持原生选择头像、通过邮箱找回密码，通知偏好离开前提醒保存。
-            - 个人帖子和收藏点图可放大，改善减动模式、打卡徽标和桌面小组件配色。
+            - 小说阅读工具随滑动隐藏，点按正文恢复，保留阅读位置和链接交互。
+            - 修复粉丝及关注列表加载错误，支持分页、隐私状态与失败重试。
+            - 优化书架请求恢复、聊天记录搜索和主题切换。
+            - 统一玻璃按钮、图标、触感与加载反馈，尊重减少动态效果设置。
 
-            在 Assets 直接下载 DeepCommunity.apk，无需解压。
+            从 Assets 直接下载 DeepCommunity.apk，无需解压。
           draft: false
           prerelease: false

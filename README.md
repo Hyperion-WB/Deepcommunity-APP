@@ -4,6 +4,12 @@
 
 ---
 
+## Android 2.3.28
+
+- 小说阅读工具、章节切换与阅读位置优化。
+- 粉丝关注列表分页及错误重试修复。
+- 主题切换与统一控件反馈优化。
+
 ## 下载
 
 打开 [GitHub Releases](https://github.com/Hyperion-WB/Deepcommunity-APP/releases/latest)，从 **Assets** 下载正式 APK `DeepCommunity.apk`。支持 Android 8.0 及以上，不需要去 Actions 解压。

@@ -1,6 +1,5 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -10,10 +9,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -56,6 +55,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -63,6 +63,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import top.deepcommunity.app.core.designsystem.theme.themeChangeBlend
 
@@ -201,32 +202,30 @@ internal fun LiquidDialogButton(
     val palette = MaterialTheme.colorScheme
     val dark = palette.surface.luminance() < .5f
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
     val focus by source.collectIsFocusedAsState()
-    val pressure = animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "liquid-dialog-touch")
+    val motionAllowed = controlMotionAllowed()
+    val pressure = rememberControlPressure(source, motionAllowed = motionAllowed)
     val point = rememberGlassContact(source)
-    val glyphMotion = LocalGlyphMotionEnabled.current
     val feedback = LocalHapticFeedback.current
     val body = themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (primary) .91f else .64f)
     Box(modifier.clickable(source, indication = null, role = Role.Button) {
         feedback.givePulse(Pulse.Click)
         onClick()
     }) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer {
-            val p = if (glyphMotion) 0f else pressure.value.coerceIn(-.06f, 1f)
-            scaleX = 1f + .023f * p
-            scaleY = 1f + .055f * p
-            translationY = -1.6.dp.toPx() * p
-        }.clip(RoundedCornerShape(23.dp)).background(body)
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .controlFaceFeedback(pressure, if (primary) ControlFaceStyle.Filled else ControlFaceStyle.Outline, motionAllowed)
+            .clip(DeepCorners.Control).background(body)
+            .border(1.dp, if (primary) palette.primary.copy(alpha = .30f) else palette.onSurface.copy(alpha = .11f), DeepCorners.Control)
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
             .glassContactLight(dark, { point.value }, { pressure.value })
             .drawWithCache {
                 val width = 1.5.dp.toPx()
                 onDrawBehind {
-                    if (focus) drawRoundRect(palette.primary, cornerRadius = CornerRadius(23.dp.toPx()), style = Stroke(width))
+                    if (focus) drawRoundRect(palette.primary, cornerRadius = CornerRadius(DeepCorners.ControlRadius.toPx()), style = Stroke(width))
                 }
             }.padding(horizontal = 9.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (primary) palette.primary else palette.onSurface)
         }
     }

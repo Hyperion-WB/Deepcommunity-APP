@@ -20,8 +20,8 @@ internal data class GlassDepth(
 internal fun glassDepth(dark: Boolean, refracted: Boolean): GlassDepth = when {
     dark && refracted -> GlassDepth(.63f, .27f, .96f)
     dark -> GlassDepth(.55f, .24f, .87f)
-    refracted -> GlassDepth(.87f, .29f, 1f)
-    else -> GlassDepth(.79f, .24f, .92f)
+    refracted -> GlassDepth(.94f, .32f, 1f)
+    else -> GlassDepth(.84f, .27f, .92f)
 }
 
 /** Keep the lens center clear and put thickness back on the shoulders. This
@@ -51,7 +51,7 @@ internal fun Modifier.glassDepthEdges(
         0f to Color.White.copy(alpha = material.innerBounce),
         .24f to Color.Transparent,
         .76f to Color.Transparent,
-        1f to Color.Black.copy(alpha = if (dark) .34f else .17f),
+        1f to Color.Black.copy(alpha = if (dark) .34f else .23f),
         endY = h
     )
     val spotRadius = minOf(w * .26f, h * 1.12f).coerceAtLeast(1f)

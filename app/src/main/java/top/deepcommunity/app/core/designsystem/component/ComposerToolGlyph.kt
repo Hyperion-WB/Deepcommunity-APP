@@ -13,6 +13,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,8 +44,9 @@ internal fun ComposerToolGlyph(
     keyboard: Boolean = false,
     tint: Color = LocalContentColor.current,
     sendFlight: State<Float>? = null,
+    motionAllowed: Boolean = true,
 ) {
-    val motion = LocalGlyphMotionEnabled.current
+    val motion = LocalGlyphMotionEnabled.current && motionAllowed
     val gesture = LocalGlyphSignal.current
     val mode = animateFloatAsState(
         if (keyboard && kind == ComposerGlyph.InputMode) 1f else 0f,
@@ -59,7 +63,7 @@ internal fun ComposerToolGlyph(
         if (unit <= 0f) return@Canvas
         val touch = if (motion) gesture.value else 0f
         val p = if (motion) mode.value else if (keyboard && kind == ComposerGlyph.InputMode) 1f else 0f
-        val send = sendGlyphFrame(sendFlight?.value ?: 0f)
+        val send = sendGlyphFrame(if (motion) sendFlight?.value ?: 0f else 0f)
         val flight = if (kind == ComposerGlyph.Send && motion) send.flight else 0f
         val driftX = 5.4f * flight
         val driftY = -4.4f * flight
@@ -205,14 +209,22 @@ internal fun ComposerToolGlyph(
 /** The click/IME action counts as a single committed launch. Waiting and
  * button enabled changes do not replace the artwork during its exit. */
 @Composable
-internal fun rememberSendGlyphFlight(sequence: Int): State<Float> {
-    if (!LocalGlyphMotionEnabled.current) return IdleGlyphSignal
-    val first = remember { sequence }
-    val animation = remember(sequence) { Animatable(if (sequence == first) 0f else .0001f) }
-    LaunchedEffect(sequence) {
-        if (sequence != first) {
-            animation.animateTo(1f, tween(420))
-            animation.snapTo(0f)
+internal fun rememberSendGlyphFlight(sequence: Int, motionAllowed: Boolean = true): State<Float> {
+    if (!LocalGlyphMotionEnabled.current || !motionAllowed) return IdleGlyphSignal
+    val sequenceGate = remember { SendGlyphCoalescer(sequence) }
+    val latest = rememberUpdatedState(sequence)
+    val animation = remember { Animatable(0f) }
+    // This is optical only. A later send never restarts a moving picture or
+    // queues another network operation. Coalesce all launches during one flight,
+    // but accept a new tap once the prior optical effect has finished.
+    LaunchedEffect(animation) {
+        snapshotFlow { latest.value }.collect { next ->
+            if (sequenceGate.begin(next)) {
+                animation.snapTo(.0001f)
+                animation.animateTo(1f, tween(420))
+                animation.snapTo(0f)
+                sequenceGate.settle(latest.value)
+            }
         }
     }
     return animation.asState()
@@ -225,10 +237,11 @@ internal fun ComposerSendFeedback(
     tint: Color,
     modifier: Modifier,
     label: String? = "发送",
+    motionAllowed: Boolean = true,
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        val showFlight = remember(flight) {
-            derivedStateOf { flight.value > 0f && flight.value < .94f }
+        val showFlight = remember(flight, motionAllowed) {
+            derivedStateOf { motionAllowed && flight.value > 0f && flight.value < .94f }
         }
         if (sending && !showFlight.value) {
             GlassWaitingMark(
@@ -237,7 +250,7 @@ internal fun ComposerSendFeedback(
             )
         } else {
             ComposerToolGlyph(ComposerGlyph.Send, label, Modifier.matchParentSize(),
-                tint = tint, sendFlight = flight)
+                tint = tint, sendFlight = flight, motionAllowed = motionAllowed)
         }
     }
 }

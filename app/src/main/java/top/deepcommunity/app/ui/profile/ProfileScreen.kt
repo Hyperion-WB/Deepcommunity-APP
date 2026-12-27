@@ -536,9 +536,8 @@ fun ProfileScreen(
 
         // 关注与粉丝列表抽屉
         followListTab?.let { tabIndex ->
-            val myIdLong = uiState.user?.id?.toLongOrNull() ?: 0L
             FollowListBottomSheet(
-                userId = myIdLong,
+                username = uiState.user?.username.orEmpty(),
                 initialTab = tabIndex,
                 userRepository = viewModel.userRepo,
                 onDismissRequest = { followListTab = null },

@@ -69,6 +69,19 @@ class MicroIconTest {
         assertEquals(SendGlyphFrame(0f, 1f, 1f, 0f), sendGlyphFrame(1f))
     }
 
+    @Test fun rapidSendsCoalesceOnlyTheAlreadyRunningOpticalFlight() {
+        val gate = SendGlyphCoalescer(initialSequence = 9)
+        assertTrue(!gate.begin(9)) // restoring a composed session never replays a launch
+        assertTrue(gate.begin(10))
+        gate.settle(13) // three real sends arrived during the same visual flight
+        assertTrue(!gate.begin(13))
+        assertTrue(gate.begin(14))
+        gate.settle(14)
+        assertTrue(!gate.begin(14))
+        val reenabled = SendGlyphCoalescer(20)
+        assertTrue(!reenabled.begin(20)) // opting in cannot replay sends made while motion was off
+    }
+
     @Test fun activityWaveIsContinuousAtLoopWithStaggeredPeaks() {
         for (dot in 0..2) {
             assertEquals(activityDotWave(0f, dot), activityDotWave(1f, dot), .0001f)

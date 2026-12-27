@@ -13,7 +13,7 @@ import top.deepcommunity.app.data.model.AchievementDto
 import top.deepcommunity.app.data.model.BlockedUserDto
 import top.deepcommunity.app.data.model.CheckinStatusDetailDto
 import top.deepcommunity.app.data.model.ErrorResponse
-import top.deepcommunity.app.data.model.FollowUserItemDto
+import top.deepcommunity.app.data.model.FollowListResponseDto
 import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.model.PublicUserProfileDto
 import top.deepcommunity.app.data.model.UpdateDndRequest
@@ -230,10 +230,10 @@ class UserRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // 粉丝与关注列表
-    fun getFollowers(username: String): Flow<Resource<List<FollowUserItemDto>>> = flow {
+    fun getFollowers(username: String, page: Int = 1, size: Int = 20): Flow<Resource<FollowListResponseDto>> = flow {
         emit(Resource.Loading)
         try {
-            val response = userApi.getFollowers(username)
+            val response = userApi.getFollowers(username, page, size)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
             } else {
@@ -246,10 +246,10 @@ class UserRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun getFollowing(username: String): Flow<Resource<List<FollowUserItemDto>>> = flow {
+    fun getFollowing(username: String, page: Int = 1, size: Int = 20): Flow<Resource<FollowListResponseDto>> = flow {
         emit(Resource.Loading)
         try {
-            val response = userApi.getFollowing(username)
+            val response = userApi.getFollowing(username, page, size)
             if (response.isSuccessful && response.body() != null) {
                 emit(Resource.Success(response.body()!!))
             } else {

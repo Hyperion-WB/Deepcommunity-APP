@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.sp
 import top.deepcommunity.app.core.common.composerCanSend
 import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
-import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 
 /** One optical surface behind all three native composers. The comment page
  * can supply a sample; chat uses the same local light field without replaying
@@ -122,6 +121,7 @@ internal fun GlassComposer(
     val ready = composerCanSend(visibleText, attached, uploading, sending)
     val contact = remember { ComposerContact() }
     val allowMotion = rememberComposerMotionPolicy()
+    val composerMotionAllowed = allowMotion()
     var editing by remember { mutableStateOf(false) }
     val accessibility = LocalView.current.context.getSystemService(AccessibilityManager::class.java)
     val dismissInput by rememberUpdatedState<(() -> Unit)?>(
@@ -135,7 +135,7 @@ internal fun GlassComposer(
     val bottomAir = if (compactLandscape) 5.dp else 10.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var sendSequence by remember { mutableIntStateOf(0) }
-    val sendFlight = rememberSendGlyphFlight(sendSequence)
+    val sendFlight = rememberSendGlyphFlight(sendSequence, composerMotionAllowed)
     fun tap() = haptic.givePulse(Pulse.Click)
     fun send() {
         if (ready) {
@@ -201,7 +201,7 @@ internal fun GlassComposer(
                         if (panelOpen) colors.primary.copy(alpha = .13f) else Color.Transparent, CircleShape
                     ), contentAlignment = Alignment.Center) {
                         ComposerToolGlyph(ComposerGlyph.InputMode, if (panelOpen) "切换到键盘" else "打开表情面板",
-                            Modifier.size(24.dp), keyboard = panelOpen, tint = colors.primary)
+                            Modifier.size(24.dp), keyboard = panelOpen, tint = colors.primary, motionAllowed = composerMotionAllowed)
                     }
                 }
                 ComposerAction(
@@ -214,7 +214,7 @@ internal fun GlassComposer(
                             strokeWidth = 2.dp)
                     } else {
                         ComposerToolGlyph(ComposerGlyph.Photo, "选择图片", Modifier.size(22.dp),
-                            tint = if (sending) colors.onSurfaceVariant else colors.primary)
+                            tint = if (sending) colors.onSurfaceVariant else colors.primary, motionAllowed = composerMotionAllowed)
                     }
                 }
                 // Rich editing stays opt-in. String-backed article/other callers
@@ -278,7 +278,8 @@ internal fun GlassComposer(
                             alpha = if (ready || sending || flightActive.value) 1f else sendAvailability.value.coerceIn(0f, 1f)
                         }.background(sendTint, CircleShape))
                         ComposerSendFeedback(sending, sendFlight,
-                            if (retainsInk) colors.onPrimary else DeepTheme.extended.textTertiary, Modifier.size(21.dp))
+                            if (retainsInk) colors.onPrimary else DeepTheme.extended.textTertiary, Modifier.size(21.dp),
+                            motionAllowed = composerMotionAllowed)
                     }
                 }
             }
@@ -295,7 +296,7 @@ private class ComposerContact {
 @Composable
 private fun rememberComposerMotionPolicy(): () -> Boolean {
     val host = LocalView.current
-    val themeMotion by rememberUpdatedState(rememberThemeMotionAllowed())
+    val themeMotion by rememberUpdatedState(controlMotionAllowed())
     return remember(host) {
         val context = host.context
         val power = context.getSystemService(PowerManager::class.java)

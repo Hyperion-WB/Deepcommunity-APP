@@ -18,7 +18,8 @@ class GlassContactAndTransmissionTest {
             assertEquals(normal, fallback, .0001f)
             if (plane in listOf(GlassPlane.Dock, GlassPlane.Composer, GlassPlane.Search)) {
                 assertTrue(sampled < normal)
-                assertTrue(sampled >= .63f)
+                assertTrue(sampled >= if (dark) .63f else .539f)
+                if (!dark) assertTrue(normal - sampled >= .06f)
             } else assertEquals(normal, sampled, .0001f)
         }
     }

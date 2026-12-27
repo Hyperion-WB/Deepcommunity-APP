@@ -48,7 +48,7 @@ internal fun Modifier.glassFaceLighting(
         // Keep sheet lighting fixed at the header, independently of scroll length.
         val reach = if (sheet) minOf(h, 92.dp.toPx()) else h
         val lowFilm = if (plane == GlassPlane.Dock || plane == GlassPlane.Composer || plane == GlassPlane.Search)
-            .82f else 1f
+            (if (dark) .82f else .69f) else 1f
         val key = Brush.radialGradient(
             .0f to Color.White.copy(alpha = film.keyLight),
             .45f to Color.White.copy(alpha = film.keyLight * .27f),
@@ -165,10 +165,10 @@ internal fun Modifier.glassPigmentedFace(
 
 /** Selected lens hints at transmission, not a solid opaque white tile. */
 internal fun glassLensFill(dark: Boolean, height: Float): Brush = Brush.verticalGradient(
-    .0f to (if (dark) Color(0xD9626265) else Color(0xF4FFFFFF)),
-    .17f to (if (dark) Color(0xB147474A) else Color(0xD6FEFEFF)),
-    .58f to (if (dark) Color(0x832C2C2F) else Color(0x8AF7F8FA)),
-    .89f to (if (dark) Color(0xB4434346) else Color(0xCBEFF0F2)),
-    1f to (if (dark) Color(0xB8555558) else Color(0xE7FFFFFF)),
+    .0f to (if (dark) Color(0xD9626265) else Color(0xE9FFFFFF)),
+    .17f to (if (dark) Color(0xB147474A) else Color(0xB0FEFEFF)),
+    .58f to (if (dark) Color(0x832C2C2F) else Color(0x58F7F8FA)),
+    .89f to (if (dark) Color(0xB4434346) else Color(0xB2EFF0F2)),
+    1f to (if (dark) Color(0xB8555558) else Color(0xDCFFFFFF)),
     endY = height
 )

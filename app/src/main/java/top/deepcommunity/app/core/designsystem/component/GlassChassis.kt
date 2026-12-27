@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.luminance
@@ -44,8 +45,9 @@ internal fun GlassChassis(
     val shape = if (isComposer) DeepCorners.Panel else DeepCorners.Pill
     val response = animateFloatAsState(if (active) 1f else 0f,
         spring(dampingRatio = .79f, stiffness = 520f), label = "glass-focus")
+    val sampleReady = backdrop != null && backdrop.sourceSize != IntSize.Zero
     val body = themedGlassBody(plane, dark)
-        .copy(alpha = glassBackingOpacity(plane, dark, backdrop != null))
+        .copy(alpha = glassBackingOpacity(plane, dark, sampleReady))
     val accelerated = LocalView.current.isHardwareAccelerated
     val optic = remember(accelerated, useSurfaceOptics) {
         if (useSurfaceOptics && accelerated && Build.VERSION.SDK_INT >= 33)
@@ -75,12 +77,24 @@ internal fun GlassChassis(
         Modifier.glassFaceLighting(plane, dark, tension = { response.value },
             opticalGain = if (optic == null) 1f else .72f)
     }
+    val veilOpacity = glassReadabilityOpacity(plane, dark, sampleReady)
+    val readability = remember(veilOpacity) {
+        if (veilOpacity <= 0f) Modifier else Modifier.drawWithCache {
+            val veil = Brush.verticalGradient(
+                0f to Color.Transparent, .20f to Color.White.copy(alpha = veilOpacity),
+                .80f to Color.White.copy(alpha = veilOpacity), 1f to Color.Transparent,
+                endY = size.height.coerceAtLeast(1f)
+            )
+            onDrawBehind { drawRect(veil) }
+        }
+    }
     Box(modifier.then(shadow).clip(shape).background(body)
         .dockGlass(backdrop, bottomInset, dark, radius)
+        .then(readability)
         .then(fallbackLighting)
         .then(rim)
         .then(if (useSurfaceOptics) Modifier.glassDepthEdges(
-            dark, backdrop != null, radius, { response.value }, contactX
+            dark, sampleReady, radius, { response.value }, contactX
         ) else Modifier))
 }
 

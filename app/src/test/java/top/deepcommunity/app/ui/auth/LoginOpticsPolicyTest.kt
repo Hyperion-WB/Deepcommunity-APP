@@ -51,7 +51,7 @@ class LoginOpticsPolicyTest {
             val primary = mix(surface, preset.accent.argb(dark), if (dark) .15 else .10)
             val extreme = if (dark) 0xFFFFFFFFL else 0xFF000000L
             val ink = if (dark) 0xFFFAFAFAL else 0xFF171717L
-            val afterLens = mix(primary, extreme, (dockSceneOpacity(33) * LoginLensBlend).toDouble())
+            val afterLens = mix(primary, extreme, (dockSceneOpacity(33, dark) * LoginLensBlend).toDouble())
             val readable = mix(afterLens, primary, loginReadabilityVeil(dark).toDouble())
             assertTrue("$preset dark=$dark", contrast(ink, readable) >= 4.5)
         }

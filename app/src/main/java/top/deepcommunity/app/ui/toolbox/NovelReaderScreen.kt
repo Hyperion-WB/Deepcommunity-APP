@@ -11,6 +11,18 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.view.View
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -317,7 +329,7 @@ private fun NovelScreenAwakeLease(optedIn: Boolean, chapterReady: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
-private fun NovelReaderChapter(
+internal fun NovelReaderChapter(
     page: NovelReadingLoad.Ready,
     preferences: NovelReaderPreferences,
     parsed: List<ArticleBlock>,
@@ -459,14 +471,66 @@ private fun NovelReaderChapter(
     val reading = remember(preferences.size, preferences.spacing) {
         ArticleReadingTypography(preferences.size, preferences.lineMultiplier)
     }
-    val (topSpace, bottomSpace) = with(LocalDensity.current) {
-        (maxOf(48.dp, 27.sp.toDp() + 18.dp) + 34.sp.toDp() + 16.dp) to
-            (maxOf(48.dp, 27.sp.toDp() + 18.dp) + 20.dp)
+    var autoHidden by remember(chapterId) { mutableStateOf(false) }
+    val chromeVisible = !focused && !autoHidden
+    val travel = remember(chapterId) { NovelReaderChromeTravel() }
+    val density = LocalDensity.current.density
+    val accessibility = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    val blockedScroll by rememberUpdatedState(isRestoring || showSettings || preview != null ||
+        focused || autoHidden || accessibility?.isTouchExplorationEnabled == true)
+    val scrollChrome = remember(chapterId, density) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (travel.shouldHide(consumed.x / density, consumed.y / density,
+                    source == NestedScrollSource.UserInput, blockedScroll)) autoHidden = true
+                return Offset.Zero
+            }
+        }
     }
+    val toggleChrome by rememberUpdatedState<() -> Unit>({
+        if (focused) { autoHidden = false; onFocusChanged(false) }
+        else autoHidden = chromeVisible
+        travel.reset()
+    })
+    val tapEnabled by rememberUpdatedState(!isRestoring && !showSettings && preview == null)
+    // Protect interactive rows even if child link or image input changes.
+    val protectedRows = remember(blocks) {
+        blocks.map { block -> when (val body = block.content) {
+            is ArticleContent.Paragraph -> body.runs.any { it.style.link != null }
+            ArticleContent.Divider -> false
+            else -> true
+        } }
+    }
+    val protectAt by rememberUpdatedState<(Offset) -> Boolean>({ point ->
+        val info = list.layoutInfo
+        val row = info.visibleItemsInfo.firstOrNull {
+            val top = it.offset + info.beforeContentPadding
+            point.y >= top && point.y < top + it.size
+        }
+        row?.let { protectedRows.getOrNull(it.index - 1) } == true
+    })
     NovelScreenAwakeLease(optedIn = preferences.keepAwake, chapterReady = blocks.isNotEmpty())
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).clipToBounds()) {
+        val stacked = maxWidth < 345.dp || LocalDensity.current.fontScale >= 1.30f
+        // Stable content padding belongs to the chapter, not to animated chrome.
+        val (topSpace, bottomSpace) = with(LocalDensity.current) {
+            val buttonRow = maxOf(48.dp, 18.sp.toDp() + 20.dp)
+            val titleRow = if (stacked) 22.sp.toDp() + 8.dp else 0.dp
+            val statusRow = 28.sp.toDp() + 8.dp
+            (buttonRow + titleRow + statusRow + 8.dp) to (maxOf(buttonRow, if (stacked) 40.sp.toDp() + 12.dp else buttonRow) + 12.dp)
+        }
         FeatheredLazyColumn(state = list,
-            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 690.dp).fillMaxSize().graphicsLayer {
+            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 690.dp).fillMaxSize()
+                .testTag("novel-reader-prose").nestedScroll(scrollChrome)
+                .observeNovelChromeTap(
+                    enabled = { tapEnabled && !list.isScrollInProgress },
+                    protectedAt = { protectAt(it) },
+                    onDown = travel::reset, onTap = { toggleChrome() },
+                ).semantics {
+                    customActions = listOf(CustomAccessibilityAction(
+                        if (chromeVisible) "收起阅读工具" else "显示阅读工具"
+                    ) { toggleChrome(); true })
+                }.graphicsLayer {
                 val amount = if (motion) reveal.value else 1f
                 alpha = .87f + .13f * amount
                 translationY = 7.dp.toPx() * (1f - amount)
@@ -487,51 +551,75 @@ private fun NovelReaderChapter(
                 Text("暂无正文。", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 14.dp))
             }
         }
-        AnimatedVisibility(!focused, modifier = Modifier.align(Alignment.TopCenter),
-            enter = if (motion) slideInVertically(tween(195, easing = DeepMotion.glide)) { -it / 3 } + fadeIn(tween(140)) else androidx.compose.animation.EnterTransition.None,
-            exit = if (motion) slideOutVertically(tween(160, easing = DeepMotion.glide)) { -it / 3 } + fadeOut(tween(125)) else androidx.compose.animation.ExitTransition.None) {
-            Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                shape = DeepCorners.Control, color = colors.surface.copy(alpha = .97f)) {
+        val topEnter = if (motion) slideInVertically(tween(275, easing = DeepMotion.glide)) { -it } +
+            fadeIn(tween(225, easing = DeepMotion.glide)) else androidx.compose.animation.EnterTransition.None
+        val topExit = if (motion) slideOutVertically(tween(235, easing = DeepMotion.glide)) { -it } +
+            fadeOut(tween(200, easing = DeepMotion.glide)) else androidx.compose.animation.ExitTransition.None
+        val bottomEnter = if (motion) slideInVertically(tween(275, easing = DeepMotion.glide)) { it } +
+            fadeIn(tween(225, easing = DeepMotion.glide)) else androidx.compose.animation.EnterTransition.None
+        val bottomExit = if (motion) slideOutVertically(tween(235, easing = DeepMotion.glide)) { it } +
+            fadeOut(tween(200, easing = DeepMotion.glide)) else androidx.compose.animation.ExitTransition.None
+        val controlPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        val chromeShape = RoundedCornerShape(9.dp)
+        val chromeBorder = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = .65f))
+        AnimatedVisibility(chromeVisible, modifier = Modifier.align(Alignment.TopCenter),
+            enter = topEnter, exit = topExit) {
+            Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)
+                .testTag("novel-reader-top-tools"),
+                shape = chromeShape, color = colors.surface, border = chromeBorder) {
                 Column {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { feedback.givePulse(Pulse.Selection); checkpoint(); onCatalog() }) {
-                            Text(if (page.book.kind == "long") "目录" else "书架")
+                    if (stacked) {
+                        Text(page.book.title, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp),
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = if (stacked) Arrangement.SpaceBetween else Arrangement.Start) {
+                        TextButton(enabled = chromeVisible, contentPadding = controlPadding,
+                            onClick = { feedback.givePulse(Pulse.Selection); checkpoint(); onCatalog() }) {
+                            Text(if (page.book.kind == "long") "目录" else "书架", maxLines = 1)
                         }
-                        Text(page.book.title, Modifier.weight(1f).padding(horizontal = 2.dp),
-                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton(onClick = { showSettings = true }) { Text("排版") }
-                        TextButton(onClick = { feedback.givePulse(Pulse.ToggleOn); onFocusChanged(true) }) { Text("专注") }
+                        if (!stacked) Text(page.book.title, Modifier.weight(1f).padding(horizontal = 2.dp),
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton(enabled = chromeVisible, contentPadding = controlPadding, onClick = { showSettings = true }) {
+                            Text("排版", maxLines = 1)
+                        }
+                        TextButton(enabled = chromeVisible, contentPadding = controlPadding,
+                            onClick = { feedback.givePulse(Pulse.ToggleOn); onFocusChanged(true) }) { Text("专注", maxLines = 1) }
                     }
-                    positionNote?.let {
-                        Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 5.dp),
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text(positionNote ?: "轻触正文中央，显示或收起阅读工具", color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 5.dp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        AnimatedVisibility(!focused, modifier = Modifier.align(Alignment.BottomCenter),
-            enter = if (motion) slideInVertically(tween(195, easing = DeepMotion.glide)) { it / 2 } + fadeIn(tween(145)) else androidx.compose.animation.EnterTransition.None,
-            exit = if (motion) slideOutVertically(tween(160, easing = DeepMotion.glide)) { it / 2 } + fadeOut(tween(120)) else androidx.compose.animation.ExitTransition.None) {
-            Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                shape = DeepCorners.Control, color = colors.surface.copy(alpha = .97f)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        AnimatedVisibility(chromeVisible, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = bottomEnter, exit = bottomExit) {
+            Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)
+                .testTag("novel-reader-bottom-tools"),
+                shape = chromeShape, color = colors.surface, border = chromeBorder) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(enabled = page.previous != null, onClick = {
+                    TextButton(enabled = chromeVisible && page.previous != null, modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp), onClick = {
                         page.previous?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
-                    }) { Text("上一章") }
-                    TextButton(onClick = { checkpoint(); onPost() }) { Text("查看原帖") }
-                    TextButton(enabled = page.next != null, onClick = {
+                    }) { Text("上一章", maxLines = if (stacked) 2 else 1) }
+                    TextButton(enabled = chromeVisible, modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                        onClick = { checkpoint(); onPost() }) { Text("查看原帖", maxLines = if (stacked) 2 else 1) }
+                    TextButton(enabled = chromeVisible && page.next != null, modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp), onClick = {
                         page.next?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
-                    }) { Text("下一章") }
+                    }) { Text("下一章", maxLines = if (stacked) 2 else 1) }
                 }
             }
         }
-        AnimatedVisibility(focused, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+        AnimatedVisibility(focused, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 6.dp),
             enter = if (motion) fadeIn(tween(155)) else androidx.compose.animation.EnterTransition.None,
             exit = if (motion) fadeOut(tween(110)) else androidx.compose.animation.ExitTransition.None) {
-            Surface(shape = DeepCorners.Control, color = colors.surface.copy(alpha = .97f)) {
-                TextButton(onClick = { feedback.givePulse(Pulse.ToggleOff); onFocusChanged(false) }) { Text("显示阅读工具") }
+            Surface(shape = chromeShape, color = colors.surface, border = chromeBorder) {
+                TextButton(onClick = { feedback.givePulse(Pulse.ToggleOff); autoHidden = false; onFocusChanged(false) },
+                    contentPadding = controlPadding) { Text("显示阅读工具", style = MaterialTheme.typography.labelMedium) }
             }
         }
     }

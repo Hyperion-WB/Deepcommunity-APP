@@ -2,7 +2,6 @@ package top.deepcommunity.app.ui.profile
 
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassTabs
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,20 +29,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.UserAvatar
@@ -54,64 +49,61 @@ import top.deepcommunity.app.data.repository.UserRepository
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FollowListBottomSheet(
-    userId: Long = 0L,
-    username: String? = null,
+    username: String,
     initialTab: Int = 0, // 0: 关注, 1: 粉丝
     userRepository: UserRepository,
     onDismissRequest: () -> Unit,
     onUserClick: (String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val extColors = LocalExtendedColors.current
+    val identifier = username.trim()
+    var selectedTab by remember(identifier, initialTab) { mutableIntStateOf(initialTab) }
+    var currentList by remember(identifier, selectedTab) { mutableStateOf(emptyList<FollowUserItemDto>()) }
+    var requestedPage by remember(identifier, selectedTab) { mutableIntStateOf(1) }
+    var retry by remember(identifier, selectedTab) { mutableIntStateOf(0) }
+    var isLoading by remember(identifier, selectedTab) { mutableStateOf(true) }
+    var error by remember(identifier, selectedTab) { mutableStateOf<String?>(null) }
+    var hidden by remember(identifier, selectedTab) { mutableStateOf(false) }
+    var hasMore by remember(identifier, selectedTab) { mutableStateOf(false) }
 
-    val identifier = remember(userId, username) {
-        username?.takeIf { it.isNotBlank() } ?: userId.toString()
-    }
-
-    var selectedTab by remember { mutableIntStateOf(initialTab) }
-    var isLoading by remember { mutableStateOf(false) }
-    val followings = remember { mutableStateListOf<FollowUserItemDto>() }
-    val followers = remember { mutableStateListOf<FollowUserItemDto>() }
-
-    fun loadData(tab: Int) {
+    LaunchedEffect(identifier, selectedTab, requestedPage, retry) {
         isLoading = true
-        scope.launch {
-            if (tab == 0) {
-                userRepository.getFollowing(identifier).collect { res ->
+        error = null
+        if (identifier.isBlank()) {
+            isLoading = false
+            error = "用户信息尚未加载，请重试"
+            return@LaunchedEffect
+        }
+        val result = if (selectedTab == 0) {
+            userRepository.getFollowing(identifier, requestedPage)
+        } else {
+            userRepository.getFollowers(identifier, requestedPage)
+        }
+        result.collect { res ->
+            when (res) {
+                is Resource.Loading -> isLoading = true
+                is Resource.Success -> {
+                    val page = res.data
                     isLoading = false
-                    when (res) {
-                        is Resource.Success -> {
-                            followings.clear()
-                            res.data?.let { followings.addAll(it) }
-                        }
-                        is Resource.Error -> {
-                            Toast.makeText(context, res.message ?: "加载关注列表失败", Toast.LENGTH_SHORT).show()
-                        }
-                        else -> {}
+                    if (page.hidden) {
+                        hidden = true
+                        currentList = emptyList()
+                        hasMore = false
+                    } else {
+                        hidden = false
+                        currentList = (if (requestedPage == 1) page.items else currentList + page.items)
+                            .filter { it.id.isNotBlank() && it.username.isNotBlank() }
+                            .distinctBy { it.id }
+                        hasMore = page.items.isNotEmpty() && requestedPage * 20 < page.total
                     }
                 }
-            } else {
-                userRepository.getFollowers(identifier).collect { res ->
+                is Resource.Error -> {
                     isLoading = false
-                    when (res) {
-                        is Resource.Success -> {
-                            followers.clear()
-                            res.data?.let { followers.addAll(it) }
-                        }
-                        is Resource.Error -> {
-                            Toast.makeText(context, res.message ?: "加载粉丝列表失败", Toast.LENGTH_SHORT).show()
-                        }
-                        else -> {}
-                    }
+                    error = res.message ?: "列表加载失败"
                 }
             }
         }
-    }
-
-    LaunchedEffect(selectedTab) {
-        loadData(selectedTab)
     }
 
     GlassBottomSheet(
@@ -147,7 +139,7 @@ fun FollowListBottomSheet(
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
-            if (isLoading) {
+            if (isLoading && currentList.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -161,8 +153,17 @@ fun FollowListBottomSheet(
                     )
                 }
             } else {
-                val currentList = if (selectedTab == 0) followings else followers
-                if (currentList.isEmpty()) {
+                if (error != null && currentList.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(error.orEmpty(), color = extColors.textSecondary, fontSize = 13.sp)
+                        Spacer(Modifier.height(12.dp))
+                        DeepButton(text = "重试", onClick = { retry++; isLoading = true })
+                    }
+                } else if (currentList.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -170,7 +171,7 @@ fun FollowListBottomSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedTab == 0) "暂未关注任何人" else "还没有粉丝哦",
+                            text = if (hidden) "该用户已隐藏此列表" else if (selectedTab == 0) "暂未关注任何人" else "还没有粉丝哦",
                             color = extColors.textSecondary,
                             fontSize = 13.sp
                         )
@@ -182,7 +183,7 @@ fun FollowListBottomSheet(
                             .weight(1f)
                     ) {
                         items(currentList, key = { it.id }) { item ->
-                            val displayName = item.nickname ?: item.username ?: "居民"
+                            val displayName = item.nickname ?: item.username
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -234,6 +235,22 @@ fun FollowListBottomSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
+                            }
+                        }
+                        if (hasMore || isLoading || error != null) {
+                            item(key = "follow-page-footer") {
+                                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                    DeepButton(
+                                        text = if (error != null) "重试加载" else "加载更多",
+                                        enabled = !isLoading,
+                                        isLoading = isLoading,
+                                        onClick = {
+                                            isLoading = true
+                                            if (error != null) retry++ else requestedPage++
+                                        },
+                                        isPrimary = false
+                                    )
                                 }
                             }
                         }

@@ -18,7 +18,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,28 +49,28 @@ internal fun rememberMicroIconPress(source: InteractionSource, enabled: Boolean 
     if (!enabled || !LocalGlyphMotionEnabled.current) return IdleGlyphSignal
     val signal = remember(source) { Animatable(0f) }
     LaunchedEffect(source) {
-        var active: PressInteraction.Press? = null
-        source.interactions.filter { it is PressInteraction }.collectLatest { event ->
+        val owner = GlyphPressOwnership<PressInteraction.Press>()
+        // Filter stale terminal events upstream: collectLatest must not cancel
+        // the newer physical press just because an older pointer was released.
+        source.interactions.filter { event ->
+            when (event) {
+                is PressInteraction.Press -> owner.begin(event)
+                is PressInteraction.Release -> owner.finish(event.press)
+                is PressInteraction.Cancel -> owner.finish(event.press)
+                else -> false
+            }
+        }.collectLatest { event ->
             when (event) {
                 is PressInteraction.Press -> {
-                    active = event
-                    if (signal.value > 1f) signal.snapTo(0f)
-                    signal.animateTo(.60f, tween(175, easing = glyphEasing))
+                    if (signal.value > 1f) signal.snapTo(glyphReentryPhase(signal.value))
+                    signal.animateTo(.64f, tween(GlyphPressMs, easing = glyphEasing))
                 }
                 is PressInteraction.Release -> {
-                    if (active === event.press) {
-                        active = null
-                        signal.animateTo(1f, tween(210, easing = glyphEasing))
-                        signal.animateTo(1.6f, tween(148, easing = glyphEasing))
-                        signal.snapTo(0f)
-                    }
+                    signal.animateTo(1f, tween(GlyphCommitMs, easing = glyphEasing))
+                    signal.animateTo(1.6f, tween(GlyphSettleMs, easing = glyphEasing))
+                    signal.snapTo(0f)
                 }
-                is PressInteraction.Cancel -> {
-                    if (active === event.press) {
-                        active = null
-                        signal.animateTo(0f, tween(105))
-                    }
-                }
+                is PressInteraction.Cancel -> signal.animateTo(0f, tween(GlyphCancelMs))
                 else -> Unit
             }
             Unit
@@ -111,21 +110,21 @@ internal fun MicroIcon(
     val fill = animateFloatAsState(target,
         if (motion) tween(if (selected) GlyphSelectionMs else GlyphReturnMs, easing = glyphEasing)
         else snap(), label = "icon-pigment")
-    val color by animateColorAsState(tint, if (motion) tween(220, easing = glyphEasing) else snap(),
-        label = "icon-ink")
     if (accent == IconAccent.Plain) {
         Box(modifier, contentAlignment = Alignment.Center) {
             MicroIconSlot(pressure) {
                 GlyphIcon(if (selected && filled != null) filled else outline,
-                    description, Modifier.matchParentSize(), tint = color, selection = if (motion) fill else null)
+                    description, Modifier.matchParentSize(), tint = tint, selection = if (motion) fill else null)
             }
         }
         return
     }
+    val ink = animateColorAsState(tint, if (motion) tween(190, easing = glyphEasing) else snap(), label = "icon-ink")
     val contour = remember { Path() }
     val sketch = remember { Path() }
     val measure = remember { PathMeasure() }
     Canvas(if (description == null) modifier else modifier.semantics { contentDescription = description }) {
+        val color = ink.value
         val phase = if (motion) fill.value else target
         val touch = if (motion) pressure.value else 0f
         val bloom = maxOf(glyphAccent(phase), glyphTouchBloom(touch))
@@ -193,7 +192,7 @@ internal fun MicroIcon(
         }
         if (pigment > 0f) drawPath(contour, color, alpha = pigment)
         val trace = actionStrokeFraction(touch, phase, motion)
-        drawPath(contour, color, alpha = if (trace < 1f) .45f else 1f, style = stroke)
+        drawPath(contour, color, alpha = if (trace < 1f) .76f else 1f, style = stroke)
         if (trace < 1f) {
             measure.setPath(contour, false)
             sketch.reset()

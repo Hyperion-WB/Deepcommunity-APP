@@ -23,6 +23,8 @@ import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as Text
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import top.deepcommunity.app.data.model.BookChapterDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -155,8 +157,7 @@ fun BookshelfScreen(
     var chapterPage by remember { mutableIntStateOf(1) }
     var chapterDraft by rememberSaveable { mutableStateOf("") }
     var chapterQuery by remember { mutableStateOf("") }
-    var pendingChapterQuery by remember { mutableStateOf("") }
-    var retryChapterPage by remember { mutableIntStateOf(1) }
+    var retryChapterRequest by remember { mutableStateOf<BookshelfCatalogRequest?>(null) }
 
     fun loadBooks(page: Int = 1, reset: Boolean = false) {
         listJob?.cancel()
@@ -192,33 +193,38 @@ fun BookshelfScreen(
         } else loadBooks()
     }
 
-    fun loadChapters(id: String, page: Int, query: String, restoring: Boolean = false) {
+    fun requestChapters(request: BookshelfCatalogRequest) {
         chapterJob?.cancel()
         isCatalogLoading = true
-        pendingChapterQuery = query
-        retryChapterPage = page
+        retryChapterRequest = request
         chapterError = null
         chapterJob = scope.launch {
-            repo.getBookChapters(id, page, query).collect { result ->
-                if (selectedBookId != id || pendingChapterQuery != query || retryChapterPage != page) return@collect
+            repo.getBookChapters(request.bookId, request.page, request.query).collect { result ->
+                currentCoroutineContext().ensureActive()
+                if (selectedBookId != request.bookId || retryChapterRequest != request) return@collect
                 when (result) {
                     is Resource.Success -> {
                         chapters = result.data.chapters
                         chapterMarks = result.data.bookmarkIds.toSet()
                         chapterPage = result.data.page
-                        chapterQuery = query
-                        returnQuery = query
+                        chapterQuery = request.query
+                        returnQuery = request.query
                         returnPage = chapterPage
                         chapterTotal = result.data.total
                         isCatalogLoading = false
-                        if (restoring) chapterList.scrollToItem(returnIndex.coerceAtMost(chapters.lastIndex.coerceAtLeast(0)), returnOffset)
-                        else chapterList.scrollToItem(0)
+                        val anchor = request.scrollAnchor(chapters.size)
+                        chapterList.scrollToItem(anchor.first, anchor.second)
                     }
                     is Resource.Error -> { chapterError = result.message; isCatalogLoading = false }
                     is Resource.Loading -> Unit
                 }
             }
         }
+    }
+
+    fun loadChapters(id: String, page: Int, query: String, restoring: Boolean = false) {
+        requestChapters(BookshelfCatalogRequest(id, page, query,
+            if (restoring) returnIndex to returnOffset else null))
     }
 
     fun loadDetail(id: String, restoring: Boolean = false) {
@@ -239,7 +245,7 @@ fun BookshelfScreen(
             returnOffset = 0
         }
         chapterQuery = ""
-        pendingChapterQuery = ""
+        retryChapterRequest = null
         chapterPage = 1
         isCatalogLoading = false
         isDetailLoading = true
@@ -491,7 +497,9 @@ fun BookshelfScreen(
                     chapterError?.let { problem ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(problem, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                            TextButton(onClick = { loadChapters(id, retryChapterPage, pendingChapterQuery) }) { Text("重试") }
+                            TextButton(enabled = !isCatalogLoading, onClick = {
+                                retryChapterRequest?.takeIf { it.bookId == id }?.let { requestChapters(it.copy()) }
+                            }) { Text("重试") }
                         }
                     }
                     if (chapterQuery.isNotEmpty() && !isCatalogLoading && chapterError == null) {

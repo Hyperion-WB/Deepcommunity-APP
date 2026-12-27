@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,6 +29,7 @@ internal fun ThemeModeGlyph(
     val enabled = LocalGlyphMotionEnabled.current
     val selection = animateFloatAsState(if (selected) 1f else 0f,
         if (enabled) tween(380, easing = glyphEasing) else snap(), label = "theme-icon-ink")
+    val moonPath = remember { Path() }
     Canvas(modifier) {
         val u = size.minDimension / 24f
         if (u <= 0f) return@Canvas
@@ -56,7 +58,8 @@ internal fun ThemeModeGlyph(
                 }
             }
             ThemeControlGlyph.Moon -> {
-                val moon=Path().apply {
+                val moon=moonPath.apply {
+                    reset()
                     val a=xy(14.15f-p*.68f,4.3f)
                     moveTo(a.x,a.y)
                     fun curve(ax:Float,ay:Float,bx:Float,by:Float,cx:Float,cy:Float) {
@@ -82,7 +85,7 @@ internal fun ThemeModeGlyph(
 internal fun SettingsMenuGlyph(open: Boolean, tint: Color, description: String, modifier: Modifier) {
     val enabled = LocalGlyphMotionEnabled.current
     val touch = LocalGlyphSignal.current
-    val opened = animateFloatAsState(if (enabled && open) 1f else 0f,
+    val opened = animateFloatAsState(if (open) 1f else 0f,
         if (enabled) tween(250, easing = glyphEasing) else snap(), label = "settings-menu-glyph")
     Canvas(modifier.semantics { contentDescription = description }) {
         val u = size.minDimension / 24f

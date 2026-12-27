@@ -369,9 +369,11 @@ private fun DockAction(
     onClick: () -> Unit
 ) {
     val feedback = LocalHapticFeedback.current
-    val allowMotion = rememberThemeMotionAllowed()
+    val allowMotion = controlMotionAllowed()
     val source = remember { MutableInteractionSource() }
     val actionPress = rememberMicroIconPress(source, enabled)
+    // The publish face remains tactile even with optional icon drawings off.
+    val facePress = if (compose) rememberControlPressure(source, enabled, allowMotion) else IdleGlyphSignal
     val glyphPress = remember(actionPress, compactPress) {
         derivedStateOf { maxOf(actionPress.value, compactPress?.value ?: 0f) }
     }
@@ -382,9 +384,10 @@ private fun DockAction(
     val composeFace = if (compose) {
         val face = DeepTheme.accentBrush
         val dark = DeepTheme.extended.dark
-        Modifier.glassAccentSpill(dark, { maxOf(.64f, glyphTouchBloom(glyphPress.value)) }, enabled)
+        Modifier.controlFaceFeedback(facePress, ControlFaceStyle.Tool, allowMotion)
+            .glassAccentSpill(dark, { maxOf(.64f, facePress.value, glyphTouchBloom(glyphPress.value)) }, enabled)
             .clip(CircleShape).background(face)
-            .glassFaceLighting(GlassPlane.Action, dark, tension = { glyphTouchBloom(glyphPress.value) })
+            .glassFaceLighting(GlassPlane.Action, dark, tension = { maxOf(facePress.value, glyphTouchBloom(glyphPress.value)) })
             .padding(2.dp)
     } else Modifier
     val click = {

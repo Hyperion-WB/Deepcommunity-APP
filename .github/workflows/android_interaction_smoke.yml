@@ -1,7 +1,7 @@
 name: Android isolated interaction QA
 on:
   push:
-    branches: [ "candidate/android-2.3.27" ]
+    branches: [ "candidate/android-dot-polish-20261227" ]
 permissions:
   contents: read
 jobs:
@@ -68,6 +68,26 @@ jobs:
             rotation: 3
             classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
             count: 2
+          - name: Reader and shared controls portrait
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.toolbox.NovelReaderChromeUiTest,top.deepcommunity.app.core.designsystem.component.SharedControlUiTest
+            count: 4
+          - name: Reader and shared controls landscape-left
+            layout: landscape-left
+            rotation: 1
+            classes: top.deepcommunity.app.ui.toolbox.NovelReaderChromeUiTest,top.deepcommunity.app.core.designsystem.component.SharedControlUiTest
+            count: 4
+          - name: Reader and shared controls landscape-right
+            layout: landscape-right
+            rotation: 3
+            classes: top.deepcommunity.app.ui.toolbox.NovelReaderChromeUiTest,top.deepcommunity.app.core.designsystem.component.SharedControlUiTest
+            count: 4
+          - name: Reader and shared controls tablet
+            layout: tablet
+            rotation: 0
+            classes: top.deepcommunity.app.ui.toolbox.NovelReaderChromeUiTest,top.deepcommunity.app.core.designsystem.component.SharedControlUiTest
+            count: 4
           - name: Native trader compact entry
             classes: top.deepcommunity.app.ui.farm.FarmTraderUiTest
             count: 1
@@ -124,8 +144,8 @@ jobs:
             adb shell settings put system accelerometer_rotation 0
             adb shell wm set-ignore-orientation-request false
             adb shell wm user-rotation lock '${{ matrix.rotation }}'
-            adb shell settings put system font_scale 1.5
-            if [[ "$layout" == landscape-* ]]; then
+            if [[ "${{ matrix.classes }}" == *FeedbackInteractionTest* ]]; then adb shell settings put system font_scale 1.5; fi
+            if [[ "$layout" == landscape-* && "${{ matrix.classes }}" == *FeedbackInteractionTest* ]]; then
               adb shell cmd uimode night yes
               adb shell settings put global animator_duration_scale 0
             fi
@@ -152,7 +172,7 @@ jobs:
           timeout 360 adb shell am instrument -w -r "${args[@]}" -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
           grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
       - name: Capture feedback layout
-        if: matrix.layout != ''
+        if: contains(matrix.classes, 'FeedbackInteractionTest')
         shell: bash
         run: |
           set -euo pipefail
@@ -163,7 +183,7 @@ jobs:
           grep 'FeedbackQA' "$RUNNER_TEMP/feedback.log" > evidence/display.txt || true
           if [[ "${{ matrix.layout }}" == landscape-* ]]; then file evidence/*.png | grep '860 x 420'; fi
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.layout != ''
+        if: always() && contains(matrix.classes, 'FeedbackInteractionTest')
         with:
           name: feedback-${{ matrix.layout }}
           path: evidence/

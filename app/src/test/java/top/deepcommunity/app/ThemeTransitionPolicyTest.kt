@@ -7,6 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.deepcommunity.app.core.designsystem.theme.THEME_CAPTURE_TIMEOUT_MILLIS
 import top.deepcommunity.app.core.designsystem.theme.THEME_BLEND_MILLIS
+import top.deepcommunity.app.core.designsystem.theme.THEME_TOTAL_MAX_PIXELS
+import top.deepcommunity.app.core.designsystem.theme.ThemeCaptureDemand
+import top.deepcommunity.app.core.designsystem.theme.themeCaptureAllocation
 import top.deepcommunity.app.core.designsystem.theme.THEME_ROOT_MAX_PIXELS
 import top.deepcommunity.app.core.designsystem.theme.THEME_SHEET_MAX_PIXELS
 import top.deepcommunity.app.core.designsystem.theme.allowThemeTransition
@@ -16,9 +19,11 @@ import top.deepcommunity.app.core.designsystem.theme.themeChangeDecision
 import top.deepcommunity.app.core.designsystem.theme.themeCaptureSize
 
 class ThemeTransitionPolicyTest {
-    @Test fun unchangedResolutionForOrdinaryPhoneAndDrawer() {
-        assertEquals(1080 to 2400, themeCaptureSize(1080, 2400, THEME_ROOT_MAX_PIXELS))
-        assertEquals(1080 to 900, themeCaptureSize(1080, 900, THEME_SHEET_MAX_PIXELS))
+    @Test fun preserveSmallFramesAndReduceReadbackOn1080pPhones() {
+        assertEquals(720 to 1600, themeCaptureSize(720, 1600, THEME_ROOT_MAX_PIXELS))
+        assertEquals(720 to 900, themeCaptureSize(720, 900, THEME_SHEET_MAX_PIXELS))
+        val (w,h) = themeCaptureSize(1080, 2400, THEME_ROOT_MAX_PIXELS)!!
+        assertTrue(w < 1080 && h < 2400 && w.toLong()*h <= THEME_ROOT_MAX_PIXELS)
     }
 
     @Test fun higherResolutionsStayWithinMemoryBoundAndPreserveAspect() {
@@ -55,7 +60,25 @@ class ThemeTransitionPolicyTest {
     }
 
     @Test fun captureAndOneContinuousRevealStayBounded() {
-        assertTrue(THEME_CAPTURE_TIMEOUT_MILLIS <= 100)
+        assertTrue(THEME_CAPTURE_TIMEOUT_MILLIS <= 60)
         assertTrue(THEME_BLEND_MILLIS in 220..330)
     }
+
+    @Test fun simultaneousRootAndSheetFramesUseOneTotalCaptureBudget() {
+        val demands = listOf(
+            ThemeCaptureDemand(1080, 2400, THEME_ROOT_MAX_PIXELS),
+            ThemeCaptureDemand(1080, 1900, THEME_SHEET_MAX_PIXELS),
+            ThemeCaptureDemand(1080, 80, THEME_SHEET_MAX_PIXELS),
+            ThemeCaptureDemand(0, 0, THEME_SHEET_MAX_PIXELS)
+        )
+        val result = themeCaptureAllocation(demands)
+        assertTrue(result.sum() <= THEME_TOTAL_MAX_PIXELS)
+        assertTrue(result[0] < THEME_ROOT_MAX_PIXELS)
+        assertTrue(result[1] <= THEME_SHEET_MAX_PIXELS)
+        assertEquals(0, result[3])
+        assertEquals(listOf(400, 0), themeCaptureAllocation(listOf(
+            ThemeCaptureDemand(20,20,1000), ThemeCaptureDemand(1,-1,1000)
+        )))
+    }
+
 }

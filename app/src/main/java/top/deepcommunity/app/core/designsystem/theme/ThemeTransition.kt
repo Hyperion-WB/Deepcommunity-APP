@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +44,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,34 +56,55 @@ internal class ThemeSurface(val view: View, val window: Window, val maxPixels: I
     var bounds: Rect? = null
     var size: IntSize = IntSize.Zero
 
-    suspend fun snapshot(): ThemeFrame? {
-        val secure = window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
-        if (!canCaptureThemeFrame(secure, view.isAttachedToWindow, view.isShown)) return null
+    suspend fun snapshot(pixelBudget: Int = maxPixels): ThemeFrame? {
+        fun captureAllowed() = canCaptureThemeFrame(
+            window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0,
+            view.isAttachedToWindow, view.isShown
+        )
+        if (!captureAllowed()) return null
         val rect = bounds?.let { Rect(it) } ?: return null
         val sourceSize = size
         // A moving or keyboard-clipped sheet must never stretch a partial frame.
         if (rect.width() != sourceSize.width || rect.height() != sourceSize.height) return null
-        val (w, h) = themeCaptureSize(rect.width(), rect.height(), maxPixels) ?: return null
-        return suspendCancellableCoroutine { waiting ->
-            val pixels = try {
-                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            } catch (_: OutOfMemoryError) {
-                waiting.resume(null)
-                return@suspendCancellableCoroutine
+        val (w, h) = themeCaptureSize(rect.width(), rect.height(), minOf(maxPixels, pixelBudget)) ?: return null
+
+        // Bitmap allocation/zeroing is CPU and memory work, not UI work. Keep the
+        // Window readback and geometry checks on the owner thread. If cancellation
+        // occurs during allocation, the finally block owns the unsubmitted buffer.
+        var allocated: Bitmap? = null
+        var submitted = false
+        try {
+            withContext(Dispatchers.Default) {
+                allocated = try {
+                    Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
             }
-            try {
-                PixelCopy.request(window, rect, pixels, { result ->
-                    if (!waiting.isActive || result != PixelCopy.SUCCESS) {
-                        pixels.recycle()
-                        if (waiting.isActive) waiting.resume(null)
-                    } else {
-                        waiting.resume(ThemeFrame(pixels.asImageBitmap(), sourceSize))
-                    }
-                }, Handler(Looper.getMainLooper()))
-            } catch (_: IllegalArgumentException) {
-                pixels.recycle()
-                if (waiting.isActive) waiting.resume(null)
+            val pixels = allocated ?: return null
+            if (!captureAllowed() || size != sourceSize || bounds != rect) return null
+            return suspendCancellableCoroutine { waiting ->
+                if (!waiting.isActive) return@suspendCancellableCoroutine
+                try {
+                    PixelCopy.request(window, rect, pixels, { result ->
+                        if (!waiting.isActive || result != PixelCopy.SUCCESS) {
+                            pixels.recycle()
+                            if (waiting.isActive) waiting.resume(null)
+                        } else {
+                            waiting.resume(ThemeFrame(pixels.asImageBitmap(), sourceSize))
+                        }
+                    }, Handler(Looper.getMainLooper()))
+                    // PixelCopy owns the buffer until its callback, even if the
+                    // caller's deadline expires. Never recycle an in-flight copy.
+                    submitted = true
+                } catch (_: IllegalArgumentException) {
+                    if (waiting.isActive) waiting.resume(null)
+                } catch (_: IllegalStateException) {
+                    if (waiting.isActive) waiting.resume(null)
+                }
             }
+        } finally {
+            if (!submitted) allocated?.recycle()
         }
     }
 }
@@ -130,10 +154,13 @@ internal class ThemeTransitionState(initial: ThemeAppearance) {
             // once, underneath the old frame, instead of covering it with a
             // solid screen or rebuilding every view each animation frame.
             val current = surfaces.toList()
+            val budgets = themeCaptureAllocation(current.map { part ->
+                ThemeCaptureDemand(part.size.width, part.size.height, part.maxPixels)
+            })
             val captured = coroutineScope {
-                current.map { part ->
+                current.mapIndexed { index, part ->
                     async {
-                        withTimeoutOrNull(THEME_CAPTURE_TIMEOUT_MILLIS) { part.snapshot() }
+                        withTimeoutOrNull(THEME_CAPTURE_TIMEOUT_MILLIS) { part.snapshot(budgets[index]) }
                             ?.let { part to it }
                     }
                 }.awaitAll().filterNotNull().toMap()
@@ -200,7 +227,9 @@ internal fun Modifier.themeChangeBlend(sheet: Boolean = false): Modifier {
         drawContent()
         val drawnSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
         motion.drawFrame(part, drawnSize) { old, alpha -> drawImage(old, dstSize = drawnSize, alpha = alpha) }
-    }
+    // A retained content layer lets each fade tick invalidate only the old-frame
+    // overlay. No alpha/RenderEffect on the live content and no extra bitmap.
+    }.graphicsLayer()
 }
 
 @Composable

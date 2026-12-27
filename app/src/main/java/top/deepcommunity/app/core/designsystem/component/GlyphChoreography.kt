@@ -27,8 +27,20 @@ internal fun glyphAccent(progress: Float): Float {
 internal fun glyphPulse(progress: Float, start: Float, peak: Float, end: Float): Float =
     glyphStage(progress, start, peak) * (1f - glyphStage(progress, peak, end))
 
-internal const val GlyphSelectionMs = 425
-internal const val GlyphReturnMs = 260
+internal const val GlyphSelectionMs = 340
+internal const val GlyphReturnMs = 220
+internal const val GlyphPressMs = 112
+internal const val GlyphCommitMs = 155
+internal const val GlyphSettleMs = 150
+internal const val GlyphCancelMs = 95
+
+/** Retarget a new press from the current optical pose, not a blank glyph. */
+internal fun glyphReentryPhase(pressure: Float): Float =
+    when {
+        !pressure.isFinite() -> 0f
+        pressure <= 1f -> pressure.coerceIn(0f, 1f)
+        else -> .76f * glyphTouchBloom(pressure)
+    }
 
 /** Release settles from 1 to 1.6 without replaying the drawing in reverse. */
 internal fun glyphTouchBloom(pressure: Float): Float =
@@ -48,6 +60,22 @@ internal fun actionStrokeFraction(touch: Float, selection: Float, enabled: Boole
 internal fun dockGlyphEnergy(selection: Float, touch: Float, enabled: Boolean): Float {
     if (!enabled) return 0f
     return maxOf(glyphAccent(selection), glyphTouchBloom(touch)).coerceIn(0f, 1f)
+}
+
+/** Visual-only send sequence. While a glyph is in flight, newer launches
+ * share its continuous optical motion. They never queue or replay sends. */
+internal class SendGlyphCoalescer(initialSequence: Int) {
+    private var observed = initialSequence
+
+    fun begin(sequence: Int): Boolean {
+        if (sequence == observed) return false
+        observed = sequence
+        return true
+    }
+
+    fun settle(latestSequence: Int) {
+        observed = latestSequence
+    }
 }
 
 /** One finite, confirmed send. The glyph folds, travels, then passes into

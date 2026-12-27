@@ -34,6 +34,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -60,7 +62,16 @@ data class HistorySearchState(
     val contextRows: List<ChatHistoryHit> = emptyList(),
     val contextBusy: Boolean = false,
     val contextError: String? = null
-)
+) {
+    // Membership and transport errors currently share one repository failure.
+    // Clear potentially no-longer-authorized rows and retry from page one,
+    // rather than attempting pagination with a cursor that we just discarded.
+    internal fun groupSearchFailure(message: String): HistorySearchState = copy(
+        rows = emptyList(), busy = false, error = message,
+        failedOnMore = false, hasMore = false,
+        contextId = null, contextRows = emptyList(), contextBusy = false, contextError = null
+    )
+}
 
 @HiltViewModel
 class HistorySearchViewModel @Inject constructor(
@@ -83,12 +94,25 @@ class HistorySearchViewModel @Inject constructor(
     internal fun groupSearchSessionCurrent() = tokens.isLoggedIn.value &&
         generation.value == originalGeneration && originalOwner != null && auth.getSavedUser()?.id == originalOwner
 
+    init {
+        if (group) viewModelScope.launch {
+            generation.collect {
+                if (!groupSearchSessionCurrent()) {
+                    searching?.cancel()
+                    loadingContext?.cancel()
+                    mutable.value = HistorySearchState()
+                }
+            }
+        }
+    }
+
     private fun groupBearer(): String {
         check(groupSearchSessionCurrent())
         return "Bearer " + (tokens.getAccessToken()?.takeIf(String::isNotBlank) ?: error("Session unavailable"))
     }
 
     fun search(query: HistoryQuery, more: Boolean = false) {
+        if (group && !groupSearchSessionCurrent()) return
         val clean = query.normalized(group) ?: return
         val previous = mutable.value
         if (more && (!group || previous.busy || !previous.hasMore || previous.query != clean)) return
@@ -104,19 +128,29 @@ class HistorySearchViewModel @Inject constructor(
                 ) else api.searchDirectHistory(conversation, clean.text, null, 50).let { result ->
                     result.body()?.takeIf { result.isSuccessful } ?: error("Unable to search")
                 }
+                currentCoroutineContext().ensureActive()
+                if (group && !groupSearchSessionCurrent()) return@launch
                 mutable.update { s -> s.copy(rows = ((if (more) s.rows else emptyList()) + matches).distinctBy { it.id },
                     busy = false, hasMore = group && matches.size == 25 && matches.lastOrNull()?.id != before) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                mutable.update { it.copy(busy = false,
-                    rows = if (group) emptyList() else it.rows,
-                    error = if (group) "未能验证或读取当前群聊，请重试。" else "消息搜索失败，请重试。",
-                    failedOnMore = more) }
+                currentCoroutineContext().ensureActive()
+                if (group) {
+                    if (!groupSearchSessionCurrent()) {
+                        mutable.value = HistorySearchState()
+                        return@launch
+                    }
+                    loadingContext?.cancel()
+                    mutable.update { it.groupSearchFailure("未能验证或读取当前群聊，请重试。") }
+                } else {
+                    mutable.update { it.copy(busy = false, error = "消息搜索失败，请重试。", failedOnMore = false) }
+                }
             }
         }
     }
 
     fun context(id: String) {
+        if (group && !groupSearchSessionCurrent()) return
         loadingContext?.cancel()
         mutable.update { it.copy(contextId = id, contextRows = emptyList(), contextBusy = true, contextError = null) }
         loadingContext = viewModelScope.launch {
@@ -126,9 +160,18 @@ class HistorySearchViewModel @Inject constructor(
                     else api.searchDirectHistory(conversation, "", id, 16).let { r ->
                         r.body()?.takeIf { r.isSuccessful } ?: error("Context unavailable")
                     }
+                currentCoroutineContext().ensureActive()
+                if (group && !groupSearchSessionCurrent()) return@launch
                 mutable.update { it.copy(contextRows = items.sortedBy { item -> item.sequence }, contextBusy = false) }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { mutable.update { it.copy(contextBusy = false, contextError = "未能加载上下文，请重试。") } }
+            catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (group && !groupSearchSessionCurrent()) {
+                    mutable.value = HistorySearchState()
+                    return@launch
+                }
+                mutable.update { it.copy(contextBusy = false, contextError = "未能加载上下文，请重试。") }
+            }
         }
     }
 

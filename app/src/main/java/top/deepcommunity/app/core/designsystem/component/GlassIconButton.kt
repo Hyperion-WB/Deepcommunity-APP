@@ -1,12 +1,10 @@
 package top.deepcommunity.app.core.designsystem.component
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +37,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
 /** Toolbar only: a feathered glass backing with no per-button backdrop sampler. */
@@ -58,10 +55,8 @@ internal fun GlassIconButton(
     val contact = rememberGlassContact(interaction)
     val glyphPress = rememberMicroIconPress(interaction, enabled)
     val focused by interaction.collectIsFocusedAsState()
-    val pressed by interaction.collectIsPressedAsState()
-    val pressure by animateFloatAsState(
-        if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "toolbar-glass-lift"
-    )
+    val motionAllowed = controlMotionAllowed()
+    val pressure = rememberControlPressure(interaction, enabled, motionAllowed)
     val palette = MaterialTheme.colorScheme
     val accent = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < .5f
@@ -75,7 +70,8 @@ internal fun GlassIconButton(
         onClick = { if (clickPulse) feedback.givePulse(Pulse.Click); onClick() }
     ), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(if (prominent) 52.dp else 38.dp).graphicsLayer {
+            Modifier.size(if (prominent) 48.dp else 38.dp)
+                .controlFaceFeedback(pressure, ControlFaceStyle.Tool, motionAllowed).graphicsLayer {
                 clip = false
                 alpha = if (enabled) 1f else .51f
             }.drawWithCache {
@@ -87,8 +83,8 @@ internal fun GlassIconButton(
                     center = below, radius = (r * 1.23f).coerceAtLeast(1f)
                 )
                 onDrawBehind { drawCircle(shade, radius = r * 1.23f, center = below,
-                    alpha = .72f + .28f * pressure.coerceIn(0f, 1f)) }
-            }.glassAccentSpill(dark, { maxOf(if (prominent) .79f else .37f, pressure) }, enabled)
+                    alpha = .72f + .28f * pressure.value.coerceIn(0f, 1f)) }
+            }.glassAccentSpill(dark, { maxOf(if (prominent) .79f else .37f, pressure.value) }, enabled)
                 .clip(CircleShape)
                 .then(if (prominent) Modifier.background(accent, alpha = if (floating) (if (dark) .88f else .85f) else glassOpticProfile(GlassPlane.Action, dark).bodyOpacity)
                     else Modifier.background(themedGlassBody(GlassPlane.Tool, dark)))
@@ -97,8 +93,8 @@ internal fun GlassIconButton(
                     dark, enabled = enabled,
                 )
                 .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool,
-                    dark, tension = { pressure })
-                .glassContactLight(dark, { contact.value }, { pressure },
+                    dark, tension = { pressure.value })
+                .glassContactLight(dark, { contact.value }, { pressure.value },
                     hitInsetPx = { w, h ->
                         val hit = hitSize.value
                         if (hit == IntSize.Zero) Offset.Zero

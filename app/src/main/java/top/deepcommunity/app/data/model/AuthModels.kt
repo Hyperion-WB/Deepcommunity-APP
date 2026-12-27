@@ -108,6 +108,13 @@ data class FollowUserItemDto(
 )
 
 @Serializable
+data class FollowListResponseDto(
+    val hidden: Boolean,
+    val total: Int,
+    val items: List<FollowUserItemDto>
+)
+
+@Serializable
 data class PublicUserProfileDto(
     val id: String = "",
     val username: String = "",

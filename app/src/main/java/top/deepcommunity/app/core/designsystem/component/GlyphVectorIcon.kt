@@ -42,14 +42,19 @@ internal fun GlyphIcon(
                 val stateInk = glyphAccent(selection?.value ?: 0f)
                 // Ink bends on a stable button, instead of the whole control springing.
                 val energy = maxOf(touchInk, stateInk)
-                rotationZ = -3.25f * touchInk
-                translationY = -size.height * .065f * energy
-                alpha = .56f + .44f * actionStrokeFraction(touch.value, selection?.value ?: 0f, true)
+                rotationZ = -2.8f * touchInk
+                scaleX = 1f + .035f * energy
+                scaleY = 1f + .035f * energy
+                translationY = -size.height * .048f * energy
+                alpha = .80f + .20f * actionStrokeFraction(touch.value, selection?.value ?: 0f, true)
             }, tint)
         MaterialIcon(imageVector, null, Modifier.matchParentSize().graphicsLayer {
             val touchInk = glyphTouchBloom(touch.value)
-            rotationZ = -3.25f * touchInk
-            translationY = -size.height * .065f * maxOf(touchInk, glyphAccent(selection?.value ?: 0f))
+            rotationZ = -2.8f * touchInk
+            val energy = maxOf(touchInk, glyphAccent(selection?.value ?: 0f))
+            scaleX = 1f + .035f * energy
+            scaleY = 1f + .035f * energy
+            translationY = -size.height * .048f * energy
         }.drawWithContent {
             val selected = selection?.value ?: 0f
             val fraction = actionStrokeFraction(touch.value, selected, true)

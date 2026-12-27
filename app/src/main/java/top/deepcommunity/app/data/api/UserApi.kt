@@ -6,6 +6,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -21,7 +22,7 @@ import top.deepcommunity.app.data.model.BlockActionResponse
 import top.deepcommunity.app.data.model.BlockedUserDto
 import top.deepcommunity.app.data.model.CheckinStatusDetailDto
 import top.deepcommunity.app.data.model.DailyCheckinReceipt
-import top.deepcommunity.app.data.model.FollowUserItemDto
+import top.deepcommunity.app.data.model.FollowListResponseDto
 import top.deepcommunity.app.data.model.MessageResponse
 import top.deepcommunity.app.data.model.PostItemDto
 import top.deepcommunity.app.data.model.PublicUserProfileDto
@@ -107,11 +108,21 @@ interface UserApi {
         @Query("size") size: Int = 20
     ): Response<List<PostItemDto>>
 
+    @Headers("Cache-Control: no-store, no-cache")
     @GET("api/users/{username}/followers")
-    suspend fun getFollowers(@Path("username") username: String): Response<List<FollowUserItemDto>>
+    suspend fun getFollowers(
+        @Path("username") username: String,
+        @Query("page") page: Int = 1,
+        @Query("size") size: Int = 20
+    ): Response<FollowListResponseDto>
 
+    @Headers("Cache-Control: no-store, no-cache")
     @GET("api/users/{username}/following")
-    suspend fun getFollowing(@Path("username") username: String): Response<List<FollowUserItemDto>>
+    suspend fun getFollowing(
+        @Path("username") username: String,
+        @Query("page") page: Int = 1,
+        @Query("size") size: Int = 20
+    ): Response<FollowListResponseDto>
 
     @GET("api/users/profile/{username}")
     suspend fun getUserPublicProfile(@Path("username") username: String): Response<PublicUserProfileDto>

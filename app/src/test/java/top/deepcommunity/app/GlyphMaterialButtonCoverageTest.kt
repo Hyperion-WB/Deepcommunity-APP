@@ -8,7 +8,7 @@ class GlyphMaterialButtonCoverageTest {
     @Test fun standardFeatureButtonsShareTheirInputWithGlyphChildren() {
         val source = listOf("src/main/java", "app/src/main/java").map(::File).first { it.isDirectory }
         val component = "top.deepcommunity.app.core.designsystem.component"
-        val buttons = listOf("Button", "TextButton", "OutlinedButton", "FilledTonalButton")
+        val buttons = listOf("Button", "TextButton", "OutlinedButton", "FilledTonalButton", "IconButton")
         val files = source.walkTopDown().filter { it.extension == "kt" }.toList()
         val missing = mutableListOf<String>()
         for (file in files) {
