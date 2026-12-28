@@ -12,11 +12,19 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.PixelCopy
+import androidx.activity.ComponentActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -28,9 +36,81 @@ import top.deepcommunity.app.ui.chat.GroupControl
 import top.deepcommunity.app.ui.chat.groupComposerIconOnly
 
 class DockProjectionUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun stage(message: String) { Log.i("DockQA", message) }
+
+    private fun checkDisplay() {
+        val args = InstrumentationRegistry.getArguments()
+        val width = args.getString("dockWidth")?.toInt() ?: return
+        val rotation = args.getString("feedbackRotation")!!.toInt()
+        val height = if (width == 960) 640 else 860
+        compose.runOnIdle {
+            val activity = compose.activity
+            val display = requireNotNull(activity.window.decorView.display)
+            val pixels = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            display.getRealSize(pixels)
+            val config = activity.resources.configuration
+            val night = config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            stage("display=$pixels rotation=${display.rotation} density=${config.densityDpi} font=${config.fontScale} night=$night")
+            assertEquals(rotation, display.rotation)
+            assertEquals(if (rotation == 0) width else height, pixels.x)
+            assertEquals(if (rotation == 0) height else width, pixels.y)
+            assertEquals(160, config.densityDpi)
+            assertEquals(args.getString("dockFont")!!.toFloat(), config.fontScale, .01f)
+            assertEquals(args.getString("dockNight") == "yes", night == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+            assertTrue(activity.window.decorView.isHardwareAccelerated)
+        }
+    }
+
+    // Request only the rendered window region. Never capture the entire display
+    // and crop a second bitmap. Each request completes before the next mutation.
+    private fun capture(name: String, node: SemanticsNodeInteraction): Bitmap {
+        stage("$name waiting for idle")
+        compose.waitForIdle()
+        val bounds = node.fetchSemanticsNode().boundsInWindow
+        val rect = Rect(bounds.left.roundToInt(), bounds.top.roundToInt(),
+            bounds.right.roundToInt(), bounds.bottom.roundToInt())
+        if (name == "expanded") {
+            // Match the 428dp cap on the centred shell, even on the tablet.
+            val maxWidth = (428 * compose.density.density).roundToInt()
+            if (rect.width() > maxWidth) {
+                rect.left = rect.centerX() - maxWidth / 2
+                rect.right = rect.left + maxWidth
+            }
+        }
+        stage("$name source=$rect")
+        val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+        val committed = CountDownLatch(1)
+        val window = compose.activity.window
+        compose.runOnUiThread {
+            val view = window.decorView
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                view.viewTreeObserver.registerFrameCommitCallback { committed.countDown() }
+                view.invalidate()
+            } else view.postOnAnimation { committed.countDown() }
+        }
+        check(committed.await(10, TimeUnit.SECONDS)) { "$name frame commit timed out" }
+        stage("$name copying")
+        val copied = CountDownLatch(1)
+        var status = -1
+        PixelCopy.request(window, rect, bitmap, { result ->
+            status = result
+            copied.countDown()
+        }, Handler(Looper.getMainLooper()))
+        check(copied.await(10, TimeUnit.SECONDS)) { "$name PixelCopy timed out" }
+        assertEquals("$name PixelCopy", PixelCopy.SUCCESS, status)
+        InstrumentationRegistry.getInstrumentation().targetContext.openFileOutput("$name.png", 0).use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        stage("$name saved ${bitmap.width}x${bitmap.height}")
+        return bitmap
+    }
 
     @Test fun leftSampleFollowsScrollAndExpandDoesNotNavigate() {
+        checkDisplay()
+        stage("composing")
         val shifted = mutableStateOf(false)
         val mask = mutableStateOf(false)
         var navigations = 0
@@ -51,40 +131,40 @@ class DockProjectionUiTest {
                     // Block direct transmission. Only the sampled layer can now
                     // respond to the stripe moving away from the left edge.
                     if (mask.value) Box(Modifier.matchParentSize().background(Color.Gray))
-                    DockVisibilityFrame(visibility, Modifier.align(Alignment.BottomCenter)) {
+                    DockVisibilityFrame(visibility, Modifier.align(Alignment.BottomCenter).testTag("dock")) {
                         GlassFloatingNavigationBar(MainTab.HOME, visibility, { navigations++ }, backdrop = scene)
                     }
                 }
             }
         }
         val window = compose.onNodeWithTag("window")
-        fun capture(name: String): Bitmap {
-            compose.waitForIdle()
-            val bitmap = window.captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
-            InstrumentationRegistry.getInstrumentation().targetContext.openFileOutput("$name.png", 0).use {
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-            }
-            return bitmap
-        }
-        capture("expanded")
+        capture("expanded", compose.onNodeWithTag("dock")).recycle()
         compose.runOnIdle { assertTrue("GPU sampling unavailable", sampling) }
-        window.performTouchInput { swipeUp() }
-        capture("collapsed")
+        stage("swipe")
+        window.performTouchInput {
+            // Exercise nested scrolling without a screen-height-dependent fling.
+            swipe(start = center, end = center - Offset(0f, 96.dp.toPx()), durationMillis = 480L)
+        }
+        stage("settling")
         val ball = compose.onNodeWithContentDescription("首页")
         ball.assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(56.dp)
+        capture("collapsed", ball).recycle()
         val bounds = ball.fetchSemanticsNode().boundsInRoot
         assertTrue(bounds.left < bounds.width)
         compose.runOnIdle { mask.value = true }
-        val before = capture("stripe-left")
+        val before = capture("stripe-left", ball)
         compose.runOnIdle { shifted.value = true }
-        val after = capture("stripe-right")
+        val after = capture("stripe-right", ball)
         var changed = 0
         for (dx in -16..16) for (dy in -16..16) {
-            val x = bounds.center.x.toInt() + dx
-            val y = bounds.center.y.toInt() + dy
+            val x = before.width / 2 + dx
+            val y = before.height / 2 + dy
             val delta = android.graphics.Color.red(before.getPixel(x, y)) - android.graphics.Color.red(after.getPixel(x, y))
             if (delta > 8) changed++
         }
+        before.recycle()
+        after.recycle()
+        stage("changed=$changed of 1089")
         assertTrue("left stripe changed only $changed pixels", changed > 150)
         assertEquals(bounds, ball.fetchSemanticsNode().boundsInRoot)
         ball.performClick()
@@ -94,6 +174,7 @@ class DockProjectionUiTest {
     }
 
     @Test fun referenceUsesSiblingHeightAndBlocksBusyTaps() {
+        checkDisplay()
         var taps = 0
         val busy = mutableStateOf(false)
         compose.setContent {

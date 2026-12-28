@@ -40,6 +40,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         include:
           - name: Baseline interaction and lifecycle
@@ -172,9 +173,13 @@ jobs:
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/dc_smoke.avd" > "$ANDROID_AVD_HOME/dc_smoke.ini"
           fi
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx dc_smoke
-          gpu=swiftshader_indirect
+          "$ANDROID_HOME/emulator/emulator" -version
+          gpu=swiftshader
+          memory=2048
+          if [[ -n "${{ matrix.width }}" ]]; then memory=4096; fi
           if [[ -n "${{ matrix.layout }}" && -z "${{ matrix.width }}" ]]; then gpu=off; fi
-          "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$gpu" -feature -Vulkan -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$gpu" -feature -Vulkan -accel on -memory "$memory" -cores 2 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/emulator.pid"
           trap 'tail -100 "$RUNNER_TEMP/dc-emulator.log" || true' ERR
           timeout 240 adb wait-for-device
           for attempt in $(seq 1 120); do
@@ -182,6 +187,7 @@ jobs:
             sleep 2
           done
           [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          kill -0 "$(cat "$RUNNER_TEMP/emulator.pid")"
           adb shell input keyevent 82
           adb shell wm density 160
           layout='${{ matrix.layout }}'
@@ -210,6 +216,11 @@ jobs:
           else
             adb shell wm size 1280x800
           fi
+          if [[ -n "${{ matrix.width }}" ]]; then
+            adb shell wm size
+            adb shell wm density
+            adb shell dumpsys SurfaceFlinger | grep -i 'GLES:' || true
+          fi
           sleep 7
           adb shell svc wifi disable
           adb shell svc data disable
@@ -222,11 +233,14 @@ jobs:
           classes='${{ matrix.classes }}'
           adb logcat -b crash -v brief > "$RUNNER_TEMP/crashes.log" &
           if [[ -n "${{ matrix.layout }}" ]]; then
-            adb logcat -v brief FeedbackQA:I AndroidRuntime:E ActivityManager:W '*:S' > "$RUNNER_TEMP/feedback.log" &
-            (while true; do free -m; ps -C qemu-system-x86_64 -o pid,rss,pcpu || true; sleep 4; done) > "$RUNNER_TEMP/memory.log" &
+            adb logcat -v brief DockQA:I FeedbackQA:I AndroidRuntime:E ActivityManager:W '*:S' > "$RUNNER_TEMP/feedback.log" &
+            (while true; do free -m; ps -p "$(cat "$RUNNER_TEMP/emulator.pid")" -o pid,rss,pcpu || true; sleep 4; done) > "$RUNNER_TEMP/memory.log" &
           fi
           args=()
           if [[ -n "${{ matrix.layout }}" ]]; then args=(-e feedbackRotation '${{ matrix.rotation }}'); fi
+          if [[ -n "${{ matrix.width }}" ]]; then
+            args+=(-e dockWidth '${{ matrix.width }}' -e dockFont '${{ matrix.font }}' -e dockNight '${{ matrix.night }}')
+          fi
           timeout 360 adb shell am instrument -w -r "${args[@]}" -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
           grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
       - name: Collect optical evidence
@@ -236,10 +250,17 @@ jobs:
           set -eu
           mkdir -p evidence
           cp "$RUNNER_TEMP/device-test.txt" evidence/
+          grep 'DockQA' "$RUNNER_TEMP/feedback.log" | tee evidence/projection.log || true
+          missing=0
           for stage in expanded collapsed stripe-left stripe-right; do
-            adb exec-out run-as top.deepcommunity.app cat "files/$stage.png" > "evidence/$stage.png"
-            file "evidence/$stage.png" | grep 'PNG image data'
+            if timeout 10 adb exec-out run-as top.deepcommunity.app cat "files/$stage.png" > "evidence/$stage.png" &&
+              file "evidence/$stage.png" | grep 'PNG image data'; then
+              continue
+            fi
+            echo "::error::Missing GPU evidence $stage"
+            missing=1
           done
+          exit "$missing"
       - uses: actions/upload-artifact@v4
         if: always() && matrix.width
         with:
@@ -267,6 +288,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          grep 'DockQA' "$RUNNER_TEMP/feedback.log" || true
           tail -100 "$RUNNER_TEMP/dc-emulator.log" || true
           tail -80 "$RUNNER_TEMP/crashes.log" || true
           tail -60 "$RUNNER_TEMP/feedback.log" || true
