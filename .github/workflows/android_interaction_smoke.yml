@@ -156,6 +156,14 @@ jobs:
           test -e /dev/kvm
           sudo chmod 660 /dev/kvm
           sudo chown "$USER" /dev/kvm
+          # QEMU links PulseAudio even when launched with -no-audio. The hosted
+          # runner image may not ship the client library; install it before
+          # invoking emulator -version or starting the actual AVD.
+          if ! ldconfig -p | grep -F 'libpulse.so.0'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libpulse0
+          fi
+          ldconfig -p | grep -F 'libpulse.so.0'
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           sdkmanager_bin=$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
           test -x "$sdkmanager_bin"
