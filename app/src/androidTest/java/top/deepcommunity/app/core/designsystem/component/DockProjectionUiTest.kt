@@ -1,6 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import android.graphics.Bitmap
+import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +46,21 @@ class DockProjectionUiTest {
         val width = args.getString("dockWidth")?.toInt() ?: return
         val rotation = args.getString("feedbackRotation")!!.toInt()
         val height = if (width == 960) 640 else 860
+        // The fixture Activity has no fixed orientation. Match the existing
+        // FeedbackInteractionTest: request the explicit rotation and wait for
+        // the real display to settle before asserting its geometry.
+        if (rotation != 0) {
+            compose.runOnUiThread {
+                compose.activity.requestedOrientation = if (rotation == 1)
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            }
+            compose.waitUntil(20000) {
+                compose.activity.window.decorView.display?.rotation == rotation &&
+                    compose.activity.resources.configuration.orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            }
+        }
         compose.runOnIdle {
             val activity = compose.activity
             val display = requireNotNull(activity.window.decorView.display)
