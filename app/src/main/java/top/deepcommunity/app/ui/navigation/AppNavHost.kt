@@ -1,5 +1,9 @@
 package top.deepcommunity.app.ui.navigation
 
+import top.deepcommunity.app.core.designsystem.component.LocalChromeScene
+import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.dockSource
+import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -264,7 +268,12 @@ internal fun AppNavHost(
                         size = Size(edge, size.height))
                 }
             }.windowInsetsPadding(safe.only(WindowInsetsSides.Horizontal)) else Modifier
-            CompositionLocalProvider(LocalTabletWindow provides profile, LocalTabletPaneSizing provides paneSizing,
+            // A separate background sibling survives route and pane changes.
+            // Never expose a recording containing the controls themselves.
+            val chromeScene = rememberDockBackdrop()
+            Box(Modifier.matchParentSize().dockSource(chromeScene).communityCanvas())
+            CompositionLocalProvider(LocalChromeScene provides chromeScene,
+                LocalTabletWindow provides profile, LocalTabletPaneSizing provides paneSizing,
                 LocalTabletMasterControl provides masterControl, LocalNavigationMotion provides navigationMotion) {
                 AdaptiveWindowTransition(profile) {
                 TabletWorkspace(

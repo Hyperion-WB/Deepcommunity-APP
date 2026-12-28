@@ -3,10 +3,29 @@ package top.deepcommunity.app
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.deepcommunity.app.core.designsystem.component.opticalSample
+import top.deepcommunity.app.core.common.supportsBackdrop
 import top.deepcommunity.app.core.designsystem.component.dockOrbExposure
 import top.deepcommunity.app.core.designsystem.component.dockSurface
 
 class DockOrbOpticsTest {
+    @Test fun orbAndPortraitRailRespectRendererLimits() {
+        for (detailed in listOf(true, false)) {
+            val orb = opticalSample(224, 224, detailed)
+            val rail = opticalSample(376, 2560, detailed)
+            val dock = opticalSample(2560, 376, detailed)
+            assertEquals(orb.width, orb.height)
+            assertTrue(orb.width <= if (detailed) 96 else 72)
+            assertEquals(dock.width, rail.height)
+            assertEquals(dock.height, rail.width)
+            assertTrue(rail.width * rail.height <= if (detailed) 46080 else 25920)
+        }
+        assertTrue(!supportsBackdrop(30, true, false, false))
+        assertTrue(!supportsBackdrop(35, true, true, false))
+        assertTrue(!supportsBackdrop(35, true, false, true))
+        assertTrue(!supportsBackdrop(35, false, false, false))
+    }
+
     @Test fun compactCorrectionIsContinuousReversibleAndNeverChangesExpandedRail() {
         assertEquals(0f, dockOrbExposure(0f), 0f)
         assertEquals(0f, dockOrbExposure(.50f), 0f)

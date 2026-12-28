@@ -1,5 +1,8 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.ChromeBacking
+import top.deepcommunity.app.core.designsystem.component.dockSource
+import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import top.deepcommunity.app.core.designsystem.component.QuietActivityDots
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
@@ -519,9 +522,10 @@ internal fun NovelReaderChapter(
             val statusRow = 28.sp.toDp() + 8.dp
             (buttonRow + titleRow + statusRow + 8.dp) to (maxOf(buttonRow, if (stacked) 40.sp.toDp() + 12.dp else buttonRow) + 12.dp)
         }
+        val proseScene = if (focused) null else rememberDockBackdrop()
         FeatheredLazyColumn(state = list,
             modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 690.dp).fillMaxSize()
-                .testTag("novel-reader-prose").nestedScroll(scrollChrome)
+                .testTag("novel-reader-prose").dockSource(proseScene).nestedScroll(scrollChrome)
                 .observeNovelChromeTap(
                     enabled = { tapEnabled && !list.isScrollInProgress },
                     protectedAt = { protectAt(it) },
@@ -567,29 +571,32 @@ internal fun NovelReaderChapter(
             Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)
                 .testTag("novel-reader-top-tools"),
                 shape = chromeShape, color = colors.surface, border = chromeBorder) {
-                Column {
-                    if (stacked) {
-                        Text(page.book.title, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp),
-                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (stacked) Arrangement.SpaceBetween else Arrangement.Start) {
-                        TextButton(enabled = chromeVisible, contentPadding = controlPadding,
-                            onClick = { feedback.givePulse(Pulse.Selection); checkpoint(); onCatalog() }) {
-                            Text(if (page.book.kind == "long") "目录" else "书架", maxLines = 1)
+                Box {
+                    ChromeBacking(proseScene, colors.surface, 9.dp, reading = true)
+                    Column {
+                        if (stacked) {
+                            Text(page.book.title, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp),
+                                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (!stacked) Text(page.book.title, Modifier.weight(1f).padding(horizontal = 2.dp),
-                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton(enabled = chromeVisible, contentPadding = controlPadding, onClick = { showSettings = true }) {
-                            Text("排版", maxLines = 1)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = if (stacked) Arrangement.SpaceBetween else Arrangement.Start) {
+                            TextButton(enabled = chromeVisible, contentPadding = controlPadding,
+                                onClick = { feedback.givePulse(Pulse.Selection); checkpoint(); onCatalog() }) {
+                                Text(if (page.book.kind == "long") "目录" else "书架", maxLines = 1)
+                            }
+                            if (!stacked) Text(page.book.title, Modifier.weight(1f).padding(horizontal = 2.dp),
+                                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TextButton(enabled = chromeVisible, contentPadding = controlPadding, onClick = { showSettings = true }) {
+                                Text("排版", maxLines = 1)
+                            }
+                            TextButton(enabled = chromeVisible, contentPadding = controlPadding,
+                                onClick = { feedback.givePulse(Pulse.ToggleOn); onFocusChanged(true) }) { Text("专注", maxLines = 1) }
                         }
-                        TextButton(enabled = chromeVisible, contentPadding = controlPadding,
-                            onClick = { feedback.givePulse(Pulse.ToggleOn); onFocusChanged(true) }) { Text("专注", maxLines = 1) }
+                        Text(positionNote ?: "轻触正文中央，显示或收起阅读工具", color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 5.dp),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(positionNote ?: "轻触正文中央，显示或收起阅读工具", color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 5.dp),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -598,19 +605,22 @@ internal fun NovelReaderChapter(
             Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)
                 .testTag("novel-reader-bottom-tools"),
                 shape = chromeShape, color = colors.surface, border = chromeBorder) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(enabled = chromeVisible && page.previous != null, modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp), onClick = {
-                        page.previous?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
-                    }) { Text("上一章", maxLines = if (stacked) 2 else 1) }
-                    TextButton(enabled = chromeVisible, modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
-                        onClick = { checkpoint(); onPost() }) { Text("查看原帖", maxLines = if (stacked) 2 else 1) }
-                    TextButton(enabled = chromeVisible && page.next != null, modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp), onClick = {
-                        page.next?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
-                    }) { Text("下一章", maxLines = if (stacked) 2 else 1) }
+                Box {
+                    ChromeBacking(proseScene, colors.surface, 9.dp, reading = true)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(enabled = chromeVisible && page.previous != null, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp), onClick = {
+                            page.previous?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
+                        }) { Text("上一章", maxLines = if (stacked) 2 else 1) }
+                        TextButton(enabled = chromeVisible, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                            onClick = { checkpoint(); onPost() }) { Text("查看原帖", maxLines = if (stacked) 2 else 1) }
+                        TextButton(enabled = chromeVisible && page.next != null, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp), onClick = {
+                            page.next?.let { feedback.givePulse(Pulse.Selection); checkpoint(); onChapter(it.id) }
+                        }) { Text("下一章", maxLines = if (stacked) 2 else 1) }
+                    }
                 }
             }
         }

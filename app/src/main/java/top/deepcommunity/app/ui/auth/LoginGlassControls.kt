@@ -150,7 +150,8 @@ private fun LoginOpticShoulder(
     val palette = DeepTheme.extended
     val scene = if (sampled) {
         val layer = rememberGraphicsLayer()
-        remember(layer) { DockBackdrop(layer) }
+        val owner = androidx.compose.ui.platform.LocalView.current
+        remember(layer, owner) { DockBackdrop(layer, owner) }
     } else null
     val leading = palette.accentStart
     val trailing = if (palette.canvasAmbient != Color.Unspecified) palette.canvasAmbient else palette.accentEnd

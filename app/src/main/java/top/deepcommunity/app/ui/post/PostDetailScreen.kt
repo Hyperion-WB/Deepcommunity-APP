@@ -465,7 +465,7 @@ private fun PostDetailPage(
     // On an expanded pane, do not record the entire scrolling article for
     // a tiny optical sample on every frame. The dock keeps its glass face,
     // shadows and movement; compact/phone layouts retain their native lens.
-    val commentGlass = if (LocalTabletWindow.current.medium || LocalTabletWindow.current.compactLandscape) null else rememberDockBackdrop()
+    val commentGlass = rememberDockBackdrop()
     LaunchedEffect(writing, showingComments) {
         if (showingComments || writing) articleScroll.stopScroll()
         if (writing) comments.stopScroll()

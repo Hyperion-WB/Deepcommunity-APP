@@ -4,6 +4,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import top.deepcommunity.app.core.designsystem.component.LocalChromeScene
+import top.deepcommunity.app.core.designsystem.component.dockGlass
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -393,6 +396,17 @@ internal fun TabletDetailArrival(key: Any?, enabled: Boolean, content: @Composab
 }
 
 @Composable
+private fun RailSurface(modifier: Modifier, width: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    val color = MaterialTheme.colorScheme.surface
+    val scene = LocalChromeScene.current
+    Box(modifier.width(width).fillMaxHeight()) {
+        Box(Modifier.matchParentSize().background(color.copy(alpha = if (scene == null) 1f else .68f))
+            .dockGlass(scene, 0.dp, color.luminance() < .5f, 0.dp))
+        content()
+    }
+}
+
+@Composable
 internal fun TabletMainRail(
     selected: MainTab, unreadChat: Int, unreadNotice: Int,
     onSelect: (MainTab) -> Unit, onCreate: () -> Unit,
@@ -400,38 +414,40 @@ internal fun TabletMainRail(
 ) {
     val colors = MaterialTheme.colorScheme
     val surface = remember(colors.surface, colors.surfaceVariant) {
-        Brush.verticalGradient(listOf(colors.surface, colors.surfaceVariant.copy(alpha = .68f), colors.surface))
+        Brush.verticalGradient(listOf(colors.surface.copy(alpha = .12f), colors.surfaceVariant.copy(alpha = .22f), colors.surface.copy(alpha = .12f)))
     }
-    Column(modifier.width(94.dp).fillMaxHeight().background(surface)
-        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
-        .testTag("tablet-navigation-rail"),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val brand = RoundedCornerShape(16.dp)
-        Box(Modifier.size(48.dp).clip(brand)
-            .background(Brush.verticalGradient(listOf(colors.primary.copy(alpha = .18f), colors.primary.copy(alpha = .055f))))
-            .border(1.dp, colors.primary.copy(alpha = .24f), brand), contentAlignment = Alignment.Center) {
-            Text("D", style = MaterialTheme.typography.headlineMedium, color = colors.primary, fontWeight = FontWeight.ExtraBold)
-        }
-        Text("深度社区", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(3.dp))
-        HorizontalDivider(Modifier.width(46.dp), thickness = 1.dp, color = colors.outlineVariant.copy(alpha = .5f))
-        Spacer(Modifier.height(2.dp))
-        MainTab.entries.forEach { tab ->
-            val (icon, label) = when (tab) {
-                MainTab.HOME -> Icons.Outlined.Home to "首页"
-                MainTab.CHAT -> Icons.Outlined.ChatBubbleOutline to "消息"
-                MainTab.CREATE -> Icons.Outlined.Add to "发布"
-                MainTab.NOTIFICATION -> Icons.Outlined.Notifications to "通知"
-                MainTab.PROFILE -> Icons.Outlined.Person to "我的"
+    RailSurface(modifier, 94.dp) {
+        Column(Modifier.fillMaxSize().background(surface)
+            .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
+            .testTag("tablet-navigation-rail"),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val brand = RoundedCornerShape(16.dp)
+            Box(Modifier.size(48.dp).clip(brand)
+                .background(Brush.verticalGradient(listOf(colors.primary.copy(alpha = .18f), colors.primary.copy(alpha = .055f))))
+                .border(1.dp, colors.primary.copy(alpha = .24f), brand), contentAlignment = Alignment.Center) {
+                Text("D", style = MaterialTheme.typography.headlineMedium, color = colors.primary, fontWeight = FontWeight.ExtraBold)
             }
-            val count = when (tab) {
-                MainTab.CHAT -> unreadChat
-                MainTab.NOTIFICATION -> unreadNotice
-                else -> 0
-            }
-            TabletRailDestination(icon, label, count, selected == tab, tab == MainTab.CREATE) {
-                if (tab == MainTab.CREATE) onCreate() else onSelect(tab)
+            Text("深度社区", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            HorizontalDivider(Modifier.width(46.dp), thickness = 1.dp, color = colors.outlineVariant.copy(alpha = .5f))
+            Spacer(Modifier.height(2.dp))
+            MainTab.entries.forEach { tab ->
+                val (icon, label) = when (tab) {
+                    MainTab.HOME -> Icons.Outlined.Home to "首页"
+                    MainTab.CHAT -> Icons.Outlined.ChatBubbleOutline to "消息"
+                    MainTab.CREATE -> Icons.Outlined.Add to "发布"
+                    MainTab.NOTIFICATION -> Icons.Outlined.Notifications to "通知"
+                    MainTab.PROFILE -> Icons.Outlined.Person to "我的"
+                }
+                val count = when (tab) {
+                    MainTab.CHAT -> unreadChat
+                    MainTab.NOTIFICATION -> unreadNotice
+                    else -> 0
+                }
+                TabletRailDestination(icon, label, count, selected == tab, tab == MainTab.CREATE) {
+                    if (tab == MainTab.CREATE) onCreate() else onSelect(tab)
+                }
             }
         }
     }
@@ -445,28 +461,29 @@ internal fun LandscapeMainRail(
     onSelect: (MainTab) -> Unit, onCreate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     // Short phone windows use icon-only targets, not the tablet's brand
     // header/tall labels or the bottom dock competing with the keyboard.
-    Column(modifier.width(60.dp).fillMaxHeight().background(colors.surface)
-        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 4.dp)
-        .testTag("landscape-navigation-rail"), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
-        MainTab.entries.forEach { tab ->
-            val (icon, label) = when (tab) {
-                MainTab.HOME -> Icons.Outlined.Home to "首页"
-                MainTab.CHAT -> Icons.Outlined.ChatBubbleOutline to "消息"
-                MainTab.CREATE -> Icons.Outlined.Add to "发布"
-                MainTab.NOTIFICATION -> Icons.Outlined.Notifications to "通知"
-                MainTab.PROFILE -> Icons.Outlined.Person to "我的"
-            }
-            val count = when (tab) {
-                MainTab.CHAT -> unreadChat
-                MainTab.NOTIFICATION -> unreadNotice
-                else -> 0
-            }
-            TabletRailDestination(icon, label, count, selected == tab, tab == MainTab.CREATE, compact = true) {
-                if (tab == MainTab.CREATE) onCreate() else onSelect(tab)
+    RailSurface(modifier, 60.dp) {
+        Column(Modifier.fillMaxSize()
+            .statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 4.dp)
+            .testTag("landscape-navigation-rail"), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+            MainTab.entries.forEach { tab ->
+                val (icon, label) = when (tab) {
+                    MainTab.HOME -> Icons.Outlined.Home to "首页"
+                    MainTab.CHAT -> Icons.Outlined.ChatBubbleOutline to "消息"
+                    MainTab.CREATE -> Icons.Outlined.Add to "发布"
+                    MainTab.NOTIFICATION -> Icons.Outlined.Notifications to "通知"
+                    MainTab.PROFILE -> Icons.Outlined.Person to "我的"
+                }
+                val count = when (tab) {
+                    MainTab.CHAT -> unreadChat
+                    MainTab.NOTIFICATION -> unreadNotice
+                    else -> 0
+                }
+                TabletRailDestination(icon, label, count, selected == tab, tab == MainTab.CREATE, compact = true) {
+                    if (tab == MainTab.CREATE) onCreate() else onSelect(tab)
+                }
             }
         }
     }

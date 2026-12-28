@@ -1,7 +1,7 @@
 name: Android isolated interaction QA
 on:
   push:
-    branches: [ "candidate/android-dot-polish-20261227" ]
+    branches: [ "candidate/android-dot-polish-20261227", "candidate/android-glass-2.3.29" ]
 permissions:
   contents: read
 jobs:
@@ -88,6 +88,54 @@ jobs:
             rotation: 0
             classes: top.deepcommunity.app.ui.toolbox.NovelReaderChromeUiTest,top.deepcommunity.app.core.designsystem.component.SharedControlUiTest
             count: 4
+          - name: Glass projection small
+            layout: small
+            rotation: 0
+            width: 320
+            night: "no"
+            font: "1.5"
+            classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
+            count: 2
+          - name: Glass projection phone
+            layout: phone
+            rotation: 0
+            width: 390
+            night: "yes"
+            font: "1.0"
+            classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
+            count: 2
+          - name: Glass projection wide
+            layout: wide
+            rotation: 0
+            width: 420
+            night: "no"
+            font: "1.0"
+            classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
+            count: 2
+          - name: Glass projection landscape-left
+            layout: landscape-left
+            rotation: 1
+            width: 420
+            night: "yes"
+            font: "1.5"
+            classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
+            count: 2
+          - name: Glass projection landscape-right
+            layout: landscape-right
+            rotation: 3
+            width: 420
+            night: "no"
+            font: "1.0"
+            classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
+            count: 2
+          - name: Glass projection tablet
+            layout: tablet
+            rotation: 0
+            width: 960
+            night: "yes"
+            font: "1.0"
+            classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
+            count: 2
           - name: Native trader compact entry
             classes: top.deepcommunity.app.ui.farm.FarmTraderUiTest
             count: 1
@@ -125,7 +173,7 @@ jobs:
           fi
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx dc_smoke
           gpu=swiftshader_indirect
-          if [[ -n "${{ matrix.layout }}" ]]; then gpu=off; fi
+          if [[ -n "${{ matrix.layout }}" && -z "${{ matrix.width }}" ]]; then gpu=off; fi
           "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$gpu" -feature -Vulkan -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
           trap 'tail -100 "$RUNNER_TEMP/dc-emulator.log" || true' ERR
           timeout 240 adb wait-for-device
@@ -137,7 +185,17 @@ jobs:
           adb shell input keyevent 82
           adb shell wm density 160
           layout='${{ matrix.layout }}'
-          if [[ "$layout" == tablet ]]; then
+          if [[ -n "${{ matrix.width }}" ]]; then
+            height=860
+            if [[ "$layout" == tablet ]]; then height=640; fi
+            adb shell wm size "${{ matrix.width }}x$height"
+            adb shell settings put system accelerometer_rotation 0
+            adb shell wm set-ignore-orientation-request false
+            adb shell wm user-rotation lock '${{ matrix.rotation }}'
+            adb shell settings put system font_scale '${{ matrix.font }}'
+            adb shell cmd uimode night '${{ matrix.night }}'
+            if [[ "$layout" == landscape-left ]]; then adb shell settings put global animator_duration_scale 0; fi
+          elif [[ "$layout" == tablet ]]; then
             adb shell wm size 960x640
           elif [[ -n "$layout" ]]; then
             adb shell wm size 420x860
@@ -171,6 +229,23 @@ jobs:
           if [[ -n "${{ matrix.layout }}" ]]; then args=(-e feedbackRotation '${{ matrix.rotation }}'); fi
           timeout 360 adb shell am instrument -w -r "${args[@]}" -e class "$classes" top.deepcommunity.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.txt"
           grep -Eq '^OK \(${{ matrix.count }} tests?\)' "$RUNNER_TEMP/device-test.txt"
+      - name: Collect optical evidence
+        if: always() && matrix.width
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          for stage in expanded collapsed stripe-left stripe-right; do
+            adb exec-out run-as top.deepcommunity.app cat "files/$stage.png" > "evidence/$stage.png"
+            file "evidence/$stage.png" | grep 'PNG image data'
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.width
+        with:
+          name: optics-${{ matrix.layout }}
+          path: evidence/
+          retention-days: 7
       - name: Capture feedback layout
         if: contains(matrix.classes, 'FeedbackInteractionTest')
         shell: bash

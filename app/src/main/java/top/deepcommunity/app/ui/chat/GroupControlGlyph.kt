@@ -17,7 +17,7 @@ import top.deepcommunity.app.core.designsystem.component.LocalGlyphSignal
 import top.deepcommunity.app.core.designsystem.component.glyphPulse
 import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 
-internal enum class GroupControl { Calendar, Dice, Games }
+internal enum class GroupControl { Calendar, Dice, Games, Reference }
 
 @Composable
 internal fun GroupControlGlyph(
@@ -45,6 +45,15 @@ internal fun GroupControlGlyph(
                     val wave = glyphPulse(t, .15f + i * .09f, .49f + i * .08f, 1.30f + i * .07f)
                     drawCircle(tint, (1.05f + .53f * wave) * u, at(7.9f + 4.1f * i, 15.1f - wave))
                 }
+            }
+            GroupControl.Reference -> {
+                drawRoundRect(tint, at(3f, 4f), Size(18f * u, 16f * u),
+                    CornerRadius(3.4f * u), style = stroke)
+                drawCircle(tint, (1.5f + .4f * bloom) * u, at(8f, 9f))
+                segment(4f, 17f, 9f, 12.5f)
+                segment(9f, 12.5f, 12f, 15f)
+                segment(12f, 15f, 16f, 10f - bloom)
+                segment(16f, 10f - bloom, 20f, 15f)
             }
             GroupControl.Dice -> {
                 drawRoundRect(tint, at(4.1f, 4.1f), Size(15.8f * u, 15.8f * u),

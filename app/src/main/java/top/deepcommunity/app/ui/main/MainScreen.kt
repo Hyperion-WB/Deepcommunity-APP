@@ -116,7 +116,7 @@ fun MainScreen(
     val tablet = LocalTabletWindow.current
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
-    val backdrop = rememberDockBackdrop()
+    val backdrop = if (tablet.sideNavigation) null else rememberDockBackdrop()
     val dock = rememberDockVisibility(currentTab)
     var homeRefreshTrigger by remember { mutableStateOf(0L) }
 

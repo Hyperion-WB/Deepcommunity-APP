@@ -29,7 +29,11 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
@@ -43,7 +47,6 @@ import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import top.deepcommunity.app.core.common.DockSample
 import top.deepcommunity.app.core.common.supportsBackdrop
 
 /**
@@ -51,15 +54,22 @@ import top.deepcommunity.app.core.common.supportsBackdrop
  * not a bitmap or an offscreen texture. Only the small dock sample gets a filter.
  */
 internal class DockBackdrop(
-    val source: GraphicsLayer
+    val source: GraphicsLayer,
+    val owner: android.view.View
 ) {
+    var origin by mutableStateOf<Offset?>(null)
     var sourceSize by mutableStateOf(IntSize.Zero)
 }
+
+// Only an independent canvas may be published to nested chrome. The dock's
+// page recording contains the chrome itself and must stay private to its sibling.
+internal val LocalChromeScene = androidx.compose.runtime.staticCompositionLocalOf<DockBackdrop?> { null }
 
 @Composable
 internal fun rememberDockBackdrop(): DockBackdrop? {
     val context = LocalContext.current
-    val accelerated = LocalView.current.isHardwareAccelerated
+    val owner = LocalView.current
+    val accelerated = owner.isHardwareAccelerated
     val lowRam = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != false }
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
     var saving by remember(power) { mutableStateOf(power?.isPowerSaveMode == true) }
@@ -74,13 +84,26 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
         onDispose { context.unregisterReceiver(listener) }
     }
     if (!supportsBackdrop(Build.VERSION.SDK_INT, accelerated, lowRam, saving)) return null
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var started by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    if (!started) return null
     val source = rememberGraphicsLayer()
-    return remember(source) { DockBackdrop(source) }
+    return remember(source, owner) { DockBackdrop(source, owner) }
 }
 
 internal fun Modifier.dockSource(state: DockBackdrop?): Modifier {
     if (state == null) return this
-    return onSizeChanged { state.sourceSize = it }.drawWithContent {
+    return onGloballyPositioned {
+        state.origin = it.positionInRoot()
+        state.sourceSize = it.size
+    }.drawWithContent {
         state.source.record { this@drawWithContent.drawContent() }
         drawLayer(state.source)
     }
@@ -99,8 +122,9 @@ internal fun Modifier.dockGlass(
     dark: Boolean,
     corner: Dp?
 ): Modifier {
-    if (state == null || Build.VERSION.SDK_INT < 31) return this
+    if (state == null || state.owner !== LocalView.current || Build.VERSION.SDK_INT < 31) return this
     val hostSize = remember { mutableStateOf(IntSize.Zero) }
+    val origin = remember { mutableStateOf<Offset?>(null) }
     val sdk = Build.VERSION.SDK_INT
     val effect = remember(state, hostSize, bottomInset, corner, dark, sdk) {
         // Use Kyant's public Backdrop contract to inject our bounded projection.
@@ -117,8 +141,12 @@ internal fun Modifier.dockGlass(
                 val page = state.sourceSize
                 if (host == IntSize.Zero || page == IntSize.Zero ||
                     size.width <= 0f || size.height <= 0f) return
-                val x = (host.width - page.width) * .5f
-                val y = host.height + bottomInset.toPx() - page.height
+                // Both nodes are in the same root. Insets, RTL and side panes are
+                // already included in their positions. Never guess a centred crop.
+                val delta = (state.origin ?: return) - (origin.value ?: return)
+                val x = delta.x
+                val y = delta.y
+                if (x >= host.width || y >= host.height || x + page.width <= 0f || y + page.height <= 0f) return
                 scale(size.width / host.width, size.height / host.height, pivot = Offset.Zero) {
                     translate(x, y) { drawLayer(state.source) }
                 }
@@ -127,7 +155,10 @@ internal fun Modifier.dockGlass(
         val film = glassSceneProfile(dark)
         val lensProfile = glassLensProfile(dark)
         val detailed = sdk >= 33
-        Modifier.onSizeChanged { hostSize.value = it }
+        Modifier.onGloballyPositioned {
+            hostSize.value = it.size
+            origin.value = it.positionInRoot()
+        }
             .layout { measurable, constraints ->
                 // Every caller uses matchParentSize, so these are the fixed,
                 // unscaled dimensions of the visible glass surface.
@@ -137,7 +168,7 @@ internal fun Modifier.dockGlass(
                     val child = measurable.measure(constraints)
                     layout(child.width, child.height) { child.place(0, 0) }
                 } else {
-                    val sample = DockSample.fit(w, h, detailed)
+                    val sample = opticalSample(w, h, detailed)
                     val child = measurable.measure(Constraints.fixed(sample.width, sample.height))
                     layout(w, h) {
                         child.placeWithLayer(0, 0) {
@@ -155,7 +186,7 @@ internal fun Modifier.dockGlass(
                     val host = hostSize.value
                     if (corner == null || host.width <= 0 || host.height <= 0) CircleShape
                     else {
-                        val sample = DockSample.fit(host.width, host.height, detailed)
+                        val sample = opticalSample(host.width, host.height, detailed)
                         RoundedCornerShape(corner * minOf(sample.width.toFloat() / host.width,
                             sample.height.toFloat() / host.height))
                     }
@@ -171,7 +202,7 @@ internal fun Modifier.dockGlass(
                         if (sdk >= 33) {
                             try {
                                 lens(
-                                    refractionHeight = minOf(size.height * .43f, lensProfile.shoulderDp.dp.toPx() * ratio),
+                                    refractionHeight = minOf(size.minDimension * .43f, lensProfile.shoulderDp.dp.toPx() * ratio),
                                     refractionAmount = lensProfile.offsetDp.dp.toPx() * ratio,
                                     depthEffect = true,
                                     chromaticAberration = true

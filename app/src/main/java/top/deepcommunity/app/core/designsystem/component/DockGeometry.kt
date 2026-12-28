@@ -1,6 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import kotlin.math.abs
+import top.deepcommunity.app.core.common.DockSample
 
 /** In logical slots. Contract toward a round lens without moving its centre. */
 internal data class DockTrack(val start: Float, val width: Float)
@@ -231,4 +232,10 @@ internal fun followPagerRelease(pointer: Float, origin: Float, target: Int, page
     if (abs(distance) < 0.001f) return target.toFloat()
     val fraction = ((page - origin) / distance).coerceIn(0f, 1f)
     return pointer + (target - pointer) * fraction
+}
+
+internal fun opticalSample(width: Int, height: Int, detailed: Boolean): DockSample {
+    if (height <= width) return DockSample.fit(width, height, detailed)
+    val portrait = DockSample.fit(height, width, detailed)
+    return DockSample(portrait.height, portrait.width)
 }

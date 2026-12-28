@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ internal fun GlassChoicePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    commandStrip: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -64,7 +66,7 @@ internal fun GlassChoicePill(
     ) else Modifier.selectable(
         selected = selected, interactionSource = source, indication = null, role = Role.Tab, onClick = activate,
     )
-    val verticalInset = if (compact) 7.dp else 2.dp
+    val verticalInset = if (commandStrip) 0.dp else if (compact) 7.dp else 2.dp
     val insetPx = with(LocalDensity.current) { verticalInset.toPx() }
     val selectedEdge = MaterialTheme.colorScheme.primary
     val accentGlow = DeepTheme.extended.interactionGlow
@@ -72,6 +74,7 @@ internal fun GlassChoicePill(
     Box(modifier.then(input).padding(vertical = verticalInset), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
+                .then(if (commandStrip) Modifier.widthIn(min = 46.dp) else Modifier)
                 .heightIn(min = if (compact) 34.dp else 44.dp)
                 .controlFaceFeedback(contact, ControlFaceStyle.Pill, motion)
                 .glassAccentSpill(dark, { maxOf(.32f + selection.value * .53f, contact.value) })
@@ -102,7 +105,7 @@ internal fun GlassChoicePill(
                 }
                 .glassFaceLighting(GlassPlane.Tool, dark, tension = { maxOf(selection.value * .43f, contact.value) })
                 .glassContactLight(dark, { point.value }, { contact.value }, hitInsetPx = { _, _ -> Offset(0f, insetPx) })
-                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 5.dp),
+                .padding(horizontal = if (commandStrip) 10.dp else if (compact) 8.dp else 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
         ) { val row = this; MicroIconSlot(glyph) { content(row) } }

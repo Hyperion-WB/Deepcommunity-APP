@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.common.CommunityMaterial
@@ -105,3 +106,19 @@ private val RowShape = DeepCorners.Card
 fun Modifier.communityRow(): Modifier = clip(RowShape)
     .background(MaterialTheme.colorScheme.surface)
     .border(0.5.dp, DeepTheme.extended.border, RowShape)
+
+/** A single bounded texture behind fixed tools. Keep a paper-coloured veil
+ * over the refracted page so moving prose cannot show through button labels. */
+@Composable
+internal fun BoxScope.ChromeBacking(
+    scene: DockBackdrop? = LocalChromeScene.current,
+    paper: Color = MaterialTheme.colorScheme.surface,
+    radius: Dp = 16.dp,
+    reading: Boolean = false,
+) {
+    if (scene == null || scene.owner !== androidx.compose.ui.platform.LocalView.current) return
+    val dark = paper.luminance() < .5f
+    Box(Modifier.matchParentSize().dockGlass(scene, 0.dp, dark, radius)
+        .background(paper.copy(alpha = if (reading) .82f else .38f))
+        .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = if (reading) .38f else .65f))
+}

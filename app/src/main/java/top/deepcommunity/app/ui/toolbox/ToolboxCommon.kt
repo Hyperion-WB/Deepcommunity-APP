@@ -1,5 +1,6 @@
 package top.deepcommunity.app.ui.toolbox
 
+import top.deepcommunity.app.core.designsystem.component.ChromeBacking
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
@@ -75,6 +76,7 @@ fun ToolboxPageScaffold(
             elevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
+            ChromeBacking(radius = 18.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

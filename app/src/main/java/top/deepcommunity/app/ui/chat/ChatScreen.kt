@@ -28,6 +28,8 @@ import top.deepcommunity.app.ui.navigation.SharedImageTarget
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import top.deepcommunity.app.core.designsystem.component.GlassOperationSheet
 import top.deepcommunity.app.core.designsystem.component.communityCanvas
+import top.deepcommunity.app.core.designsystem.component.dockSource
+import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import top.deepcommunity.app.core.designsystem.component.viewportEdgeFeather
 import top.deepcommunity.app.core.designsystem.component.GlassChoicePill
 import top.deepcommunity.app.core.common.messageIndex
@@ -799,6 +801,7 @@ fun ChatScreen(
                         )
                     }
     }
+    val messageScene = if (!uiState.viewingMentionHistory) rememberDockBackdrop() else null
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -999,7 +1002,7 @@ fun ChatScreen(
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)) {
                         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                         val iconOnly = landscapeChat || groupComposerIconOnly(maxWidth.value, fontScale, gameToResume != null, artistReferenceAvailable)
-                        val resumeIconOnly = artistReferenceAvailable && (maxWidth < 340.dp || fontScale > 1.5f)
+                        val resumeIconOnly = iconOnly && (maxWidth < 340.dp || fontScale > 1.32f)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -1023,20 +1026,15 @@ fun ChatScreen(
                                 onClick = { viewModel.rollDice() },
                             )
                             if (artistReferenceAvailable) {
-                                // Same existing command strip: reference upload never adds a second row.
-                                GlassIconButton(
-                                    enabled = !uiState.isUploadingImage && !uiState.isSending,
+                                GroupActionChip(
+                                    control = GroupControl.Reference,
+                                    label = "以图生图",
+                                    showLabel = !iconOnly,
+                                    loading = uiState.isUploadingImage || uiState.isSending,
+                                    detail = if (uiState.isUploadingImage) "正在上传图片"
+                                        else if (uiState.isSending) "正在发送消息" else "选择参考图并描述修改要求",
                                     onClick = { keyboard?.hide(); showArtistReference = true },
-                                ) {
-                                    Box(Modifier.size(25.dp)) {
-                                        Icon(Icons.Outlined.Image, contentDescription = "参考图绘制（以图生图）",
-                                            modifier = Modifier.align(Alignment.BottomStart).size(21.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null,
-                                            modifier = Modifier.align(Alignment.TopEnd).size(12.dp)
-                                                .background(MaterialTheme.colorScheme.surface, CircleShape),
-                                            tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                }
+                                )
                             }
                             Spacer(Modifier.weight(1f))
                             val activeGame = groupGameHints.firstOrNull()
@@ -1046,7 +1044,7 @@ fun ChatScreen(
                                     GroupGameResumeKind.DrawGuess -> "继续游戏：你画我猜"
                                 }
                                 GlassChoicePill(
-                                    selected = null, emphasized = true, compact = true,
+                                    selected = null, emphasized = true, commandStrip = true,
                                     onClick = {
                                         val point = gameToResume.point
                                         keyboard?.hide()
@@ -1061,10 +1059,11 @@ fun ChatScreen(
                                     if (!resumeIconOnly) Text(if (iconOnly) "续玩" else "继续游戏", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 }
                             }
-                            val compactInteraction = iconOnly && (gameToResume != null || artistReferenceAvailable)
+                            val compactInteraction = iconOnly
                             GlassChoicePill(selected = null, emphasized = showGroupActivities || activeGame != null,
+                                commandStrip = true,
                                 modifier = if (compactInteraction) Modifier.semantics { contentDescription = "群互动" } else Modifier,
-                                compact = compactInteraction, onClick = { showGroupActivities = true }) {
+                                onClick = { showGroupActivities = true }) {
                                 Box(Modifier.size(19.dp)) {
                                     GroupControlGlyph(GroupControl.Games, MaterialTheme.colorScheme.primary, Modifier.matchParentSize())
                                     if (activeGame != null) Box(Modifier.align(Alignment.TopEnd).size(5.dp)
@@ -1104,6 +1103,7 @@ fun ChatScreen(
                     onRetryAll = mentionAll.retry
                 )
                 GlassComposer(
+                    backdrop = messageScene,
                     text = uiState.inputText,
                     onTextChange = viewModel::onInputTextChange,
                     hint = if (focusMessage != null) "回复…" else "发送消息…",
@@ -1155,7 +1155,7 @@ fun ChatScreen(
             onResume = viewModel::resumeChatCatchup,
             onReload = viewModel::reloadChatHistory,
             preferUnread = !uiState.viewingMentionHistory && uiState.mentionToPosition == null && uiState.unreadAtEntry > 0,
-            modifier = Modifier.fillMaxSize().communityCanvas().padding(paddingValues)
+            modifier = Modifier.fillMaxSize().dockSource(messageScene).communityCanvas().padding(paddingValues)
                 .then(if (focusMessage != null) {
                     if (wideChatMotion) Modifier.drawWithContent {
                         drawContent()
@@ -1830,7 +1830,7 @@ fun ChatScreen(
 }
 
 @Composable
-private fun GroupActionChip(
+internal fun GroupActionChip(
     control: GroupControl,
     label: String,
     showLabel: Boolean = true,
@@ -3104,11 +3104,3 @@ private fun GroupInfoSheetContent(
         )
     }
 }
-
-
-/** Compact command-strip labels before the optional 48dp art action can squeeze adjacent buttons.
- * Width is the actual available strip (after lateral insets), not the device display width. */
-internal fun groupComposerIconOnly(widthDp: Float, fontScale: Float, hasResume: Boolean, hasReference: Boolean): Boolean =
-    widthDp < 296f || fontScale > 1.32f ||
-        (hasResume && (widthDp < 390f || fontScale > 1.12f)) ||
-        (hasReference && (widthDp < (if (hasResume) 480f else 360f) || fontScale > 1.12f))

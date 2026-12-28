@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
+import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
+import androidx.compose.animation.core.snap
 
 /**
  * The optical substrate is a drawing sibling, not a layer over the foreground.
@@ -37,6 +39,11 @@ internal fun GlassChassis(
     active: Boolean = false,
     contactX: () -> Float? = { null }
 ) {
+    val owner = LocalView.current
+    val scene = backdrop ?: when (plane) {
+        GlassPlane.Search, GlassPlane.Segments -> LocalChromeScene.current?.takeIf { it.owner === owner }
+        else -> null
+    }
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
     val isComposer = plane == GlassPlane.Composer
@@ -44,8 +51,8 @@ internal fun GlassChassis(
     val radius = if (isComposer) DeepCorners.PanelRadius else null
     val shape = if (isComposer) DeepCorners.Panel else DeepCorners.Pill
     val response = animateFloatAsState(if (active) 1f else 0f,
-        spring(dampingRatio = .79f, stiffness = 520f), label = "glass-focus")
-    val sampleReady = backdrop != null && backdrop.sourceSize != IntSize.Zero
+        if (rememberThemeMotionAllowed()) spring(dampingRatio = .79f, stiffness = 520f) else snap(), label = "glass-focus")
+    val sampleReady = scene != null && scene.sourceSize != IntSize.Zero
     val body = themedGlassBody(plane, dark)
         .copy(alpha = glassBackingOpacity(plane, dark, sampleReady))
     val accelerated = LocalView.current.isHardwareAccelerated
@@ -89,7 +96,7 @@ internal fun GlassChassis(
         }
     }
     Box(modifier.then(shadow).clip(shape).background(body)
-        .dockGlass(backdrop, bottomInset, dark, radius)
+        .dockGlass(scene, bottomInset, dark, radius)
         .then(readability)
         .then(fallbackLighting)
         .then(rim)
