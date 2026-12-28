@@ -202,7 +202,11 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -version
           gpu=swiftshader
           memory=2048
-          if [[ -n "${{ matrix.width }}" ]]; then memory=4096; fi
+          # Supported alternative host GLES translator. Keep Android HWUI,
+          # actual optical shaders, full matrix dimensions and pixel assertions.
+          # Direct SwiftShader repeatedly lost its entire emulator in dock
+          # composition on the wider screens, before the screenshot readback.
+          if [[ -n "${{ matrix.width }}" ]]; then gpu=swangle; memory=4096; fi
           if [[ -n "${{ matrix.layout }}" && -z "${{ matrix.width }}" ]]; then gpu=off; fi
           "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$gpu" -feature -Vulkan -accel on -memory "$memory" -cores 2 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/emulator.pid"
