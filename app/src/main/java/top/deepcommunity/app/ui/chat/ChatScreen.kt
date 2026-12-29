@@ -828,17 +828,17 @@ fun ChatScreen(
                     }
 
                     TabletMasterToggleButton()
-                    GlassIconButton(enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
+                    GlassIconButton(liveGlass = true, enabled = !uiState.isLoading, onClick = { onSearch(viewModel.convId, uiState.isGroupChat) }) {
                         Icon(Icons.Default.Search, contentDescription = "查找聊天记录")
                     }
                     if (groupEntryLayout) {
-                        GlassIconButton(enabled = uiState.isGroupChat && !uiState.isLoading && uiState.currentUserId != null, onClick = { showGroupGallery = true }) {
+                        GlassIconButton(liveGlass = true, enabled = uiState.isGroupChat && !uiState.isLoading && uiState.currentUserId != null, onClick = { showGroupGallery = true }) {
                             Icon(Icons.Outlined.Image, contentDescription = "群图片图库")
                         }
-                        GlassIconButton(enabled = uiState.isGroupChat && !uiState.isLoading, onClick = openAnnouncements) {
+                        GlassIconButton(liveGlass = true, enabled = uiState.isGroupChat && !uiState.isLoading, onClick = openAnnouncements) {
                             Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
                         }
-                        GlassIconButton(enabled = uiState.isGroupChat && !uiState.isLoading, onClick = { viewModel.toggleGroupInfoSheet(true) }) {
+                        GlassIconButton(liveGlass = true, enabled = uiState.isGroupChat && !uiState.isLoading, onClick = { viewModel.toggleGroupInfoSheet(true) }) {
                             Icon(
                                 imageVector = Icons.Default.Group,
                                 contentDescription = "群信息",
@@ -847,7 +847,7 @@ fun ChatScreen(
                         }
                     } else if (!uiState.isLoading) {
                         Box {
-                            GlassIconButton(onClick = { showPrivateMenu = true }) {
+                            GlassIconButton(liveGlass = true, onClick = { showPrivateMenu = true }) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
                                     contentDescription = "更多",

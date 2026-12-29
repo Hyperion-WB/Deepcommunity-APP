@@ -128,7 +128,8 @@ interface UserApi {
     suspend fun getUserPublicProfile(@Path("username") username: String): Response<PublicUserProfileDto>
 
     @PUT("api/users/me/privacy")
-    suspend fun saveProfileOptions(@Body changes: Map<String, Boolean>): Response<okhttp3.ResponseBody>
+    suspend fun saveProfileOptions(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Body changes: Map<String, Boolean>): Response<okhttp3.ResponseBody>
 
     @PUT("api/users/me/privacy")
     suspend fun updatePrivacy(@Body request: UpdatePrivacyRequest): Response<MessageResponse>

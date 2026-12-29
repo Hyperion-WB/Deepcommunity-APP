@@ -24,34 +24,61 @@ import top.deepcommunity.app.core.designsystem.component.DeepButton
 import top.deepcommunity.app.core.designsystem.component.GlassSwitch
 import top.deepcommunity.app.data.api.AuthApi
 import top.deepcommunity.app.data.api.UserApi
+import top.deepcommunity.app.core.network.EditorSession
+import top.deepcommunity.app.core.network.TokenManager
 import javax.inject.Inject
 
 // Unknown fields stay unavailable. Neither stale defaults nor an unchanged
 // toggle can overwrite a preference the user set from another client.
-internal data class ProfileOptions(val hideFavorites: Boolean?, val dndEnabled: Boolean?) {
+internal data class ProfileOptions(
+    val hideFavorites: Boolean?, val dndEnabled: Boolean?, val hideIpLocation: Boolean? = null,
+    val hideFollowing: Boolean? = null, val hideFollowers: Boolean? = null,
+    val hideOnlineStatus: Boolean? = null
+) {
     fun changesFrom(saved: ProfileOptions): Map<String, Boolean> = buildMap {
         if (saved.hideFavorites != null && hideFavorites != null && hideFavorites != saved.hideFavorites)
             put("hide_favorites", hideFavorites)
         if (saved.dndEnabled != null && dndEnabled != null && dndEnabled != saved.dndEnabled)
             put("dnd_enabled", dndEnabled)
+        if (saved.hideIpLocation != null && hideIpLocation != null && hideIpLocation != saved.hideIpLocation)
+            put("hide_ip_location", hideIpLocation)
+        if (saved.hideFollowing != null && hideFollowing != null && hideFollowing != saved.hideFollowing)
+            put("hide_following", hideFollowing)
+        if (saved.hideFollowers != null && hideFollowers != null && hideFollowers != saved.hideFollowers)
+            put("hide_followers", hideFollowers)
+        if (saved.hideOnlineStatus != null && hideOnlineStatus != null && hideOnlineStatus != saved.hideOnlineStatus)
+            put("hide_online_status", hideOnlineStatus)
     }
 }
 
 @HiltViewModel
-class ProfileOptionsViewModel @Inject constructor(private val auth: AuthApi, private val users: UserApi) : ViewModel() {
+class ProfileOptionsViewModel @Inject constructor(private val auth: AuthApi, private val users: UserApi,
+    private val tokens: TokenManager) : ViewModel() {
+    internal val generation = tokens.chatSessionGeneration
+    private var loadedSession: EditorSession? = null
+    private fun session() = EditorSession(generation.value).takeIf { tokens.isLoggedIn.value }
+
     internal suspend fun load(): ProfileOptions {
+        val owner = session() ?: error("Session unavailable")
+        loadedSession = null
         val reply = auth.getCurrentUser()
         val me = reply.body()?.takeIf { reply.isSuccessful } ?: error("Profile unavailable")
-        check(me.hideFavorites != null || me.dndEnabled != null)
-        return ProfileOptions(me.hideFavorites, me.dndEnabled)
+        check(session() == owner)
+        val options = ProfileOptions(me.hideFavorites, me.dndEnabled, me.hideIpLocation,
+            me.hideFollowing, me.hideFollowers, me.hideOnlineStatus)
+        check(listOf(options.hideFavorites, options.dndEnabled, options.hideIpLocation,
+            options.hideFollowing, options.hideFollowers, options.hideOnlineStatus).any { it != null })
+        loadedSession = owner
+        return options
     }
 
     internal suspend fun save(changes: Map<String, Boolean>) {
-        check(changes.isNotEmpty())
-        val reply = users.saveProfileOptions(changes)
+        val owner = loadedSession ?: error("Settings unavailable")
+        check(changes.isNotEmpty() && session() == owner)
+        val reply = users.saveProfileOptions(owner, changes)
         reply.body()?.close()
         reply.errorBody()?.close()
-        check(reply.isSuccessful)
+        check(reply.isSuccessful && session() == owner)
     }
 }
 
@@ -68,7 +95,10 @@ fun PrivacyDndBottomSheet(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(attempt) {
+    val generation by viewModel.generation.collectAsState()
+    LaunchedEffect(attempt, generation) {
+        saved = null
+        draft = null
         error = null
         try {
             val result = viewModel.load()
@@ -95,6 +125,26 @@ fun PrivacyDndBottomSheet(
                         draft = options.copy(hideFavorites = it)
                     }
                 }
+                options.hideIpLocation?.let { hidden ->
+                    ProfileSwitch("隐藏 IP 归属地", "其他人看不到你的 IP 归属地，也不会自动按 IP 推荐天气地区。", hidden, !saving) {
+                        draft = options.copy(hideIpLocation = it)
+                    }
+                }
+                options.hideFollowing?.let { hidden ->
+                    ProfileSwitch("隐藏关注列表", "其他人无法查看你的关注列表。", hidden, !saving) {
+                        draft = options.copy(hideFollowing = it)
+                    }
+                }
+                options.hideFollowers?.let { hidden ->
+                    ProfileSwitch("隐藏粉丝列表", "其他人无法查看你的粉丝列表。", hidden, !saving) {
+                        draft = options.copy(hideFollowers = it)
+                    }
+                }
+                options.hideOnlineStatus?.let { hidden ->
+                    ProfileSwitch("隐藏在线状态", "其他用户不会看到你的在线状态。", hidden, !saving) {
+                        draft = options.copy(hideOnlineStatus = it)
+                    }
+                }
                 options.dndEnabled?.let { quiet ->
                     ProfileSwitch("免打扰", "定时静音时段可在「通知偏好」中单独设置。", quiet, !saving) {
                         draft = options.copy(dndEnabled = it)
@@ -102,7 +152,8 @@ fun PrivacyDndBottomSheet(
                 }
                 val changes = options.changesFrom(original)
                 DeepButton(
-                    text = if (saving) "保存中…" else "保存设置",
+                    text = "保存设置",
+                    isLoading = saving,
                     enabled = !saving && changes.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {

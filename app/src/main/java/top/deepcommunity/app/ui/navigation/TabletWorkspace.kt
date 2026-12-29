@@ -125,7 +125,7 @@ internal val LocalTabletMasterControl = staticCompositionLocalOf<TabletMasterCon
 @Composable
 internal fun TabletMasterToggleButton() {
     val control = LocalTabletMasterControl.current ?: return
-    GlassIconButton(onClick = control.toggle) {
+    GlassIconButton(liveGlass = true, onClick = control.toggle) {
         Icon(if (control.expanded) Icons.Outlined.Fullscreen else Icons.Outlined.FullscreenExit,
             contentDescription = if (control.expanded) "收起侧栏 · 专注当前内容" else "展开侧栏 · 分屏展示")
     }
@@ -605,7 +605,7 @@ internal fun TabletPostIndex(
     Column(Modifier.fillMaxSize().communityCanvas().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 7.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回原列表") }
+            GlassIconButton(liveGlass = true, onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回原列表") }
             Column(Modifier.weight(1f)) {
                 Text("文章列表", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Text("已载入 ${rows.size} 篇 · 选择后在右侧阅读", style = MaterialTheme.typography.labelSmall,

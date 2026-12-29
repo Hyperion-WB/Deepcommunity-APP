@@ -45,7 +45,11 @@ data class UserDto(
     @SerialName("notification_prefs")
     val notificationPrefs: UserNoticePreferences? = null,
     @SerialName("hide_favorites") val hideFavorites: Boolean? = null,
-    @SerialName("dnd_enabled") val dndEnabled: Boolean? = null
+    @SerialName("dnd_enabled") val dndEnabled: Boolean? = null,
+    @SerialName("hide_ip_location") val hideIpLocation: Boolean? = null,
+    @SerialName("hide_following") val hideFollowing: Boolean? = null,
+    @SerialName("hide_followers") val hideFollowers: Boolean? = null,
+    @SerialName("hide_online_status") val hideOnlineStatus: Boolean? = null
 )
 
 @Serializable

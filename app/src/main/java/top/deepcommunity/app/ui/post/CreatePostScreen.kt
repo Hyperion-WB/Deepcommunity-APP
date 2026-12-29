@@ -267,7 +267,7 @@ internal fun CreatePostScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 存草稿按钮
-                    GlassIconButton(onClick = viewModel::saveAsDraft, enabled = !uiState.busy && editorReady) {
+                    GlassIconButton(liveGlass = true, onClick = viewModel::saveAsDraft, enabled = !uiState.busy && editorReady) {
                         if (uiState.isSavingDraft) {
                             GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         } else {
@@ -280,7 +280,7 @@ internal fun CreatePostScreen(
                     }
 
                     // 草稿箱按钮
-                    GlassIconButton(onClick = { viewModel.toggleDraftsSheet(true) }, enabled = !uiState.busy) {
+                    GlassIconButton(liveGlass = true, onClick = { viewModel.toggleDraftsSheet(true) }, enabled = !uiState.busy) {
                         Icon(
                             imageVector = Icons.Outlined.Drafts,
                             contentDescription = "草稿箱",

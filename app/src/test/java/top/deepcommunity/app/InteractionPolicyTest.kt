@@ -7,6 +7,7 @@ import org.junit.Test
 import top.deepcommunity.app.core.common.FrameVotes
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.PulseGate
+import top.deepcommunity.app.core.common.ActionPulseGate
 import top.deepcommunity.app.core.common.GestureThresholdLatch
 import top.deepcommunity.app.core.common.dispatchPulse
 import top.deepcommunity.app.core.common.entryRefreshDue
@@ -26,6 +27,17 @@ class InteractionPolicyTest {
         votes.begin()
         votes.end()
         assertEquals(listOf(true, false, true, false), changes)
+    }
+
+    @Test fun genericButtonClickDoesNotDuplicateAnExplicitActionPulse() {
+        val gate = ActionPulseGate()
+        val pulses = mutableListOf<Pulse>()
+        fun pulse(value: Pulse) { gate.requested(); pulses += value }
+        gate.run({}, { pulse(Pulse.Click) })
+        gate.run({ pulse(Pulse.Confirm) }, { pulse(Pulse.Click) })
+        gate.run({ pulse(Pulse.Selection) }, { pulse(Pulse.Click) })
+        gate.run({ gate.run({}, { pulse(Pulse.Click) }) }, { pulse(Pulse.Click) })
+        assertEquals(listOf(Pulse.Click, Pulse.Confirm, Pulse.Selection, Pulse.Click), pulses)
     }
 
     @Test fun boundaryTicksAreDistinctButReleaseDoesNotDoubleBuzz() {

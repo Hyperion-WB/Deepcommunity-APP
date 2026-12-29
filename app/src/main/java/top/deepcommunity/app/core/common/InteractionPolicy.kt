@@ -33,6 +33,18 @@ internal class PulseGate {
     }
 }
 
+/** The handler may issue a more specific touch pulse. A generic wrapper
+ * should provide a fallback only when the handler did not request one. */
+internal class ActionPulseGate {
+    private var requests = 0L
+    fun requested() { requests++ }
+    fun run(action: () -> Unit, fallback: () -> Unit) {
+        val before = requests
+        action()
+        if (before == requests) fallback()
+    }
+}
+
 /** Require a little slack before rearming: hovering around the action point
  * should feel like one notch, not repeat feedback for every micro-movement. */
 internal class GestureThresholdLatch(private val rearmAt: Float = .78f) {

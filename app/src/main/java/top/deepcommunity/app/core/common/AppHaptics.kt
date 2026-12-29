@@ -29,8 +29,18 @@ internal fun HapticFeedback.givePulse(pulse: Pulse) {
     })
 }
 
+/** An action that already emitted a deliberate selection/confirm pulse must
+ * never also get the default click. Preserve keyboard/Accessibility actions. */
+internal fun HapticFeedback.clickWithFeedback(action: () -> Unit) {
+    if (this is AppHaptics) click(action)
+    else { action(); givePulse(Pulse.Click) }
+}
+
 internal class AppHaptics(private val view: View) : HapticFeedback {
     private val gate = PulseGate()
+    private val actionPulse = ActionPulseGate()
+
+    fun click(action: () -> Unit) = actionPulse.run(action) { play(Pulse.Click) }
 
     @Suppress("DEPRECATION")
     private val motor by lazy(LazyThreadSafetyMode.NONE) {
@@ -60,6 +70,7 @@ internal class AppHaptics(private val view: View) : HapticFeedback {
     }
 
     fun play(pulse: Pulse) {
+        actionPulse.requested()
         if (!ThemeManager.hapticEnabled.value || !view.isAttachedToWindow ||
             !view.isShown || !view.isHapticFeedbackEnabled) return
         if (!gate.take(pulse, SystemClock.uptimeMillis())) return

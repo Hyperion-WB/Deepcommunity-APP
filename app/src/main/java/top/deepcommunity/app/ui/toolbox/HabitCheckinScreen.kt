@@ -124,7 +124,7 @@ fun HabitCheckinScreen(
         onBackClick = onBackClick,
         onRefreshClick = { loadAll() },
         trailingAction = {
-            GlassIconButton(onClick = { showCreateDialog = true }) {
+            GlassIconButton(liveGlass = true, onClick = { showCreateDialog = true }) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "新建习惯",

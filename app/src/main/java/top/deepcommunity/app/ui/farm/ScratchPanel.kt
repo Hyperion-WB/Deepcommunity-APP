@@ -28,6 +28,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import top.deepcommunity.app.R
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
@@ -49,10 +54,24 @@ private val themes = mapOf(
 internal fun ScratchPanel(controller: ScratchController) {
     val state by controller.state.collectAsState()
     LaunchedEffect(controller) { controller.refresh() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(controller, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            controller.refreshIfDayChanged()
+            // Sleep until the actual Beijing day boundary. Never poll while
+            // the panel is off-screen or the activity is in the background.
+            while (isActive) {
+                delay(scratchMidnightDelay(System.currentTimeMillis()))
+                controller.refreshIfDayChanged()
+            }
+        }
+    }
     var choice by rememberSaveable { mutableIntStateOf(200) }
     var confirming by remember { mutableStateOf(false) }
     val data = state.status
     val receipt = data?.pending ?: data?.ticket
+    val canPurchase = state.quotaFresh && data?.let { it.canBuy(it.pending?.price ?: choice) } == true
+    LaunchedEffect(state.quotaFresh) { if (!state.quotaFresh) confirming = false }
     LaunchedEffect(data?.pending?.id) { data?.pending?.let { choice = it.price } }
     val price = data?.pending?.price ?: choice
     val tier = data?.tiers?.find { it.price == price }
@@ -84,7 +103,10 @@ internal fun ScratchPanel(controller: ScratchController) {
                 Text("$title · 今日剩余 ${data.remaining(price)} 张", style = MaterialTheme.typography.titleMedium)
             }
             if (data.pending != null) {
-                ScratchBoard(data.pending, state.busy, controller::reveal)
+                ScratchBoard(data.pending, state.busy, controller::reveal,
+                    initialMasks = controller.masksFor(data.pending),
+                    saveMasks = { controller.keepMasks(data.pending, it) })
+                if (state.error != null) GlyphTextButton(onClick = controller::refresh, enabled = !state.busy) { Text("核对福签记录") }
             } else {
                 if (receipt?.revealed == true && receipt.price == price) {
                     Text("命中 ${receipt.matches} 格 · 已入账 ${receipt.net} 金币", color = MaterialTheme.colorScheme.primary)
@@ -92,9 +114,10 @@ internal fun ScratchPanel(controller: ScratchController) {
                 }
                 if (tier != null) Text("最高 ${tier.maximum} 金币 · 理论返还率 ${tier.return_bps / 100.0}% · 至少保留 ${data.minimum_balance} 金币",
                     style = MaterialTheme.typography.bodySmall)
-                GlyphButton(enabled = data.canBuy(price) && !state.busy, modifier = Modifier.fillMaxWidth(),
+                GlyphButton(enabled = canPurchase && !state.busy, modifier = Modifier.fillMaxWidth(),
                     onClick = { confirming = true }) { Text("购买一张 · $price 金币") }
-                if (!data.canBuy(price)) Text("额度、余额或规则已变化，请刷新后核对。")
+                if (!state.quotaFresh) Text("额度尚未确认，请刷新后核对。")
+                else if (!data.canBuy(price)) Text("额度、余额或规则已变化，请刷新后核对。")
                 GlyphTextButton(onClick = controller::refresh, enabled = !state.busy) { Text("刷新余额与记录") }
                 data.history.take(5).forEach {
                     Text("${themes[it.price]?.first.orEmpty()} · ${it.price} 金币 · 入账 ${it.net}", style = MaterialTheme.typography.bodySmall)
@@ -102,7 +125,7 @@ internal fun ScratchPanel(controller: ScratchController) {
             }
         }
     }
-    if (confirming && data != null && data.canBuy(price)) GlassAlertDialog(
+    if (confirming && data != null && canPurchase) GlassAlertDialog(
         onDismissRequest = { confirming = false }, title = { Text("确认购买福签？") },
         text = { Text("将花费 $price 农场金币，今日该档还可购买 ${data.remaining(price)} 张。可能未中奖，确认后无法撤销。") },
         confirmButton = { GlyphTextButton(onClick = { confirming = false; controller.buy(price) }) { Text("确认购买") } },
@@ -110,12 +133,16 @@ internal fun ScratchPanel(controller: ScratchController) {
 }
 
 @Composable
-internal fun ScratchBoard(ticket: ScratchTicket, busy: Boolean, reveal: (String) -> Unit) {
+internal fun ScratchBoard(ticket: ScratchTicket, busy: Boolean, reveal: (String) -> Unit,
+    initialMasks: LongArray = longArrayOf(), saveMasks: (LongArray) -> Unit = {}) {
     val haptic = LocalHapticFeedback.current
     val motion = controlMotionAllowed()
     val ringColor = MaterialTheme.colorScheme.primary
     val cells = ticket.cells
-    val masks = remember(ticket.id) { mutableStateMapOf<Int, Long>() }
+    val masks = remember(ticket.id) { mutableStateMapOf<Int, Long>().apply {
+        scratchMasks(ticket.cells.size, initialMasks).forEachIndexed { index, bits -> if (bits != 0L) put(index, bits) }
+    } }
+    val persist by rememberUpdatedState(saveMasks)
     val uncovered = masks.count { it.value.countOneBits() >= 16 }
     val submit by rememberUpdatedState(reveal)
     val cols = if (cells.size % 4 == 0) 4 else 3
@@ -140,16 +167,24 @@ internal fun ScratchBoard(ticket: ScratchTicket, busy: Boolean, reveal: (String)
         }
         awaitEachGesture {
             val down = awaitFirstDown()
+            val wasComplete = masks.count { it.value.countOneBits() >= 16 } == cells.size
             var last = down.position
-            scratch(last)
-            do {
-                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                val step = change.position - last
-                val count = ceil(step.getDistance() / 6.dp.toPx()).toInt().coerceIn(1, 100)
-                for (k in 1..count) scratch(last + step * (k.toFloat() / count))
-                last = change.position
-                change.consume()
-            } while (change.pressed)
+            try {
+                scratch(last)
+                do {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    val step = change.position - last
+                    val count = ceil(step.getDistance() / 6.dp.toPx()).toInt().coerceIn(1, 100)
+                    for (k in 1..count) scratch(last + step * (k.toFloat() / count))
+                    last = change.position
+                    change.consume()
+                } while (change.pressed)
+            } finally {
+                // Commit progress once per gesture, including cancellation.
+                persist(LongArray(cells.size) { masks[it] ?: 0L })
+            }
+            if (!wasComplete && masks.count { it.value.countOneBits() >= 16 } == cells.size)
+                submit(ticket.id)
         }
     }) {
         repeat(rows) { row ->
@@ -198,11 +233,9 @@ internal fun ScratchBoard(ticket: ScratchTicket, busy: Boolean, reveal: (String)
         }
     }
     if (!ticket.revealed) {
-        LaunchedEffect(ticket.id, uncovered) {
-            if (uncovered == cells.size && !busy) submit(ticket.id)
-        }
         GlyphButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
             haptic.givePulse(Pulse.Confirm)
+            persist(LongArray(cells.size) { masks[it] ?: 0L })
             submit(ticket.id)
         }) { Text("一键刮开 · $uncovered / ${cells.size}") }
     }

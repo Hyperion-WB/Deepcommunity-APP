@@ -1,6 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,8 +43,14 @@ class SharedControlUiTest {
                     Column {
                         GlyphButton(onClick = { actions++ }, modifier = Modifier.width(180.dp).testTag("action"),
                             enabled = !locked.value) { Text("保存") }
-                        GlyphIconButton(onClick = { icons++ }, modifier = Modifier.testTag("icon"), enabled = !locked.value) {
-                            GlyphIcon(Icons.Default.Close, "关闭")
+                        Row {
+                            GlyphFilledTonalButton(onClick = { actions++ }, modifier = Modifier.testTag("tonal"),
+                                enabled = !locked.value) { Text("继续") }
+                            GlyphOutlinedButton(onClick = { actions++ }, modifier = Modifier.testTag("outlined"),
+                                enabled = !locked.value) { Text("取消") }
+                            GlyphIconButton(onClick = { icons++ }, modifier = Modifier.testTag("icon"), enabled = !locked.value) {
+                                GlyphIcon(Icons.Default.Close, "关闭")
+                            }
                         }
                     }
                 }
@@ -53,20 +61,25 @@ class SharedControlUiTest {
         primary.assertHasClickAction().assertIsEnabled()
         icon.assertHasClickAction().assertIsEnabled()
         val before = primary.fetchSemanticsNode().boundsInRoot
+        val tonal = compose.onNodeWithTag("tonal").assertHeightIsEqualTo(48.dp)
+        val outlined = compose.onNodeWithTag("outlined").assertHeightIsEqualTo(48.dp)
+        assertEquals(tonal.fetchSemanticsNode().boundsInRoot.height, outlined.fetchSemanticsNode().boundsInRoot.height)
+        tonal.performTouchInput { click() }
+        outlined.performTouchInput { click() }
         repeat(2) { primary.performTouchInput { click() } }
         icon.performTouchInput { click() }
         compose.runOnIdle { glyphs.value = true }
         repeat(2) { primary.performTouchInput { click() } }
         icon.performTouchInput { click() }
         compose.runOnIdle {
-            assertEquals(4, actions)
+            assertEquals(6, actions)
             assertEquals(2, icons)
             locked.value = true
         }
         primary.assertIsNotEnabled().performTouchInput { click() }
         icon.assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle {
-            assertEquals(4, actions)
+            assertEquals(6, actions)
             assertEquals(2, icons)
         }
         assertEquals(before, primary.fetchSemanticsNode().boundsInRoot)

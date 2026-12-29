@@ -683,7 +683,7 @@ private fun CompactProfileCard(
                         }
                     }
                 }
-                GlassIconButton(enabled = user != null, onClick = onEdit) {
+                GlassIconButton(liveGlass = true, enabled = user != null, onClick = onEdit) {
                     Icon(Icons.Default.Edit, "编辑资料", Modifier.size(16.dp))
                 }
             }

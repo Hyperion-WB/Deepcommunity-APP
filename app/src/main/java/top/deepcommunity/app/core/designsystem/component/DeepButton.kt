@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.deepcommunity.app.core.common.ThemeManager
+import top.deepcommunity.app.core.common.clickWithFeedback
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
 @Composable
@@ -92,8 +92,7 @@ fun DeepButton(
                 enabled = interactive,
                 role = Role.Button,
                 onClick = {
-                    ThemeManager.hapticIfEnabled(haptic)
-                    onClick()
+                    haptic.clickWithFeedback(onClick)
                 }
             )
             // Keep semantics and the hit rectangle outside the moving face.

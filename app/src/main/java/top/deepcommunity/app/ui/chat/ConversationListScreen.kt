@@ -484,6 +484,7 @@ private fun ConversationHeader(
                     Box {
                         val active = unreadOnly || showMentions
                         GlassIconButton(
+                            liveGlass = true,
                             modifier = Modifier.semantics {
                                 if (active) stateDescription = if (unreadOnly) "只看未读" else "正在查看 @我"
                             },
@@ -520,6 +521,7 @@ private fun ConversationHeader(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlassIconButton(
+                        liveGlass = true,
                         modifier = Modifier.semantics { stateDescription = if (unreadOnly) "已开启" else "已关闭" },
                         onClick = onUnread,
                     ) {
@@ -529,7 +531,7 @@ private fun ConversationHeader(
                                 Modifier.size(19.dp), tint)
                         }
                     }
-                    GlassIconButton(onClick = onMentions) {
+                    GlassIconButton(liveGlass = true, onClick = onMentions) {
                         HeaderActionInk(showMentions) { tint ->
                             Icon(Icons.Outlined.AlternateEmail,
                                 if (showMentions) "返回会话" else "查看提到我的群聊消息",
@@ -549,7 +551,7 @@ private fun ConversationHeader(
                                     Text(discovery, style = actionStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             } else {
-                                GlassIconButton(enabled = groupActionsVisible, onClick = onDiscovery) {
+                                GlassIconButton(liveGlass = true, enabled = groupActionsVisible, onClick = onDiscovery) {
                                     Icon(Icons.Outlined.GroupAdd, discovery, Modifier.size(20.dp))
                                 }
                             }

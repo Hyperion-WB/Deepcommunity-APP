@@ -36,8 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import top.deepcommunity.app.core.common.Pulse
-import top.deepcommunity.app.core.common.givePulse
+import top.deepcommunity.app.core.common.clickWithFeedback
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
 /** Toolbar only: a feathered glass backing with no per-button backdrop sampler. */
@@ -73,7 +72,7 @@ internal fun GlassIconButton(
         indication = null,
         enabled = enabled,
         role = Role.Button,
-        onClick = { if (clickPulse) feedback.givePulse(Pulse.Click); onClick() }
+        onClick = { if (clickPulse) feedback.clickWithFeedback(onClick) else onClick() }
     ), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(if (prominent) 48.dp else 38.dp)

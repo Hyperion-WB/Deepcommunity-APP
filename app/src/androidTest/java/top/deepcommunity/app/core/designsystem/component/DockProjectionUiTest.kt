@@ -135,18 +135,25 @@ class DockProjectionUiTest {
         checkDisplay()
         var purchases = 0
         var reveals = 0
+        var pending: ScratchTicket? = null
+        val visible = mutableStateOf(true)
+        lateinit var controllerRef: ScratchController
         val snapshot = ScratchStatus(1, listOf(ScratchTier(200, 12, 6000, 9000)),
             1200, emptyMap(), 0, 20000, 3, 350)
         val fixture = ScratchTicket("ticket", 200, listOf(1, 2, 21, 22, 23),
             (1..12).map { ScratchCell(it, 100) }, 200, 2, false)
         val api = object : ScratchApi {
-            override suspend fun scratchStatus(session: EditorSession) = Response.success(snapshot)
+            override suspend fun scratchStatus(session: EditorSession) = Response.success(snapshot.copy(pending = pending))
             override suspend fun scratchBuy(session: EditorSession, request: ScratchPurchase): Response<ScratchStatus> {
                 purchases++
-                return Response.success(snapshot.copy(pending = fixture.copy(id = request.request_id)))
+                pending = fixture.copy(id = request.request_id)
+                return Response.success(snapshot.copy(pending = pending))
             }
             override suspend fun scratchReveal(session: EditorSession, id: String): Response<ScratchStatus> {
                 reveals++
+                assertEquals(pending?.id, id)
+                if (reveals == 1) throw java.io.IOException("weak network")
+                pending = null
                 return Response.success(snapshot.copy(ticket = fixture.copy(id = id, revealed = true)))
             }
         }
@@ -155,7 +162,8 @@ class DockProjectionUiTest {
                 val scope = rememberCoroutineScope()
                 val controller = remember { ScratchController(api, SavedStateHandle(),
                     { EditorSession(1) }, { "fixture" }, scope, {}) }
-                androidx.compose.material3.Surface { ScratchPanel(controller) }
+                androidx.compose.runtime.SideEffect { controllerRef = controller }
+                androidx.compose.material3.Surface { if (visible.value) ScratchPanel(controller) }
             }
         }
         compose.onNodeWithText("购买一张", substring = true).performScrollTo().performClick()
@@ -163,11 +171,29 @@ class DockProjectionUiTest {
         compose.onNodeWithText("确认购买").performClick()
         val grid = compose.onNodeWithTag("scratch-grid")
         grid.performScrollTo().performTouchInput { swipeLeft() }
+        lateinit var before: LongArray
+        compose.runOnIdle {
+            before = controllerRef.masksFor(checkNotNull(pending))
+            assertTrue(before.any { it != 0L })
+        }
+        compose.onNodeWithText("一键刮开", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("连接中断，刮开结果尚未确认，可重试").assertExists()
+        compose.runOnIdle {
+            assertEquals(1, reveals)
+            visible.value = false
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { visible.value = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertArrayEquals(before, controllerRef.masksFor(checkNotNull(pending)))
+            assertEquals(1, reveals) // Reopening does not replay any write.
+        }
         compose.onNodeWithText("一键刮开", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("命中 2 格 · 已入账 200 金币").assertExists()
         grid.performScrollTo()
         capture("scratch", grid).recycle()
-        compose.runOnIdle { assertEquals(1, purchases); assertEquals(1, reveals) }
+        compose.runOnIdle { assertEquals(1, purchases); assertEquals(2, reveals) }
     }
 
     @Test fun leftSampleFollowsScrollAndExpandDoesNotNavigate() {

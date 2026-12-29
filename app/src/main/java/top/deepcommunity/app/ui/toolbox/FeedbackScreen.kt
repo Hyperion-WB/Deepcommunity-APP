@@ -150,7 +150,7 @@ fun FeedbackScreen(
         onBackClick = onBackClick,
         onRefreshClick = { page = 1; retry++ },
         trailingAction = {
-            GlassIconButton(onClick = { showCreateDialog = true }) {
+            GlassIconButton(liveGlass = true, onClick = { showCreateDialog = true }) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "提交反馈",
