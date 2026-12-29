@@ -1,7 +1,7 @@
 name: Android isolated interaction QA
 on:
   push:
-    branches: [ "candidate/android-dot-polish-20261227", "candidate/android-glass-2.3.29" ]
+    branches: [ "candidate/android-dot-polish-20261227", "candidate/android-native-2.3.30" ]
 permissions:
   contents: read
 jobs:
@@ -96,7 +96,7 @@ jobs:
             night: "no"
             font: "1.5"
             classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
-            count: 2
+            count: 3
           - name: Glass projection phone
             layout: phone
             rotation: 0
@@ -104,7 +104,7 @@ jobs:
             night: "yes"
             font: "1.0"
             classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
-            count: 2
+            count: 3
           - name: Glass projection wide
             layout: wide
             rotation: 0
@@ -112,7 +112,7 @@ jobs:
             night: "no"
             font: "1.0"
             classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
-            count: 2
+            count: 3
           - name: Glass projection landscape-left
             layout: landscape-left
             rotation: 1
@@ -120,7 +120,7 @@ jobs:
             night: "yes"
             font: "1.5"
             classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
-            count: 2
+            count: 3
           - name: Glass projection landscape-right
             layout: landscape-right
             rotation: 3
@@ -128,7 +128,7 @@ jobs:
             night: "no"
             font: "1.0"
             classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
-            count: 2
+            count: 3
           - name: Glass projection tablet
             layout: tablet
             rotation: 0
@@ -136,7 +136,7 @@ jobs:
             night: "yes"
             font: "1.0"
             classes: top.deepcommunity.app.core.designsystem.component.DockProjectionUiTest
-            count: 2
+            count: 3
           - name: Native trader compact entry
             classes: top.deepcommunity.app.ui.farm.FarmTraderUiTest
             count: 1
@@ -280,7 +280,7 @@ jobs:
           cp "$RUNNER_TEMP/device-test.txt" evidence/
           grep 'DockQA' "$RUNNER_TEMP/feedback.log" | tee evidence/projection.log || true
           missing=0
-          for stage in expanded collapsed stripe-left stripe-right; do
+          for stage in expanded collapsed stripe-left stripe-right scratch tool-left tool-right; do
             if timeout 10 adb exec-out run-as top.deepcommunity.app cat "files/$stage.png" > "evidence/$stage.png" &&
               file "evidence/$stage.png" | grep 'PNG image data'; then
               continue

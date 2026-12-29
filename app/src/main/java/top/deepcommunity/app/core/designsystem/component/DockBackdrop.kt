@@ -201,6 +201,9 @@ internal fun Modifier.dockGlass(
                         val ratio = minOf(size.width / host.width, size.height / host.height)
                         if (sdk >= 33) {
                             try {
+                                // Filter only the bounded projection before refraction.
+                                // Foreground glyphs are siblings outside this render node.
+                                blur((if (dark) 2.6.dp else 2.dp).toPx() * ratio)
                                 lens(
                                     refractionHeight = minOf(size.minDimension * .43f, lensProfile.shoulderDp.dp.toPx() * ratio),
                                     refractionAmount = lensProfile.offsetDp.dp.toPx() * ratio,

@@ -53,10 +53,13 @@ class NativeFarmViewModel @Inject constructor(
     private val api: FarmApi,
     internal val farmChatApi: top.deepcommunity.app.data.api.ChatApi,
     private val auth: top.deepcommunity.app.data.repository.AuthRepository,
+    private val tokens: top.deepcommunity.app.core.network.TokenManager,
     private val saved: SavedStateHandle
 ) : ViewModel() {
     private val mutable = MutableStateFlow(FarmUiState())
     val ui = mutable.asStateFlow()
+    internal val scratch = ScratchController(api, saved,
+        { if (tokens.isLoggedIn.value) farmSession() else null }, { ownerId }, viewModelScope, ::refresh)
     private var quoteJob: Job? = null
     private var saleJob: Job? = null
     private var lastSync = 0L
@@ -145,6 +148,7 @@ class NativeFarmViewModel @Inject constructor(
         }
     }
 
+    internal fun farmSession() = top.deepcommunity.app.core.network.EditorSession(tokens.chatSessionGeneration.value)
     internal val farmApi: FarmApi get() = api
     internal val ownerId: String? get() = auth.getSavedUser()?.id
     internal fun runModuleAction(op: suspend FarmApi.() -> Response<FarmSnapshot>) = request { api.op() }

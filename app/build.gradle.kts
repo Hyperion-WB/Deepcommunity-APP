@@ -17,8 +17,8 @@ android {
         applicationId = "top.deepcommunity.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 66
-        versionName = "2.3.29"
+        versionCode = 67
+        versionName = "2.3.30"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

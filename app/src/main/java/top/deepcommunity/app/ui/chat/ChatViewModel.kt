@@ -266,6 +266,11 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    internal fun canCurateGroup(): Boolean = _uiState.value.let { state ->
+        sameSession() && historyReady && groupMembership && state.isGroupChat &&
+            state.myRole in listOf("owner", "admin")
+    }
+
     internal fun canRecallSocial(message: ChatMessageDto): Boolean {
         val state = _uiState.value
         if (!sameSession() || message.isRecalled || message.id.isBlank() || !historyReady ||
@@ -1231,7 +1236,24 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun verifyGroupAccess(epoch: Long, bearer: String): top.deepcommunity.app.data.model.GroupRoomDto? {
-        val proof = chatRepository.verifyMemberRoom(convId, bearer)
+        // A cold launch can race the network coming online or a session
+        // rotation. Keep content locked while the proof is pending; do not
+        // flash a manual verification screen for a single transient failure.
+        var proof = withTimeoutOrNull(7_000) {
+            chatRepository.verifyMemberRoom(convId, bearer)
+        } ?: Resource.Error("群成员验证超时")
+        if (epoch != historyEpoch || !sameSession()) return null
+        if (proof is Resource.Error && retryTransientGroupProof(proof.code)) {
+            delay(350)
+            if (epoch != historyEpoch || !sameSession()) return null
+            val refreshed = currentBearer() ?: run {
+                clearUnreadableGroup("登录状态已变化，请返回会话列表。")
+                return null
+            }
+            proof = withTimeoutOrNull(4_000) {
+                chatRepository.verifyMemberRoom(convId, refreshed)
+            } ?: Resource.Error("群成员验证超时")
+        }
         if (epoch != historyEpoch || !sameSession()) return null
         val room = (proof as? Resource.Success)?.data
         if (room == null) {

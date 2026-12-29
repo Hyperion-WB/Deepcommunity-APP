@@ -98,3 +98,8 @@ internal data class NotebookClaim(val due: Int = 0, val followed: Int = 0, val w
 
 @Serializable
 internal data class SocialActionReceipt(val message: String? = null)
+
+@Serializable
+internal data class HighlightBatch(@SerialName("message_ids") val ids: List<String>)
+@Serializable
+internal data class HighlightReceipt(val added: Int, val existing: Int)

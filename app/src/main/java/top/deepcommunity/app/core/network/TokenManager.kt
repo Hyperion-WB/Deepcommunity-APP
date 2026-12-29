@@ -22,7 +22,13 @@ class TokenManager @Inject constructor(
 
     @Synchronized fun getAccessToken(): String? = store.read(Constants.KEY_ACCESS_TOKEN)
 
+    private var previousReadToken: String? = null
+
+    @Synchronized internal fun stampRead(method: String, bearer: String?) =
+        chatReadStamp(method, bearer, requestSession(), previousReadToken)
+
     @Synchronized fun saveAccessToken(token: String) {
+        previousReadToken = null
         val previous = getAccessToken()
         if (previous != token) store.forgetPreviousWhenMemoryOnly()
         if (previous != null && previous != token) _chatSessionGeneration.update { it + 1 }
@@ -32,6 +38,7 @@ class TokenManager @Inject constructor(
 
     // Only invoked inside ifCurrent for a successful refresh of this same account.
     @Synchronized internal fun setRefreshedToken(token: String) {
+        previousReadToken = getAccessToken()
         store.set(Constants.KEY_ACCESS_TOKEN to token)
     }
 
@@ -53,6 +60,7 @@ class TokenManager @Inject constructor(
     }
 
     @Synchronized fun clearAll() {
+        previousReadToken = null
         store.forgetPreviousWhenMemoryOnly()
         store.set(Constants.KEY_ACCESS_TOKEN to null, Constants.KEY_CURRENT_USER_JSON to null)
         _isLoggedIn.value = false

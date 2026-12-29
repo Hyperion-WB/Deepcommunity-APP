@@ -27,6 +27,7 @@ import top.deepcommunity.app.data.model.*
 
 internal sealed interface ChatSocialPanel {
     data class Thread(val focus: String?, val around: String? = null, val newest: Boolean = false) : ChatSocialPanel
+    data class Highlight(val seed: String) : ChatSocialPanel
     data class Notebook(val focus: String? = null, val collection: String? = null) : ChatSocialPanel
 }
 
@@ -55,6 +56,113 @@ private fun SocialCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** Exactly one message-menu entry, followed by single vs multiple selection.
+ * Only loaded, server-ID group messages are selectable; the server still
+ * validates every selected message and its current room membership. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NativeHighlightSheet(
+    seed: String, viewModel: ChatViewModel, state: ChatUiState,
+    onDismiss: () -> Unit, onComplete: (Int) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var multiple by remember(seed) { mutableStateOf(false) }
+    var selected by remember(seed) { mutableStateOf(setOf(seed)) }
+    var busy by remember(seed) { mutableStateOf(false) }
+    var error by remember(seed) { mutableStateOf<String?>(null) }
+    val canManage = viewModel.canCurateGroup()
+    val candidates = remember(state.messages, state.viewerRecallIds, seed) {
+        val available = state.messages.filter { !it.isRecalled && it.id !in state.viewerRecallIds &&
+            runCatching { java.util.UUID.fromString(it.id) }.isSuccess }.distinctBy { it.id }
+        (available.takeLast(199) + available.filter { it.id == seed }).distinctBy { it.id }.asReversed()
+    }
+    val allowed = candidates.mapTo(hashSetOf()) { it.id }
+    val valid = selected.intersect(allowed)
+    fun submit(ids: Set<String>) {
+        if (busy || !canManage || ids.size !in 1..20 || !allowed.containsAll(ids)) return
+        busy = true; error = null
+        scope.launch {
+            try {
+                val result = if (!multiple && ids.size == 1) {
+                    viewModel.social<NotebookWriteReceipt> { bearer, _ ->
+                        feature(bearer, viewModel.convId, ids.single())
+                    }
+                    1
+                } else {
+                    val receipt = viewModel.social<HighlightReceipt> { bearer, _ ->
+                        batchHighlights(bearer, viewModel.convId, HighlightBatch(ids.toList()))
+                    }
+                    check(receipt.added + receipt.existing == ids.size) { "服务端返回数量不一致，请刷新核对" }
+                    receipt.added + receipt.existing
+                }
+                onComplete(result)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.message ?: "加精尚未确认，请重试" }
+            finally { busy = false }
+        }
+    }
+    GlassBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("加精", style = MaterialTheme.typography.titleLarge)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!canManage || seed !in allowed) {
+                Text("消息已撤回、不可访问或权限已变化。")
+                TextButton(onClick = onDismiss, enabled = !busy) { Text("关闭") }
+            } else if (!multiple) {
+                Text("将这条消息加入群精华，或选择其他已加载的消息一起加精。")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    top.deepcommunity.app.core.designsystem.component.GlyphButton(
+                        enabled = !busy, modifier = Modifier.weight(1f), onClick = { submit(setOf(seed)) }) {
+                        Text("仅此条")
+                    }
+                    top.deepcommunity.app.core.designsystem.component.GlyphOutlinedButton(
+                        enabled = !busy, modifier = Modifier.weight(1f), onClick = { multiple = true }) {
+                        Text("多选")
+                    }
+                }
+            } else {
+                Text("已选 ${valid.size}/20 · 仅展示当前已加载消息", style = MaterialTheme.typography.bodySmall)
+                FeatheredLazyColumn(Modifier.fillMaxWidth().heightIn(max = 330.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(candidates, key = { it.id }) { row ->
+                        val checked = row.id in valid
+                        SocialCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = checked, enabled = !busy && (checked || valid.size < 20),
+                                    onCheckedChange = { next ->
+                                        selected = if (next) valid + row.id else valid - row.id
+                                    })
+                                Column(Modifier.weight(1f)) {
+                                    Text(row.displayName, style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val parsed = remember(row.content, row.msgType) {
+                                        top.deepcommunity.app.core.common.ChatContentParser.parse(row.content, row.msgType)
+                                    }
+                                    val preview = if (parsed.imageUrls.isNotEmpty())
+                                        parsed.pureText.takeIf { it.isNotBlank() }?.let { "${it.take(100)} · 图片" }
+                                            ?: "图片消息 · ${parsed.imageUrls.size} 张"
+                                    else socialBody(row.content, row.msgType)
+                                    Text(preview, maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { multiple = false; selected = setOf(seed); error = null },
+                        enabled = !busy) { Text("返回") }
+                    top.deepcommunity.app.core.designsystem.component.GlyphButton(
+                        enabled = !busy && valid.isNotEmpty(), modifier = Modifier.weight(1f),
+                        onClick = { submit(valid) }) { Text("确认加精") }
+                }
+            }
+            if (busy) GlassProgress()
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NativeDiscussionSheet(
@@ -64,7 +172,7 @@ internal fun NativeDiscussionSheet(
     onDismiss: () -> Unit,
 ) {
     val group = state.isGroupChat
-    val canManage = group && (state.myRole in listOf("owner","admin") || viewModel.siteChatRole in listOf("super_admin","admin"))
+    val canManage = group && viewModel.canCurateGroup()
     val scope=rememberCoroutineScope()
     var trail by remember(target) { mutableStateOf(listOf(target.focus)) }
     val focus=trail.lastOrNull()
@@ -81,6 +189,8 @@ internal fun NativeDiscussionSheet(
     var category by remember(target) { mutableStateOf<String?>(null) }
     val drafts=remember(target){mutableStateMapOf<String,String>()}
     var editing by remember(target,focus) { mutableStateOf<SocialThreadItem?>(null) }
+    var choosing by remember(target, focus, cursor) { mutableStateOf<String?>(null) }
+    var picks by remember(target, focus, cursor) { mutableStateOf<Set<String>?>(null) }
     var editCategory by remember(editing) { mutableStateOf(editing?.highlight?.category ?: "general") }
     var reason by remember(editing) { mutableStateOf(editing?.highlight?.reason.orEmpty()) }
     var tags by remember(editing) { mutableStateOf(editing?.highlight?.tags?.joinToString("、").orEmpty()) }
@@ -156,6 +266,35 @@ internal fun NativeDiscussionSheet(
             SheetStatus(loading||busy,error){refresh++}
             val rows=page?.let { listOfNotNull(it.head)+it.items }.orEmpty().distinctBy { it.id }.filterNot { it.id in revoked }
             if(!loading&&error==null&&rows.isEmpty())Text(if(focus==null)"暂无精华消息" else "暂无回复")
+            val eligible = rows.filterNot { it.featured }.mapTo(linkedSetOf()) { it.id }
+            if (canManage) {
+                choosing?.takeIf { it in eligible }?.let { id ->
+                    top.deepcommunity.app.core.designsystem.component.GlassAlertDialog(
+                        onDismissRequest = { choosing = null }, title = { Text("加精") },
+                        text = { Text("将这条消息加入群精华，或从当前讨论中选择多条。") },
+                        confirmButton = { TextButton(enabled = !busy, onClick = {
+                            choosing = null
+                            run { viewModel.social<NotebookWriteReceipt> { bearer, _ -> feature(bearer, viewModel.convId, id) } }
+                        }) { Text("仅此条") } },
+                        dismissButton = { TextButton(onClick = { choosing = null; picks = setOf(id) }) { Text("多选") } })
+                }
+                picks?.let { selection ->
+                    val valid = selection.intersect(eligible)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("已选 ${valid.size}/20", Modifier.weight(1f))
+                        TextButton(enabled = !busy, onClick = { picks = null }) { Text("取消") }
+                        TextButton(enabled = !busy && !loading && valid.size in 1..20, onClick = {
+                            run {
+                                val receipt = viewModel.social<top.deepcommunity.app.data.model.HighlightReceipt> { bearer, _ ->
+                                    batchHighlights(bearer, viewModel.convId, top.deepcommunity.app.data.model.HighlightBatch(valid.toList()))
+                                }
+                                check(receipt.added + receipt.existing == valid.size) { "服务端返回数量不一致，请刷新核对" }
+                                picks = null
+                            }
+                        }) { Text("确认加精") }
+                    }
+                }
+            }
             FeatheredLazyColumn(Modifier.fillMaxWidth().heightIn(max=360.dp),
                 verticalArrangement=Arrangement.spacedBy(7.dp), contentPadding=PaddingValues(bottom=8.dp)) {
                 items(rows,key={it.id}){ row ->
@@ -173,9 +312,20 @@ internal fun NativeDiscussionSheet(
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())){
                             if(row.id!=focus)TextButton(enabled=!busy,onClick={navigate(row.id)}){Text(if(row.replies)"展开回复" else "回复此消息")}
-                            if(group&&canManage)TextButton(enabled=!busy,onClick={run{
-                                viewModel.social<NotebookWriteReceipt> { bearer,_ -> if(row.featured)unfeature(bearer,viewModel.convId,row.id) else feature(bearer,viewModel.convId,row.id) }
-                            }}){Text(if(row.featured)"移出精华" else "设为精华")}
+                            if (canManage && picks != null && !row.featured) {
+                                val selected = row.id in picks.orEmpty()
+                                TextButton(enabled = !busy && (selected || picks.orEmpty().intersect(eligible).size < 20), onClick = {
+                                    val valid = picks.orEmpty().intersect(eligible)
+                                    picks = if (selected) valid - row.id else valid + row.id
+                                }) { Text(if (selected) "✓ 已选" else "选择") }
+                            } else if (canManage && picks == null) {
+                                TextButton(enabled = !busy && !loading, onClick = {
+                                    if (!row.featured) choosing = row.id
+                                    else run { viewModel.social<NotebookWriteReceipt> { bearer, _ ->
+                                        unfeature(bearer, viewModel.convId, row.id)
+                                    } }
+                                }) { Text(if (row.featured) "移出精华" else "加精") }
+                            }
                             if(group&&canManage&&row.highlight!=null)TextButton(enabled=!busy,onClick={editing=row}){Text("编辑标签")}
                         }
                     }

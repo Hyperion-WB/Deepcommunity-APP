@@ -1328,6 +1328,9 @@ fun ChatScreen(
                         onRecallClick = { viewModel.recallMessage(msg) },
                         canRecall = viewModel.canRecallSocial(msg),
                         onDiscussion = { socialPanel=ChatSocialPanel.Thread(msg.id) },
+                        onHighlight = if (viewModel.canCurateGroup() && !msg.isRecalled &&
+                            runCatching { java.util.UUID.fromString(msg.id) }.isSuccess)
+                            ({ socialPanel = ChatSocialPanel.Highlight(msg.id) }) else null,
                         onNotebook = { socialPanel=ChatSocialPanel.Notebook(focus=msg.id) },
                         onCopyClick = { copyText ->
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1595,6 +1598,11 @@ fun ChatScreen(
         uiState.photoDraft?.takeUnless { showingSharedPreview }?.let { photo ->
             ChatPhotoPreview(
                 draft = photo,
+                quotaHint = when {
+                    !uiState.isGroupChat -> null
+                    viewModel.siteChatRole == "super_admin" -> "超级管理员不计群图片额度"
+                    else -> "每人每群每天 20 张 · 以服务器核算为准"
+                },
                 replyName = uiState.replyingToMessage?.displayName,
                 sending = uiState.isSending || uiState.isUploadingImage,
                 onCaptionChange = viewModel::editChatPhotoCaption,
@@ -1666,6 +1674,11 @@ fun ChatScreen(
         if(uiState.currentUserId!=null && uiState.groupAccessNotice==null && !uiState.isLoading){
             when(val panel=socialPanel){
                 is ChatSocialPanel.Thread -> NativeDiscussionSheet(panel,viewModel,uiState){socialPanel=null}
+                is ChatSocialPanel.Highlight -> NativeHighlightSheet(panel.seed, viewModel, uiState,
+                    onDismiss = { socialPanel = null }, onComplete = { count ->
+                        socialPanel = null
+                        scope.launch { snackbarHostState.showSnackbar("已加精 $count 条消息") }
+                    })
                 is ChatSocialPanel.Notebook -> NativeNotebookSheet(panel,viewModel,uiState,{socialPanel=null}){id,newest->socialPanel=ChatSocialPanel.Thread(id,newest=newest)}
                 null -> Unit
             }
@@ -1969,6 +1982,7 @@ private fun ChatMessageBubble(
     onRecallClick: () -> Unit,
     canRecall: Boolean = isMe,
     onDiscussion: () -> Unit = {},
+    onHighlight: (() -> Unit)? = null,
     onNotebook: () -> Unit = {},
     onCopyClick: (String) -> Unit,
     onImageClick: (String, () -> Rect?) -> Unit = { _, _ -> },
@@ -2164,6 +2178,7 @@ private fun ChatMessageBubble(
                                             onCollectSticker(parsed.imageUrls.first())
                                         })
                                         add(LiftedChatAction("讨论", Icons.AutoMirrored.Filled.Reply, action=onDiscussion))
+                                        onHighlight?.let { add(LiftedChatAction("加精", Icons.Outlined.AutoAwesome, action=it)) }
                                         add(LiftedChatAction("收藏", Icons.Outlined.Article, action=onNotebook))
                                         if (canRecall) add(LiftedChatAction("撤回", Icons.Default.Undo, destructive = true) { confirmRecall = true })
                                     },
@@ -2657,6 +2672,10 @@ private fun ChatMessageBubble(
                         )
                     }
                     GlassContextAction(text="打开讨论串",icon={Icon(Icons.AutoMirrored.Filled.Reply,null,Modifier.size(18.dp))},onClick={showMenu=false;onDiscussion()})
+                    onHighlight?.let { action ->
+                        GlassContextAction(text="加精", icon={Icon(Icons.Outlined.AutoAwesome,null,Modifier.size(18.dp))},
+                            onClick={showMenu=false;action()})
+                    }
                     GlassContextAction(text="收藏与提醒",icon={Icon(Icons.Outlined.Article,null,Modifier.size(18.dp))},onClick={showMenu=false;onNotebook()})
                     if (canRecall) {
                         GlassContextAction(

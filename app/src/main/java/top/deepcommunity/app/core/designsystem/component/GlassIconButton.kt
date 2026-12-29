@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.IntSize
@@ -49,6 +50,7 @@ internal fun GlassIconButton(
     floating: Boolean = false,
     traceIcon: Boolean = true,
     clickPulse: Boolean = true,
+    liveGlass: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -60,6 +62,10 @@ internal fun GlassIconButton(
     val palette = MaterialTheme.colorScheme
     val accent = DeepTheme.accentBrush
     val dark = palette.surface.luminance() < .5f
+    val owner = LocalView.current
+    // Only fixed navigation / floating actions opt into a bounded scene sample.
+    // Repeated list tools stay on the inexpensive stateful optical face.
+    val scene = if (liveGlass || floating) LocalChromeScene.current?.takeIf { it.owner === owner } else null
     val feedback = LocalHapticFeedback.current
     val hitSize = remember { mutableStateOf(IntSize.Zero) }
     Box(modifier.size(48.dp).onSizeChanged { hitSize.value = it }.clickable(
@@ -102,13 +108,21 @@ internal fun GlassIconButton(
                     })
                 .drawWithCache {
                     val line = 1.5.dp.toPx()
-                    onDrawBehind {
+                    onDrawWithContent {
+                        drawContent()
                         if (focused) drawCircle(palette.primary,
                             radius = (size.minDimension - line) * .5f, style = Stroke(line))
                     }
                 },
             contentAlignment = Alignment.Center
         ) {
+            if (scene != null) {
+                Box(Modifier.matchParentSize().dockGlass(scene, 0.dp, dark, null)
+                    .then(if (prominent) Modifier.background(accent, alpha = if (dark) .76f else .72f)
+                        else Modifier.background(themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (dark) .48f else .43f)))
+                    .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool, dark,
+                        tension = { pressure.value }, opticalGain = .85f))
+            }
             CompositionLocalProvider(
                 LocalContentColor provides (if (prominent) palette.onPrimary else palette.onSurface),
                 LocalGlyphSignal provides glyphPress
@@ -129,7 +143,7 @@ internal fun GlassBackButton(
     label: String = "返回"
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    GlassIconButton(onClick = onClick, modifier = modifier, enabled = enabled, traceIcon = false) {
+    GlassIconButton(onClick = onClick, modifier = modifier, enabled = enabled, traceIcon = false, liveGlass = true) {
         val ink = LocalContentColor.current
         val signal = LocalGlyphSignal.current
         Canvas(Modifier.size(20.dp).semantics { contentDescription = label }) {

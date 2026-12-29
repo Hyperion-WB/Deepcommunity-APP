@@ -107,7 +107,7 @@ internal fun HomeChrome(
             horizontalArrangement = Arrangement.spacedBy(GAP_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassIconButton(openSettings) { SettingsMenuGlyph(settingsOpen, LocalContentColor.current, "打开设置", Modifier.size(21.dp)) }
+            GlassIconButton(openSettings, liveGlass = true) { SettingsMenuGlyph(settingsOpen, LocalContentColor.current, "打开设置", Modifier.size(21.dp)) }
             Box(Modifier.weight(1f).heightIn(min = SLOT_DP.dp)
                 .clip(DeepCorners.Control)
                 .clickable(touch, indication = null, role = Role.Button, onClickLabel = "回到首页顶部并刷新") {

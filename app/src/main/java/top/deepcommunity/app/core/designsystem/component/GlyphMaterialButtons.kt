@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ButtonElevation
 import androidx.compose.material3.FilledTonalButton as MaterialFilledTonalButton
 import androidx.compose.material3.IconButton as MaterialIconButton
@@ -20,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
@@ -40,6 +42,17 @@ private fun Modifier.glyphButtonFace(source: MutableInteractionSource?, enabled:
     if (!allowed || !enabled || source == null) return this
     return controlFaceFeedback(rememberControlPressure(source, enabled, allowed), style, allowed)
 }
+// The material Surface retains the original colors, contrast, ripple and
+// clickable geometry. A narrow draw-only shoulder adds optical depth without
+// re-rendering lists or introducing a per-button backdrop.
+@Composable
+private fun Modifier.glyphMaterialOptics(shape: Shape, enabled: Boolean): Modifier {
+    if (!enabled || shape != DeepCorners.Control) return this
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    return glassDepthEdges(dark, refracted = false, corner = DeepCorners.ControlRadius,
+        tension = { 0f }, strength = if (dark) .62f else .53f)
+}
+
 @Composable
 internal fun GlyphButton(
     onClick: () -> Unit,
@@ -57,7 +70,8 @@ internal fun GlyphButton(
     val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp).glyphButtonFace(source, enabled, ControlFaceStyle.Filled),
+        modifier = modifier.heightIn(min = 48.dp).glyphButtonFace(source, enabled, ControlFaceStyle.Filled)
+            .glyphMaterialOptics(shape, enabled),
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -144,7 +158,8 @@ internal fun GlyphFilledTonalButton(
     val glyph = if (source != null) rememberMicroIconPress(source, enabled) else IdleGlyphSignal
     MaterialFilledTonalButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp).glyphButtonFace(source, enabled, ControlFaceStyle.Tonal),
+        modifier = modifier.heightIn(min = 48.dp).glyphButtonFace(source, enabled, ControlFaceStyle.Tonal)
+            .glyphMaterialOptics(shape, enabled),
         enabled = enabled,
         shape = shape,
         colors = colors,

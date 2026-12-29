@@ -115,6 +115,8 @@ fun DeepButton(
             .glassFaceLighting(litPlane, dark, tension = { pressure.value },
                 opticalGain = if (visuallyEnabled) 1f else .45f)
             .glassContactLight(dark, { contact.value }, { pressure.value })
+            .then(if (visuallyEnabled) Modifier.glassDepthEdges(dark, false, DeepCorners.ControlRadius,
+                tension = { pressure.value }, strength = .65f) else Modifier)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {

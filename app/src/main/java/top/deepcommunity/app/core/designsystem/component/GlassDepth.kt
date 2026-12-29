@@ -31,7 +31,8 @@ internal fun Modifier.glassDepthEdges(
     refracted: Boolean,
     corner: Dp?,
     tension: () -> Float,
-    contactX: () -> Float? = { null }
+    contactX: () -> Float? = { null },
+    strength: Float = 1f
 ): Modifier = drawWithCache {
     val w = size.width
     val h = size.height
@@ -67,9 +68,11 @@ internal fun Modifier.glassDepthEdges(
     onDrawWithContent {
         drawContent()
         drawRoundRect(inner, topLeft = Offset(seam, seam), size = Size(w - 2 * seam, h - 2 * seam),
-            cornerRadius = CornerRadius((radius - seam).coerceAtLeast(0f)), style = seamStyle)
+            cornerRadius = CornerRadius((radius - seam).coerceAtLeast(0f)), style = seamStyle,
+            alpha = strength.coerceIn(0f, 1f))
         drawRoundRect(edge, topLeft = Offset(lip, lip), size = Size(w - 2 * lip, h - 2 * lip),
-            cornerRadius = CornerRadius((radius - lip).coerceAtLeast(0f)), style = lipStyle)
+            cornerRadius = CornerRadius((radius - lip).coerceAtLeast(0f)), style = lipStyle,
+            alpha = strength.coerceIn(0f, 1f))
         // Keep the final point for the release tail, even after gesture state clears.
         val x = contactX()?.coerceIn(0f, 1f)?.also { lastContact = it } ?: lastContact
         val press = glassContactStrength(tension()) * material.contact

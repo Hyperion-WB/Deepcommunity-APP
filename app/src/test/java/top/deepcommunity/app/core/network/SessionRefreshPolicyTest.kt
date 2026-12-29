@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionRefreshPolicyTest {
+    @Test fun chatReadsCanFollowOnlyTheCurrentLoginsRotation() {
+        val current = SessionStamp(9, "new")
+        assertEquals(current, chatReadStamp("GET", "Bearer old", current, "old"))
+        assertEquals(current, chatReadStamp("GET", "Bearer new", current, null))
+        assertEquals(null, chatReadStamp("GET", "Bearer old", current, null))
+        assertEquals(null, chatReadStamp("GET", "Bearer old", null, "old"))
+        for (verb in listOf("POST", "DELETE", "PUT", "PATCH"))
+            assertEquals(null, chatReadStamp(verb, "Bearer new", current, "old"))
+    }
+
     private val original = SessionStamp(7, "fixture-a")
 
     @Test fun sameSessionMayRefreshOnce() {

@@ -12,3 +12,10 @@ internal fun retry401(epoch: RequestEpoch?, bearer: String?, session: SessionSta
     return if (bearer == "Bearer " + session.token) Retry401.REFRESH else Retry401.USE_ROTATED_TOKEN
 }
 internal fun refreshDefinitivelyDenied(code: Int): Boolean = code == 401 || code == 403
+
+// A chat read can be queued behind a concurrent token rotation. Only accept
+// credentials issued to this same login, never transplant a different caller.
+internal fun chatReadStamp(method: String, bearer: String?, current: SessionStamp?, prior: String?): SessionStamp? {
+    if (method != "GET" || current == null || bearer == null) return null
+    return current.takeIf { bearer == "Bearer " + it.token || (prior != null && bearer == "Bearer " + prior) }
+}

@@ -69,3 +69,29 @@ internal fun SpoiledFarmItem.recycleLine(selected: Int, currentUnits: Int): Farm
     if (selected in 1..minOf(500, units, currentUnits)) FarmRecycleLine(key, selected) else null
 
 internal fun FarmRecycleQuote.canConfirm(): Boolean = total in 1..remaining && remaining <= 100
+
+@Serializable data class ScopedItem(val item_id: String, val amount: Long, val digest: String)
+@Serializable data class ScopedPreview(val scope: String, val items: List<ScopedItem>)
+@Serializable data class ScopedSale(val scope: String, val items: List<ScopedItem>, val min_total: Int)
+
+// Match farm_volume_sale.lot_digest byte for byte. The server rechecks both
+// the scope and the selected lots inside its transaction.
+internal fun scopedPreview(lots: List<FarmStorageLot>, filter: FarmBarnFilter, now: Long): ScopedPreview? {
+    val scope = when (filter) {
+        FarmBarnFilter.Cold -> "cold"
+        FarmBarnFilter.Ambient -> "fresh"
+        FarmBarnFilter.Near -> "expiring"
+        else -> return null
+    }
+    val groups = lots.filter { it.saleable && it.matchesBarn(filter, now) && it.expiryAt(now) != LotExpiry.Lapsed }
+        .distinctBy { it.id }.groupBy { it.item }
+    if (groups.size !in 1..1024) return null
+    return ScopedPreview(scope, groups.toSortedMap().map { (id, rows) ->
+        val records = rows.map {
+            "${it.id}:${it.count}:${if (it.preserved) 1 else 0}:${it.kind}:${if (it.cold) 1 else 0}"
+        }.sorted().joinToString("\n")
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(records.toByteArray())
+            .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+        ScopedItem(id, rows.sumOf { it.count.toLong() }, digest)
+    })
+}

@@ -1,6 +1,13 @@
 package top.deepcommunity.app.core.designsystem.component
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.SavedStateHandle
+import top.deepcommunity.app.core.network.EditorSession
+import top.deepcommunity.app.data.api.ScratchApi
+import top.deepcommunity.app.ui.farm.*
+import retrofit2.Response
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -124,12 +131,52 @@ class DockProjectionUiTest {
         return bitmap
     }
 
+    @Test fun scratchRequiresConfirmationAndRevealsTheServerReceipt() {
+        checkDisplay()
+        var purchases = 0
+        var reveals = 0
+        val snapshot = ScratchStatus(1, listOf(ScratchTier(200, 12, 6000, 9000)),
+            1200, emptyMap(), 0, 20000, 3, 350)
+        val fixture = ScratchTicket("ticket", 200, listOf(1, 2, 21, 22, 23),
+            (1..12).map { ScratchCell(it, 100) }, 200, 2, false)
+        val api = object : ScratchApi {
+            override suspend fun scratchStatus(session: EditorSession) = Response.success(snapshot)
+            override suspend fun scratchBuy(session: EditorSession, request: ScratchPurchase): Response<ScratchStatus> {
+                purchases++
+                return Response.success(snapshot.copy(pending = fixture.copy(id = request.request_id)))
+            }
+            override suspend fun scratchReveal(session: EditorSession, id: String): Response<ScratchStatus> {
+                reveals++
+                return Response.success(snapshot.copy(ticket = fixture.copy(id = id, revealed = true)))
+            }
+        }
+        compose.setContent {
+            DeepCommunityTheme {
+                val scope = rememberCoroutineScope()
+                val controller = remember { ScratchController(api, SavedStateHandle(),
+                    { EditorSession(1) }, { "fixture" }, scope, {}) }
+                androidx.compose.material3.Surface { ScratchPanel(controller) }
+            }
+        }
+        compose.onNodeWithText("购买一张", substring = true).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(0, purchases) }
+        compose.onNodeWithText("确认购买").performClick()
+        val grid = compose.onNodeWithTag("scratch-grid")
+        grid.performScrollTo().performTouchInput { swipeLeft() }
+        compose.onNodeWithText("一键刮开", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("命中 2 格 · 已入账 200 金币").assertExists()
+        grid.performScrollTo()
+        capture("scratch", grid).recycle()
+        compose.runOnIdle { assertEquals(1, purchases); assertEquals(1, reveals) }
+    }
+
     @Test fun leftSampleFollowsScrollAndExpandDoesNotNavigate() {
         checkDisplay()
         stage("composing")
         val shifted = mutableStateOf(false)
         val mask = mutableStateOf(false)
         var navigations = 0
+        var toolTaps = 0
         var sampling = false
         compose.setContent {
             DeepCommunityTheme {
@@ -150,6 +197,12 @@ class DockProjectionUiTest {
                     DockVisibilityFrame(visibility, Modifier.align(Alignment.BottomCenter).testTag("dock")) {
                         GlassFloatingNavigationBar(MainTab.HOME, visibility, { navigations++ }, backdrop = scene)
                     }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalChromeScene provides scene) {
+                        GlassIconButton(onClick = { toolTaps++ }, modifier = Modifier.align(Alignment.TopStart)
+                            .testTag("glass-tool"), liveGlass = true) {
+                            androidx.compose.material3.Text("＋")
+                        }
+                    }
                 }
             }
         }
@@ -169,8 +222,26 @@ class DockProjectionUiTest {
         assertTrue(bounds.left < bounds.width)
         compose.runOnIdle { mask.value = true }
         val before = capture("stripe-left", ball)
+        val tool = compose.onNodeWithTag("glass-tool").assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+        val toolBounds = tool.fetchSemanticsNode().boundsInRoot
+        val beforeTool = capture("tool-left", tool)
         compose.runOnIdle { shifted.value = true }
         val after = capture("stripe-right", ball)
+        val afterTool = capture("tool-right", tool)
+        var toolChanged = 0
+        for (dx in -10..10) for (dy in -10..10) {
+            val x = beforeTool.width / 2 + dx
+            val y = beforeTool.height / 2 + dy
+            val delta = android.graphics.Color.red(beforeTool.getPixel(x, y)) - android.graphics.Color.red(afterTool.getPixel(x, y))
+            if (delta > 3) toolChanged++
+        }
+        beforeTool.recycle()
+        afterTool.recycle()
+        stage("tool changed=$toolChanged of 441")
+        assertTrue("fixed button did not reflect its scene", toolChanged > 30)
+        assertEquals(toolBounds, tool.fetchSemanticsNode().boundsInRoot)
+        tool.performClick()
+        compose.runOnIdle { assertEquals(1, toolTaps) }
         var changed = 0
         for (dx in -16..16) for (dy in -16..16) {
             val x = before.width / 2 + dx

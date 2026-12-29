@@ -198,7 +198,9 @@ internal fun GlassPillAction(
     val source = remember { MutableInteractionSource() }
     val contact = rememberGlassContact(source)
     val pressed by source.collectIsPressedAsState()
-    val lift by animateFloatAsState(if (pressed) 1f else 0f, DeepMotion.press(pressed), label = "pill-lift")
+    val motion = controlMotionAllowed()
+    val lift by animateFloatAsState(if (pressed) 1f else 0f,
+        if (motion) DeepMotion.press(pressed) else androidx.compose.animation.core.snap(), label = "pill-lift")
     val glyphMotion = LocalGlyphMotionEnabled.current
     val glyphPress = rememberMicroIconPress(source, enabled)
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f

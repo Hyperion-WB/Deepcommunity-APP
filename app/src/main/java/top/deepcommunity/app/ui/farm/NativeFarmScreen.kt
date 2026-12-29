@@ -618,6 +618,7 @@ private fun FarmActionDeck(enabled: Boolean, ripe: Int, onHarvest: () -> Unit, o
 
 internal enum class FarmModule(val label: String, val hint: String, val icon: FarmGlyph) {
     Orchard("果园", "种树、修枝、摘果", FarmGlyph.Orchard),
+    Scratch("丰收刮刮乐", "菜园福签 · 每档三张", FarmGlyph.Prize),
     River("河湾", "钓鱼、补饵、鱼谱", FarmGlyph.Fish),
     Neighbors("邻居菜地", "串门、帮忙、采摘", FarmGlyph.Neighbors),
     Workshop("工坊与订单", "料理、烘干、交单", FarmGlyph.Workshop),
@@ -727,6 +728,7 @@ private fun FarmWorkspaceSheet(module: FarmModule, farm: FarmSnapshot, ui: FarmU
                 FarmModule.Orchard -> Column(Modifier.weight(1f, false).featheredVerticalScroll(rememberScrollState())) {
                     FarmOrchard(farm, ui.busy, vm.ownerId, vm::orchardAction, vm::harvestOrchard, ui.error)
                 }
+                FarmModule.Scratch -> Box(Modifier.weight(1f, false)) { ScratchPanel(vm.scratch) }
                 FarmModule.River -> Box(Modifier.weight(1f, false)) { FarmRiver(farm, vm.farmApi, vm.farmChatApi, ui.busy, vm::runModuleAction) }
                 FarmModule.Workshop -> Box(Modifier.weight(1f, false)) { FarmWorkshopPanel(farm, vm.farmApi, ui.busy, vm::runModuleAction, onBounty) }
                 FarmModule.Bounty -> Box(Modifier.weight(1f, false)) { FarmBountyPanel(farm, vm, ui.busy) }

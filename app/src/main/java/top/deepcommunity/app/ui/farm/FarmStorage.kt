@@ -16,6 +16,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import retrofit2.Response
 import top.deepcommunity.app.core.designsystem.component.*
 import top.deepcommunity.app.data.api.FarmApi
@@ -87,6 +90,10 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
                         FarmActionLabel(if (manyFirst) FarmGlyph.Barn else FarmGlyph.Clock, if (manyFirst) "排序：数量优先" else "排序：到期优先")
                     }
                 }
+            }
+            if (selling && selectedIds.isEmpty() && usable.isNotEmpty() &&
+                filter in listOf(FarmBarnFilter.Ambient, FarmBarnFilter.Cold, FarmBarnFilter.Near)) {
+                item("scoped") { ScopedSaleButton(farm, filter, vm, busy) }
             }
             if (selling) item("batch-select") {
                 val visibleIds = remember(usable) { usable.mapTo(linkedSetOf(), FarmStorageLot::id) }
@@ -250,5 +257,46 @@ internal fun FarmStorageCarePanel(farm: FarmSnapshot, busy: Boolean, submit: (su
                 submit { if (preserve) preserveLot(FarmLotRequest(lot.id)) else moveCold(FarmMoveCold(lot.id, moved, !lot.cold)) }
             }
         })
+    }
+}
+
+@Composable
+private fun ScopedSaleButton(farm: FarmSnapshot, filter: FarmBarnFilter, vm: NativeFarmViewModel, busy: Boolean) {
+    val scope = rememberCoroutineScope()
+    var loading by remember(farm, filter) { mutableStateOf(false) }
+    var error by remember(farm, filter) { mutableStateOf<String?>(null) }
+    var offer by remember(farm, filter) { mutableStateOf<Pair<ScopedPreview, FarmSaleQuote>?>(null) }
+    val session = remember(farm) { vm.farmSession() }
+    GlyphTextButton(enabled = !busy && !loading, onClick = {
+        if (loading) return@GlyphTextButton
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val plan = withContext(Dispatchers.Default) { scopedPreview(farm.storage, filter, farm.nowSeconds()) }
+                if (plan == null) { error = "没有可整区出售的库存"; return@launch }
+                val result = vm.farmApi.previewScope(session, plan)
+                val quote = result.body()
+                if (result.isSuccessful && quote != null) offer = plan to quote
+                else {
+                    result.errorBody()?.close()
+                    error = if (result.code() in listOf(404, 405)) "服务器暂不支持整区批售，仍可按批次选择。"
+                        else "库存或报价已变化，请刷新仓库。"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { error = "未取得报价，请检查网络后重试。" }
+            finally { loading = false }
+        }
+    }) { Text(if (loading) "正在估价…" else "整区估价 · ${filter.label}") }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    offer?.let { (plan, quote) ->
+        GlassAlertDialog(onDismissRequest = { offer = null },
+            title = { Text("出售「${filter.label}」全部可售库存？") },
+            text = { Text("共 ${plan.items.size} 种、${plan.items.sumOf { it.amount }} 份。总价 ${quote.gross}，预计到账 ${quote.wallet} 金币。若库存改变或总价下跌，服务器将拒绝本次出售。") },
+            confirmButton = { GlyphTextButton(enabled = !busy && quote.gross > 0, onClick = {
+                offer = null
+                vm.runModuleAction { sellScope(session, ScopedSale(plan.scope, plan.items, quote.gross)) }
+            }) { Text("确认整区出售") } },
+            dismissButton = { GlyphTextButton(onClick = { offer = null }) { Text("取消") } })
     }
 }

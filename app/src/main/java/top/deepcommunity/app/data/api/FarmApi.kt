@@ -11,7 +11,28 @@ import retrofit2.http.Query
 import top.deepcommunity.app.data.model.*
 import top.deepcommunity.app.ui.farm.*
 
-interface FarmApi {
+interface ScratchApi {
+    @GET("api/farm-scratch/me")
+    suspend fun scratchStatus(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession): Response<ScratchStatus>
+
+    @POST("api/farm-scratch/buy")
+    suspend fun scratchBuy(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Body request: ScratchPurchase): Response<ScratchStatus>
+
+    @POST("api/farm-scratch/tickets/{ticket}/reveal")
+    suspend fun scratchReveal(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Path("ticket") id: String): Response<ScratchStatus>
+}
+
+interface FarmApi : ScratchApi {
+    @POST("api/farm/barn/sell-scoped-preview")
+    suspend fun previewScope(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Body request: ScopedPreview): Response<FarmSaleQuote>
+
+    @POST("api/farm/barn/sell-scoped")
+    suspend fun sellScope(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Body request: ScopedSale): Response<FarmSnapshot>
+
     @GET("api/farm/me")
     suspend fun me(): Response<FarmSnapshot>
 

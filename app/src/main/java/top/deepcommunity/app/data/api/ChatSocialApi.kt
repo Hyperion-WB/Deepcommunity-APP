@@ -36,6 +36,9 @@ internal interface ChatSocialApi {
     @GET("api/chat/groups/{room}/highlights")
     suspend fun highlights(@Header("Authorization") bearer: String, @Path("room") room: String,
         @Query("cursor") cursor: String?, @Query("category") category: String?, @Query("q") query: String): Response<SocialThreadPage>
+    @POST("api/chat/groups/{room}/highlights")
+    suspend fun batchHighlights(@Header("Authorization") bearer: String, @Path("room") room: String,
+        @Body body: HighlightBatch): Response<HighlightReceipt>
     @PUT("api/chat/groups/{room}/highlights/{message}")
     suspend fun feature(@Header("Authorization") bearer: String, @Path("room") room: String, @Path("message") message: String): Response<NotebookWriteReceipt>
     @DELETE("api/chat/groups/{room}/highlights/{message}")

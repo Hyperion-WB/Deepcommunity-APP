@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.Json
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.network.WebSocketManager
+import top.deepcommunity.app.core.network.TokenManager
+import top.deepcommunity.app.core.network.RequestEpoch
+import top.deepcommunity.app.core.network.isCommunityOrigin
 import top.deepcommunity.app.data.api.ChatApi
 import top.deepcommunity.app.data.api.ChatSocialApi
 import top.deepcommunity.app.data.model.ChatMessageDto
@@ -94,14 +97,28 @@ class ChatRepository @Inject constructor(
     private val webSocketManager: WebSocketManager,
     private val json: Json,
     retrofit: Retrofit,
-    client: OkHttpClient
+    client: OkHttpClient,
+    tokens: TokenManager
 ) {
+    // Inherit the synchronized authenticator only for tagged GETs.
+    // Untagged writes still stop at the first 401.
+    private val sessionRead = okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        if (!request.url.isCommunityOrigin()) throw java.io.IOException("会话地址无效")
+        if (request.method != "GET") return@Interceptor chain.proceed(request)
+        val stamp = tokens.stampRead(request.method, request.header("Authorization"))
+            ?: throw java.io.IOException("登录状态已变化")
+        chain.proceed(request.newBuilder()
+            .tag(RequestEpoch::class.java, RequestEpoch(stamp.generation))
+            .header("Authorization", "Bearer " + stamp.token).build())
+    }
+
     // Sending/retrying must never be re-authenticated as a different account.
     private val signedChat by lazy {
         retrofit.newBuilder().client(
             client.newBuilder()
                 .apply { interceptors().clear(); networkInterceptors().clear() }
-                .authenticator(Authenticator.NONE)
+                .addInterceptor(sessionRead)
                 .cookieJar(CookieJar.NO_COOKIES)
                 .followRedirects(false)
                 .followSslRedirects(false)
@@ -125,7 +142,7 @@ class ChatRepository @Inject constructor(
     private val signedSocial by lazy {
         retrofit.newBuilder().client(client.newBuilder()
             .apply { interceptors().clear(); networkInterceptors().clear() }
-            .authenticator(Authenticator.NONE)
+            .addInterceptor(sessionRead)
             .cookieJar(CookieJar.NO_COOKIES)
             .followRedirects(false)
             .followSslRedirects(false)
@@ -235,7 +252,7 @@ class ChatRepository @Inject constructor(
             val result = request()
             val body = result.body()
             if (result.isSuccessful && body != null) Resource.Success(body)
-            else Resource.Error(parseError(result.errorBody()?.string()) ?: failure)
+            else Resource.Error(parseError(result.errorBody()?.string()) ?: failure, result.code())
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

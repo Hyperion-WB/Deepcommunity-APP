@@ -37,6 +37,7 @@ class WebSocketManager @Inject constructor(
     private var heartbeat: Job? = null
     private var retry: Job? = null
     private var retryMs = 750L
+    private var checkedHandshake = false
 
     // Protocol ping detects half-open connections even if no chat traffic
     // arrives. Keep the application's existing JSON heartbeat for presence.
@@ -59,8 +60,9 @@ class WebSocketManager @Inject constructor(
     fun connect() {
         active = true
         if (socket != null || retry != null || !tokenManager.isLoggedIn.value) return
-        val token = tokenManager.getAccessToken()?.takeIf { it.isNotBlank() } ?: return
-        val generation = tokenManager.chatSessionGeneration.value
+        val stamp = tokenManager.requestSession() ?: return
+        val token = stamp.token
+        val generation = stamp.generation
         val request = Request.Builder()
             .url(Constants.WS_URL)
             .header("Sec-WebSocket-Protocol", "access_token, $token")
@@ -72,8 +74,9 @@ class WebSocketManager @Inject constructor(
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
             }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(webSocket)
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = lost(webSocket)
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(webSocket, stamp.takeIf { code == 4001 })
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+                lost(webSocket, stamp.takeIf { response?.code == 401 || response?.code == 403 })
         })
     }
 
@@ -82,6 +85,7 @@ class WebSocketManager @Inject constructor(
         if (socket !== connection || !active || !tokenManager.isLoggedIn.value ||
             tokenManager.chatSessionGeneration.value != generation) return
         _openedConnections.value = ChatSocketOpened(generation, ++ordinal)
+        checkedHandshake = false
         retryMs = 750L
         heartbeat?.cancel()
         // Only the existing socket heartbeat, not HTTP background polling.
@@ -103,7 +107,7 @@ class WebSocketManager @Inject constructor(
     }
 
     @Synchronized
-    private fun lost(connection: WebSocket) {
+    private fun lost(connection: WebSocket, rejected: SessionStamp?) {
         if (socket !== connection) return
         socket = null
         _openedConnections.value = null
@@ -112,8 +116,18 @@ class WebSocketManager @Inject constructor(
         if (!active || !tokenManager.isLoggedIn.value || retry != null) return
         val wait = retryMs + Random.nextLong(0L, 251L)
         retryMs = (retryMs * 2).coerceAtMost(45_000)
+        // A rejected websocket handshake may surface as HTTP 403 before
+        // upgrade. Only an authenticated HTTP 401 can initiate token refresh.
+        val check = rejected != null && !checkedHandshake
+        if (check) checkedHandshake = true
         retry = scope.launch {
             delay(wait)
+            if (check && tokenManager.requestSession() == rejected) {
+                val probe = Request.Builder().url(Constants.BASE_URL + "api/auth/me").build()
+                try {
+                    okHttpClient.newCall(probe).execute().use { /* shared authenticator owns refresh */ }
+                } catch (_: java.io.IOException) { /* retain reconnect backoff */ }
+            }
             synchronized(this@WebSocketManager) {
                 if (retry === coroutineContext[Job]) {
                     retry = null
@@ -130,6 +144,7 @@ class WebSocketManager @Inject constructor(
         heartbeat = null
         retry?.cancel()
         retry = null
+        checkedHandshake = false
         retryMs = 750L
         val previous = socket
         socket = null

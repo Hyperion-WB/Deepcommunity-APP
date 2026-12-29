@@ -7,6 +7,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -74,8 +75,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.imageLoader
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.CachePolicy
+import coil.memory.MemoryCache
 import coil.request.SuccessResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -115,7 +122,10 @@ fun ImageViewerDialog(
         normalized.takeIf { selected in it } ?: listOf(selected)
     }
     val initialPage = remember(pages, imageUrl, initialLocateId) { pages.indexOf(ViewerMedia(viewerFullUrl(imageUrl), initialLocateId)).coerceAtLeast(0) }
-    var page by remember(pages, initialPage) { androidx.compose.runtime.mutableIntStateOf(initialPage) }
+    var page by rememberSaveable(imageUrl, initialLocateId) {
+        androidx.compose.runtime.mutableIntStateOf(initialPage)
+    }
+    if (page !in pages.indices) page = initialPage
     val fullUrl = pages[page].url
     var dragX by remember(imageUrl) { mutableFloatStateOf(0f) }
     var paging by remember(imageUrl) { mutableStateOf(false) }
@@ -133,6 +143,53 @@ fun ImageViewerDialog(
     val addToStickers by rememberUpdatedState(onAddToMyStickers)
     val stickerAllowed = addToStickers != null && fullUrl.commentImagePath() != null
     var closing by remember(imageUrl) { mutableStateOf(false) }
+    var attempt by remember(page, fullUrl) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    val lowRam = remember(context) {
+        context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice != false
+    }
+    // Do not ask the public avatar endpoint for derivatives of arbitrary
+    // chat or post attachments. Prefetch at most one next photo
+    // from its original URL, small decode, session memory only.
+    val previewScope = remember(imageUrl) { java.util.UUID.randomUUID().toString() }
+    val previewKeys = remember(previewScope) { mutableSetOf<String>() }
+    fun previewKey(url: String) = "viewer:$previewScope:$url"
+    DisposableEffect(previewScope, context) {
+        onDispose {
+            previewKeys.forEach { context.imageLoader.memoryCache?.remove(MemoryCache.Key(it)) }
+            previewKeys.clear()
+        }
+    }
+    val preview = remember(fullUrl, previewScope) { viewerPrefetchSource(fullUrl)?.let { previewKey(it) } }
+    val original = remember(context, fullUrl, preview, attempt) {
+        ImageRequest.Builder(context).data(fullUrl).apply {
+            if (preview != null) placeholderMemoryCacheKey(preview)
+        }.build()
+    }
+    // Wait for the active image before scheduling one small decode.
+    // Paging, backgrounding, low-memory and metered links stop prefetch.
+    LaunchedEffect(owner, pages, page, loaded, closing, paging) {
+        if (!loaded || closing || paging || lowRam || pages.size < 2) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(220)
+            val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+                ?: return@repeatOnLifecycle
+            for (index in viewerNeighbors(page, pages.size).take(1)) {
+                val url = viewerPrefetchSource(pages[index].url) ?: continue
+                if (network.isActiveNetworkMetered || network.getNetworkCapabilities(network.activeNetwork)
+                        ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true) break
+                val key = previewKey(url)
+                val keep = setOfNotNull(preview, key)
+                val expired = previewKeys.filterNot { it in keep }
+                expired.forEach { context.imageLoader.memoryCache?.remove(MemoryCache.Key(it)) }
+                previewKeys.removeAll(expired.toSet())
+                previewKeys += key
+                context.imageLoader.execute(ImageRequest.Builder(context).data(url)
+                    .size(320, 320).memoryCacheKey(key)
+                    .diskCachePolicy(CachePolicy.READ_ONLY).build())
+            }
+        }
+    }
     val dismiss by rememberUpdatedState(onDismissRequest)
     val motion by rememberUpdatedState(rememberThemeMotionAllowed())
     val shared = motionAnchor != null && motion
@@ -209,7 +266,6 @@ fun ImageViewerDialog(
         motionJob = coroutineScope.launch {
             try {
                 Animatable(dragX).animateTo(-direction * viewport.width, tween(205, easing = DeepMotion.glide)) { dragX = value }
-                // Only the selected image is loaded. Nearby originals are not pre-fetched.
                 dragX = direction * viewport.width
                 transitionAnchor = null
                 page = next
@@ -383,8 +439,8 @@ fun ImageViewerDialog(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                key(page, fullUrl) { AsyncImage(
-                    model = fullUrl,
+                key(page, fullUrl, attempt) { AsyncImage(
+                    model = original,
                     contentDescription = "查看大图",
                     contentScale = ContentScale.Fit,
                     onError = { loadFailed = true },
@@ -398,7 +454,10 @@ fun ImageViewerDialog(
                     modifier = Modifier.fillMaxSize()
                 ) }
                 if (!loaded) {
-                    if (loadFailed) Text("图片加载失败", color = Color.White.copy(alpha = .8f))
+                    if (loadFailed) androidx.compose.material3.FilledTonalButton(onClick = {
+                        loadFailed = false
+                        attempt++
+                    }) { Text("图片加载失败 · 重新加载") }
                     else GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(28.dp), color = Color.White)
                 }
             }
@@ -541,3 +600,13 @@ private suspend fun saveImageToGallery(context: Context, imageUrl: String) {
 }
 
 private fun viewerFullUrl(raw: String): String = if (raw.startsWith("http")) raw else Constants.BASE_URL.trimEnd('/') + "/" + raw.trimStart('/')
+
+internal fun viewerNeighbors(page: Int, count: Int): List<Int> =
+    if (page !in 0 until count) emptyList() else listOf(page + 1, page - 1).filter { it in 0 until count }
+
+internal fun viewerPrefetchSource(url: String): String? {
+    val path = url.commentImagePath() ?: return null
+    if (path.startsWith("/uploads/stickers/") || path.substringAfterLast('.').lowercase() !in
+        setOf("png", "jpg", "jpeg", "webp")) return null
+    return Constants.BASE_URL.trimEnd('/') + path
+}

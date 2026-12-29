@@ -63,6 +63,7 @@ private enum class PhotoPreviewState { Loading, Ready, Unavailable }
 @Composable
 internal fun ChatPhotoPreview(
     draft: ChatPhotoDraft,
+    quotaHint: String? = null,
     replyName: String?,
     sending: Boolean,
     onCaptionChange: (String) -> Unit,
@@ -120,7 +121,7 @@ internal fun ChatPhotoPreview(
                         Column(Modifier.weight(1f)) {
                             Text("发送图片", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.semantics { heading() })
-                            Text("先预览，再发送", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            Text(quotaHint ?: "先预览，再发送", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         }
                         GlassIconButton(onClick = onRemove, enabled = !sending) {
                             Icon(Icons.Outlined.Close, contentDescription = "移除图片并返回",
