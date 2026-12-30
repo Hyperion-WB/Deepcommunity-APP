@@ -18,4 +18,16 @@ class ViewerWindowTest {
             "/uploads/stickers/a.png", "/uploads/../secret.png", "/uploads/a.webp?token=private"))
             assertNull(viewerPrefetchSource(url))
     }
+
+    @Test fun viewerKeepsArtistPageButNeverGrantsCacheThroughOrdinaryNeighborsOrDuplicate() {
+        val chat = ViewerMedia("/uploads/chat.webp", "chat", cacheAllowed = true)
+        val artist = ViewerMedia("/uploads/artist.webp", "artist", cacheAllowed = false)
+        val pages = viewerMediaSnapshot(listOf(chat, artist, artist.copy(cacheAllowed = true)),
+            artist.url, artist.locateId, allowed = false)
+        assertEquals(listOf("chat", "artist"), pages.map { it.locateId })
+        assertTrue(pages[0].cacheAllowed)
+        assertFalse(pages[1].cacheAllowed)
+        assertFalse(viewerMediaSnapshot(emptyList(), artist.url, artist.locateId, false).single().cacheAllowed)
+        assertFalse(viewerMediaSnapshot(listOf(chat), chat.url, chat.locateId, false).single().cacheAllowed)
+    }
 }

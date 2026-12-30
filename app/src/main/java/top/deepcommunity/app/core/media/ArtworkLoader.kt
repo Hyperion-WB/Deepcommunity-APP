@@ -69,6 +69,11 @@ internal class ArtworkCacheInterceptor(
                     .diskCacheKey("public-art-v1:" + url)
                     .memoryCacheKey(null as String?)
                     .setParameter("dc.art.scope", "anonymous-v1")
+                if (publicTravelPreview(url)) {
+                    // Fixed filenames can be updated by the site. Disk still applies
+                    // server freshness; don't retain a decoded preview indefinitely.
+                    next.memoryCacheKey("public-travel-v1:$url:m:" + android.os.SystemClock.elapsedRealtime() / 60_000L)
+                }
             }
             ArtworkAccess.SESSION_AVATAR, ArtworkAccess.SESSION_MEDIA -> {
                 val owner = current ?: return expiredArtwork(request)

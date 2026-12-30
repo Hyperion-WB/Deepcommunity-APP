@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import top.deepcommunity.app.core.media.rememberSessionArtwork
 import kotlinx.coroutines.flow.first
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.Pulse
@@ -357,8 +358,8 @@ private fun PostPeekPanel(host: PostPeekHost, peek: PostPeekSelection) {
                                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    if (showCover) {
-                                        AsyncImage(cover, null, Modifier.size(width = 74.dp, height = 60.dp)
+                                    if (showCover && cover != null) {
+                                        AsyncImage(rememberSessionArtwork(cover), null, Modifier.size(width = 74.dp, height = 60.dp)
                                             .clip(DeepCorners.Media).background(colors.surfaceVariant),
                                             contentScale = ContentScale.Crop)
                                     }

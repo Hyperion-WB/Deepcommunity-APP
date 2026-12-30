@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import top.deepcommunity.app.core.media.rememberSessionArtwork
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.Resource
@@ -573,7 +574,7 @@ private fun BookItemCard(
             }
             if (cover != null) {
                 AsyncImage(
-                    model = cover,
+                    model = rememberSessionArtwork(cover),
                     contentDescription = book.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

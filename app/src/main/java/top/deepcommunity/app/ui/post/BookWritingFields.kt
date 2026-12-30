@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import top.deepcommunity.app.core.media.rememberSessionArtwork
 import top.deepcommunity.app.core.common.Constants
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,7 +90,7 @@ internal fun BookWritingFields(state: CreatePostUiState, editor: CreatePostViewM
                 )
                 work.coverImage?.takeIf(String::isNotBlank)?.let { url ->
                     val full = if (url.startsWith("https://")) url else Constants.BASE_URL + url.removePrefix("/")
-                    AsyncImage(full, contentDescription = "所选作品封面",
+                    AsyncImage(rememberSessionArtwork(full), contentDescription = "所选作品封面",
                         modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(12.dp)),
                         contentScale = ContentScale.Crop)
                 }

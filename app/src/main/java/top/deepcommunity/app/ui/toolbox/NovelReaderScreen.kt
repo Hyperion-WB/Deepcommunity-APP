@@ -634,7 +634,7 @@ internal fun NovelReaderChapter(
         }
     }
     if (showSettings) NovelReaderSettings(preferences, ::updatePreferences) { showSettings = false }
-    preview?.let { url -> ImageViewerDialog(imageUrl = url, onDismissRequest = { preview = null }) }
+    preview?.let { url -> ImageViewerDialog(imageUrl = url, cacheSessionMedia = true, onDismissRequest = { preview = null }) }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)

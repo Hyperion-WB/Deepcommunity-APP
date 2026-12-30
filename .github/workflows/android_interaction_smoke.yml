@@ -110,7 +110,7 @@ jobs:
             count: 2
           - name: Baseline interaction and lifecycle
             classes: top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest
-            count: 13
+            count: 14
           - name: Duplicate receipt timeline
             classes: top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest
             count: 1

@@ -102,7 +102,19 @@ import kotlin.math.abs
  * 行业顶级沉浸式图片浏览器组件
  * 支持双指缩放、双击放大、下拉退出；长按或点顶部操作只打开菜单。
  */
-data class ViewerMedia(val url: String, val locateId: String? = null)
+data class ViewerMedia(val url: String, val locateId: String? = null, val cacheAllowed: Boolean = true)
+
+internal fun viewerMediaSnapshot(media: List<ViewerMedia>, url: String, locateId: String?, allowed: Boolean): List<ViewerMedia> {
+    val selected = ViewerMedia(viewerFullUrl(url), locateId, allowed)
+    val normalized = media.map { it.copy(url = viewerFullUrl(it.url)) }
+        .groupBy { it.url to it.locateId }.values.map { group ->
+            val item = group.first()
+            val selectedItem = item.url == selected.url && item.locateId == selected.locateId
+            item.copy(cacheAllowed = group.all { it.cacheAllowed } && (!selectedItem || selected.cacheAllowed))
+        }
+    return normalized.takeIf { pages -> pages.any { it.url == selected.url && it.locateId == selected.locateId } }
+        ?: listOf(selected)
+}
 
 @Composable
 fun ImageViewerDialog(
@@ -114,6 +126,7 @@ fun ImageViewerDialog(
     initialLocateId: String? = null,
     onLocateMedia: ((String) -> Unit)? = null,
     cacheSessionMedia: Boolean = false,
+    initialCacheAllowed: Boolean = true,
     onDismissRequest: () -> Unit
 ) {
     if (imageUrl.isNullOrBlank()) return
@@ -121,16 +134,17 @@ fun ImageViewerDialog(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val pages = remember(imageUrl, initialLocateId) {
-        val normalized = media.map { it.copy(url = viewerFullUrl(it.url)) }.distinct()
-        val selected = ViewerMedia(viewerFullUrl(imageUrl), initialLocateId)
-        normalized.takeIf { selected in it } ?: listOf(selected)
+        viewerMediaSnapshot(media, imageUrl, initialLocateId, initialCacheAllowed)
     }
-    val initialPage = remember(pages, imageUrl, initialLocateId) { pages.indexOf(ViewerMedia(viewerFullUrl(imageUrl), initialLocateId)).coerceAtLeast(0) }
+    val initialPage = remember(pages, imageUrl, initialLocateId) {
+        pages.indexOfFirst { it.url == viewerFullUrl(imageUrl) && it.locateId == initialLocateId }.coerceAtLeast(0)
+    }
     var page by rememberSaveable(imageUrl, initialLocateId) {
         androidx.compose.runtime.mutableIntStateOf(initialPage)
     }
     if (page !in pages.indices) page = initialPage
     val fullUrl = pages[page].url
+    val pageCacheAllowed = cacheSessionMedia && pages[page].cacheAllowed
     var dragX by remember(imageUrl) { mutableFloatStateOf(0f) }
     var paging by remember(imageUrl) { mutableStateOf(false) }
     val locateCurrent by rememberUpdatedState(onLocateMedia)
@@ -153,16 +167,16 @@ fun ImageViewerDialog(
     // Previously the viewer waited for a full original and warmed just one
     // neighboring original in RAM. Show an already cached derivative immediately,
     // and warm only the two neighbouring derivatives; untouched originals are never fetched.
-    val derivative = remember(fullUrl, cacheSessionMedia) {
-        if (cacheSessionMedia) artworkThumbnailUrl(fullUrl) else null
+    val derivative = remember(fullUrl, pageCacheAllowed) {
+        if (pageCacheAllowed) artworkThumbnailUrl(fullUrl) else null
     }
     val preview = remember(context, derivative) {
         derivative?.let { ImageRequest.Builder(context).data(it).sessionMedia(context)
             .size(320, 320).networkCachePolicy(CachePolicy.DISABLED).crossfade(false).build() }
     }
-    val original = remember(context, fullUrl, attempt, cacheSessionMedia) {
+    val original = remember(context, fullUrl, attempt, pageCacheAllowed) {
         ImageRequest.Builder(context).data(fullUrl).apply {
-            if (cacheSessionMedia) sessionMedia(context)
+            if (pageCacheAllowed) sessionMedia(context)
         }.crossfade(false).build()
     }
     LaunchedEffect(owner, pages, page, closing, paging, cacheSessionMedia) {
@@ -171,6 +185,7 @@ fun ImageViewerDialog(
             delay(100)
             for (index in viewerNeighbors(page, pages.size)) {
                 if (artworkWarmBudget(context) <= 0) break
+                if (!pages[index].cacheAllowed) continue
                 val thumbnail = viewerPrefetchSource(pages[index].url)?.let(::artworkThumbnailUrl) ?: continue
                 warmArtwork(context, thumbnail)
             }

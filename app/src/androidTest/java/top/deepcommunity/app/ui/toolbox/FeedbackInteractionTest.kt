@@ -187,22 +187,32 @@ class FeedbackInteractionTest {
         createField("title").performTextReplacement(title)
         compose.onNodeWithText("提交").assertIsNotEnabled()
         createField("content").performTextReplacement(body)
-        compose.onNodeWithText("提交").assertIsEnabled().performClick()
         try {
+            compose.onNodeWithText("提交").assertIsEnabled().performClick()
             compose.waitUntil(30000) { started.count == 0L }
             awaitText("提交中…").assertIsNotEnabled()
+            step("busy submit disabled")
             compose.onNodeWithText("取消").assertIsNotEnabled()
+            step("busy cancel disabled")
             assertEquals(1, createRequests.size)
+        } catch (failure: Throwable) {
+            // Preserve the original assertion/exception before ActivityScenario
+            // closes, since a separate runtime teardown failure can obscure it.
+            android.util.Log.e("FeedbackQA", "first submit before release", failure)
+            throw failure
         } finally {
             release.countDown()
         }
+        step("first response released")
         compose.waitUntil(30000) {
             compose.onAllNodes(hasText("提交") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         awaitText("synthetic validation failure").performScrollTo().assertIsDisplayed()
+        step("validation shown")
         createField("title").assertTextContains(title)
         createField("content").assertTextContains(body)
-        compose.onNodeWithText("提交").performClick()
+        step("draft retained; retry submit")
+        compose.onNodeWithText("提交").assertIsEnabled().performClick()
         compose.waitUntil(30000) {
             compose.onAllNodesWithText("提交反馈或建议").fetchSemanticsNodes().isEmpty()
         }
@@ -211,11 +221,16 @@ class FeedbackInteractionTest {
         // the old scroll anchor, then the lazy list can scroll to it for a
         // visible assertion on the shortest landscape viewport.
         compose.waitUntil(30000) { acceptedRefreshQueries.any { it == ("latest" to "1") } }
+        step("authoritative refresh received")
         awaitText(title).assertExists()
         compose.onNodeWithTag("feedback-list").performScrollToIndex(0)
         awaitText(title).performScrollTo().assertIsDisplayed()
         val expected = FeedbackCreateRequest("bug", title, body)
         assertEquals(listOf(expected, expected), createRequests.toList())
+        step("submission and both request payload assertions passed; settling activity")
+        // Leave exactly the same real screen mounted for ActivityScenario's
+        // destruction; never suppress teardown failures or skip the lifecycle.
+        compose.waitForIdle()
     }
 
     @Test fun dismissingASlowDiscussionCannotPopulateAnotherOne() {

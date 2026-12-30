@@ -117,4 +117,42 @@ class ArtworkAccessTest {
         assertFalse(mayStoreSessionArtworkResponse(response("private, max-age=120", "text/html")))
         assertFalse(mayStoreSessionArtworkResponse(response("private, max-age=120", vary = "Cookie")))
     }
+
+    @Test fun sharedAvatarRendererCachesUuidPathsButNewAvatarNeverReusesOldKey() {
+        val old = origin + "/uploads/2026/12/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp"
+        val new = origin + "/uploads/2026/12/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp"
+        val owner = ArtworkSession("actual-logged-in-owner", 0)
+        assertEquals(ArtworkAccess.SESSION_AVATAR, access(old, face = true))
+        assertEquals(ArtworkAccess.SESSION_AVATAR, access(new, face = true))
+        assertNotEquals(sessionArtworkKey(owner, old), sessionArtworkKey(owner, new))
+        assertEquals(ArtworkAccess.UNCACHED, access(new + "?token=private", face = true))
+        assertEquals(ArtworkAccess.UNCACHED, access("https://external.invalid/uploads/face.webp", face = true))
+    }
+
+    @Test fun onlyExplicitPublicTravelThumbnailsAndPreviewsAreAnonymous() {
+        for (path in listOf("/assets/travel/beijing-sm.webp", "/assets/travel/beijing-return-preview.webp"))
+            assertEquals(ArtworkAccess.ANONYMOUS, access(origin + path, loggedIn = false))
+        for (path in listOf("/assets/travel/beijing.webp", "/api/travel/original/beijing",
+            "/assets/travel/beijing-preview.webp?token=secret", "/assets/travel/../beijing-preview.webp",
+            "/assets/travel/other.png", "/assets/travel/private/beijing-sm.webp"))
+            assertEquals(ArtworkAccess.UNCACHED, access(origin + path))
+        assertEquals(ArtworkAccess.UNCACHED, access(origin + "/assets/travel/beijing-sm.webp", headers = true))
+    }
+
+    @Test fun artistOrUnknownMessageTypesNeverOptIntoSessionPhotoScope() {
+        val sameUploadPath = origin + "/uploads/2026/12/example.webp"
+        for (type in listOf("text", "image")) {
+            assertTrue(cacheableChatPhoto(type))
+            assertEquals(ArtworkAccess.SESSION_MEDIA,
+                artworkAccess(sameUploadPath, false, false, true, sessionMedia = cacheableChatPhoto(type)))
+        }
+        for (type in listOf("bot_artist", "sticker", "artist", "unknown", null)) {
+            assertFalse(cacheableChatPhoto(type))
+            assertEquals(ArtworkAccess.UNCACHED,
+                artworkAccess(sameUploadPath, false, false, true, sessionMedia = cacheableChatPhoto(type)))
+        }
+        assertTrue(cacheableGalleryPhoto("chat"))
+        assertFalse(cacheableGalleryPhoto("artist"))
+        assertFalse(cacheableGalleryPhoto("unknown"))
+    }
 }

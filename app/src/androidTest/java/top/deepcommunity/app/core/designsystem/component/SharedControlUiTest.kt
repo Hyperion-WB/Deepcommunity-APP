@@ -1,5 +1,10 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.onAllNodesWithTag
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -14,7 +19,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -30,9 +35,31 @@ import top.deepcommunity.app.core.designsystem.theme.LocalGlyphMotionEnabled
 /** Exercise the real shared entry points, not synthetic pointer handlers. */
 @RunWith(AndroidJUnit4::class)
 class SharedControlUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun configureDisplay() {
+        val rotation = InstrumentationRegistry.getArguments().getString("feedbackRotation")?.toIntOrNull() ?: 0
+        if (rotation == 0) return
+        compose.runOnUiThread {
+            compose.activity.requestedOrientation = if (rotation == 1) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        }
+        compose.waitUntil(20_000) {
+            compose.activity.window.decorView.display?.rotation == rotation &&
+                compose.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        }
+    }
+
+    private fun awaitControl(tag: String) {
+        // Rotation can briefly recreate the host before its Compose root is attached.
+        // Require the real target to exist before preserving its exact measured bounds.
+        compose.waitUntil(15_000) {
+            runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 }.getOrDefault(false)
+        }
+    }
 
     @Test fun materialAndGlassKeepSemanticsAndDoNotDoubleDispatchWhenGlyphSettingChanges() {
+        configureDisplay()
         val glyphs = mutableStateOf(false)
         val locked = mutableStateOf(false)
         var actions = 0
@@ -56,6 +83,7 @@ class SharedControlUiTest {
                 }
             }
         }
+        awaitControl("action")
         val primary = compose.onNodeWithTag("action")
         val icon = compose.onNodeWithTag("icon")
         primary.assertHasClickAction().assertIsEnabled()
@@ -86,6 +114,7 @@ class SharedControlUiTest {
     }
 
     @Test fun loadingButtonPreservesItsMeasuredLabelAndDisablesNewActions() {
+        configureDisplay()
         val busy = mutableStateOf(false)
         var calls = 0
         compose.setContent {
@@ -94,6 +123,7 @@ class SharedControlUiTest {
                     modifier = Modifier.width(142.dp).testTag("submit"), isLoading = busy.value)
             }
         }
+        awaitControl("submit")
         val button = compose.onNodeWithTag("submit")
         val before = button.fetchSemanticsNode().boundsInRoot
         button.performTouchInput { click() }

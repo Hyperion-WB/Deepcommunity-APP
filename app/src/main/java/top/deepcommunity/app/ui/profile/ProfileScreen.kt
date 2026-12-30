@@ -155,7 +155,7 @@ fun ProfileScreen(
         }
     }
     var previewUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    top.deepcommunity.app.core.designsystem.component.ImageViewerDialog(previewUrl) { previewUrl = null }
+    top.deepcommunity.app.core.designsystem.component.ImageViewerDialog(previewUrl, cacheSessionMedia = true) { previewUrl = null }
     val accountId = uiState.user?.id
     var pickerOwner by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val chooseAvatar = androidx.activity.compose.rememberLauncherForActivityResult(

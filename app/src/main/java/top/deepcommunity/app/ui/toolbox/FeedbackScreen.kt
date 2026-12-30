@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton as MaterialTextButton
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -79,6 +81,12 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Resource
+import top.deepcommunity.app.core.common.clickWithFeedback
+import top.deepcommunity.app.core.designsystem.component.ControlFaceStyle
+import top.deepcommunity.app.core.designsystem.component.controlFaceFeedback
+import top.deepcommunity.app.core.designsystem.component.controlMotionAllowed
+import top.deepcommunity.app.core.designsystem.component.rememberControlPressure
+import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
@@ -96,6 +104,26 @@ private fun feedbackStatusLabel(status: String): String = when (status) {
     "completed" -> "已上线"
     "cancelled" -> "已取消"
     else -> status
+}
+
+/** The two form actions become disabled together on submission and return to
+ * enabled after a validation error. Keep the Material interaction source and
+ * press state stable across those transitions, not conditionally remembered
+ * by enabled status. Text-only actions do not need an animated glyph scope. */
+@Composable
+private fun FeedbackCreateAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val motion = controlMotionAllowed()
+    val pressure = rememberControlPressure(source, motionAllowed = motion)
+    val haptic = LocalHapticFeedback.current
+    MaterialTextButton(
+        onClick = { haptic.clickWithFeedback(onClick) },
+        modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 48.dp)
+            .controlFaceFeedback(pressure, ControlFaceStyle.Text, motion),
+        enabled = enabled,
+        shape = DeepCorners.Control,
+        interactionSource = source
+    ) { Text(label) }
 }
 
 /**
@@ -307,7 +335,8 @@ fun FeedbackScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                FeedbackCreateAction(
+                    label = if (submitting) "提交中…" else "提交",
                     enabled = !submitting && title.trim().length >= 2 && content.trim().length >= 5,
                     onClick = submit@{
                         val submittedTitle = title.trim()
@@ -347,14 +376,10 @@ fun FeedbackScreen(
                             }
                         }
                     }
-                ) {
-                    Text(if (submitting) "提交中…" else "提交")
-                }
+                )
             },
             dismissButton = {
-                TextButton(enabled = !submitting, onClick = { showCreateDialog = false }) {
-                    Text("取消")
-                }
+                FeedbackCreateAction("取消", enabled = !submitting, onClick = { showCreateDialog = false })
             }
         )
     }

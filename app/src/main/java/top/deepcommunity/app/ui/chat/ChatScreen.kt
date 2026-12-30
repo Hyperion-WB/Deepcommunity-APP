@@ -207,6 +207,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import top.deepcommunity.app.core.media.rememberSessionArtwork
+import top.deepcommunity.app.core.media.cacheableChatPhoto
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.ChatContentParser
@@ -995,8 +997,9 @@ fun ChatScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 if (parsed.imageUrls.isNotEmpty()) {
                                     val firstThumb = ChatContentParser.toFullImageUrl(parsed.imageUrls.first())
+                                    val thumb = timelineMediaUrl(firstThumb, replyMsg.msgType == "sticker")
                                     AsyncImage(
-                                        model = timelineMediaUrl(firstThumb,replyMsg.msgType=="sticker"),
+                                        model = if (!replyMsg.isRecalled && cacheableChatPhoto(replyMsg.msgType)) rememberSessionArtwork(thumb) else thumb,
                                         contentDescription = null,
                                         modifier = Modifier
                                             .size(24.dp)
@@ -1671,7 +1674,9 @@ fun ChatScreen(
                 if (index < 0 || isSticker) emptyList() else messages.subList((index - 100).coerceAtLeast(0), (index + 101).coerceAtMost(messages.size)).flatMap { msg ->
                     if (msg.isRecalled || msg.id in uiState.viewerRecallIds || msg.msgType == "sticker" || parseCommunityChatCard(msg.msgType, msg.content, uiState.isGroupChat) != null) emptyList()
                     else ChatContentParser.parse(msg.content, msg.msgType).imageUrls.map { ChatContentParser.toFullImageUrl(it) }
-                        .filterNot { it.contains("/uploads/stickers/") }.map { ViewerMedia(it, msg.id) }
+                        .filterNot { it.contains("/uploads/stickers/") }.map {
+                            ViewerMedia(it, msg.id, cacheAllowed = cacheableChatPhoto(msg.msgType))
+                        }
                 }
             }
         }
@@ -1688,6 +1693,7 @@ fun ChatScreen(
         if (!recalledViewer) ImageViewerDialog(
             imageUrl = previewChatImageUrl,
             cacheSessionMedia = true,
+            initialCacheAllowed = cacheableChatPhoto(uiState.messages.firstOrNull { it.id == previewChatMessageId }?.msgType),
             motionAnchor = previewChatAnchor,
             onAddToMyStickers = uiState.currentUserId?.let { viewModel::collectSticker },
             media = viewerMedia,
@@ -2669,6 +2675,7 @@ private fun ChatMessageBubble(
                                     onOpenWithAnchor = { onImageClick(fullUrl, it) },
                                     onActions = ::openLongPress,
                                     alignEnd = isMe,
+                                    cacheSessionMedia = cacheableChatPhoto(message.msgType),
                                     modifier = Modifier.align(if (isMe) Alignment.End else Alignment.Start)
                                 )
                                 Spacer(Modifier.height(4.dp))

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import top.deepcommunity.app.core.media.rememberSessionArtwork
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.Resource
@@ -145,7 +146,7 @@ fun FriendLinksScreen(
                             }
                             if (iconUrl != null) {
                                 AsyncImage(
-                                    model = iconUrl,
+                                    model = rememberSessionArtwork(iconUrl),
                                     contentDescription = link.siteName,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier

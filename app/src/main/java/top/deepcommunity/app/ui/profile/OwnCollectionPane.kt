@@ -77,7 +77,7 @@ internal fun OwnCollectionPane(
     onOpenPost: (String) -> Unit,
 ) {
     var previewUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    top.deepcommunity.app.core.designsystem.component.ImageViewerDialog(previewUrl) { previewUrl = null }
+    top.deepcommunity.app.core.designsystem.component.ImageViewerDialog(previewUrl, cacheSessionMedia = true) { previewUrl = null }
     var selectedFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf<CollectionSheet?>(null) }
     val scope = rememberCoroutineScope()

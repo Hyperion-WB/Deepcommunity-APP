@@ -69,6 +69,7 @@ internal fun ChatTimelineMedia(
     onActions: (() -> Unit)? = null,
     onOpenWithAnchor: ((() -> Rect?) -> Unit)? = null,
     alignEnd: Boolean = false,
+    cacheSessionMedia: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -95,9 +96,9 @@ internal fun ChatTimelineMedia(
     val decodeWidth = with(density) { frame.widthDp.dp.roundToPx().coerceAtLeast(1) }
     val decodeHeight = with(density) { frame.heightDp.dp.roundToPx().coerceAtLeast(1) }
     val mediaUrl = remember(fullUrl,sticker) { timelineMediaUrl(fullUrl,sticker) }
-    val request = remember(context, mediaUrl, animate, decodeWidth, decodeHeight) {
+    val request = remember(context, mediaUrl, animate, decodeWidth, decodeHeight, cacheSessionMedia) {
         ImageRequest.Builder(context).data(mediaUrl).crossfade(false).apply {
-            if (!sticker) sessionMedia(context)
+            if (!sticker && cacheSessionMedia) sessionMedia(context)
             if (sticker) setParameter("dc.sticker.decode", if (animate) "timeline-animation" else "timeline-static")
             if (animate) size(480).decoderFactory(ImageDecoderDecoder.Factory()).repeatCount(1)
             else size(decodeWidth, decodeHeight)

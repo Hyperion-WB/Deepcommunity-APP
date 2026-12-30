@@ -45,7 +45,7 @@ internal fun artworkAccess(
 ): ArtworkAccess {
     if (hasHeaders) return ArtworkAccess.UNCACHED
     if (packageAsset.matches(url)) return ArtworkAccess.PACKAGED
-    if (url in publicFrameArtwork || official.contains(url)) return ArtworkAccess.ANONYMOUS
+    if (url in publicFrameArtwork || official.contains(url) || publicTravelPreview(url)) return ArtworkAccess.ANONYMOUS
     val prefix = Constants.BASE_URL + "uploads/"
     if (avatarFace && signedIn && url.startsWith(prefix) && uploadedFace.matches(url.removePrefix(prefix)))
         return ArtworkAccess.SESSION_AVATAR
@@ -72,3 +72,14 @@ internal fun sessionMediaUrl(url: String): Boolean {
     val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrNull() ?: return false
     return validUpload(decoded) && java.net.URLEncoder.encode(decoded, "UTF-8") == encoded
 }
+
+/** Public Nginx static assets, never the collectible original or arbitrary travel/API URL. */
+private val travelPreviewPath = Regex("[a-z0-9-]{1,32}-(?:sm|preview)\\.webp")
+internal fun publicTravelPreview(url: String): Boolean {
+    val prefix = Constants.BASE_URL + "assets/travel/"
+    return url.startsWith(prefix) && travelPreviewPath.matches(url.removePrefix(prefix))
+}
+
+/** Message and gallery authority travels with the visible item, not just the upload URL. */
+internal fun cacheableChatPhoto(messageType: String?): Boolean = messageType == "text" || messageType == "image"
+internal fun cacheableGalleryPhoto(kind: String?): Boolean = kind == "chat"

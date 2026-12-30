@@ -28,6 +28,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import top.deepcommunity.app.core.media.sessionMedia
+import top.deepcommunity.app.core.media.cacheableGalleryPhoto
 import androidx.compose.ui.platform.LocalContext
 import java.net.URLEncoder
 import java.time.Instant
@@ -203,9 +204,10 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
                                         .clickable { if (tile.path!=null) selected=tile else locate(tile.item.messageId) }) {
                                         if (tile.path != null) {
                                             val context = LocalContext.current
-                                            val model = remember(context, tile.path) {
-                                                ImageRequest.Builder(context).data(galleryThumbnail(tile.path))
-                                                    .sessionMedia(context).crossfade(false).build()
+                                            val model = remember(context, tile.path, tile.item.kind) {
+                                                ImageRequest.Builder(context).data(galleryThumbnail(tile.path)).apply {
+                                                    if (cacheableGalleryPhoto(tile.item.kind)) sessionMedia(context)
+                                                }.crossfade(false).build()
                                             }
                                             AsyncImage(model=model, contentDescription=tile.item.author+" 的图片",
                                                 contentScale=ContentScale.Crop, modifier=Modifier.fillMaxSize())
@@ -261,7 +263,8 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
         dismissButton={TextButton(onClick={filtersOpen=false}){Text("取消")}})
     val viewerTiles = remember(selected) { if (selected == null) emptyList() else tiles.filter { it.path != null } }
     val viewerMedia = remember(viewerTiles) { viewerTiles.mapNotNull { tile ->
-        tile.path?.let { ViewerMedia(Constants.BASE_URL.trimEnd('/') + it, tile.item.messageId) }
+        tile.path?.let { ViewerMedia(Constants.BASE_URL.trimEnd('/') + it, tile.item.messageId,
+            cacheAllowed = cacheableGalleryPhoto(tile.item.kind)) }
     } }
     val openedRecallRevision = remember(selected) { recallRevision }
     val recalledViewer = selected != null && (viewerRecallAffectsSnapshot(
@@ -270,6 +273,6 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
             openedRecallRevision, recallRevision))
     LaunchedEffect(recalledViewer) { if (recalledViewer) selected = null }
     if (!recalledViewer) ImageViewerDialog(imageUrl=selected?.path?.let { Constants.BASE_URL.trimEnd('/') + it },
-        media=viewerMedia, cacheSessionMedia = true, initialLocateId=selected?.item?.messageId, onLocateMedia=::locate,
+        media=viewerMedia, cacheSessionMedia = true, initialCacheAllowed = cacheableGalleryPhoto(selected?.item?.kind), initialLocateId=selected?.item?.messageId, onLocateMedia=::locate,
         onDismissRequest={selected=null})
 }

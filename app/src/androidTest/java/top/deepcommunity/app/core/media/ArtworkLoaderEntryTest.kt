@@ -279,4 +279,49 @@ class ArtworkLoaderEntryTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun publicTravelPreviewDiskWorksWithoutAccountButOriginalStaysUncached() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val bytes = ByteArrayOutputStream().use { out ->
+            val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+            try { bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) } finally { bitmap.recycle() }
+            out.toByteArray()
+        }
+        val pub = AtomicInteger()
+        val auth = AtomicInteger()
+        fun transport(calls: AtomicInteger) = OkHttpClient.Builder().addInterceptor {
+            calls.incrementAndGet()
+            Response.Builder().request(it.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .handshake(fixtureHandshake)
+                .sentRequestAtMillis(System.currentTimeMillis()).receivedResponseAtMillis(System.currentTimeMillis())
+                .header("Cache-Control", "public, max-age=86400, must-revalidate")
+                .header("Content-Type", "image/png")
+                .body(bytes.toResponseBody("image/png".toMediaType())).build()
+        }.build()
+        val dir = java.io.File(ctx.cacheDir, "travel-preview-test-" + java.util.UUID.randomUUID())
+        val disk = DiskCache.Builder().directory(dir).maxSizeBytes(2L * 1024 * 1024).build()
+        val loader = ImageLoader.Builder(ctx).callFactory(routeArtworkCalls(transport(auth), transport(pub)))
+            .components { add(ArtworkCacheInterceptor { null }) }
+            .diskCache(disk).memoryCache(MemoryCache.Builder(ctx).maxSizeBytes(2 * 1024 * 1024).build()).build()
+        suspend fun load(url: String) = loader.execute(ImageRequest.Builder(ctx).data(url).size(8).allowHardware(false).build())
+        try {
+            val preview = "https://deepcommunity.top/assets/travel/beijing-return-preview.webp"
+            assertTrue(load(preview) is SuccessResult)
+            loader.memoryCache?.clear()
+            assertTrue(load(preview) is SuccessResult)
+            assertEquals(1, pub.get())
+            assertEquals(0, auth.get())
+            assertNotNull(disk.openSnapshot("public-art-v1:" + preview)?.also { it.close() })
+            val original = "https://deepcommunity.top/assets/travel/beijing.webp"
+            repeat(2) { assertTrue(load(original) is SuccessResult) }
+            assertEquals(1, pub.get())
+            assertEquals(2, auth.get())
+            assertNull(disk.openSnapshot(original))
+            assertNull(disk.openSnapshot("public-art-v1:" + original))
+        } finally {
+            loader.shutdown()
+            disk.clear()
+            dir.deleteRecursively()
+        }
+    }
 }

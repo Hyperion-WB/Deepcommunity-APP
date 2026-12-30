@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -119,5 +120,14 @@ internal fun <T> WarmNearbyArtwork(
                 }
             }
         }
+    }
+}
+
+/** Apply the existing verified-site/session cache policy to an already visible, authorized image. */
+@Composable
+internal fun rememberSessionArtwork(url: String): ImageRequest {
+    val context = LocalContext.current
+    return remember(context, url) {
+        ImageRequest.Builder(context).data(url).sessionMedia(context).crossfade(false).build()
     }
 }
