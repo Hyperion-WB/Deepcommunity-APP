@@ -3,8 +3,6 @@ package top.deepcommunity.app.ui.auth
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -83,7 +81,9 @@ internal fun PasswordRecoveryDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text("找回密码") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The glass dialog owns the bounded vertical scroll viewport. Nesting a
+            // second vertical scroll here receives infinite height and crashes Compose.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(email, { email = it.take(254); code = ""; notice = "" },
                     Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text("注册邮箱") })
                 TextButton(onClick = { submit(true) }, enabled = !busy && seconds == 0) {

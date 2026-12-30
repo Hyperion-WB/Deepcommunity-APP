@@ -42,6 +42,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 data class ResultPage<T>(val items: List<T>, val total: Int?, val hasMore: Boolean)
+data class HomeFeedPage(val rows: List<PostItemDto>, val hasMore: Boolean, val nextCursor: String?)
 
 @Singleton
 class PostRepository @Inject constructor(
@@ -94,6 +95,25 @@ class PostRepository @Inject constructor(
         page(page, 20, "X-Total-Count", "X-Has-More") {
             postApi.getPosts(page, 20, sort, categoryId, query, range)
         }
+
+    /** Feed cursors are supplied by the server. Keep the snapshot and criteria together. */
+    fun homeFeedPage(page: Int, size: Int, following: Boolean, sort: String,
+        categoryId: Int?, query: String?, cursor: String?): Flow<Resource<HomeFeedPage>> = flow {
+        emit(Resource.Loading)
+        val result = try {
+            val response = if (following) postApi.getFollowingFeed(page, size, sort.ifBlank { null })
+                else postApi.getPosts(page, size, sort, categoryId, query, cursor = cursor, compact = sort == "recent_replies")
+            val rows = response.body()
+            if (response.isSuccessful && rows != null) {
+                val more = when (response.headers()["X-Has-More"]) {
+                    "1" -> true; "0" -> false; else -> rows.size >= size
+                }
+                Resource.Success(HomeFeedPage(rows, more, response.headers()["X-Next-Cursor"]?.takeIf { it.isNotBlank() }))
+            } else Resource.Error(parseError(response.errorBody()?.string()))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Resource.Error(e.localizedMessage ?: "加载动态失败") }
+        emit(result)
+    }.flowOn(Dispatchers.IO)
 
     fun getPosts(
         page: Int = 1,

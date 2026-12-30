@@ -51,10 +51,12 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Topic
 import top.deepcommunity.app.core.designsystem.component.GlyphIcon as Icon
@@ -101,7 +103,9 @@ private val COMMUNITY_TOOLBOX_ITEMS = listOf(
     ToolboxEntry("反馈建议", "问题与优化", ToolboxTarget.NativeRoute(Screen.Feedback.route), Icons.Outlined.Feedback),
     ToolboxEntry("帮助中心", "使用指南 FAQ", ToolboxTarget.NativeRoute(Screen.HelpCenter.route), Icons.Outlined.HelpOutline),
     ToolboxEntry("社区规范", "公约与免责", ToolboxTarget.NativeRoute(Screen.Rules.route), Icons.Outlined.Gavel),
-    ToolboxEntry("社区菜园", "种植、照料与收获", ToolboxTarget.NativeRoute(Screen.NativeFarm.route), Icons.Outlined.Eco)
+    ToolboxEntry("社区菜园", "种植、照料与收获", ToolboxTarget.NativeRoute(Screen.NativeFarm.route), Icons.Outlined.Eco),
+    ToolboxEntry("D小妹旅行邮局", "离线旅行 · 收集明信片", ToolboxTarget.NativeRoute(Screen.TravelOffice.route), Icons.Outlined.MailOutline),
+    ToolboxEntry("全站祝福墙", "限时祝福 · 往期留言", ToolboxTarget.NativeRoute(Screen.BlessingHistory.createRoute()), Icons.Outlined.FavoriteBorder)
 )
 
 @Composable
@@ -228,7 +232,7 @@ fun DiscoverScreen(
                 item {
                     Column {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val sorts = listOf("latest" to "最新", "hot" to "热门", "comments" to "评论最多", "oldest" to "最早")
+                            val sorts = listOf("latest" to "最新", "hot" to "热门", "comments" to "评论最多", "recent_replies" to "最近回复", "oldest" to "最早")
                             val choices = if (uiState.searchQuery.isBlank()) sorts else listOf("relevance" to "相关度") + sorts
                             items(choices) { (key, label) ->
                                 FilterChip(uiState.sort == key, { rememberAnchor(); viewModel.sortBy(key) }, { Text(label) })
@@ -272,6 +276,7 @@ fun DiscoverScreen(
                     itemsIndexed(uiState.posts, key = { _, post -> post.id }, contentType = { _, _ -> "post" }) { index, post ->
                         DiscoverPostItemCard(
                             post = post,
+                            showReplyTime = uiState.sort == "recent_replies",
                             onClick = { onPostClick(post.id) },
                             modifier = Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = null,
                                 placementSpec = tween(205, easing = DeepMotion.glide)).contentWave(searchWave, index)
@@ -429,6 +434,7 @@ private val snippetTags = Regex("<[^>]*>")
 @Composable
 private fun DiscoverPostItemCard(
     post: PostItemDto,
+    showReplyTime: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -456,6 +462,7 @@ private fun DiscoverPostItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (showReplyTime) top.deepcommunity.app.ui.home.ReplyTimeLabel(post.lastReplyAt, false)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

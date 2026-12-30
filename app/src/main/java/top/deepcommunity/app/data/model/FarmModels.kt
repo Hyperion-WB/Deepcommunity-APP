@@ -217,7 +217,7 @@ data class FarmSaleRequest(val lots: List<FarmSaleLine>, @SerialName("min_total"
 
 @Serializable
 data class FarmSaleQuote(val gross: Int, val tax: Int = 0, val reserve: Int = 0, val wallet: Int,
-    val discount: Int = 0)
+    val discount: Int = 0, @SerialName("volume_discount") val volumeDiscount: Int = 0)
 
 internal fun FarmSnapshot.sowingPlots(zone: FarmZone): List<FarmPlot> =
     if (jail?.case != null) emptyList() else state.plots

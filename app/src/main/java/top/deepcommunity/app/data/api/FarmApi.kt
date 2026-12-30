@@ -12,16 +12,34 @@ import top.deepcommunity.app.data.model.*
 import top.deepcommunity.app.ui.farm.*
 
 interface ScratchApi {
-    @GET("api/farm-scratch/me")
-    suspend fun scratchStatus(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession): Response<ScratchStatus>
+    // Catalog v4 is required for the sixth tier, batch receipts and server-confirmed cells.
+    @GET("api/farm-scratch/me?catalog_version=4")
+    suspend fun scratchStatus(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Query("batch_id") batchId: String? = null): Response<ScratchStatus>
 
-    @POST("api/farm-scratch/buy")
+    @POST("api/farm-scratch/buy?catalog_version=4")
     suspend fun scratchBuy(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
         @Body request: ScratchPurchase): Response<ScratchStatus>
 
-    @POST("api/farm-scratch/tickets/{ticket}/reveal")
+    @POST("api/farm-scratch/tickets/{ticket}/reveal?catalog_version=4")
     suspend fun scratchReveal(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
         @Path("ticket") id: String): Response<ScratchStatus>
+
+    @POST("api/farm-scratch/tickets/{ticket}/scratch")
+    suspend fun scratchCells(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Path("ticket") id: String, @Body request: ScratchCells): Response<ScratchCellReply>
+
+    @POST("api/farm-scratch/batches/{batch}/reveal")
+    suspend fun scratchRevealBatch(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Path("batch") id: String): Response<ScratchStatus>
+
+    @GET("api/chat/groups")
+    suspend fun scratchGroups(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession):
+        Response<List<GroupRoomDto>>
+
+    @POST("api/farm-scratch/tickets/{ticket}/share")
+    suspend fun scratchShare(@retrofit2.http.Tag session: top.deepcommunity.app.core.network.EditorSession,
+        @Path("ticket") id: String, @Body request: ScratchShare): Response<ScratchShareResult>
 }
 
 interface FarmApi : ScratchApi {

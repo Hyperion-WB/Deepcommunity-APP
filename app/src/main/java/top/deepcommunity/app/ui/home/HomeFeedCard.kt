@@ -74,6 +74,7 @@ internal fun HomeFeedCard(
     onImage: (String) -> Unit,
     onAuthor: (String?, String?) -> Unit,
     modifier: Modifier = Modifier,
+    showReplyTime: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val interaction = remember(post.id) { MutableInteractionSource() }
@@ -175,6 +176,7 @@ internal fun HomeFeedCard(
                     if (!compact) Text(post.createdAt.take(10), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, fontSize = 10.sp)
                 }
+                if (showReplyTime) ReplyTimeLabel(post.lastReplyAt, compact)
                 val badge = when {
                     post.isPinned -> listOfNotNull("置顶", post.categoryName).joinToString(" · ")
                     post.isEssence -> listOfNotNull("精选", post.categoryName).joinToString(" · ")
@@ -231,7 +233,7 @@ internal fun HomeFeedCard(
         val gap = if (picture == null) 0 else CompactFeedPolicy.GUTTER_DP.dp.roundToPx()
         val copyWidth = if (compact || picture == null) width else (width - picture.width - gap).coerceAtLeast(0)
         val copyConstraints = if (compact) {
-            Constraints.fixed(copyWidth, CompactFeedPolicy.bodyHeightDp(fontScale).dp.roundToPx())
+            Constraints.fixed(copyWidth, (CompactFeedPolicy.bodyHeightDp(fontScale) + if (showReplyTime) 21f * fontScale else 0f).dp.roundToPx())
         } else Constraints.fixedWidth(copyWidth)
         val copy = measurables.last().measure(copyConstraints)
         val height = if (compact && picture != null) picture.height + gap + copy.height

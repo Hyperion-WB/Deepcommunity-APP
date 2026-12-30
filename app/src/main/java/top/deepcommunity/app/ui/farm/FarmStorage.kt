@@ -42,6 +42,7 @@ private fun rememberWarehouseNow(farm: FarmSnapshot): Long {
 @Composable
 internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiState, vm: NativeFarmViewModel) {
     var selling by rememberSaveable { mutableStateOf(false) }
+    var productMode by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(FarmBarnFilter.All) }
     var manyFirst by rememberSaveable { mutableStateOf(false) }
     var recycling by remember { mutableStateOf<SpoiledFarmItem?>(null) }
@@ -54,6 +55,13 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
             .sortedWith((if (manyFirst) compareByDescending<FarmStorageLot> { it.count }
                 else compareBy<FarmStorageLot> { it.expiresAt ?: Long.MAX_VALUE })
                 .thenBy { it.expiresAt ?: Long.MAX_VALUE }.thenBy(FarmStorageLot::id))
+    }
+    var productSelection by remember(filter, selling, productMode) { mutableStateOf(emptySet<String>()) }
+    val productScope = filter in listOf(FarmBarnFilter.Ambient, FarmBarnFilter.Cold, FarmBarnFilter.Near)
+    val products = remember(usable) { usable.groupBy(FarmStorageLot::item).toSortedMap() }
+    val activeProducts = productSelection.intersect(products.keys)
+    LaunchedEffect(activeProducts) {
+        if (productSelection != activeProducts) productSelection = activeProducts
     }
     val selectedIds = remember(sale.selection) { sale.selection.mapTo(hashSetOf(), FarmSaleLine::lotId) }
     val unaltered = remember(farm.storage, now, sale.selection) { farm.storage.unchangedSaleLines(sale.selection, now) }
@@ -74,15 +82,25 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
             GlyphTextButton(onClick = {
                 selling = !selling
                 if (selling && filter == FarmBarnFilter.Spoiled) filter = FarmBarnFilter.All
-                if (!selling) vm.setSaleLots(emptySet())
+                if (!selling) {
+                    productMode = false
+                    vm.setSaleLots(emptySet())
+                }
             }, enabled = !busy) { FarmActionLabel(if (selling) FarmGlyph.Barn else FarmGlyph.Market, if (selling) "查看库存" else "批量出售") }
+            if (selling) GlyphTextButton(onClick = {
+                productMode = !productMode
+                vm.setSaleLots(emptySet())
+                if (productMode && !productScope) filter = FarmBarnFilter.Ambient
+            }, enabled = !busy) { Text(if (productMode) "按批次出售" else "按商品出售") }
             GlyphTextButton(onClick = vm::refresh, enabled = !busy) { FarmActionLabel(FarmGlyph.Refresh, "刷新库存") }
         }
         // List of filters scrolls with stock on a short display or with a large font.
         FeatheredLazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item("filters") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    FarmBarnFilter.entries.filter { !selling || it != FarmBarnFilter.Spoiled }.forEach { option ->
+                    FarmBarnFilter.entries.filter { if (selling && productMode) it in
+                        listOf(FarmBarnFilter.Ambient, FarmBarnFilter.Cold, FarmBarnFilter.Near)
+                        else !selling || it != FarmBarnFilter.Spoiled }.forEach { option ->
                         FilterChip(selected = filter == option, onClick = { filter = option },
                             label = { Text(if (option == FarmBarnFilter.Cold) "冷藏 $cold/$FARM_COLD_SLOTS" else option.label) })
                     }
@@ -91,11 +109,35 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
                     }
                 }
             }
-            if (selling && selectedIds.isEmpty() && usable.isNotEmpty() &&
+            if (selling && !productMode && selectedIds.isEmpty() && usable.isNotEmpty() &&
                 filter in listOf(FarmBarnFilter.Ambient, FarmBarnFilter.Cold, FarmBarnFilter.Near)) {
                 item("scoped") { ScopedSaleButton(farm, filter, vm, busy) }
             }
-            if (selling) item("batch-select") {
+            if (selling && productMode) {
+                item("product-help") {
+                    Text("按商品选择本分区所有可售批次，无单次总数量限制；每千份按市场阶梯计价。", style = MaterialTheme.typography.bodySmall)
+                    GlyphTextButton(enabled = !busy && products.isNotEmpty(), onClick = {
+                        productSelection = if (activeProducts.size == products.size) emptySet()
+                        else products.keys.take(1024).toSet()
+                    }) { Text(if (activeProducts.size == products.size) "取消全选商品" else "全选商品") }
+                }
+                items(products.entries.toList(), key = { "product:${it.key}" }) { (id, lots) ->
+                    val checked = id in activeProducts
+                    FarmSelectableTile(checked, !busy && (checked || activeProducts.size < 1024), {
+                        productSelection = if (checked) activeProducts - id else activeProducts + id
+                    }, Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = checked, onCheckedChange = null, enabled = !busy)
+                            Column(Modifier.weight(1f)) {
+                                Text(farmItemName(farm, id))
+                                Text("${lots.size} 批可售", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("×${lots.sumOf { it.count.toLong() }}")
+                        }
+                    }
+                }
+            }
+            if (selling && !productMode) item("batch-select") {
                 val visibleIds = remember(usable) { usable.mapTo(linkedSetOf(), FarmStorageLot::id) }
                 val allSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
                 val capacity = 1000 - selectedIds.size
@@ -117,7 +159,7 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
                     else -> "这个分区还没有库存批次。"
                 }, style = MaterialTheme.typography.bodyMedium)
             }
-            items(usable, key = { "lot:${it.id}" }) { lot ->
+            if (!selling || !productMode) items(usable, key = { "lot:${it.id}" }) { lot ->
                 if (selling) {
                     val checked = lot.id in selectedIds
                     FarmSelectableTile(checked, !busy && (checked || selectedIds.size < 1000), { vm.toggleSaleLot(lot.id) },
@@ -165,7 +207,11 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
                 }
             }
         }
-        if (selling && sale.selection.isNotEmpty()) {
+        if (selling && productMode && activeProducts.isNotEmpty()) {
+            Text("已选 ${activeProducts.size} 种 · ${activeProducts.sumOf { id -> products[id].orEmpty().sumOf { it.count.toLong() } }} 份")
+            ScopedSaleButton(farm, filter, vm, busy, selectedItems = activeProducts)
+        }
+        if (selling && !productMode && sale.selection.isNotEmpty()) {
             Text("已选 ${sale.selection.size} 批 · ${sale.selection.sumOf { it.amount.toLong() }} 份")
             val quote = sale.quote
             if (quote == null || invalidSelection) {
@@ -174,8 +220,8 @@ internal fun BarnDetails(farm: FarmSnapshot, sale: BarnSaleState, ui: FarmUiStat
                 }
             } else {
                 Text("总价 ${quote.gross} 金币 · 预计到账 ${quote.wallet} 金币")
-                if (quote.tax > 0 || quote.reserve > 0 || quote.discount > 0)
-                    Text("税费 ${quote.tax} · 储备 ${quote.reserve} · 保鲜扣减 ${quote.discount}", style = MaterialTheme.typography.bodySmall)
+                if (quote.tax > 0 || quote.reserve > 0 || quote.discount > 0 || quote.volumeDiscount > 0)
+                    Text("税费 ${quote.tax} · 储备 ${quote.reserve} · 保鲜扣减 ${quote.discount} · 阶梯扣减 ${quote.volumeDiscount}", style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlyphButton(onClick = vm::sell, enabled = !busy && quote.gross > 0) { FarmActionLabel(FarmGlyph.Market, "确认出售") }
                     GlyphTextButton(onClick = vm::cancelSaleQuote, enabled = !busy) { Text("取消报价") }
@@ -261,11 +307,12 @@ internal fun FarmStorageCarePanel(farm: FarmSnapshot, busy: Boolean, submit: (su
 }
 
 @Composable
-private fun ScopedSaleButton(farm: FarmSnapshot, filter: FarmBarnFilter, vm: NativeFarmViewModel, busy: Boolean) {
+private fun ScopedSaleButton(farm: FarmSnapshot, filter: FarmBarnFilter, vm: NativeFarmViewModel, busy: Boolean,
+    selectedItems: Set<String>? = null) {
     val scope = rememberCoroutineScope()
-    var loading by remember(farm, filter) { mutableStateOf(false) }
-    var error by remember(farm, filter) { mutableStateOf<String?>(null) }
-    var offer by remember(farm, filter) { mutableStateOf<Pair<ScopedPreview, FarmSaleQuote>?>(null) }
+    var loading by remember(farm, filter, selectedItems) { mutableStateOf(false) }
+    var error by remember(farm, filter, selectedItems) { mutableStateOf<String?>(null) }
+    var offer by remember(farm, filter, selectedItems) { mutableStateOf<Pair<ScopedPreview, FarmSaleQuote>?>(null) }
     val session = remember(farm) { vm.farmSession() }
     GlyphTextButton(enabled = !busy && !loading, onClick = {
         if (loading) return@GlyphTextButton
@@ -273,8 +320,8 @@ private fun ScopedSaleButton(farm: FarmSnapshot, filter: FarmBarnFilter, vm: Nat
         error = null
         scope.launch {
             try {
-                val plan = withContext(Dispatchers.Default) { scopedPreview(farm.storage, filter, farm.nowSeconds()) }
-                if (plan == null) { error = "没有可整区出售的库存"; return@launch }
+                val plan = withContext(Dispatchers.Default) { scopedPreview(farm.storage, filter, farm.nowSeconds(), selectedItems) }
+                if (plan == null) { error = "所选库存已变化或没有可售商品，请重新选择"; return@launch }
                 val result = vm.farmApi.previewScope(session, plan)
                 val quote = result.body()
                 if (result.isSuccessful && quote != null) offer = plan to quote
@@ -287,16 +334,17 @@ private fun ScopedSaleButton(farm: FarmSnapshot, filter: FarmBarnFilter, vm: Nat
             catch (_: Exception) { error = "未取得报价，请检查网络后重试。" }
             finally { loading = false }
         }
-    }) { Text(if (loading) "正在估价…" else "整区估价 · ${filter.label}") }
+    }) { Text(if (loading) "正在估价…" else if (selectedItems != null) "查看所选商品报价" else "整区估价 · ${filter.label}") }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     offer?.let { (plan, quote) ->
         GlassAlertDialog(onDismissRequest = { offer = null },
-            title = { Text("出售「${filter.label}」全部可售库存？") },
-            text = { Text("共 ${plan.items.size} 种、${plan.items.sumOf { it.amount }} 份。总价 ${quote.gross}，预计到账 ${quote.wallet} 金币。若库存改变或总价下跌，服务器将拒绝本次出售。") },
+            title = { Text(if (selectedItems != null) "出售所选商品的全部可售库存？" else "出售「${filter.label}」全部可售库存？") },
+            text = { Text("共 ${plan.items.size} 种、${plan.items.sumOf { it.amount }} 份。总价 ${quote.gross}，预计到账 ${quote.wallet} 金币。阶梯扣减 ${quote.volumeDiscount}。若库存改变或总价下跌，服务器将拒绝本次出售。") },
             confirmButton = { GlyphTextButton(enabled = !busy && quote.gross > 0, onClick = {
                 offer = null
-                vm.runModuleAction { sellScope(session, ScopedSale(plan.scope, plan.items, quote.gross)) }
-            }) { Text("确认整区出售") } },
+                if (selectedItems == null || plan.items.map { it.item_id }.toSet() == selectedItems)
+                    vm.runModuleAction { sellScope(session, ScopedSale(plan.scope, plan.items, quote.gross)) }
+            }) { Text(if (selectedItems != null) "确认出售所选商品" else "确认整区出售") } },
             dismissButton = { GlyphTextButton(onClick = { offer = null }) { Text("取消") } })
     }
 }

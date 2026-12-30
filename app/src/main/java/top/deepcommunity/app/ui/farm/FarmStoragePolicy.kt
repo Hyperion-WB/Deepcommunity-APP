@@ -76,16 +76,18 @@ internal fun FarmRecycleQuote.canConfirm(): Boolean = total in 1..remaining && r
 
 // Match farm_volume_sale.lot_digest byte for byte. The server rechecks both
 // the scope and the selected lots inside its transaction.
-internal fun scopedPreview(lots: List<FarmStorageLot>, filter: FarmBarnFilter, now: Long): ScopedPreview? {
+internal fun scopedPreview(lots: List<FarmStorageLot>, filter: FarmBarnFilter, now: Long,
+    selectedItems: Set<String>? = null): ScopedPreview? {
     val scope = when (filter) {
         FarmBarnFilter.Cold -> "cold"
         FarmBarnFilter.Ambient -> "fresh"
         FarmBarnFilter.Near -> "expiring"
         else -> return null
     }
-    val groups = lots.filter { it.saleable && it.matchesBarn(filter, now) && it.expiryAt(now) != LotExpiry.Lapsed }
+    val groups = lots.filter { it.saleable && it.matchesBarn(filter, now) && it.expiryAt(now) != LotExpiry.Lapsed &&
+        (selectedItems == null || it.item in selectedItems) }
         .distinctBy { it.id }.groupBy { it.item }
-    if (groups.size !in 1..1024) return null
+    if (groups.size !in 1..1024 || (selectedItems != null && groups.keys != selectedItems)) return null
     return ScopedPreview(scope, groups.toSortedMap().map { (id, rows) ->
         val records = rows.map {
             "${it.id}:${it.count}:${if (it.preserved) 1 else 0}:${it.kind}:${if (it.cold) 1 else 0}"

@@ -92,6 +92,7 @@ data class PostItemDto(
     @SerialName("group_name") val collectionGroupName: String? = null,
     // Detail responses embed the authoritative user-scoped ballot; list rows omit it.
     @SerialName("poll") val embeddedPoll: PollDetailDto? = null,
+    @SerialName("last_reply_at") val lastReplyAt: String? = null,
 ) {
     val finalAvatarUrl: String?
         get() = authorAvatar?.takeIf { it.isNotBlank() }

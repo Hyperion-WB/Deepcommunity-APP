@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Storefront
@@ -61,6 +62,8 @@ internal fun CommunityToolboxSection(
         ToolboxShortcut(Icons.Outlined.AutoStories, "社区书架") { onNavigateRoute(Screen.Bookshelf.route) },
         ToolboxShortcut(Icons.Outlined.Eco, "社区菜园") { onNavigateRoute(Screen.NativeFarm.route) },
         ToolboxShortcut(Icons.Outlined.FactCheck, "习惯打卡") { onNavigateRoute(Screen.HabitCheckin.route) },
+        ToolboxShortcut(Icons.Outlined.MailOutline, "D小妹旅行邮局") { onNavigateRoute(Screen.TravelOffice.route) },
+        ToolboxShortcut(Icons.Outlined.NotificationsNone, "全站祝福墙") { onNavigateRoute(Screen.BlessingHistory.createRoute()) },
         ToolboxShortcut(Icons.Outlined.Storefront, "边境当铺") { onNavigateRoute(Screen.BorderPawn.route) },
         ToolboxShortcut(Icons.Outlined.SportsEsports, "摸鱼大作战") { onNavigateRoute(Screen.GengBrawl.createRoute()) },
         ToolboxShortcut(Icons.Outlined.SportsEsports, "棋类对战") { onNavigateRoute(Screen.NativeChess.createRoute()) },
@@ -82,14 +85,14 @@ internal fun CommunityToolboxSection(
             BoxWithConstraints {
                 val columns = if (maxWidth >= 298.dp && LocalDensity.current.fontScale <= 1.3f) 2 else 1
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    dayTools.take(4).chunked(columns).forEach { row ->
+                    dayTools.take(6).chunked(columns).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             row.forEach { item -> ToolboxShortcutCard(item, Modifier.weight(1f)) }
                         }
                     }
                     // Keep the established toolbox order (below garden/habits), but
                     // give the games their own launch art instead of identical utility icons.
-                    dayTools.drop(4).chunked(columns).forEach { row ->
+                    dayTools.drop(6).chunked(columns).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             row.forEach { item -> ToolboxGameCard(item, Modifier.weight(1f)) }
                         }

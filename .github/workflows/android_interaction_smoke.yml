@@ -1,7 +1,7 @@
 name: Android isolated interaction QA
 on:
   push:
-    branches: [ "candidate/android-dot-polish-20261227", "candidate/android-native-2.3.30", "candidate/android-native-2.3.31" ]
+    branches: [ "candidate/android-dot-polish-20261227", "candidate/android-native-2.3.30", "candidate/android-native-2.3.31", "candidate/android-native-2.3.32" ]
 permissions:
   contents: read
 jobs:
@@ -52,23 +52,23 @@ jobs:
           - name: Feedback tablet
             layout: tablet
             rotation: 0
-            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
-            count: 2
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
+            count: 5
           - name: Feedback portrait
             layout: portrait
             rotation: 0
-            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
-            count: 2
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
+            count: 5
           - name: Feedback landscape-left
             layout: landscape-left
             rotation: 1
-            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
-            count: 2
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
+            count: 5
           - name: Feedback landscape-right
             layout: landscape-right
             rotation: 3
-            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest
-            count: 2
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
+            count: 5
           - name: Reader and shared controls portrait
             layout: portrait
             rotation: 0
@@ -140,6 +140,19 @@ jobs:
           - name: Native trader compact entry
             classes: top.deepcommunity.app.ui.farm.FarmTraderUiTest
             count: 1
+          - name: Farm human verification
+            classes: top.deepcommunity.app.ui.farm.NeighborVerificationInteractionTest
+            count: 2
+          - name: Native scratch batch and secrecy
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.farm.ScratchBatchUiTest
+            count: 1
+          - name: Native travel and celebration banner
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.parity.LatestNativeParityUiTest
+            count: 2
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -303,13 +316,46 @@ jobs:
           mkdir -p evidence
           cp "$RUNNER_TEMP/device-test.txt" evidence/
           adb exec-out run-as top.deepcommunity.app cat files/feedback.png > "evidence/${{ matrix.layout }}.png"
-          file evidence/*.png | grep 'PNG image data'
+          adb exec-out run-as top.deepcommunity.app cat files/feedback-create.png > "evidence/${{ matrix.layout }}-create.png"
+          for png in evidence/*.png; do file "$png" | grep 'PNG image data'; done
           grep 'FeedbackQA' "$RUNNER_TEMP/feedback.log" > evidence/display.txt || true
           if [[ "${{ matrix.layout }}" == landscape-* ]]; then file evidence/*.png | grep '860 x 420'; fi
       - uses: actions/upload-artifact@v4
         if: always() && contains(matrix.classes, 'FeedbackInteractionTest')
         with:
           name: feedback-${{ matrix.layout }}
+          path: evidence/
+          retention-days: 7
+      - name: Capture new scratch UI
+        if: contains(matrix.classes, 'ScratchBatchUiTest')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          adb exec-out run-as top.deepcommunity.app cat files/scratch-batch.png > evidence/scratch-batch.png
+          file evidence/scratch-batch.png | grep 'PNG image data'
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(matrix.classes, 'ScratchBatchUiTest')
+        with:
+          name: scratch-batch
+          path: evidence/
+          retention-days: 7
+      - name: Capture new native feature UI
+        if: contains(matrix.classes, 'LatestNativeParityUiTest')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          for image in parity-travel parity-blessing; do
+            adb exec-out run-as top.deepcommunity.app cat "files/$image.png" > "evidence/$image.png"
+            file "evidence/$image.png" | grep 'PNG image data'
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(matrix.classes, 'LatestNativeParityUiTest')
+        with:
+          name: native-parity
           path: evidence/
           retention-days: 7
       - name: Device output on failure

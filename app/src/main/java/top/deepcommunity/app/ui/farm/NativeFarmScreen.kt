@@ -618,7 +618,7 @@ private fun FarmActionDeck(enabled: Boolean, ripe: Int, onHarvest: () -> Unit, o
 
 internal enum class FarmModule(val label: String, val hint: String, val icon: FarmGlyph) {
     Orchard("果园", "种树、修枝、摘果", FarmGlyph.Orchard),
-    Scratch("丰收刮刮乐", "菜园福签 · 每档三张", FarmGlyph.Prize),
+    Scratch("丰收刮刮乐", "菜园福签 · 查看今日额度", FarmGlyph.Prize),
     River("河湾", "钓鱼、补饵、鱼谱", FarmGlyph.Fish),
     Neighbors("邻居菜地", "串门、帮忙、采摘", FarmGlyph.Neighbors),
     Workshop("工坊与订单", "料理、烘干、交单", FarmGlyph.Workshop),

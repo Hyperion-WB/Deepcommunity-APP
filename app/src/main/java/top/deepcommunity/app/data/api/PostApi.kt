@@ -64,7 +64,9 @@ interface PostApi {
         @Query("sort_by") sortBy: String = "latest",
         @Query("category_id") categoryId: Int? = null,
         @Query("q") query: String? = null,
-        @Query("time_range") timeRange: String? = null
+        @Query("time_range") timeRange: String? = null,
+        @Query("cursor") cursor: String? = null,
+        @Query("compact") compact: Boolean = false
     ): Response<List<PostItemDto>>
 
     @GET("api/posts/categories")
@@ -205,7 +207,8 @@ interface PostApi {
     @GET("api/posts/feed/following")
     suspend fun getFollowingFeed(
         @Query("page") page: Int = 1,
-        @Query("size") size: Int = 20
+        @Query("size") size: Int = 20,
+        @Query("sort_by") sortBy: String? = null
     ): Response<List<PostItemDto>>
 
     // 评论采纳为最佳答案

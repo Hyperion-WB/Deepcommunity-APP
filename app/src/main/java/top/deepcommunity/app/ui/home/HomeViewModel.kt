@@ -36,7 +36,7 @@ data class HomeUiState(
     val isLoadingMore: Boolean = false,
     val isRefreshing: Boolean = false,
     val isEndReached: Boolean = false,
-    val selectedFilter: String = "latest", // latest, hot, comments
+    val selectedFilter: String = "latest", // latest, hot, comments, recent_replies
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val unifiedSearch: UnifiedSearchState? = null,
@@ -63,6 +63,7 @@ class HomeViewModel @Inject constructor(
     val searchHistory: StateFlow<List<String>> = searchHistoryManager.historyFlow
 
     private var currentPage = 0
+    private var nextCursor: String? = null
     private val feedCache = HomeFeedCache<PostItemDto>()
     private val handledRemovals = LinkedHashSet<String>()
     private val viewports = FeedViewportHistory<HomeFeedKey>()
@@ -106,6 +107,7 @@ class HomeViewModel @Inject constructor(
                     handledRemovals.clear()
                     activeFeedKey = null
                     currentPage = 0
+                    nextCursor = null
                     failedRefresh = false
                     announcementRefreshedAt = -1L
                     categoriesRefreshedAt = -1L
@@ -385,11 +387,14 @@ class HomeViewModel @Inject constructor(
         if (switching) {
             activeFeedKey = key
             currentPage = 0
+            nextCursor = null
             failedRefresh = false
             val now = SystemClock.elapsedRealtime()
-            val cached = feedCache.get(key, now)
+            // Recent replies reflect live activity and must not restore a stale first page.
+            val cached = if (key.criteria.sort == "recent_replies") null else feedCache.get(key, now)
             if (cached != null) {
                 currentPage = 1
+                nextCursor = cached.nextCursor
                 _uiState.update {
                     it.copy(posts = cached.rows, isLoading = false, isRefreshing = !cached.fresh(now),
                         isLoadingMore = false, isEndReached = cached.endReached, errorMessage = null)
@@ -413,14 +418,9 @@ class HomeViewModel @Inject constructor(
             )
         }
         postsJob = viewModelScope.launch {
-            val flow = if (criteria.feedType == "following") {
-                postRepository.getFollowingFeed(page = requested, size = pageSize)
-            } else {
-                postRepository.getPosts(
-                    page = requested, size = pageSize, sortBy = criteria.sort,
-                    categoryId = criteria.categoryId, query = criteria.query.ifEmpty { null }
-                )
-            }
+            val flow = postRepository.homeFeedPage(requested, pageSize,
+                criteria.feedType == "following", criteria.sort, criteria.categoryId,
+                criteria.query.ifEmpty { null }, if (isRefresh || criteria.sort != "recent_replies") null else nextCursor)
             flow.collect { result ->
                 currentCoroutineContext().ensureActive()
                 if (!feedOrder.isCurrent(ticket) || activeFeedKey != key || feedKey() != key) return@collect
@@ -429,10 +429,11 @@ class HomeViewModel @Inject constructor(
                     is Resource.Success -> {
                         currentPage = requested
                         val previous = if (isRefresh) emptyList() else _uiState.value.posts
-                        val merged = mergeUnique(previous, result.data) { row -> row.id }
-                        val endReached = result.data.size < pageSize || merged.size == previous.size
-                        if (requested == 1) {
-                            feedCache.put(key, HomeFeedSnapshot(merged, endReached, SystemClock.elapsedRealtime()))
+                        val merged = mergeUnique(previous, result.data.rows) { row -> row.id }
+                        nextCursor = result.data.nextCursor
+                        val endReached = !result.data.hasMore || merged.size == previous.size
+                        if (requested == 1 && criteria.sort != "recent_replies") {
+                            feedCache.put(key, HomeFeedSnapshot(merged, endReached, SystemClock.elapsedRealtime(), nextCursor))
                         }
                         _uiState.update {
                             it.copy(

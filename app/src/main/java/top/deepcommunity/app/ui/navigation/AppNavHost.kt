@@ -668,6 +668,7 @@ private fun CommunityGraph(
                 onReports = { openAdmin(Screen.AdminReports.route) },
                 onModeration = { openAdmin(Screen.AdminModeration.route) },
                 onMembers = { openAdmin(Screen.SuperAdminMembers.route) },
+                onBlessings = { openAdmin(Screen.BlessingAdmin.route) },
                 onFullWebsite = { openAdmin(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=admin", "完整网页后台")) },
             )
         }
@@ -733,6 +734,26 @@ private fun CommunityGraph(
             OwnReportsScreen(onBackClick = { navController.popBackStack() }, openPost = { navController.navigate(Screen.PostDetail.createRoute(it)) })
         }
 
+        destination(Screen.BlessingHistory.route, listOf(navArgument("eventId") {
+            type = NavType.StringType; nullable = true; defaultValue = null
+        })) { entry ->
+            top.deepcommunity.app.ui.blessings.BlessingHistoryScreen(
+                initialEvent = entry.arguments?.getString("eventId"),
+                onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
+            )
+        }
+        destination(Screen.BlessingAdmin.route) { entry ->
+            val back: () -> Unit = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
+            AdminAccessGate(back, superOnly = true) {
+                top.deepcommunity.app.ui.blessings.BlessingAdminScreen(onBack = back)
+            }
+        }
+        destination(Screen.TravelOffice.route) { entry ->
+            val current by navController.currentBackStackEntryAsState()
+            top.deepcommunity.app.ui.travel.TravelOfficeScreen(
+                active = current == entry, onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
+            )
+        }
         destination(Screen.NativeFarm.route) {
             NativeFarmScreen(onBack = { navController.popBackStack() }, onWeb = {
                 navController.navigate(Screen.WebView.createRoute(Constants.BASE_URL + "?tab=farm", "菜园网页版"))

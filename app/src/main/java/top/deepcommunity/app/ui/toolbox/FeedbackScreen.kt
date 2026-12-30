@@ -16,8 +16,6 @@ import top.deepcommunity.app.core.designsystem.component.rememberDockBackdrop
 import top.deepcommunity.app.core.designsystem.theme.rememberThemeMotionAllowed
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -242,7 +241,10 @@ fun FeedbackScreen(
 
             title = { Text("提交反馈或建议", fontWeight = FontWeight.Bold) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // GlassAlertDialog already owns the bounded scrolling text region.
+                // A second verticalScroll here receives infinite maxHeight and
+                // throws at first measure, before the form can even be drawn.
+                Column(Modifier.testTag("feedback-create-form"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ToolboxSegmentedTabs(
                         tabs = listOf("功能建议", "Bug 反馈"),
                         selectedIndex = if (fbType == "feature") 0 else 1,
@@ -253,7 +255,7 @@ fun FeedbackScreen(
                         onValueChange = { title = it },
                         label = { Text("标题（至少 2 个字）") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("feedback-create-title")
                     )
                     OutlinedTextField(
                         value = content, enabled = !submitting,
@@ -261,28 +263,36 @@ fun FeedbackScreen(
                         label = { Text("详细描述（至少 5 个字）") },
                         minLines = 3,
                         maxLines = 6,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("feedback-create-content")
                     )
                 }
             },
             confirmButton = {
                 TextButton(
                     enabled = !submitting && title.trim().length >= 2 && content.trim().length >= 5,
-                    onClick = {
+                    onClick = submit@{
+                        val submittedTitle = title.trim()
+                        val submittedContent = content.trim()
+                        if (submitting || submittedTitle.length < 2 || submittedContent.length < 5) return@submit
+                        val submittedType = fbType
+                        // Lock synchronously, not after the coroutine is scheduled.
+                        submitting = true
                         scope.launch {
-                            submitting = true
-                            repo.createFeedback(fbType, title.trim(), content.trim()).collect { res ->
-                                if (res !is Resource.Loading) submitting = false
-                                when (res) {
-                                    is Resource.Success -> {
-                                        showCreateDialog = false
-                                        Toast.makeText(context, "感谢你的反馈！", Toast.LENGTH_SHORT).show()
-                                        page = 1
-                                        retry++
+                            try {
+                                repo.createFeedback(submittedType, submittedTitle, submittedContent).collect { res ->
+                                    when (res) {
+                                        is Resource.Success -> {
+                                            showCreateDialog = false
+                                            Toast.makeText(context, "感谢你的反馈！", Toast.LENGTH_SHORT).show()
+                                            page = 1
+                                            retry++
+                                        }
+                                        is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                        else -> Unit
                                     }
-                                    is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
-                                    else -> Unit
                                 }
+                            } finally {
+                                submitting = false
                             }
                         }
                     }

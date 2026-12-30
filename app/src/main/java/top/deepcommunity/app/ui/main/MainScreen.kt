@@ -247,6 +247,9 @@ fun MainScreen(
         }
     }
     Box(Modifier.fillMaxSize().communityCanvas().navigationBarsPadding()) {
+    top.deepcommunity.app.ui.blessings.SiteBlessingHost(onOpen = { event ->
+        onNavigateRoute(top.deepcommunity.app.ui.navigation.Screen.BlessingHistory.createRoute(event))
+    }) {
     Row(Modifier.fillMaxSize()) {
         if (tablet.sideNavigation) {
             TabletRailChrome(currentTab, conversationViewModel, notificationViewModel, chatPreferences,
@@ -361,6 +364,7 @@ fun MainScreen(
             )
         }
         }
+    }
     }
     PostPeekOverlay(peekHost)
     }

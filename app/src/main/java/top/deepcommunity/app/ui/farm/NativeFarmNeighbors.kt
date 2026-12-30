@@ -1,5 +1,10 @@
 package top.deepcommunity.app.ui.farm
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.SystemClock
+import android.util.Base64
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -7,6 +12,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -15,6 +23,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -33,6 +44,12 @@ private interface NativeNeighborApi {
     @GET("api/farm/visit/{id}") suspend fun detail(@Path("id") id: String): Response<NativeNeighborGarden>
     @POST("api/farm/visit/{id}/interact") suspend fun action(@Path("id") id: String,
         @Body action: NativeNeighborAction): Response<NativeNeighborResult>
+    @GET("api/farm/script-verification")
+    @Headers("Cache-Control: no-store")
+    suspend fun challenge(): Response<NeighborChallengeDto>
+    @POST("api/farm/script-verification")
+    @Headers("Cache-Control: no-store")
+    suspend fun verify(@Body request: NeighborVerifyRequest): Response<NeighborVerifyResult>
     @POST("api/farm/visit/{id}/orchard/pick") suspend fun fruit(@Path("id") id: String,
         @Body pick: NativeNeighborFruit): Response<NativeNeighborResult>
 }
@@ -61,9 +78,23 @@ private interface NativeNeighborApi {
     @SerialName("neighbor_plots") val plots: List<NativeNeighborPlot>? = null,
     @SerialName("neighbor_orchard") val orchard: List<NativeNeighborTree?>? = null)
 
+@Serializable private data class NeighborChallengeDto(
+    @SerialName("challenge_id") val id: String, val image: String,
+    @SerialName("expires_in") val expiresIn: Int,
+    @SerialName("attempts_remaining") val attemptsRemaining: Int,
+)
+@Serializable private data class NeighborVerifyRequest(@SerialName("challenge_id") val id: String, val answer: String)
+@Serializable private data class NeighborVerifyResult(
+    val verified: Boolean, @SerialName("attempts_remaining") val attemptsRemaining: Int = 0,
+    @SerialName("cooldown_seconds") val cooldownSeconds: Int = 0,
+)
+internal data class NeighborChallenge(val id: String, val image: Bitmap, val deadline: Long, val attempts: Int)
+private val verificationId = Regex("^[A-Za-z0-9_-]{43}$")
 internal data class NativeNeighborState(val ready: Boolean = true, val friends: Boolean = false, val offset: Int = 0,
     val page: NativeNeighborPage? = null, val detail: NativeNeighborGarden? = null, val loading: Boolean = true,
-    val busy: Boolean = false, val error: String? = null, val message: String? = null, val changes: Int = 0)
+    val busy: Boolean = false, val error: String? = null, val message: String? = null, val changes: Int = 0,
+    val verificationRequired: Boolean = false, val verificationOpen: Boolean = false,
+    val challenge: NeighborChallenge? = null)
 
 @HiltViewModel
 internal class NativeFarmNeighborsViewModel @Inject constructor(retrofit: Retrofit) : ViewModel() {
@@ -90,12 +121,24 @@ internal class NativeFarmNeighborsViewModel @Inject constructor(retrofit: Retrof
         val garden = farmBody(if (announce) api.open(id) else api.detail(id))
         state.update { it.copy(detail = garden) }
     }
-    fun leave() { if (!ui.value.busy) state.update { it.copy(detail = null, error = null, message = null) } }
+    fun leave() { if (!ui.value.busy) state.update { it.copy(detail = null, error = null, message = null,
+        verificationOpen = false, challenge = null) } }
     fun gardenAction(action: String, plot: Int, basket: Boolean = false) {
         val garden = ui.value.detail ?: return
+        if (action == "steal" && ui.value.verificationRequired) { showVerification(); return }
         act(refreshQueue = true) {
-            val result = if (action == "fruit") farmBody(api.fruit(garden.id, NativeNeighborFruit(plot)))
-                else farmBody(api.action(garden.id, NativeNeighborAction(action, plot, basket)))
+            val response = if (action == "fruit") api.fruit(garden.id, NativeNeighborFruit(plot))
+                else api.action(garden.id, NativeNeighborAction(action, plot, basket))
+            // Only the explicit server challenge header on theft triggers verification.
+            // Do not turn ordinary 429s, or gardening and help actions, into challenges.
+            if (action == "steal" && response.code() == 429 &&
+                response.headers()["X-Farm-Challenge-Required"] == "1") {
+                response.errorBody()?.close()
+                state.update { it.copy(verificationRequired = true, verificationOpen = true, challenge = null) }
+                loadVerification()
+                return@act
+            }
+            val result = farmBody(response)
             state.update { before ->
                 val latest = garden.copy(plots = result.plots ?: garden.plots, orchard = result.orchard ?: garden.orchard)
                 before.copy(detail = latest, changes = before.changes + 1, message = result.message,
@@ -105,6 +148,70 @@ internal class NativeFarmNeighborsViewModel @Inject constructor(retrofit: Retrof
             }
         }
     }
+    private suspend fun loadVerification() {
+        val response = api.challenge()
+        if (response.code() == 409) {
+            response.errorBody()?.close()
+            state.update { it.copy(verificationRequired = false, verificationOpen = false, challenge = null,
+                message = "当前无需验证，请手动重新尝试偷菜。") }
+            return
+        }
+        val value = farmBody(response)
+        val prefix = "data:image/png;base64,"
+        require(value.id.matches(verificationId) && value.expiresIn in 1..600 &&
+            value.attemptsRemaining in 1..3 && value.image.startsWith(prefix) &&
+            value.image.length in (prefix.length + 1)..131072)
+        // The challenge is ephemeral, locally decoded from a strictly bounded PNG.
+        // Never load or follow an arbitrary remote image URL.
+        val bitmap = withContext(Dispatchers.Default) {
+            val bytes = Base64.decode(value.image.substring(prefix.length), Base64.NO_WRAP)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth in 1..1024 && bounds.outHeight in 1..512 && bounds.outMimeType == "image/png")
+            requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+        }
+        state.update { it.copy(challenge = NeighborChallenge(value.id, bitmap,
+            SystemClock.elapsedRealtime() + value.expiresIn * 1000L, value.attemptsRemaining)) }
+    }
+
+    fun showVerification() {
+        if (ui.value.busy || !ui.value.verificationRequired) return
+        state.update { it.copy(verificationOpen = true) }
+        val current = ui.value.challenge
+        if (current == null || current.deadline <= SystemClock.elapsedRealtime()) refreshVerification()
+    }
+    fun closeVerification() {
+        if (!ui.value.busy) state.update { it.copy(verificationOpen = false, challenge = null, error = null) }
+    }
+    fun refreshVerification() = act {
+        if (!ui.value.verificationRequired) return@act
+        state.update { it.copy(challenge = null, verificationOpen = true) }
+        loadVerification()
+    }
+    fun verifyChallenge(answer: String) {
+        val current = ui.value.challenge ?: return
+        if (answer.length != 5 || !answer.all { it in 'A'..'Z' || it in '0'..'9' } ||
+            current.deadline <= SystemClock.elapsedRealtime()) return
+        act {
+            val response = api.verify(NeighborVerifyRequest(current.id, answer))
+            if (response.code() == 409) {
+                response.errorBody()?.close()
+                state.update { it.copy(verificationOpen = false, verificationRequired = false, challenge = null,
+                    message = "验证已失效，请手动重新尝试偷菜。") }
+                return@act
+            }
+            val result = farmBody(response)
+            when {
+                result.verified -> state.update { it.copy(verificationRequired = false, verificationOpen = false,
+                    challenge = null, message = "验证成功，请手动重新尝试偷菜。") }
+                result.attemptsRemaining > 0 -> state.update { it.copy(challenge = current.copy(attempts = result.attemptsRemaining),
+                    error = "验证码不正确，请再试一次。") }
+                else -> state.update { it.copy(verificationRequired = false, verificationOpen = false, challenge = null,
+                    error = "偷菜暂时冷却，请在 ${result.cooldownSeconds.coerceAtLeast(1)} 秒后再试。正常种植不受影响。") }
+            }
+        }
+    }
+
     private fun act(refreshQueue: Boolean = false, body: suspend () -> Unit) {
         if (state.value.busy) return
         pageJob?.cancel()
@@ -113,7 +220,7 @@ internal class NativeFarmNeighborsViewModel @Inject constructor(retrofit: Retrof
             try {
                 body()
                 state.update { it.copy(busy = false) }
-                if (refreshQueue && ui.value.ready) page()
+                if (refreshQueue && ui.value.ready && !ui.value.verificationRequired) page()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { state.update { it.copy(busy = false, error = farmFeedback(e)) } }
         }
@@ -141,6 +248,9 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
             }
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             ui.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (ui.verificationRequired && !ui.verificationOpen) {
+                GlyphTextButton({ vm.showVerification() }, enabled = !ui.busy) { Text("完成防脚本验证") }
+            }
             if (detail == null) {
                 GlassTabs(listOf("可偷菜", "所有菜地"), if (ui.ready) 0 else 1, { vm.page(0, ready = it == 0) },
                     farmGlyphs = listOf(FarmGlyph.Harvest, FarmGlyph.Neighbors))
@@ -203,10 +313,59 @@ internal fun FarmNeighbors(onClose: () -> Unit, cropName: (String) -> String, on
             }
         }
     }
+    if (ui.verificationOpen) NeighborVerificationDialog(ui, vm::refreshVerification, vm::verifyChallenge, vm::closeVerification)
     confirm?.let { (x, basket) ->
         FarmConfirmation(if (basket) "用顺手篮？" else "尝试偷菜？",
             "${x.title} · ${x.crop?.let(cropName) ?: "作物"}。触发防御可能被罚款或降低信誉。" +
                 if (basket) "可能消耗一个顺手篮。" else "",
             { confirm = null }, { confirm = null; vm.gardenAction("steal", x.id, basket) })
     }
+}
+
+
+@Composable
+private fun NeighborVerificationDialog(
+    ui: NativeNeighborState, refresh: () -> Unit, verify: (String) -> Unit, close: () -> Unit,
+) {
+    val challenge = ui.challenge
+    var answer by remember(challenge?.id, challenge?.attempts, challenge?.deadline) { mutableStateOf("") }
+    var now by remember(challenge?.deadline) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(challenge?.deadline) {
+        while (challenge != null && now < challenge.deadline) {
+            delay(1000)
+            now = SystemClock.elapsedRealtime()
+        }
+    }
+    val remaining = (((challenge?.deadline ?: now) - now + 999) / 1000).coerceAtLeast(0)
+    GlassAlertDialog(
+        onDismissRequest = { if (!ui.busy) close() },
+        title = { Text("菜园防脚本验证") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("仅用于非正常高频偷菜风险验证。种植、采摘和互助不受影响。")
+                if (challenge != null && remaining > 0) {
+                    Image(challenge.image.asImageBitmap(), contentDescription = "请输入图中的五位验证码",
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 96.dp))
+                    Text("剩余 ${challenge.attempts} 次尝试 · ${remaining} 秒内有效",
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = answer, onValueChange = { answer = it.uppercase(java.util.Locale.ROOT)
+                            .filter { c -> c in 'A'..'Z' || c in '0'..'9' }.take(5) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("五位验证码") },
+                        singleLine = true, enabled = !ui.busy,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    )
+                } else Text(if (ui.busy) "正在获取验证码…" else "验证码未加载或已过期。")
+                ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                GlyphTextButton(onClick = refresh, enabled = !ui.busy) { Text("刷新验证码") }
+            }
+        },
+        confirmButton = {
+            GlyphTextButton(onClick = { verify(answer) },
+                enabled = !ui.busy && challenge != null && remaining > 0 && answer.length == 5) {
+                Text("验证")
+            }
+        },
+        dismissButton = { GlyphTextButton(onClick = close, enabled = !ui.busy) { Text("暂不验证") } },
+    )
 }

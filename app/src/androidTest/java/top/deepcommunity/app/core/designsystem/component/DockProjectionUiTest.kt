@@ -141,9 +141,9 @@ class DockProjectionUiTest {
         val snapshot = ScratchStatus(1, listOf(ScratchTier(200, 12, 6000, 9000)),
             1200, emptyMap(), 0, 20000, 3, 350)
         val fixture = ScratchTicket("ticket", 200, listOf(1, 2, 21, 22, 23),
-            (1..12).map { ScratchCell(it, 100) }, 200, 2, false)
+            List(12) { ScratchCell(0, 0) }, 0, 0, false)
         val api = object : ScratchApi {
-            override suspend fun scratchStatus(session: EditorSession) = Response.success(snapshot.copy(pending = pending))
+            override suspend fun scratchStatus(session: EditorSession, batchId: String?) = Response.success(snapshot.copy(pending = pending))
             override suspend fun scratchBuy(session: EditorSession, request: ScratchPurchase): Response<ScratchStatus> {
                 purchases++
                 pending = fixture.copy(id = request.request_id)
@@ -154,8 +154,24 @@ class DockProjectionUiTest {
                 assertEquals(pending?.id, id)
                 if (reveals == 1) throw java.io.IOException("weak network")
                 pending = null
-                return Response.success(snapshot.copy(ticket = fixture.copy(id = id, revealed = true)))
+                return Response.success(snapshot.copy(ticket = fixture.copy(id = id, revealed = true,
+                    cells = (1..12).map { ScratchCell(it, 100) }, net = 200, matches = 2)))
             }
+            override suspend fun scratchCells(session: EditorSession, id: String, request: ScratchCells): Response<ScratchCellReply> {
+                val old = checkNotNull(pending)
+                assertEquals(id, old.id)
+                val marks = (old.scratched + request.indices).distinct().sorted()
+                val confirmed = old.copy(scratched = marks, cells = old.cells.mapIndexed { i, cell ->
+                    if (i in marks) ScratchCell(i + 1, 100) else cell
+                })
+                pending = confirmed
+                return Response.success(ScratchCellReply(confirmed))
+            }
+            override suspend fun scratchRevealBatch(session: EditorSession, id: String): Response<ScratchStatus> = error("unexpected")
+            override suspend fun scratchGroups(session: EditorSession): Response<List<top.deepcommunity.app.data.model.GroupRoomDto>> =
+                error("unexpected")
+            override suspend fun scratchShare(session: EditorSession, id: String, request: ScratchShare): Response<ScratchShareResult> =
+                error("unexpected")
         }
         compose.setContent {
             DeepCommunityTheme {

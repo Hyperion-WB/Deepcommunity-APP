@@ -278,7 +278,8 @@ fun HomeScreen(
             )
             }
             val sortControls: @Composable () -> Unit = {
-            if (uiState.feedType == "recommend") FilterChipsRow(
+            FilterChipsRow(
+                following = uiState.feedType == "following",
                 selectedFilter = uiState.selectedFilter,
                 onFilterSelected = { markFeedViewport(); viewModel.selectFilter(it) },
                 categories = uiState.categories,
@@ -470,6 +471,7 @@ fun HomeScreen(
                                     HomeFeedCard(
                                         post = post,
                                         compact = compactFeed,
+                                        showReplyTime = uiState.selectedFilter == "recent_replies",
                                         onPost = { onPostClick(post.id) },
                                         onLike = { viewModel.toggleLike(post.id) },
                                         onImage = { previewImageUrl = it },
@@ -663,16 +665,18 @@ private fun HomeFeedControls(
 
 @Composable
 private fun FilterChipsRow(
+    following: Boolean,
     selectedFilter: String,
     onFilterSelected: (String) -> Unit,
     categories: List<CategoryDto>,
     selectedCategoryId: Int?,
     onCategorySelected: (Int?) -> Unit
 ) {
-    val filters = listOf(
+    val filters = if (following) listOf("latest" to "最新动态", "recent_replies" to "最近回复") else listOf(
         "latest" to "最新动态",
         "hot" to "24H 热门",
-        "comments" to "讨论最多"
+        "comments" to "讨论最多",
+        "recent_replies" to "最近回复"
     )
 
     var isCategoryDropdownExpanded by remember { mutableStateOf(false) }
@@ -692,7 +696,7 @@ private fun FilterChipsRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         items(filters, key = { it.first }) { (key, label) ->
-            val isSelected = selectedFilter == key
+            val isSelected = (if (following && selectedFilter != "recent_replies") "latest" else selectedFilter) == key
             GlassChoicePill(selected = isSelected, emphasized = isSelected, compact = true,
                 onClick = { onFilterSelected(key) }) {
                 Text(
@@ -707,7 +711,7 @@ private fun FilterChipsRow(
         }
 
         // The dropdown gets the same glass face as the three sort choices.
-        item(key = "post-category") {
+        if (!following) item(key = "post-category") {
             val selected = selectedCategoryId != null
             val textColor = if (selected) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant

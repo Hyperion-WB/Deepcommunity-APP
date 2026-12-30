@@ -199,6 +199,7 @@ internal fun AdminWorkspace(
     onModeration: () -> Unit,
     onMembers: () -> Unit,
     onFullWebsite: () -> Unit,
+    onBlessings: () -> Unit = {},
 ) {
     AdminAccessGate(onBack) { scope ->
         var showGroups by remember { mutableStateOf(false) }
@@ -216,6 +217,7 @@ internal fun AdminWorkspace(
                 icon = Icons.Outlined.Campaign, onClick = onModeration)
             if (scope == MobileAdminScope.Super) {
                 Text("站点管理", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                AdminToolCard("全站祝福横幅", "限时横幅、主题与留言审核", icon = Icons.Outlined.Campaign, onClick = onBlessings)
                 AdminToolCard("成员管理", "查询成员与审核状态", icon = Icons.Outlined.Group, onClick = onMembers)
                 AdminToolCard("全部群聊", "搜索群目录，不打开未加入群的会话", icon = Icons.Outlined.Forum,
                     onClick = { showGroups = true })
