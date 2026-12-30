@@ -5,7 +5,8 @@ internal data class ChatViewportSample(
     val renderedCount: Int,
     val tailKey: String?,
     val atEnd: Boolean,
-    val scrolling: Boolean
+    val scrolling: Boolean,
+    val overlayBlocked: Boolean = false
 )
 
 /** Keep the latest bubble above a moving IME/composer only if it was pinned
@@ -20,7 +21,7 @@ internal class ChatViewportAnchor {
         if (before == null || sample.measuredHeight <= 0 || before.measuredHeight <= 0 ||
             sample.renderedCount <= 0 || sample.tailKey == null ||
             sample.tailKey != before.tailKey || sample.renderedCount != before.renderedCount ||
-            sample.scrolling || before.scrolling) {
+            sample.scrolling || before.scrolling || sample.overlayBlocked || before.overlayBlocked) {
             holding = false
             return false
         }

@@ -16,6 +16,14 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.PUT
+import retrofit2.http.Multipart
+import retrofit2.http.Part
+import retrofit2.http.Tag
+import okhttp3.MultipartBody
+import top.deepcommunity.app.core.network.EditorSession
+import top.deepcommunity.app.data.model.GroupRoomDto
+import top.deepcommunity.app.data.model.UploadImageResponse
 import top.deepcommunity.app.core.network.TokenManager
 import top.deepcommunity.app.data.model.GroupMemberDto
 import top.deepcommunity.app.data.model.MessageResponse
@@ -34,7 +42,15 @@ internal data class InviteGroupUser(val username: String)
 @Serializable
 internal data class TransferGroupOwner(@SerialName("target_user_id") val target: String)
 
+@Serializable
+internal data class GroupDetailsPatch(val name: String? = null, val description: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null)
+
 internal interface GroupLifecycleApi {
+    @PUT("api/chat/groups/{id}") suspend fun updateDetails(@Tag session: EditorSession, @Path("id") id: String,
+        @Body body: GroupDetailsPatch): Response<GroupRoomDto>
+    @Multipart @POST("api/posts/upload-image") suspend fun uploadGroupAvatar(@Tag session: EditorSession,
+        @Part file: MultipartBody.Part): Response<UploadImageResponse>
     @GET("api/chat/groups") suspend fun rooms(): Response<List<DiscoverGroup>>
     @GET("api/chat/groups/quota") suspend fun quota(): Response<GroupQuota>
     @POST("api/chat/groups") suspend fun create(@Body body: CreateGroup): Response<DiscoverGroup>

@@ -30,4 +30,19 @@ class ChatViewportAnchorTest {
         assertFalse(anchor.update(pinned))
         assertFalse(anchor.update(pinned.copy(measuredHeight = 520, renderedCount = 22, tailKey = "next", atEnd = false)))
     }
+    @Test fun modalResizeCannotInheritPinnedHoldOrReacquireThroughFalseTail() {
+        val anchor = ChatViewportAnchor()
+        assertFalse(anchor.update(pinned))
+        assertTrue(anchor.update(pinned.copy(measuredHeight = 560, atEnd = false)))
+        // Opening the modal revokes an in-progress composer resize hold.
+        assertFalse(anchor.update(pinned.copy(measuredHeight = 480, atEnd = false, overlayBlocked = true)))
+        assertFalse(anchor.update(pinned.copy(measuredHeight = 700, atEnd = true, overlayBlocked = true)))
+        assertFalse(anchor.update(pinned.copy(measuredHeight = 540, atEnd = false, overlayBlocked = true)))
+        // The first unobscured frame must not use the covered sample.
+        assertFalse(anchor.update(pinned.copy(measuredHeight = 600, atEnd = false)))
+        assertFalse(anchor.update(pinned.copy(measuredHeight = 620, atEnd = false)))
+        // A genuine later user return to the bottom still gets normal IME attachment.
+        assertFalse(anchor.update(pinned))
+        assertTrue(anchor.update(pinned.copy(measuredHeight = 520, atEnd = false)))
+    }
 }

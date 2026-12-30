@@ -43,6 +43,26 @@ jobs:
       max-parallel: 6
       matrix:
         include:
+          - name: Group management incoming-message scroll stability
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.chat.ChatGroupModalScrollUiTest
+            count: 2
+          - name: Group management and game priority portrait
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.chat.GroupManagementPanelUiTest,top.deepcommunity.app.ui.chat.GroupActivitiesPriorityUiTest
+            count: 4
+          - name: Group management landscape
+            layout: landscape-left
+            rotation: 1
+            classes: top.deepcommunity.app.ui.chat.GroupManagementPanelUiTest
+            count: 2
+          - name: Group management tablet
+            layout: tablet
+            rotation: 0
+            classes: top.deepcommunity.app.ui.chat.GroupManagementPanelUiTest
+            count: 2
           - name: Feedback portrait
             layout: portrait
             rotation: 0
@@ -231,7 +251,7 @@ jobs:
           # actual optical shaders, full matrix dimensions and pixel assertions.
           # Direct SwiftShader repeatedly lost its entire emulator in dock
           # composition on the wider screens, before the screenshot readback.
-          if [[ -n "${{ matrix.width }}" ]]; then gpu=swangle; memory=4096; fi
+          if [[ -n "${{ matrix.width }}" || "${{ matrix.classes }}" == *ChatSendReceiptUiTest* ]]; then gpu=swangle; memory=4096; fi
           if [[ -n "${{ matrix.layout }}" && -z "${{ matrix.width }}" ]]; then gpu=off; fi
           "$ANDROID_HOME/emulator/emulator" -avd dc_smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$gpu" -feature -Vulkan -accel on -memory "$memory" -cores 2 > "$RUNNER_TEMP/dc-emulator.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/emulator.pid"
@@ -285,7 +305,7 @@ jobs:
           timeout 90 adb install -r "$(find fixtures -name app-debug-androidTest.apk -type f -print -quit)"
           classes='${{ matrix.classes }}'
           adb logcat -b crash -v brief > "$RUNNER_TEMP/crashes.log" &
-          if [[ -n "${{ matrix.layout }}" ]]; then
+          if [[ -n "${{ matrix.layout }}" || "$classes" == *ChatSendReceiptUiTest* ]]; then
             adb logcat -v brief DockQA:I FeedbackQA:I AndroidRuntime:E ActivityManager:W '*:S' > "$RUNNER_TEMP/feedback.log" &
             (while true; do free -m; ps -p "$(cat "$RUNNER_TEMP/emulator.pid")" -o pid,rss,pcpu || true; sleep 4; done) > "$RUNNER_TEMP/memory.log" &
           fi
@@ -400,6 +420,43 @@ jobs:
         if: always() && contains(matrix.classes, 'SettingsEntrySearchUiTest')
         with:
           name: native-settings-search
+          path: evidence/
+          retention-days: 7
+      - name: Capture group management and game interaction
+        if: contains(matrix.classes, 'GroupManagementPanelUiTest') || contains(matrix.classes, 'GroupActivitiesPriorityUiTest')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          images=()
+          if [[ "${{ matrix.classes }}" == *GroupManagementPanelUiTest* ]]; then images+=(group-management-owner group-management-members); fi
+          if [[ "${{ matrix.classes }}" == *GroupActivitiesPriorityUiTest* ]]; then images+=(group-active-games); fi
+          for image in "${images[@]}"; do
+            adb exec-out run-as top.deepcommunity.app cat "files/$image.png" > "evidence/$image.png"
+            file "evidence/$image.png" | grep 'PNG image data'
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && (contains(matrix.classes, 'GroupManagementPanelUiTest') || contains(matrix.classes, 'GroupActivitiesPriorityUiTest'))
+        with:
+          name: native-group-${{ matrix.layout }}
+          path: evidence/
+          retention-days: 7
+      - name: Capture group incoming-message stability
+        if: contains(matrix.classes, 'ChatGroupModalScrollUiTest')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          for image in group-scroll-open group-scroll-closed; do
+            adb exec-out run-as top.deepcommunity.app cat "files/$image.png" > "evidence/$image.png"
+            file "evidence/$image.png" | grep 'PNG image data'
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(matrix.classes, 'ChatGroupModalScrollUiTest')
+        with:
+          name: native-group-scroll
           path: evidence/
           retention-days: 7
       - name: Device output on failure

@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -353,6 +354,7 @@ fun ChatScreen(
     val displayedDraft = if (draftField.text == currentDraft) draftField
         else TextFieldValue(currentDraft, TextRange(currentDraft.length))
     val keyboard = LocalSoftwareKeyboardController.current
+    val composerFocusManager = LocalFocusManager.current
     val trayInsets = chatTrayInsets()
     var trayHandoff by remember(viewModel) { mutableStateOf<ChatTrayHandoff>(ChatTrayHandoff.None) }
     val activeMention = remember(uiState.isGroupChat, uiState.showStickerPanel, displayedDraft, composerFocused) {
@@ -499,7 +501,7 @@ fun ChatScreen(
         if(secondaryReady && uiState.isGroupChat && viewModel.convId == "0c47e3f2-9449-4da2-86be-57dd20b0fcc9") viewModel.ensureArtistProfile()
     }
     var socialPanel by remember(viewModel.convId,uiState.currentUserId,uiState.viewerAccessGeneration) { mutableStateOf<ChatSocialPanel?>(null) }
-    var showGroupManagement by remember { mutableStateOf(false) }
+    var showGroupManagement by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf<GroupManagementAction?>(null) }
     var showGroupLevels by remember(viewModel) { mutableStateOf(false) }
     var showGroupCheckinSettings by remember(viewModel) { mutableStateOf(false) }
     var showGroupBadgeSettings by remember(viewModel) { mutableStateOf(false) }
@@ -550,11 +552,18 @@ fun ChatScreen(
         showDrawGuessSheet = false
     }
     var showGroupPollSheet by remember { mutableStateOf(false) }
-    var showGroupActivities by remember(viewModel.convId) { mutableStateOf(false) }
+    var showGroupActivities by remember(viewModel.convId, uiState.currentUserId) { mutableStateOf(false) }
+    val canOpenGroupActivities = uiState.isGroupChat && uiState.groupAccessNotice == null &&
+        !uiState.currentUserId.isNullOrBlank()
+    LaunchedEffect(canOpenGroupActivities) {
+        if (!canOpenGroupActivities) showGroupActivities = false
+    }
     val groupGameHints = rememberGroupGameHints(
-        viewModel.convId, viewModel.chatRepo, lifecycle,
-        enabled = secondaryReady && uiState.isGroupChat && uiState.groupAccessNotice == null,
+        roomId = viewModel.convId, accountId = uiState.currentUserId,
+        repository = viewModel.chatRepo, lifecycle = lifecycle,
+        enabled = canOpenGroupActivities && (secondaryReady || showGroupActivities),
         readingGame = showUndercoverSheet || showDrawGuessSheet,
+        menuVisible = showGroupActivities,
     )
 
     // The system picker only stages a local preview; the preview's primary
@@ -576,32 +585,42 @@ fun ChatScreen(
     // The history affordance occupies a lazy item but isn't a message.
     fun messageRow(index: Int) = messageIndex(index, uiState.hasMoreHistory || uiState.isLoadingOlder)
 
-    // 判定用户是否正严格停留在列表最底部（没有向上翻看，且当前手势未在滑动）
-    val isStrictlyAtBottom by remember {
+    // A group sheet and its management sub-pages own their separate window.
+    // Lock the message viewport before opening, not on the next incoming event.
+    val groupModalVisible = uiState.isGroupChat && (uiState.showGroupInfoSheet || showGroupManagement != null ||
+        showGroupRequestsSheet || showGroupLevels || showGroupCheckinSettings || showGroupBadgeSettings ||
+        showAnnouncement || socialPanel != null || showGroupGallery)
+    val groupModalBoundary = rememberChatModalScrollBoundary(
+        resetKey = listOf(viewModel.convId, uiState.currentUserId, uiState.timelineReset, uiState.viewerAccessGeneration),
+        visible = groupModalVisible,
+        listState = listState,
+        edge = { latestTimeline.edge },
+        indexOf = { latestTimeline.rowIndex(it) },
+    )
+
+    val currentTimelineEdge by rememberUpdatedState(timeline.edge)
+    // Physical canScrollForward can briefly be false during an IME/dialog
+    // remeasure. Don't use it alone as proof that a reader saw the latest row.
+    val isStrictlyAtBottom by remember(listState, groupModalBoundary) {
         derivedStateOf {
-            !listState.canScrollForward && !listState.isScrollInProgress
+            !groupModalBoundary.blocked && !listState.isScrollInProgress &&
+                listState.isMeasuredTail(currentTimelineEdge)
         }
     }
 
-    val currentTimelineEdge by rememberUpdatedState(timeline.edge)
-    LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, "composer-viewport-anchor") {
+    LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, groupModalBoundary, "composer-viewport-anchor") {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val anchor = ChatViewportAnchor()
             snapshotFlow {
-                val layout = listState.layoutInfo
-                val edge = currentTimelineEdge
-                val stable = timelineReady && !uiState.isLoading && !uiState.isJumpingToUnread &&
-                    !uiState.viewingMentionHistory && uiState.mentionToPosition == null &&
-                    layout.totalItemsCount == edge.renderedCount
-                ChatViewportSample(
-                    measuredHeight = layout.viewportSize.height,
-                    renderedCount = layout.totalItemsCount,
-                    tailKey = edge.tailKey.takeIf { stable },
-                    atEnd = !listState.canScrollForward,
-                    scrolling = listState.isScrollInProgress
+                sampleChatViewport(
+                    list = listState,
+                    edge = currentTimelineEdge,
+                    timelineStable = timelineReady && !uiState.isLoading && !uiState.isJumpingToUnread &&
+                        !uiState.viewingMentionHistory && uiState.mentionToPosition == null,
+                    overlayBlocked = groupModalBoundary.blocked,
                 )
             }.collect { frame ->
-                if (anchor.update(frame) && !listState.isScrollInProgress) {
+                if (anchor.update(frame) && !groupModalBoundary.blocked && !listState.isScrollInProgress) {
                     val edge = latestTimeline.edgeFor(viewModel.uiState.value)
                     if (edge.tailKey == frame.tailKey && edge.renderedCount == frame.renderedCount) {
                         listState.requestScrollToItem(frame.renderedCount - 1)
@@ -611,9 +630,10 @@ fun ChatScreen(
         }
     }
 
-    // 当用户手动滑回最底部时，自动清除未读新消息提示计数
+    // Clear unread only after the visible, measured tail is actually reached,
+    // never when the background chat becomes transiently short behind a sheet.
     LaunchedEffect(isStrictlyAtBottom) {
-        if (isStrictlyAtBottom) {
+        if (isStrictlyAtBottom && !groupModalBoundary.blocked) {
             unreadNewCount = 0
         }
     }
@@ -621,7 +641,7 @@ fun ChatScreen(
     // Confirm only a visible latest message in the resumed chat. Loading
     // history, reading older messages or receiving events behind another
     // screen must not silently clear new private/group messages.
-    LaunchedEffect(viewModel, lifecycle, listState, uiState.timelineReset) {
+    LaunchedEffect(viewModel, lifecycle, listState, uiState.timelineReset, groupModalBoundary) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 // History readers are not at the tail; a new message can still
@@ -640,7 +660,7 @@ fun ChatScreen(
             }
         }
     }
-    LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, "acknowledge-visible") {
+    LaunchedEffect(viewModel, listState, lifecycle, uiState.timelineReset, groupModalBoundary, "acknowledge-visible") {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
                 val latest = latestTimeline
@@ -662,9 +682,9 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(viewModel, lifecycle, uiState.mentionToPosition, timelinePrepared) {
+    LaunchedEffect(viewModel, lifecycle, uiState.mentionToPosition, timelinePrepared, groupModalBoundary.blocked) {
         val id = uiState.mentionToPosition ?: return@LaunchedEffect
-        if (!timelinePrepared) return@LaunchedEffect
+        if (!timelinePrepared || groupModalBoundary.blocked) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val state = viewModel.uiState.value
             if (state.mentionToPosition != id) return@repeatOnLifecycle
@@ -692,18 +712,22 @@ fun ChatScreen(
         if (uiState.mentionUnavailable) snackbarHostState.showSnackbar("找不到这条 @我 消息，已打开群聊")
     }
 
-    LaunchedEffect(viewModel, uiState.timelineReset) {
+    LaunchedEffect(viewModel, uiState.timelineReset, groupModalBoundary) {
         viewModel.eventFlow.collect { event ->
             when (event) {
                 is ChatEvent.ShowToast -> launch { snackbarHostState.showSnackbar(event.message) }
                 is ChatEvent.ScrollToBottom -> {
-                    if (uiState.messages.isNotEmpty()) {
-                        listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
+                    if (!groupModalBoundary.blocked && uiState.messages.isNotEmpty()) launch {
+                        // Cancel this animation, not the long-lived arrival collector,
+                        // when opening a sheet stops an existing scroll mutation.
+                        if (!groupModalBoundary.blocked && uiState.messages.isNotEmpty())
+                            listState.animateScrollToItem(messageRow(uiState.messages.lastIndex))
                     }
                 }
                 is ChatEvent.ScrollToIndex -> {
-                    if (event.index in uiState.messages.indices) {
-                        listState.animateScrollToItem(messageRow(event.index))
+                    if (!groupModalBoundary.blocked && event.index in uiState.messages.indices) launch {
+                        if (!groupModalBoundary.blocked && event.index in uiState.messages.indices)
+                            listState.animateScrollToItem(messageRow(event.index))
                     }
                 }
                 is ChatEvent.InitialScrollToBottom -> Unit // Entry is driven by timelinePrepared above.
@@ -711,16 +735,13 @@ fun ChatScreen(
                     val state = viewModel.uiState.value
                     val edge = state.timelineEdge()
                     val layout = listState.layoutInfo
-                    val oldTail = layout.visibleItemsInfo.lastOrNull { it.key == event.previousTailKey }
                     val follows = timelineReady && !state.isLoading && !state.isJumpingToUnread &&
-                        !state.viewingMentionHistory && state.mentionToPosition == null && shouldFollowChatArrival(
-                        scrolling = listState.isScrollInProgress,
-                        atPhysicalEnd = !listState.canScrollForward,
-                        oldTailKey = event.previousTailKey,
-                        renderedOldTailEnd = oldTail?.let { it.offset + it.size },
-                        viewportContentEnd = layout.viewportEndOffset - layout.afterContentPadding,
-                        layoutEmpty = layout.totalItemsCount == 0,
-                    )
+                        !state.viewingMentionHistory && state.mentionToPosition == null && followMeasuredChatArrival(
+                            list = listState,
+                            edge = edge,
+                            previousTailKey = event.previousTailKey,
+                            overlayBlocked = groupModalBoundary.blocked,
+                        )
                     if (follows && edge.renderedCount > 0) {
                         // Schedule the final position for the next measure, not an animation that
                         // competes with the incoming row or chases the tail in multiple steps.
@@ -743,6 +764,7 @@ fun ChatScreen(
             return
         }
         scope.launch {
+            if (groupModalBoundary.blocked) return@launch
             val target = viewModel.uiState.value.timelineEdge().renderedCount - 1
             if (target < 0) return@launch
             if (allowChatMotion && target - listState.firstVisibleItemIndex <= 12 &&
@@ -756,13 +778,13 @@ fun ChatScreen(
     }
 
     // 往上滑动自动触发加载更早历史消息
-    val shouldLoadOlder by remember {
+    val shouldLoadOlder by remember(listState, groupModalBoundary) {
         derivedStateOf {
-            listState.firstVisibleItemIndex <= 2 && listState.isScrollInProgress
+            !groupModalBoundary.blocked && listState.firstVisibleItemIndex <= 2 && listState.isScrollInProgress
         }
     }
     LaunchedEffect(shouldLoadOlder) {
-        if (shouldLoadOlder && timelineReady && !uiState.isLoading && !uiState.isJumpingToUnread && uiState.messages.isNotEmpty()) {
+        if (shouldLoadOlder && !groupModalBoundary.blocked && timelineReady && !uiState.isLoading && !uiState.isJumpingToUnread && uiState.messages.isNotEmpty()) {
             viewModel.loadOlderHistory()
         }
     }
@@ -838,7 +860,15 @@ fun ChatScreen(
                         GlassIconButton(liveGlass = true, enabled = uiState.isGroupChat && !uiState.isLoading, onClick = openAnnouncements) {
                             Icon(Icons.Outlined.Campaign, contentDescription = "打开群公告")
                         }
-                        GlassIconButton(liveGlass = true, enabled = uiState.isGroupChat && !uiState.isLoading, onClick = { viewModel.toggleGroupInfoSheet(true) }) {
+                        GlassIconButton(liveGlass = true, enabled = uiState.isGroupChat && !uiState.isLoading, onClick = {
+                            // The reading anchor must be captured before focus/IME
+                            // changes resize the background conversation.
+                            groupModalBoundary.begin()
+                            trayHandoff = ChatTrayHandoff.None
+                            composerFocusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            viewModel.toggleGroupInfoSheet(true)
+                        }) {
                             Icon(
                                 imageVector = Icons.Default.Group,
                                 contentDescription = "群信息",
@@ -1037,7 +1067,9 @@ fun ChatScreen(
                                 )
                             }
                             Spacer(Modifier.weight(1f))
-                            val activeGame = groupGameHints.firstOrNull()
+                            val activeGame = groupGameHints.firstOrNull {
+                                it.activity == GroupActivity.DrawGuess || it.activity == GroupActivity.Undercover
+                            }
                             if (gameToResume != null) {
                                 val label = when (gameToResume.point.kind) {
                                     GroupGameResumeKind.Undercover -> "继续游戏：谁是卧底"
@@ -1544,8 +1576,12 @@ fun ChatScreen(
                 GroupInfoSheetContent(
                     roomTitle = uiState.chatTitle,
                     announcement = if (announcementState.loaded) announcementState.items.firstOrNull()?.content.orEmpty() else uiState.groupAnnouncement,
-                    onManage = if (mayOfferMentionAll(uiState.myRole, viewModel.siteChatRole))
-                        ({ afterGroupSheet { showGroupManagement = true } }) else null,
+                    room = uiState.groupRoom,
+                    onManageAction = { action -> afterGroupSheet { showGroupManagement = action } },
+                    onCheckin = viewModel::runGroupQuickCheckin,
+                    checkinBusy = uiState.isRunningQuickCheckin,
+                    membersError = uiState.groupMembersError,
+                    onRetryMembers = viewModel::loadGroupMembers,
                     openAnnouncements = { afterGroupSheet { openAnnouncements() } },
                     onOpenLevels = { afterGroupSheet { showGroupLevels = true } },
                     onOpenNotebook = { afterGroupSheet { socialPanel=ChatSocialPanel.Notebook() } },
@@ -1571,7 +1607,7 @@ fun ChatScreen(
                     onUpdateRole = viewModel::updateMemberRole,
                     onMuteMember = viewModel::muteMember,
                     onUnmuteMember = viewModel::unmuteMember,
-                    onOpenRequests = { showGroupRequestsSheet = true },
+                    onOpenRequests = { afterGroupSheet { showGroupRequestsSheet = true } },
                     onLeaveGroup = {
                         afterGroupSheet { viewModel.leaveCurrentGroup { onGroupsChanged(); onBackClick() } }
                     }
@@ -1708,12 +1744,14 @@ fun ChatScreen(
                 )
             }
         }
-        if (showGroupManagement && uiState.isGroupChat) {
+        showGroupManagement?.takeIf { uiState.isGroupChat && uiState.groupAccessNotice == null }?.let { action ->
             GroupManagementSheet(
                 groupId = viewModel.convId,
-                onDismiss = { showGroupManagement = false },
+                initialAction = action,
+                onDismiss = { showGroupManagement = null },
+                onDetailsChanged = { room -> viewModel.applyGroupDetails(room); onGroupsChanged() },
                 onChanged = { viewModel.loadGroupMembers(); onGroupsChanged() },
-                onDissolved = { showGroupManagement = false; onGroupsChanged(); onBackClick() }
+                onDissolved = { showGroupManagement = null; onGroupsChanged(); onBackClick() }
             )
         }
 
@@ -1738,7 +1776,7 @@ fun ChatScreen(
             )
         }
 
-        if (showGroupActivities && uiState.isGroupChat) {
+        if (showGroupActivities && canOpenGroupActivities) {
             GroupActivitiesSheet(
                 hints = groupGameHints,
                 onDismiss = { showGroupActivities = false },
@@ -2712,414 +2750,4 @@ private fun ChatGroupBadge(label: String, modifier: Modifier = Modifier) {
             .background(accent.copy(alpha = .10f))
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
-}
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
-@Composable
-private fun GroupInfoSheetContent(
-    roomTitle: String,
-    announcement: String,
-    openAnnouncements: () -> Unit,
-    onManage: (() -> Unit)?,
-    onOpenLevels: () -> Unit,
-    onOpenNotebook: () -> Unit = {},
-    onOpenHighlights: () -> Unit = {},
-    siteRole: String? = null,
-    onOpenCheckinSettings: (() -> Unit)?,
-    onOpenBadges: (() -> Unit)?,
-    members: List<GroupMemberDto>,
-    isLoading: Boolean,
-    myRole: String?,
-    currentUserId: String?,
-    groupCheckinStatus: GroupCheckinStatusDto? = null,
-    showGroupBadges: Boolean,
-    onShowGroupBadgesChange: (Boolean) -> Unit,
-    onMemberClick: (GroupMemberDto) -> Unit,
-    onKickMember: (String) -> Unit,
-    onUpdateRole: (String, String) -> Unit,
-    onMuteMember: (String, Int) -> Unit = { _, _ -> },
-    onUnmuteMember: (String) -> Unit = {},
-    onOpenRequests: () -> Unit = {},
-    onLeaveGroup: () -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
-    var selectedMemberForAction by remember { mutableStateOf<GroupMemberDto?>(null) }
-    var showLeaveConfirm by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = roomTitle,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            Modifier.fillMaxWidth().clip(DeepCorners.Card)
-                .background(glassNeutralBody(GlassPlane.Panel, DeepTheme.extended.dark))
-                .glassFaceLighting(GlassPlane.Panel, DeepTheme.extended.dark)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("显示群聊勋章", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("只影响我在这个群里看到的消息", color = DeepTheme.extended.textSecondary, fontSize = 12.sp)
-            }
-            GlassSwitch(showGroupBadges, onShowGroupBadgesChange, modifier = Modifier.semantics {
-                contentDescription = "显示群聊勋章"
-            })
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            TextButton(onClick = onOpenLevels) { Text("群等级榜") }
-            TextButton(onClick = onOpenNotebook) { Text("会话手册") }
-            TextButton(onClick = onOpenHighlights) { Text("群精华") }
-            onOpenBadges?.let { TextButton(onClick = it) { Text("我的群铭牌") } }
-            onOpenCheckinSettings?.let { TextButton(onClick = it) { Text("签到设置") } }
-        }
-
-        // 签到规则与今日进度（只展示服务器实际返回的数据）
-        if (groupCheckinStatus != null) {
-            val action = quickGroupCheckinStatus(groupCheckinStatus)
-            val completed = action.label == "已签到"
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF10B981).copy(alpha = 0.12f))
-                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "群签到", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val used = groupCheckinStatus.used
-                        val limit = groupCheckinStatus.timesPerDay
-                        if (used != null && limit != null) {
-                            Text(text = "今日 $used/$limit 次", fontSize = 11.sp, color = DeepTheme.extended.textSecondary)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = (action as? QuickGroupCheckin.Blocked)?.reason
-                            ?: "发送「${groupCheckinStatus.text.orEmpty()}」完成群签到",
-                        fontSize = 11.sp,
-                        color = DeepTheme.extended.textTertiary
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (completed) Color(0xFF10B981).copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (action is QuickGroupCheckin.Ready) "可签到" else action.label,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (completed) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        // 群公告
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(DeepTheme.extended.surfaceElevated)
-                .clickable(onClick = openAnnouncements)
-                .padding(12.dp)
-        ) {
-            Text(
-                text = "打开群公告 ›",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = announcement.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart('#', ' ') ?: "查看最新公告和历史",
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = DeepTheme.extended.textSecondary
-            )
-        }
-
-        onManage?.let { openManagement ->
-            TextButton(onClick = openManagement, modifier = Modifier.fillMaxWidth()) {
-                Text("群管理：邀请、转让或解散")
-            }
-        }
-
-        // 管理员入群审批中心入口
-        if (myRole == "owner" || myRole == "admin") {
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DeepTheme.extended.surfaceElevated)
-                    .border(0.8.dp, DeepTheme.extended.border, RoundedCornerShape(12.dp))
-                    .clickable { onOpenRequests() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "📋", fontSize = 16.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "入群申请审批中心",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Text(
-                    text = "查看待审批 ➔",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "群成员 (${members.size}人)",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (myRole != null) {
-                Text(
-                    text = when (myRole) {
-                        "owner" -> "我的身份: 群主"
-                        "admin" -> "我的身份: 管理员"
-                        else -> "我的身份: 成员"
-                    },
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        Text(
-            text = "提示：长按头像可快捷 @ 对方",
-            fontSize = 11.sp,
-            color = DeepTheme.extended.textTertiary,
-            modifier = Modifier.padding(top = 2.dp)
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(100.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-            }
-        } else {
-            FeatheredLazyVerticalGrid(
-                columns = GridCells.Fixed(5),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(members.distinctBy { it.userId }, key = { it.userId }) { member ->
-                    val memberInteractionSource = remember { MutableInteractionSource() }
-                    val isMemberPressed by memberInteractionSource.collectIsPressedAsState()
-                    val memberScale by animateFloatAsState(
-                        targetValue = if (isMemberPressed) 0.93f else 1f,
-                        animationSpec = DeepMotion.bouncy(),
-                        label = "member_item_scale"
-                    )
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .scale(memberScale)
-                            .clip(RoundedCornerShape(10.dp))
-                            .combinedClickable(
-                                interactionSource = memberInteractionSource,
-                                indication = null,
-                                onClick = {
-                                    if (mayManageChatTarget(currentUserId,myRole,siteRole,member.userId,member.role)) {
-                                        selectedMemberForAction = member
-                                    }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onMemberClick(member)
-                                }
-                            )
-                            .padding(4.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.BottomEnd) {
-                            UserAvatar(
-                                avatarUrl = member.finalAvatarUrl,
-                                displayName = member.displayName,
-                                size = 40.dp
-                            )
-                            if (member.role in listOf("owner", "admin")) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (member.role == "owner") AccentLike else MaterialTheme.colorScheme.primary)
-                                        .padding(horizontal = 3.dp, vertical = 1.dp)
-                                ) {
-                                    Text(
-                                        text = if (member.role == "owner") "主" else "管",
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = member.displayName,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 退出群聊按钮
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.1f))
-                .clickable { showLeaveConfirm = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "退出该群聊",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-    }
-
-    // 成员管理操作面板 (统一极简液态质感)
-    selectedMemberForAction?.let { initial ->
-        val member=members.firstOrNull { it.userId==initial.userId } ?: return@let
-        val isOwner = myRole == "owner" || siteRole in listOf("admin","super_admin")
-        val mayModerate=mayManageChatTarget(currentUserId,myRole,siteRole,member.userId,member.role)
-        val atName = member.username.takeIf { it.isNotBlank() } ?: member.displayName
-        val roleDesc = if (member.role == "owner") "群主" else if (member.role == "admin") "管理员" else "普通成员"
-
-        val actionList = remember(member, isOwner, mayModerate) {
-            mutableListOf<DialogActionItem>().apply {
-                // @Ta
-                add(
-                    DialogActionItem(
-                        title = "@$atName",
-                        subtitle = "在群聊中提及 Ta",
-                        onClick = { onMemberClick(member) }
-                    )
-                )
-
-                // 禁言操作
-                if (mayModerate) {
-                    add(
-                        DialogActionItem(
-                            title = "禁言 1 小时",
-                            subtitle = "限制该成员在当前群内发言 60 分钟",
-                            onClick = { onMuteMember(member.userId, 60) }
-                        )
-                    )
-                }
-
-                // 群主授权操作
-                if (isOwner && member.role != "owner") {
-                    val isCurrentlyAdmin = member.role == "admin"
-                    add(
-                        DialogActionItem(
-                            title = if (isCurrentlyAdmin) "撤销管理员" else "设为管理员",
-                            subtitle = if (isCurrentlyAdmin) "降为普通成员权限" else "赋予群成员管理与禁言权限",
-                            onClick = {
-                                onUpdateRole(member.userId, if (isCurrentlyAdmin) "member" else "admin")
-                            }
-                        )
-                    )
-                }
-
-                // 移出群聊
-                if (mayModerate && member.role != "owner") {
-                    add(
-                        DialogActionItem(
-                            title = "移出群聊",
-                            subtitle = "将该成员踢出当前群组",
-                            isDanger = true,
-                            onClick = { onKickMember(member.userId) }
-                        )
-                    )
-                }
-            }
-        }
-
-        DeepActionDialog(
-            onDismissRequest = { selectedMemberForAction = null },
-            title = "成员管理",
-            subtitle = "@$atName · $roleDesc",
-            actions = actionList
-        )
-    }
-
-    // 退出群聊确认 (统一极简液态质感)
-    if (showLeaveConfirm) {
-        DeepConfirmDialog(
-            onDismissRequest = { showLeaveConfirm = false },
-            title = "退出群聊",
-            message = "确定要退出群聊「$roomTitle」吗？退出后将无法接收该群的后续消息。",
-            confirmText = "确定退出",
-            dismissText = "取消",
-            isDanger = true,
-            onConfirm = {
-                showLeaveConfirm = false
-                onLeaveGroup()
-            }
-        )
-    }
 }

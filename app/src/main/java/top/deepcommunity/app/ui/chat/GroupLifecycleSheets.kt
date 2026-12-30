@@ -1,6 +1,28 @@
 package top.deepcommunity.app.ui.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MultipartBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import top.deepcommunity.app.core.network.EditorSession
+import top.deepcommunity.app.core.designsystem.component.UserAvatar
+import top.deepcommunity.app.ui.profile.readProfileAvatar
+import top.deepcommunity.app.data.model.GroupRoomDto
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -190,9 +212,11 @@ internal fun GroupDiscoverySheet(
 @Composable
 internal fun GroupManagementSheet(
     groupId: String,
+    initialAction: GroupManagementAction,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
     onDissolved: () -> Unit,
+    onDetailsChanged: (GroupRoomDto) -> Unit,
     vm: GroupLifecycleViewModel = hiltViewModel(),
 ) {
     val generation = vm.session.collectAsState().value
@@ -208,6 +232,16 @@ internal fun GroupManagementSheet(
     var memberQuery by rememberSaveable(groupId, generation) { mutableStateOf("") }
     var transfer by remember(groupId, generation) { mutableStateOf<GroupMemberDto?>(null) }
     var confirmDissolve by remember(groupId, generation) { mutableStateOf(false) }
+    var groupName by rememberSaveable(groupId, generation) { mutableStateOf("") }
+    var groupDescription by rememberSaveable(groupId, generation) { mutableStateOf("") }
+    var selectedAvatar by rememberSaveable(groupId, generation) { mutableStateOf<String?>(null) }
+    var clearAvatar by rememberSaveable(groupId, generation) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (generation == vm.session.value && uri != null) {
+            selectedAvatar = uri.toString(); clearAvatar = false
+        }
+    }
 
     fun runTask(block: suspend () -> Unit) {
         if (busy) return
@@ -216,8 +250,9 @@ internal fun GroupManagementSheet(
         scope.launch {
             try {
                 block()
-            } catch (failure: GroupLifecycleError) {
-                if (generation == vm.session.value) error = failure.message
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (generation == vm.session.value) error = failure.message ?: "操作未完成，请重试。"
             } finally {
                 if (generation == vm.session.value) busy = false
             }
@@ -232,24 +267,95 @@ internal fun GroupManagementSheet(
             ?: throw GroupLifecycleError("未找到群聊或已无访问权限。")
     }
 
-    LaunchedEffect(groupId, generation) { runTask { loadRoleAndRoom() } }
+    LaunchedEffect(groupId, generation, initialAction) { runTask {
+        loadRoleAndRoom()
+        if (groupName.isEmpty()) { groupName = room?.name.orEmpty(); groupDescription = room?.description.orEmpty() }
+        if (initialAction == GroupManagementAction.Transfer && room?.let { GroupLifecyclePolicy.canTransfer(it, role) } == true)
+            members = vm.request(generation) { vm.api.members(groupId) }
+    } }
     val current = room
     val canInvite = current?.let { GroupLifecyclePolicy.canInvite(it, role) } == true
     val canTransfer = actor != null && current?.let { GroupLifecyclePolicy.canTransfer(it, role) } == true
     val canDissolve = current?.let { GroupLifecyclePolicy.canDissolve(it, role, actor) } == true
+    val canEdit = current?.let { GroupLifecyclePolicy.canEdit(it, role) } == true
+    val canAvatar = current?.let { GroupLifecyclePolicy.canChangeAvatar(it, role) } == true
+    val allowed = when (initialAction) {
+        GroupManagementAction.Details -> canEdit
+        GroupManagementAction.Avatar -> canAvatar
+        GroupManagementAction.Invite -> canInvite
+        GroupManagementAction.Transfer -> canTransfer
+        GroupManagementAction.Dissolve -> canDissolve
+    }
 
     GlassBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.72f).verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(current?.name ?: "群管理", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(initialAction.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton(enabled = !busy, onClick = onDismiss) { Text("关闭") }
             }
             if (busy) GlassProgress()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            if (current == null && !busy) TextButton(onClick = { runTask { loadRoleAndRoom() } }) { Text("重新加载") }
-            if (current != null && !canInvite && !canTransfer && !canDissolve) Text("当前账号没有这些群管理权限。")
-            if (canInvite) {
+            if (current == null && !busy) TextButton(onClick = { runTask {
+                loadRoleAndRoom(); groupName = room?.name.orEmpty(); groupDescription = room?.description.orEmpty()
+            } }) { Text("重新加载") }
+            if (current != null && !allowed) Text("当前账号没有此项群管理权限。")
+            if (current != null && initialAction == GroupManagementAction.Details && canEdit) {
+                OutlinedTextField(groupName, { groupName = it.take(50) }, label = { Text("群聊名称") },
+                    enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(groupDescription, { groupDescription = it.take(1000) }, label = { Text("群简介") },
+                    enabled = !busy, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                Button(onClick = { runTask {
+                    // Refresh the joined-room and role proof immediately before the write.
+                    loadRoleAndRoom()
+                    if (room?.let { GroupLifecyclePolicy.canEdit(it, role) } != true)
+                        throw GroupLifecycleError("群权限已变化，请刷新。")
+                    val updated = vm.request(generation) { vm.api.updateDetails(EditorSession(generation), groupId,
+                        GroupDetailsPatch(name = groupName.trim(), description = groupDescription.trim())) }
+                    onDetailsChanged(updated); onDismiss()
+                } }, enabled = !busy && GroupLifecyclePolicy.validName(groupName), modifier = Modifier.fillMaxWidth()) { Text("保存群资料") }
+            }
+            if (current != null && initialAction == GroupManagementAction.Avatar && canAvatar) {
+                Text("只有群主或站内管理员可以更换群头像。", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (selectedAvatar != null && !clearAvatar) {
+                        AsyncImage(model = Uri.parse(selectedAvatar.orEmpty()), contentDescription = "待保存的群头像",
+                            modifier = Modifier.size(68.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                    } else UserAvatar(if (clearAvatar) null else current.avatarUrl, current.name, size = 68.dp)
+                    Column(Modifier.weight(1f)) {
+                        TextButton(enabled = !busy, onClick = {
+                            try { picker.launch("image/*") }
+                            catch (_: Exception) { error = "无法打开图片选择器，请重试。" }
+                        }) { Text("选择新群头像") }
+                        TextButton(enabled = !busy, onClick = { selectedAvatar = null; clearAvatar = true }) { Text("恢复默认头像") }
+                    }
+                }
+                Text("支持 JPEG、PNG、WebP 或 GIF，最多 5 MB。", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { runTask {
+                    val source = selectedAvatar
+                    val clear = clearAvatar
+                    loadRoleAndRoom()
+                    if (room?.let { GroupLifecyclePolicy.canChangeAvatar(it, role) } != true)
+                        throw GroupLifecycleError("群权限已变化，未上传图片。")
+                    val avatar = if (clear) "" else {
+                        val uri = source?.let(Uri::parse) ?: throw GroupLifecycleError("请先选择图片。")
+                        val part = withContext(Dispatchers.IO) {
+                            val resolver = context.contentResolver
+                            val mime = resolver.getType(uri)?.lowercase()?.takeIf { it in setOf("image/jpeg", "image/png", "image/webp", "image/gif") }
+                                ?: throw GroupLifecycleError("请选择 JPEG、PNG、WebP 或 GIF 图片。")
+                            val bytes = readProfileAvatar(resolver.openInputStream(uri) ?: throw GroupLifecycleError("无法打开图片。"))
+                            val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "jpg" }
+                            MultipartBody.Part.createFormData("file", "group-avatar.$ext", bytes.toRequestBody(mime.toMediaType()))
+                        }
+                        val uploaded = vm.request(generation) { vm.api.uploadGroupAvatar(EditorSession(generation), part) }
+                        uploaded.url?.takeIf(::safeUploadedGroupAvatar) ?: throw GroupLifecycleError("上传未返回有效图片地址。")
+                    }
+                    val updated = vm.request(generation) { vm.api.updateDetails(EditorSession(generation), groupId, GroupDetailsPatch(avatarUrl = avatar)) }
+                    onDetailsChanged(updated); onDismiss()
+                } }, enabled = !busy && (selectedAvatar != null || clearAvatar), modifier = Modifier.fillMaxWidth()) { Text("保存群头像") }
+            }
+            if (initialAction == GroupManagementAction.Invite && canInvite) {
                 Text("群主和管理员可将用户直接加入群聊。")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(invite, { invite = it.take(51) }, label = { Text("对方的账号名") },
@@ -262,7 +368,7 @@ internal fun GroupManagementSheet(
                     } }) { Text("邀请") }
                 }
             }
-            if (canTransfer) {
+            if (initialAction == GroupManagementAction.Transfer && canTransfer) {
                 TextButton(enabled = !busy, onClick = { runTask { members = vm.request(generation) { vm.api.members(groupId) } } }) {
                     Text(if (members == null) "选择新群主" else "刷新成员")
                 }
@@ -280,7 +386,7 @@ internal fun GroupManagementSheet(
                     }
                 }
             }
-            if (canDissolve) TextButton(enabled = !busy, onClick = { confirmDissolve = true }) {
+            if (initialAction == GroupManagementAction.Dissolve && canDissolve) TextButton(enabled = !busy, onClick = { confirmDissolve = true }) {
                 Text("解散群聊", color = MaterialTheme.colorScheme.error)
             }
         }

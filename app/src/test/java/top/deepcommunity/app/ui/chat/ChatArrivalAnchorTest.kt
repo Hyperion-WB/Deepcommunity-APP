@@ -20,4 +20,15 @@ class ChatArrivalAnchorTest {
         assertTrue(shouldFollowChatArrival(false, false, null, null, 800, true))
         assertFalse(shouldFollowChatArrival(false, false, null, null, 800, false))
     }
+    @Test fun panelOwnsScrollAndTemporaryEndCannotClearUnread() {
+        val edge = ChatTimelineEdge(12, "server:latest")
+        assertFalse(isMeasuredChatTail(edge, 11, "server:old", false))
+        assertFalse(isMeasuredChatTail(edge, 12, "server:old", false))
+        assertFalse(isMeasuredChatTail(edge, 12, null, false))
+        assertFalse(isMeasuredChatTail(edge, 12, "server:latest", true))
+        assertTrue(isMeasuredChatTail(edge, 12, "server:latest", false))
+        assertTrue(isMeasuredChatTail(ChatTimelineEdge(0, null), 0, null, false))
+        assertFalse(shouldFollowChatArrival(false, true, "old", 800, 800, false, overlayBlocked = true))
+        assertFalse(shouldFollowChatArrival(false, false, "old", 800, 800, false, overlayBlocked = true))
+    }
 }

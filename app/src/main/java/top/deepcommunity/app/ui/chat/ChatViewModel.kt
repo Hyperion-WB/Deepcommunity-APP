@@ -96,6 +96,7 @@ data class ChatUiState(
     val groupMembersError: Boolean = false,
     val showGroupBadges: Boolean = false,
     val groupAnnouncement: String = "",
+    val groupRoom: top.deepcommunity.app.data.model.GroupRoomDto? = null,
     val myRole: String? = null,
     val isLoadingGroupMembers: Boolean = false,
     val isRollingDice: Boolean = false,
@@ -565,6 +566,12 @@ class ChatViewModel @Inject constructor(
     fun ensureGroupMembers() {
         val state = _uiState.value
         if (state.isGroupChat && !state.groupMembersReady && !state.groupMembersError) loadGroupMembers()
+    }
+
+    fun applyGroupDetails(room: top.deepcommunity.app.data.model.GroupRoomDto) {
+        if (!sameSession() || !groupMembership || room.id != convId || !room.isMember || !_uiState.value.isGroupChat) return
+        _uiState.update { it.copy(chatTitle = room.name, groupRoom = room, groupAnnouncement = room.announcement.orEmpty(),
+            myRole = room.myRole ?: it.myRole) }
     }
 
     fun toggleGroupInfoSheet(show: Boolean) {
@@ -1263,7 +1270,7 @@ class ChatViewModel @Inject constructor(
             return null
         }
         groupMembership = true
-        _uiState.update { current -> current.copy(chatTitle = room.name, groupAnnouncement = room.announcement.orEmpty(),
+        _uiState.update { current -> current.copy(chatTitle = room.name, groupAnnouncement = room.announcement.orEmpty(), groupRoom = room,
             groupAccessNotice = null, myRole = room.myRole,
             unreadAtEntry = if (historyReady) current.unreadAtEntry else current.unreadAtEntry.takeIf { it != 0 } ?: room.unreadCount) }
         return room
@@ -1278,7 +1285,7 @@ class ChatViewModel @Inject constructor(
         _uiState.update { it.copy(chatTitle = "群聊", groupAccessNotice = message, isGroupChat = false,
             messages = emptyList(), isLoading = false, hasMoreHistory = false, unreadAtEntry = 0,
             viewerRecallIds = emptySet(), viewerAccessGeneration = it.viewerAccessGeneration + 1,
-            groupAnnouncement = "", announcements = emptyList(), groupMembers = emptyList(), groupMembersReady = false, artistProfile = null,
+            groupAnnouncement = "", groupRoom = null, announcements = emptyList(), groupMembers = emptyList(), groupMembersReady = false, artistProfile = null,
             groupCheckinStatus = null, myRole = null, realtimeSync = ChatRealtimeSync.Reload,
             mentionToPosition = null, viewingMentionHistory = false) }
     }

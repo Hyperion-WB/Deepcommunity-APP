@@ -26,8 +26,9 @@ internal fun shouldFollowChatArrival(
     renderedOldTailEnd: Int?,
     viewportContentEnd: Int,
     layoutEmpty: Boolean,
+    overlayBlocked: Boolean = false,
 ): Boolean {
-    if (scrolling) return false
+    if (scrolling || overlayBlocked) return false
     if (atPhysicalEnd) return true
     if (oldTailKey == null) return layoutEmpty
     // A new layout may already report scrollable content below the old end.
@@ -36,6 +37,17 @@ internal fun shouldFollowChatArrival(
 }
 
 internal data class ChatTimelineEdge(val renderedCount: Int, val tailKey: String?)
+
+/** LazyListState can temporarily report no forward scroll during a modal/IME
+ * remeasure. Only the measured generation and its actual tail prove the end. */
+internal fun isMeasuredChatTail(
+    edge: ChatTimelineEdge,
+    measuredCount: Int,
+    lastVisibleKey: String?,
+    canScrollForward: Boolean,
+): Boolean = !canScrollForward && measuredCount == edge.renderedCount &&
+    if (measuredCount == 0) edge.tailKey == null
+    else edge.tailKey != null && lastVisibleKey == edge.tailKey
 
 /**
  * One immutable generation for the lazy DSL. A receipt can arrive while a
@@ -67,6 +79,16 @@ internal class ChatRenderTimeline(
 
     fun messageKey(row: ChatMessageDto): String = if (row.id in aliasConflicts)
         "server:" + row.id else chatTimelineKey(row, account)
+
+    /** Resolve the same stable lazy-row key after an append/prepend or receipt handoff. */
+    fun rowIndex(key: String): Int? {
+        if (key == "history") return 0.takeIf { historyHeader }
+        val header = if (historyHeader) 1 else 0
+        val index = messages.indexOfFirst { messageKey(it) == key }
+        if (index >= 0) return header + index
+        val local = queued.indexOfFirst { pendingTimelineKey(it.clientId) == key }
+        return if (local >= 0) header + messages.size + local else null
+    }
 
     /** The keyboard can resize the viewport every display frame. Reuse the projection
      * only for the very same authoritative inputs, never an old receipt/history tail. */
