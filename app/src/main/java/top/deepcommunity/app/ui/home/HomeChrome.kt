@@ -38,12 +38,10 @@ import top.deepcommunity.app.core.designsystem.component.MicroIcon
 import top.deepcommunity.app.core.designsystem.component.LocalGlyphSignal
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
-import top.deepcommunity.app.core.designsystem.component.GlassChassis
 import top.deepcommunity.app.core.designsystem.component.GlassContextAction
 import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.SearchMorphGlyph
-import top.deepcommunity.app.core.designsystem.component.GlassPlane
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 
@@ -141,7 +139,6 @@ private fun HomeActions(
         HomeShortcut.Leaderboards -> leaderboards()
     }
     Box {
-        GlassChassis(Modifier.matchParentSize(), GlassPlane.Segments)
         Row(verticalAlignment = Alignment.CenterVertically) {
             for (action in placement.visible) {
                 HomeAction(icon(action), label(action), run = { run(action) },

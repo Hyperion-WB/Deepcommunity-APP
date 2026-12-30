@@ -4,6 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
 import top.deepcommunity.app.core.designsystem.component.MicroIcon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
+import top.deepcommunity.app.core.designsystem.component.GlyphIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
 import android.os.Handler
@@ -494,10 +495,10 @@ fun FeedbackScreen(
                                 modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            GlassIconButton(
+                            GlyphIconButton(
                                 enabled = !sendingComment && commentInput.isNotBlank(),
                                 onClick = {
-                                    if (sendingComment) return@GlassIconButton
+                                    if (sendingComment) return@GlyphIconButton
                                     val txt = commentInput.trim()
                                     val sentRevision = revision
                                     sendingComment = true
@@ -517,7 +518,7 @@ fun FeedbackScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "发送评论",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = if (sendingComment || commentInput.isBlank()) MaterialTheme.colorScheme.onSurface.copy(alpha = .38f) else MaterialTheme.colorScheme.primary
                                 )
                             }
                         }

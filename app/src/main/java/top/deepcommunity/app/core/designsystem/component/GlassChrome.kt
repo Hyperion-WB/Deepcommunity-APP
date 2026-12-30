@@ -173,7 +173,7 @@ private fun SearchClearAffordance(visible: Boolean, onClear: () -> Unit) {
             exit = fadeOut(tween(if (motion) 190 else 0, easing = DeepMotion.glide)) +
                 scaleOut(tween(if (motion) 215 else 0, easing = DeepMotion.glide), targetScale = if (motion) .94f else 1f)
         ) {
-            GlassIconButton(enabled = visible, onClick = onClear) {
+            GlyphIconButton(enabled = visible, onClick = onClear, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.Close, "清空搜索", Modifier.size(18.dp))
             }
         }

@@ -212,6 +212,36 @@ class DockProjectionUiTest {
         compose.runOnIdle { assertEquals(1, purchases); assertEquals(2, reveals) }
     }
 
+    @Test fun homeActionsKeepOneAlignedTouchRow() {
+        checkDisplay()
+        var settings = 0
+        var shortcuts = 0
+        compose.setContent {
+            DeepCommunityTheme {
+                Box(Modifier.fillMaxWidth().background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+                    .testTag("home-toolbar")) {
+                    top.deepcommunity.app.ui.home.HomeChrome(
+                        searching = false, openSettings = { settings++ }, settingsOpen = false, reload = {},
+                        scan = { shortcuts++ }, discover = {}, search = {}, leaderboards = {}
+                    )
+                }
+            }
+        }
+        val left = compose.onNodeWithContentDescription("打开设置")
+        left.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+        val scan = hasContentDescription("扫码登录网站")
+        val direct = compose.onAllNodes(scan).fetchSemanticsNodes().isNotEmpty()
+        val right = if (direct) compose.onNode(scan) else compose.onNodeWithContentDescription("更多首页快捷操作")
+        right.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+        assertEquals(left.fetchSemanticsNode().boundsInRoot.center.y,
+            right.fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        capture("home-toolbar", compose.onNodeWithTag("home-toolbar")).recycle()
+        left.performClick()
+        right.performClick()
+        if (!direct) compose.onNodeWithText("扫码登录网站").performClick()
+        compose.runOnIdle { assertEquals(1, settings); assertEquals(1, shortcuts) }
+    }
+
     @Test fun leftSampleFollowsScrollAndExpandDoesNotNavigate() {
         checkDisplay()
         stage("composing")
