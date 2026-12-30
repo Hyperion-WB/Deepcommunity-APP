@@ -32,6 +32,9 @@ import coil.request.SuccessResult
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Handshake
+import okhttp3.TlsVersion
+import okhttp3.CipherSuite
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -47,6 +50,15 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(AndroidJUnit4::class)
 class ArtworkLoaderEntryTest {
     @get:Rule val compose = createComposeRule()
+
+    // This fake transport never contacts a server. Coil intentionally rejects
+    // cached HTTPS metadata that has no recorded TLS handshake. Provide the
+    // synthetic response's handshake metadata just as OkHttp would on HTTPS;
+    // do not disable Coil's cache-header or HTTPS validation.
+    private val fixtureHandshake = Handshake.get(
+        TlsVersion.TLS_1_2, CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        emptyList(), emptyList()
+    )
     @Test fun repeatFrameAndAvatarReads_privateAndNewSessionRequestsStayIsolated() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val image = ByteArrayOutputStream().use { out ->
@@ -57,6 +69,7 @@ class ArtworkLoaderEntryTest {
         fun client(calls: AtomicInteger): OkHttpClient = OkHttpClient.Builder().addInterceptor {
             calls.incrementAndGet()
             Response.Builder().request(it.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .handshake(fixtureHandshake)
                 .sentRequestAtMillis(System.currentTimeMillis()).receivedResponseAtMillis(System.currentTimeMillis())
                 .header("Cache-Control","public, max-age=3600").header("Content-Type","image/png")
                 .body(image.toResponseBody("image/png".toMediaType())).build()
@@ -112,6 +125,7 @@ class ArtworkLoaderEntryTest {
         val transport = OkHttpClient.Builder().addInterceptor {
             calls.incrementAndGet()
             Response.Builder().request(it.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .handshake(fixtureHandshake)
                 .sentRequestAtMillis(System.currentTimeMillis()).receivedResponseAtMillis(System.currentTimeMillis())
                 .header("Cache-Control", "private, max-age=3600").header("Content-Type", "image/png")
                 .body(bytes.toResponseBody("image/png".toMediaType())).build()
@@ -225,6 +239,7 @@ class ArtworkLoaderEntryTest {
                 check(release.await(5, TimeUnit.SECONDS))
             }
             Response.Builder().request(it.request()).protocol(Protocol.HTTP_1_1).code(status).message("fixture")
+                .handshake(fixtureHandshake)
                 .sentRequestAtMillis(System.currentTimeMillis()).receivedResponseAtMillis(System.currentTimeMillis())
                 .header("Cache-Control", if ("nostore" in url) "private, no-store" else "private, max-age=3600")
                 .header("Content-Type", "image/png").body(bytes.toResponseBody("image/png".toMediaType())).build()
