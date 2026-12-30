@@ -4,11 +4,17 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.designsystem.component.*
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.data.model.GroupCheckinStatusDto
@@ -32,6 +39,56 @@ import top.deepcommunity.app.data.model.GroupMemberDto
 import top.deepcommunity.app.data.model.GroupRoomDto
 
 private data class GroupPanelEntry(val label: String, val icon: ImageVector, val click: () -> Unit, val danger: Boolean = false)
+
+/** 
+ * Group management is a long, interactive list, not a swipe-to-expand panel.
+ * A Material modal's nested drag connection can consume unhandled list deltas
+ * (especially at edges), moving the whole window and then settling it back.
+ * Keep native entrance/dismiss, scrim, back and IME behavior, but leave all
+ * scrolling gestures to the one list. Its explicit close control remains fixed.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun GroupManagementSheet(
+    onDismissRequest: () -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    content: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val dismiss = rememberUpdatedState(onDismissRequest)
+    var closing by remember { mutableStateOf(false) }
+    GlassBottomSheet(
+        onDismissRequest = onDismissRequest, sheetState = sheetState,
+        dragHandle = null, sheetGesturesEnabled = false
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("group-management-fixed-header"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("群聊详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                GlassIconButton(onClick = {
+                    if (!closing) {
+                        closing = true
+                        scope.launch {
+                            try {
+                                sheetState.hide()
+                                if (!sheetState.isVisible) dismiss.value()
+                            } finally {
+                                closing = false
+                            }
+                        }
+                    }
+                }, enabled = !closing) {
+                    GlyphIcon(Icons.Outlined.Close, "关闭群聊详情", Modifier.size(20.dp))
+                }
+            }
+        }
+        content()
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -64,7 +121,8 @@ internal fun GroupInfoSheetContent(
     onMuteMember: (String, Int) -> Unit = { _, _ -> },
     onUnmuteMember: (String) -> Unit = {},
     onOpenRequests: () -> Unit = {},
-    onLeaveGroup: () -> Unit
+    onLeaveGroup: () -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val haptic = LocalHapticFeedback.current
     var selectedMemberForAction by remember { mutableStateOf<GroupMemberDto?>(null) }
@@ -80,8 +138,13 @@ internal fun GroupInfoSheetContent(
     // The outer viewport is invariant while refreshing members; only its lazy content
     // changes. No network-dependent sheet anchor or nested scrolling member grid.
     Box(Modifier.fillMaxWidth().fillMaxHeight(.86f), contentAlignment = Alignment.TopCenter) {
-        FeatheredLazyColumn(
+        // A fixed header already separates the list from the sheet edge. Avoid
+        // compositing the entire interactive pane into an offscreen feather
+        // buffer or stretching it elastically at either edge of the viewport.
+        LazyColumn(
             Modifier.widthIn(max = 680.dp).fillMaxSize().testTag("group-info-list"),
+            state = listState,
+            overscrollEffect = null,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {

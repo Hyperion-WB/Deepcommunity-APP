@@ -81,6 +81,7 @@ internal fun GlassBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     dragHandle: (@Composable () -> Unit)? = { BottomSheetDefaults.DragHandle() },
     emphasis: ModalGlassEmphasis = ModalGlassEmphasis.Standard,
+    sheetGesturesEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -100,6 +101,7 @@ internal fun GlassBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
+        sheetGesturesEnabled = sheetGesturesEnabled,
         shape = DeepCorners.Sheet,
         containerColor = surface,
         contentColor = colors.onSurface,

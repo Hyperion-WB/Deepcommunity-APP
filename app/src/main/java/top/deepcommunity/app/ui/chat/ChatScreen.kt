@@ -1569,7 +1569,7 @@ fun ChatScreen(
                     }
                 }
             }
-            GlassBottomSheet(
+            GroupManagementSheet(
                 onDismissRequest = { viewModel.toggleGroupInfoSheet(false) },
                 sheetState = sheetState
             ) {

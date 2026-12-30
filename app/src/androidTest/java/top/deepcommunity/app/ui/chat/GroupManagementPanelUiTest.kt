@@ -4,7 +4,10 @@ import android.graphics.Bitmap
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -15,7 +18,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
-import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
+import top.deepcommunity.app.core.designsystem.component.GlyphTextButton
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,7 +84,7 @@ class GroupManagementPanelUiTest {
         configureDisplay()
         compose.setContent { DeepCommunityTheme {
             Surface(Modifier.fillMaxSize()) {
-                GlassBottomSheet(onDismissRequest = {}) {
+                GroupManagementSheet(onDismissRequest = {}) {
                     GroupInfoSheetContent(
                         roomTitle = "D友大家庭", announcement = "欢迎加入社区", openAnnouncements = {},
                     room = GroupRoomDto("g", "D友大家庭", description = "一起摸鱼、分享生活", memberCount = people.size, isMember = true),
@@ -104,7 +117,7 @@ class GroupManagementPanelUiTest {
         configureDisplay()
         compose.setContent { DeepCommunityTheme {
             Surface(Modifier.fillMaxSize()) {
-                GlassBottomSheet(onDismissRequest = {}) {
+                GroupManagementSheet(onDismissRequest = {}) {
                     GroupInfoSheetContent(roomTitle = "普通群聊", announcement = "", openAnnouncements = {},
                     onManageAction = { error("unexpected privilege") }, onOpenLevels = {}, onOpenNotebook = { opened++ },
                     onOpenCheckinSettings = null, onOpenBadges = {}, members = people, isLoading = false,
@@ -121,5 +134,97 @@ class GroupManagementPanelUiTest {
         list.performScrollToNode(hasText("成员管理"))
         compose.onNodeWithText("设置群头像").assertDoesNotExist()
         compose.onNodeWithText("群管理", substring = false).assertDoesNotExist()
+    }
+
+    @Test fun touchScrollingDoesNotDragGroupWindowWhileMembersAndMessagesUpdate() {
+        configureDisplay()
+        var visible by mutableStateOf(false)
+        var currentMembers by mutableStateOf<List<GroupMemberDto>>(emptyList())
+        var newMessages by mutableStateOf(0)
+        lateinit var sheet: SheetState
+        lateinit var state: LazyListState
+        compose.setContent { DeepCommunityTheme {
+            Surface(Modifier.fillMaxSize()) {
+                Column {
+                    GlyphTextButton(onClick = { visible = true }) { Text("打开群聊详情") }
+                    Text("新消息 $newMessages")
+                }
+                if (visible) {
+                    val modalState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    val list = rememberLazyListState()
+                    SideEffect { sheet = modalState; state = list }
+                    GroupManagementSheet(onDismissRequest = { visible = false }, sheetState = modalState) {
+                        GroupInfoSheetContent(
+                            roomTitle = "D友大家庭", announcement = "欢迎加入社区", openAnnouncements = {},
+                            room = GroupRoomDto("g", "D友大家庭", memberCount = people.size, isMember = true),
+                            onManageAction = {}, onOpenLevels = {}, onOpenCheckinSettings = {}, onOpenBadges = {},
+                            members = currentMembers, isLoading = currentMembers.isEmpty(), myRole = "owner",
+                            currentUserId = "owner", showGroupBadges = false, onShowGroupBadgesChange = {},
+                            onMemberClick = {}, onKickMember = {}, onUpdateRole = { _, _ -> },
+                            onLeaveGroup = {}, listState = list
+                        )
+                    }
+                }
+            }
+        } }
+        compose.onNodeWithText("打开群聊详情").performClick()
+        awaitSheet()
+        compose.waitUntil(10_000) { sheet.currentValue == SheetValue.Expanded && !sheet.isAnimationRunning }
+        val list = compose.onNodeWithTag("group-info-list").assertIsDisplayed()
+        val header = compose.onNodeWithTag("group-management-fixed-header").assertIsDisplayed()
+        val anchor = compose.runOnIdle { sheet.requireOffset() }
+        val headerBounds = header.fetchSemanticsNode().boundsInRoot
+        val viewport = list.fetchSemanticsNode().boundsInRoot
+
+        fun assertWindowStable() {
+            compose.runOnIdle {
+                assertTrue("Group window anchor moved from $anchor to ${sheet.requireOffset()}",
+                    abs(sheet.requireOffset() - anchor) <= 1f)
+                assertEquals(SheetValue.Expanded, sheet.currentValue)
+                assertEquals(SheetValue.Expanded, sheet.targetValue)
+            }
+            assertEquals(headerBounds, header.fetchSemanticsNode().boundsInRoot)
+            assertEquals(viewport, list.fetchSemanticsNode().boundsInRoot)
+        }
+        // A real upward finger drag scrolls the list rather than its parent.
+        list.performTouchInput { swipeUp(durationMillis = 600) }
+        assertWindowStable()
+        compose.runOnIdle { assertTrue(state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0) }
+
+        // Resolve a members fetch and incoming-chat updates as the list is read.
+        // Neither is allowed to change the fixed window anchor or its viewport.
+        list.performScrollToIndex(1)
+        val readingAnchor = compose.runOnIdle { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+        compose.runOnIdle { currentMembers = people; newMessages += 1 }
+        assertWindowStable()
+        compose.runOnIdle {
+            assertEquals(readingAnchor, state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset)
+        }
+        list.performTouchInput { swipeUp(durationMillis = 550) }
+        assertWindowStable()
+        list.performTouchInput { swipeDown(durationMillis = 550) }
+        assertWindowStable()
+        list.performScrollToIndex(0)
+        compose.runOnIdle { assertEquals(0, state.firstVisibleItemIndex); assertEquals(0, state.firstVisibleItemScrollOffset) }
+
+        // At the upper list edge, the old nested-scroll sheet consumed these
+        // unhandled deltas and translated in the middle of the gesture. Check
+        // before finger-up, not just after the old spring could return it.
+        list.performTouchInput {
+            down(Offset(width / 2f, height * .26f))
+            moveBy(Offset(0f, height * .16f), delayMillis = 60)
+            moveBy(Offset(0f, height * .12f), delayMillis = 60)
+        }
+        assertWindowStable()
+        list.performTouchInput {
+            moveBy(Offset(0f, -height * .18f), delayMillis = 60)
+            up()
+        }
+        assertWindowStable()
+
+        compose.onNodeWithContentDescription("关闭群聊详情").performClick()
+        compose.waitUntil(10_000) { !visible }
+        compose.onNodeWithTag("group-info-list").assertDoesNotExist()
+        compose.onNodeWithText("新消息 1").assertIsDisplayed()
     }
 }
