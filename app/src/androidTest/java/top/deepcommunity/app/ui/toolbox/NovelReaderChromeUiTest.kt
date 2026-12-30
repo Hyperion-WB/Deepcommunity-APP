@@ -94,6 +94,13 @@ class NovelReaderChromeUiTest {
                 }
             }
         }
+        // Landscape activities may be recreated while the emulator finishes
+        // applying locked rotation. Wait for the real Compose root and prose,
+        // then keep the existing geometry and physical-touch assertions.
+        compose.waitUntil(15000) {
+            runCatching { compose.onAllNodesWithTag("novel-reader-prose").fetchSemanticsNodes().size == 1 }
+                .getOrDefault(false)
+        }
         val prose = compose.onNodeWithTag("novel-reader-prose")
         val bounds = prose.fetchSemanticsNode().boundsInRoot
         val links = compose.onAllNodesWithText(linkText, substring = false)

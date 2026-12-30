@@ -84,6 +84,8 @@ jobs:
             classes: top.deepcommunity.app.ui.parity.LatestNativeParityUiTest
             count: 2
           - name: Farm human verification
+            layout: portrait
+            rotation: 0
             classes: top.deepcommunity.app.ui.farm.NeighborVerificationInteractionTest
             count: 2
           - name: Baseline interaction and lifecycle
@@ -224,7 +226,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx dc_smoke
           "$ANDROID_HOME/emulator/emulator" -version
           gpu=swiftshader
-          memory=2048
+          memory=3072
           # Supported alternative host GLES translator. Keep Android HWUI,
           # actual optical shaders, full matrix dimensions and pixel assertions.
           # Direct SwiftShader repeatedly lost its entire emulator in dock

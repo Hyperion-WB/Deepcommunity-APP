@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import top.deepcommunity.app.core.designsystem.component.FeatheredLazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -77,7 +78,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.component.GlassBox
@@ -116,10 +116,10 @@ fun FeedbackScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var sortBy by rememberSaveable { mutableStateOf("hot") }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
-    var feedbackNotice by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(feedbackNotice) {
-        if (feedbackNotice != null) { delay(5000); feedbackNotice = null }
-    }
+    val feedbackListState = rememberLazyListState()
+    // A successful POST is an authoritative receipt, even if the follow-up GET
+    // is briefly stale or fails. Retain it only for that refresh.
+    var createdReceipt by remember { mutableStateOf<FeedbackItemDto?>(null) }
     var discussion by rememberSaveable { mutableStateOf<String?>(null) }
     val activeItem = remember(discussion) {
         discussion?.let { encoded ->
@@ -140,16 +140,36 @@ fun FeedbackScreen(
         error = null
         val type = tabs[selectedTab].first.takeIf { it != "all" }
         repo.getFeedbacks(type, sortBy, page).collect { res ->
+            val receipt = createdReceipt?.takeIf {
+                page == 1 && sortBy == "latest" && (type == null || it.feedbackType == type)
+            }
             when (res) {
                 is Resource.Success -> {
                     val previous = if (page == 1) emptyList() else itemsList
-                    itemsList = (previous + res.data).distinctBy { it.id }
-                    more = res.data.size == 30 && itemsList.size > previous.size
+                    val refreshed = (previous + res.data).distinctBy { it.id }
+                    more = res.data.size == 30 && refreshed.size > previous.size
+                    itemsList = if (receipt != null && refreshed.none { it.id == receipt.id }) {
+                        listOf(receipt) + refreshed
+                    } else refreshed
                 }
-                is Resource.Error -> error = res.message
+                is Resource.Error -> {
+                    error = res.message
+                    if (receipt != null) itemsList = listOf(receipt) + itemsList.filterNot { it.id == receipt.id }
+                }
                 else -> Unit
             }
-            if (res !is Resource.Loading) isLoading = false
+            if (res !is Resource.Loading) {
+                isLoading = false
+                if (receipt != null) {
+                    // Stable lazy keys normally keep the old first visible card
+                    // in view when inserting another card above it. Explicitly
+                    // reveal this one on the next remeasure, including a short
+                    // landscape viewport where it would not even be composed.
+                    val index = itemsList.indexOfFirst { it.id == receipt.id }
+                    if (index >= 0) feedbackListState.requestScrollToItem(index)
+                    createdReceipt = null
+                }
+            }
         }
     }
 
@@ -177,21 +197,20 @@ fun FeedbackScreen(
             ToolboxSegmentedTabs(
                 tabs = tabs.map { it.second },
                 selectedIndex = selectedTab,
-                onSelect = { selectedTab = it }
+                onSelect = { if (selectedTab != it) { createdReceipt = null; selectedTab = it } }
             )
             Spacer(modifier = Modifier.height(8.dp))
 
             ToolboxSegmentedTabs(
                 tabs = listOf("最热支持", "最新发布"),
                 selectedIndex = if (sortBy == "hot") 0 else 1,
-                onSelect = { sortBy = if (it == 0) "hot" else "latest" }
+                onSelect = {
+                    val next = if (it == 0) "hot" else "latest"
+                    if (sortBy != next) { createdReceipt = null; sortBy = next }
+                }
             )
             Spacer(modifier = Modifier.height(6.dp))
 
-            feedbackNotice?.let { notice ->
-                Text(notice, Modifier.padding(vertical = 5.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-            }
             if (itemsList.isEmpty() && isLoading) {
                 ToolboxLoadingBox()
             } else if (itemsList.isEmpty() && error != null) {
@@ -200,7 +219,8 @@ fun FeedbackScreen(
                 ToolboxEmptyBox("暂无反馈记录，点击右上角 + 提交第一条建议吧")
             } else {
                 FeatheredLazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().testTag("feedback-list"),
+                    state = feedbackListState,
                     contentPadding = PaddingValues(bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -303,9 +323,20 @@ fun FeedbackScreen(
                                     when (res) {
                                         is Resource.Success -> {
                                             showCreateDialog = false
-                                            feedbackNotice = "感谢你的反馈！已成功提交。"
+                                            // The newly created feedback may not be in the
+                                            // current filter or first page of the hot sort.
+                                            if (selectedTab != 0 && tabs[selectedTab].first != res.data.feedbackType) {
+                                                selectedTab = tabs.indexOfFirst { it.first == res.data.feedbackType }.coerceAtLeast(0)
+                                            }
+                                            sortBy = "latest"
+                                            createdReceipt = res.data
                                             page = 1
                                             retry++
+                                            // A native toast is posted on the main looper,
+                                            // preserving the tiny landscape list viewport.
+                                            Handler(Looper.getMainLooper()).post {
+                                                Toast.makeText(context.applicationContext, "感谢你的反馈！已成功提交。", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                         is Resource.Error -> submitError = res.message
                                         else -> Unit

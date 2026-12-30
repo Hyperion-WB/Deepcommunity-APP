@@ -35,6 +35,7 @@ class FeedbackInteractionTest {
     private val started = CountDownLatch(1)
     private val createRequests = CopyOnWriteArrayList<FeedbackCreateRequest>()
     private val acceptedFeedback = AtomicReference<FeedbackItemDto?>(null)
+    private val acceptedRefreshQueries = CopyOnWriteArrayList<Pair<String?, String?>>()
 
     private fun step(label: String) {
         android.util.Log.i("FeedbackQA", label)
@@ -100,7 +101,10 @@ class FeedbackInteractionTest {
                 else -> {
                     val baseline = """[{"id":"a","title":"Alpha","content":"Example A"},{"id":"b","title":"Beta","content":"Example B"}]"""
                     val created = acceptedFeedback.get()
-                    if (created == null) baseline else "[" + json.encodeToString(FeedbackItemDto.serializer(), created) + "," + baseline.drop(1)
+                    if (created == null) baseline else {
+                        acceptedRefreshQueries.add(request.url.queryParameter("sort_by") to page)
+                        "[" + json.encodeToString(FeedbackItemDto.serializer(), created) + "," + baseline.drop(1)
+                    }
                 }
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message(if (status < 400) "OK" else "Invalid")
@@ -169,6 +173,12 @@ class FeedbackInteractionTest {
 
     @Test fun createFeedbackKeepsDraftOnFailureThenSubmitsAndRefreshes() {
         launchScreen(failFirstCreate = true)
+        // Exercise insertion into the existing latest list rather than relying
+        // on sort changes to reset its stable-key scroll position.
+        compose.onNodeWithText("最新发布").performClick()
+        awaitText("Alpha")
+        compose.onNodeWithTag("feedback-list").performScrollToIndex(1)
+        awaitText("Beta")
         openCreateDialog()
         compose.onNode(hasText("Bug 反馈") and hasAnyAncestor(hasTestTag("feedback-create-form")))
             .performScrollTo().performClick()
@@ -196,7 +206,14 @@ class FeedbackInteractionTest {
         compose.waitUntil(30000) {
             compose.onAllNodesWithText("提交反馈或建议").fetchSemanticsNodes().isEmpty()
         }
+        // Require an actual refreshed first page, not just a local success
+        // receipt. The new card must first be composed automatically despite
+        // the old scroll anchor, then the lazy list can scroll to it for a
+        // visible assertion on the shortest landscape viewport.
+        compose.waitUntil(30000) { acceptedRefreshQueries.any { it == ("latest" to "1") } }
         awaitText(title).assertExists()
+        compose.onNodeWithTag("feedback-list").performScrollToIndex(0)
+        awaitText(title).performScrollTo().assertIsDisplayed()
         val expected = FeedbackCreateRequest("bug", title, body)
         assertEquals(listOf(expected, expected), createRequests.toList())
     }

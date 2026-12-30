@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.SavedStateHandle
@@ -62,11 +64,16 @@ class ScratchBatchUiTest {
             }
             override suspend fun scratchCells(session: EditorSession, id: String, request: ScratchCells): Response<ScratchCellReply> {
                 cellsSent++
-                assertEquals(listOf(0), request.indices)
+                assertEquals(listOf(cellsSent - 1), request.indices)
                 val pending = checkNotNull(current.pending)
                 assertEquals(id, pending.id)
-                val updated = pending.copy(scratched = request.indices, cells = List(12) { i ->
-                    if (i in request.indices) ScratchCell(1, 40000) else ScratchCell(0, 0)
+                val marks = (pending.scratched + request.indices).distinct().sorted()
+                val updated = pending.copy(scratched = marks, cells = List(12) { i ->
+                    when {
+                        i !in marks -> ScratchCell(0, 0)
+                        i == 0 -> ScratchCell(1, 40000)
+                        else -> ScratchCell(12 + i, 0)
+                    }
                 })
                 current = current.patchCellReply(updated)
                 return Response.success(ScratchCellReply(updated))
@@ -113,15 +120,32 @@ class ScratchBatchUiTest {
         }
         compose.onNodeWithText("57").assertDoesNotExist()
         compose.onNodeWithText("123456").assertDoesNotExist()
-        compose.onNodeWithContentDescription("刮开第 1 格").performScrollTo().performClick()
-        // Real UI mutations complete asynchronously; explicitly await the authoritative
-        // server-confirmed cell count rather than assuming the tap has settled.
+        // Android performClick is a physical tap, not a semantics OnClick.
+        // One touch paints at most nine of 32 mask bits, below the 16-bit threshold.
+        val firstCell = compose.onNodeWithContentDescription("刮开第 1 格").performScrollTo()
+        firstCell.performClick()
+        compose.runOnIdle { assertEquals(0, cellsSent) }
+        compose.onNodeWithText("服务器已确认 0 / 12 格").assertExists()
+        firstCell.performTouchInput {
+            // Stay in the first cell while sweeping enough horizontal columns to scratch it.
+            swipe(Offset(width * .12f, height * .5f), Offset(width * .88f, height * .5f), durationMillis = 350)
+        }
         compose.waitUntil(30000) {
             compose.onAllNodesWithText("服务器已确认 1 / 12 格").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("40000").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("服务器已确认 1 / 12 格").assertExists()
         compose.runOnIdle { assertEquals(1, cellsSent); assertEquals(100000L, current.balance); assertEquals(0, reveals) }
+        // The separately exposed accessibility action must also reveal just its own cell,
+        // while preserving the first server-confirmed reward locally.
+        compose.onNodeWithContentDescription("刮开第 2 格").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(30000) {
+            compose.onAllNodesWithText("服务器已确认 2 / 12 格").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("40000").assertExists()
+        compose.onNodeWithText("57").assertDoesNotExist()
+        compose.onNodeWithText("123456").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(2, cellsSent); assertEquals(100000L, current.balance); assertEquals(0, reveals) }
         compose.onNodeWithText("一键刮开本批剩余 5 张").performScrollTo().performClick()
         compose.waitUntil(30000) {
             compose.onAllNodesWithText("已确认入账 40,000 金币").fetchSemanticsNodes().isNotEmpty()
