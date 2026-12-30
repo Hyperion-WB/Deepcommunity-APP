@@ -15,13 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -54,7 +51,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
@@ -191,14 +187,6 @@ internal fun GlassFloatingNavigationBar(
                         listOf(Color.White.copy(alpha = if (darkOrb) .28f else .34f), Color.Transparent),
                         center = Offset(r * 1.51f, r * 1.72f), radius = (r * .86f).coerceAtLeast(1f)
                     )
-                    val rimInk = if (darkOrb) Color(0xFFE6EDF2) else Color(0xFF5B6978)
-                    val litRim = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (darkOrb) .44f else .78f),
-                        .32f to Color.White.copy(alpha = .12f),
-                        .70f to Color.Transparent,
-                        1f to Color.White.copy(alpha = if (darkOrb) .26f else .40f),
-                        endY = size.height
-                    )
                     onDrawWithContent {
                         drawContent()
                         val t = compact.value
@@ -213,26 +201,14 @@ internal fun GlassFloatingNavigationBar(
                                 drawCircle(glow, r, Offset(r, r), alpha = paint)
                                 drawCircle(accent, r, Offset(r, r), alpha = .027f * paint)
                             }
-                            // Full 360-degree rim never falls to zero on the
-                            // unlit side. Only the inner reflection is directional.
-                            val line = .95.dp.toPx()
-                            val inset = line * .74f
-                            val bounds = Size((w - 2f * inset).coerceAtLeast(0f), (h - 2f * inset).coerceAtLeast(0f))
-                            val radius = CornerRadius((corner - inset).coerceAtLeast(0f))
-                            drawRoundRect(rimInk, topLeft = Offset(inset, inset), size = bounds,
-                                cornerRadius = radius, alpha = (if (darkOrb) .48f else .33f) * paint,
-                                style = Stroke(line))
-                            val inner = inset + line * .83f
-                            drawRoundRect(litRim, topLeft = Offset(inner, inner),
-                                size = Size((w - 2f * inner).coerceAtLeast(0f), (h - 2f * inner).coerceAtLeast(0f)),
-                                cornerRadius = CornerRadius((corner - inner).coerceAtLeast(0f)),
-                                alpha = paint, style = Stroke(line * .66f))
+                            // GlassChassis already follows the full moving perimeter.
+                            // Keep only the directional reflection inside that single rim.
                         }
                     }
                 }, GlassPlane.Dock, backdrop, DockInset, scrub.held || pressingBall,
                 contactX = {
                     when {
-                        pressingBall -> 0f
+                        pressingBall -> .5f
                         scrub.held -> scrub.physicalTouchX
                         else -> null
                     }

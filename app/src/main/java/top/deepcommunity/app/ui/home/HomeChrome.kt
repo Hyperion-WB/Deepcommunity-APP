@@ -1,12 +1,7 @@
 package top.deepcommunity.app.ui.home
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -28,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -41,7 +35,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.deepcommunity.app.core.designsystem.component.MicroIcon
-import top.deepcommunity.app.core.designsystem.component.rememberMicroIconPress
+import top.deepcommunity.app.core.designsystem.component.LocalGlyphSignal
 import top.deepcommunity.app.core.common.Pulse
 import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.component.GlassChassis
@@ -50,12 +44,8 @@ import top.deepcommunity.app.core.designsystem.component.GlassContextMenu
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.SearchMorphGlyph
 import top.deepcommunity.app.core.designsystem.component.GlassPlane
-import top.deepcommunity.app.core.designsystem.component.glassFaceLighting
-import top.deepcommunity.app.core.designsystem.component.glassNeutralBody
 import top.deepcommunity.app.core.designsystem.component.surfacePress
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
-import top.deepcommunity.app.core.designsystem.theme.DeepMotion
-import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 
 private const val HOME_TITLE = "深度社区"
 private const val SLOT_DP = 48f
@@ -107,7 +97,7 @@ internal fun HomeChrome(
             horizontalArrangement = Arrangement.spacedBy(GAP_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassIconButton(openSettings, liveGlass = true) { SettingsMenuGlyph(settingsOpen, LocalContentColor.current, "打开设置", Modifier.size(21.dp)) }
+            GlassIconButton(openSettings, liveGlass = true, selected = settingsOpen) { SettingsMenuGlyph(settingsOpen, LocalContentColor.current, "打开设置", Modifier.size(21.dp)) }
             Box(Modifier.weight(1f).heightIn(min = SLOT_DP.dp)
                 .clip(DeepCorners.Control)
                 .clickable(touch, indication = null, role = Role.Button, onClickLabel = "回到首页顶部并刷新") {
@@ -178,30 +168,16 @@ private fun HomeActions(
 
 @Composable
 private fun HomeAction(icon: ImageVector, label: String, run: () -> Unit, active: Boolean = false, morphSearch: Boolean = false) {
-    val motion = remember { MutableInteractionSource() }
-    val glyphPress = rememberMicroIconPress(motion)
-    val down by motion.collectIsPressedAsState()
-    val focused by motion.collectIsFocusedAsState()
-    val pressure = animateFloatAsState(if (down) 1f else 0f, DeepMotion.press(down), label = label)
-    val haptic = LocalHapticFeedback.current
-    val colors = MaterialTheme.colorScheme
-    val dark = DeepTheme.extended.dark
-    Box(Modifier.size(SLOT_DP.dp)
-        .semantics { contentDescription = label; if (active) stateDescription = "已展开" }
-        .clickable(motion, indication = null, role = Role.Button, onClickLabel = label) {
-            haptic.givePulse(Pulse.Click)
-            run()
-        },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.size(35.dp).clip(DeepCorners.Pill)
-            .background(if (active) colors.primary.copy(alpha = .15f) else glassNeutralBody(GlassPlane.Tool, dark))
-            .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
-            .then(if (focused) Modifier.border(1.dp, colors.primary, DeepCorners.Pill) else Modifier),
-            contentAlignment = Alignment.Center) {
-            val ink = if (active) colors.primary else colors.onSurface
-            if (morphSearch) SearchMorphGlyph(active, ink, glyphPress, Modifier.size(21.dp))
-            else MicroIcon(icon, null, Modifier.size(21.dp), ink, glyphPress)
+    GlassIconButton(
+        onClick = run, selected = active,
+        modifier = Modifier.semantics {
+            contentDescription = label
+            if (active) stateDescription = "已展开"
         }
+    ) {
+        val ink = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
+        val signal = LocalGlyphSignal.current
+        if (morphSearch) SearchMorphGlyph(active, ink, signal, Modifier.size(21.dp))
+        else MicroIcon(icon, null, Modifier.size(21.dp), ink, signal)
     }
 }

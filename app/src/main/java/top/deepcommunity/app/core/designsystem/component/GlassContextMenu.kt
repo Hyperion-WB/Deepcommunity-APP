@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -75,6 +74,7 @@ internal fun GlassContextMenu(
         onDismissRequest = onDismissRequest,
         modifier = Modifier.widthIn(min = 172.dp, max = 240.dp)
             .semantics { paneTitle = title }
+            .clip(MenuShape)
             .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = .80f)
             .contextRim(dark, MenuShape),
         offset = DpOffset(0.dp, 5.dp),
@@ -127,7 +127,7 @@ private fun Modifier.contextRim(dark: Boolean, shape: Shape): Modifier = compose
 }
 
 /** Keep Material's menu item semantics, native key handling and touch target.
- * Neutral ink and a compact icon tray replace the stock tinted row artwork. */
+ * Neutral ink and a fixed icon slot replace the stock tinted row artwork. */
 @Composable
 internal fun GlassContextAction(
     text: String,
@@ -160,10 +160,7 @@ internal fun GlassContextAction(
         text = { Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium) },
         leadingIcon = {
             Box(
-                Modifier.size(30.dp).clearAndSetSemantics { }.background(
-                    (if (destructive) colors.error else neutral).copy(alpha = if (dark) .11f else .065f),
-                    CircleShape
-                ),
+                Modifier.size(30.dp).clearAndSetSemantics { },
                 contentAlignment = Alignment.Center
             ) { MicroIconSlot(glyphPress, icon) }
         },

@@ -42,6 +42,9 @@ private interface NativeNeighborApi {
         @Query("stealable_only") ready: Boolean, @Query("offset") offset: Int): Response<NativeNeighborPage>
     @POST("api/farm/visit/{id}/open") suspend fun open(@Path("id") id: String): Response<NativeNeighborGarden>
     @GET("api/farm/visit/{id}") suspend fun detail(@Path("id") id: String): Response<NativeNeighborGarden>
+    @POST("api/farm/visit/{id}/ticket")
+    @Headers("Cache-Control: no-store")
+    suspend fun ticket(@Path("id") id: String, @Body request: NativeNeighborAction): Response<NeighborTicket>
     @POST("api/farm/visit/{id}/interact") suspend fun action(@Path("id") id: String,
         @Body action: NativeNeighborAction): Response<NativeNeighborResult>
     @GET("api/farm/script-verification")
@@ -72,7 +75,29 @@ private interface NativeNeighborApi {
 }
 @Serializable internal data class NativeNeighborTree(val species: String, val ready: Int = 0,
     @SerialName("can_pick") val canPick: Boolean = false)
-@Serializable private data class NativeNeighborAction(val action: String, @SerialName("plot_id") val plotId: Int, val basket: Boolean)
+@Serializable internal data class NeighborTicket(val ticket: String?)
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@Serializable internal data class NativeNeighborAction(
+    val action: String, @SerialName("plot_id") val plotId: Int, val basket: Boolean,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val ticket: String? = null
+)
+
+private val visitTicketFormat = Regex("[0-9]{1,12}[.][0-9a-f]{32}[.][0-9a-f]{64}")
+
+internal fun neighborTicket(response: Response<NeighborTicket>): String? {
+    // Older servers have no ticket route. A transport or guard failure is never
+    // permission to send an interaction, and mutations are never replayed.
+    if (response.code() == 404 || response.code() == 405) {
+        response.errorBody()?.close()
+        return null
+    }
+    return farmBody(response).ticket?.also { require(visitTicketFormat.matches(it)) }
+}
+
+internal fun requiresGardenChallenge(response: Response<*>) =
+    response.code() == 429 && response.headers()["X-Farm-Challenge-Required"] == "1"
+
 @Serializable private data class NativeNeighborFruit(@SerialName("plot_id") val plotId: Int)
 @Serializable private data class NativeNeighborResult(val message: String? = null,
     @SerialName("neighbor_plots") val plots: List<NativeNeighborPlot>? = null,
@@ -127,15 +152,21 @@ internal class NativeFarmNeighborsViewModel @Inject constructor(retrofit: Retrof
         val garden = ui.value.detail ?: return
         if (action == "steal" && ui.value.verificationRequired) { showVerification(); return }
         act(refreshQueue = true) {
+            val request = NativeNeighborAction(action, plot, basket)
+            val ticket = if (action == "steal") {
+                val issued = api.ticket(garden.id, request)
+                if (requiresGardenChallenge(issued)) {
+                    beginVerification(issued)
+                    return@act
+                }
+                neighborTicket(issued)
+            } else null
             val response = if (action == "fruit") api.fruit(garden.id, NativeNeighborFruit(plot))
-                else api.action(garden.id, NativeNeighborAction(action, plot, basket))
+                else api.action(garden.id, request.copy(ticket = ticket))
             // Only the explicit server challenge header on theft triggers verification.
             // Do not turn ordinary 429s, or gardening and help actions, into challenges.
-            if (action == "steal" && response.code() == 429 &&
-                response.headers()["X-Farm-Challenge-Required"] == "1") {
-                response.errorBody()?.close()
-                state.update { it.copy(verificationRequired = true, verificationOpen = true, challenge = null) }
-                loadVerification()
+            if (action == "steal" && requiresGardenChallenge(response)) {
+                beginVerification(response)
                 return@act
             }
             val result = farmBody(response)
@@ -148,6 +179,12 @@ internal class NativeFarmNeighborsViewModel @Inject constructor(retrofit: Retrof
             }
         }
     }
+    private suspend fun beginVerification(response: Response<*>) {
+        response.errorBody()?.close()
+        state.update { it.copy(verificationRequired = true, verificationOpen = true, challenge = null) }
+        loadVerification()
+    }
+
     private suspend fun loadVerification() {
         val response = api.challenge()
         if (response.code() == 409) {

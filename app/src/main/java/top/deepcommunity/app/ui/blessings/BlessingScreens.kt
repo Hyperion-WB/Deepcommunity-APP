@@ -83,7 +83,7 @@ internal fun BlessingBannerContent(event: BlessingEvent, wishes: List<BlessingWi
     } else remember { mutableFloatStateOf(0f) }
     val rows = remember(wishes) { visibleWishes(wishes).take(8) }
     var wishIndex by remember(event.id, rows.size) { mutableIntStateOf(0) }
-    LaunchedEffect(motion, event.id, rows.size, event.speed) {
+    LaunchedEffect(motion, event.id, rows.size, event.speed, event.showDanmu) {
         if (motion && event.showDanmu && rows.size > 1) while (isActive) {
             delay(when (event.speed) { "fast" -> 3000L; "slow" -> 7000L; else -> 5000L })
             wishIndex = (wishIndex + 1) % rows.size
@@ -145,7 +145,10 @@ internal fun SiteBlessingHost(onOpen: (String) -> Unit,
     LaunchedEffect(active?.serverNow, event?.id, event?.endsAt, active?.nextStart) {
         val start = blessingInstant(active?.serverNow) ?: return@LaunchedEffect
         val boundary = blessingInstant(event?.endsAt ?: active?.nextStart) ?: return@LaunchedEffect
-        delay((boundary.toEpochMilli() - start.toEpochMilli()).coerceAtLeast(100L))
+        val waitMs = boundary.toEpochMilli() - start.toEpochMilli()
+        // A stale next_start must not turn the optional banner into a tight polling loop.
+        if (event == null && waitMs <= 0L) return@LaunchedEffect
+        delay(waitMs.coerceAtLeast(100L))
         if (event != null) vm.expire(event.id)
         vm.refreshActive()
     }

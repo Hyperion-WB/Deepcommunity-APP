@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.platform.LocalHapticFeedback
 import top.deepcommunity.app.core.common.clickWithFeedback
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
@@ -55,7 +56,7 @@ private fun Modifier.glyphButtonFace(source: MutableInteractionSource?, enabled:
         val width = remember { mutableIntStateOf(0) }
         // Depth is always visible, even when motion is disabled; only the
         // shoulders respond to the point of contact, never the text.
-        face = face.onSizeChanged { width.intValue = it.width }
+        face = face.clip(DeepCorners.Control).onSizeChanged { width.intValue = it.width }
             .glassDepthEdges(dark, refracted = false, corner = DeepCorners.ControlRadius,
                 tension = { pressure.value }, contactX = {
                     val contact = point.value

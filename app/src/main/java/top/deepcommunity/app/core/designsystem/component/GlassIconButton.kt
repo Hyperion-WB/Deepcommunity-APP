@@ -50,6 +50,7 @@ internal fun GlassIconButton(
     traceIcon: Boolean = true,
     clickPulse: Boolean = true,
     liveGlass: Boolean = false,
+    selected: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -126,6 +127,9 @@ internal fun GlassIconButton(
                     .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool, dark,
                         tension = { pressure.value }, opticalGain = if (prominent) .74f else .56f))
             }
+            // Tint the existing lens. No smaller disc behind the active glyph.
+            if (selected) Box(Modifier.matchParentSize().background(
+                palette.primary.copy(alpha = if (dark) .18f else .12f)))
             CompositionLocalProvider(
                 LocalContentColor provides (if (prominent) palette.onPrimary else palette.onSurface),
                 LocalGlyphSignal provides glyphPress

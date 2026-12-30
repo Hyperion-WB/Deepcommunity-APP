@@ -9,7 +9,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -217,7 +216,8 @@ internal fun LiquidDialogButton(
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .controlFaceFeedback(pressure, if (primary) ControlFaceStyle.Filled else ControlFaceStyle.Outline, motionAllowed)
             .clip(DeepCorners.Control).background(body)
-            .border(1.dp, if (primary) palette.primary.copy(alpha = .30f) else palette.onSurface.copy(alpha = .11f), DeepCorners.Control)
+            .glassDepthEdges(dark, refracted = false, corner = DeepCorners.ControlRadius,
+                tension = { pressure.value }, strength = if (primary) .94f else .72f)
             .glassFaceLighting(GlassPlane.Tool, dark, tension = { pressure.value })
             .glassContactLight(dark, { point.value }, { pressure.value })
             .drawWithCache {

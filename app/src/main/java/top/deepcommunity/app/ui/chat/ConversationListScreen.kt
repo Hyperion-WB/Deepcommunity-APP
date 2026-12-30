@@ -484,7 +484,7 @@ private fun ConversationHeader(
                     Box {
                         val active = unreadOnly || showMentions
                         GlassIconButton(
-                            liveGlass = true,
+                            liveGlass = true, selected = active,
                             modifier = Modifier.semantics {
                                 if (active) stateDescription = if (unreadOnly) "只看未读" else "正在查看 @我"
                             },
@@ -521,7 +521,7 @@ private fun ConversationHeader(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlassIconButton(
-                        liveGlass = true,
+                        liveGlass = true, selected = unreadOnly,
                         modifier = Modifier.semantics { stateDescription = if (unreadOnly) "已开启" else "已关闭" },
                         onClick = onUnread,
                     ) {
@@ -531,7 +531,7 @@ private fun ConversationHeader(
                                 Modifier.size(19.dp), tint)
                         }
                     }
-                    GlassIconButton(liveGlass = true, onClick = onMentions) {
+                    GlassIconButton(liveGlass = true, selected = showMentions, onClick = onMentions) {
                         HeaderActionInk(showMentions) { tint ->
                             Icon(Icons.Outlined.AlternateEmail,
                                 if (showMentions) "返回会话" else "查看提到我的群聊消息",
@@ -569,14 +569,7 @@ private fun HeaderActionInk(
     drawIcon: @Composable (androidx.compose.ui.graphics.Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(28.dp).then(
-            if (active) Modifier.background(colors.primaryContainer, CircleShape) else Modifier
-        ),
-        contentAlignment = Alignment.Center,
-    ) {
-        drawIcon(if (active) colors.onPrimaryContainer else colors.onSurface)
-    }
+    drawIcon(if (active) colors.primary else colors.onSurface)
 }
 
 @OptIn(ExperimentalFoundationApi::class)

@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ "candidate/android-native-2.3.33", "release/android-2.3.33", "main", "master", "feature/android-glass-and-web", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
+    branches: [ "candidate/android-native-2.3.34", "release/android-2.3.34", "main", "master", "feature/android-glass-and-web", "qa/android-2.3.16", "qa/android-2.3.18", "qa/android-2.3.19", "qa/android-2.3.20", "qa/android-2.3.21", "qa/android-2.3.22", "qa/android-2.3.23", "qa/android-2.3.24", "qa/android-2.3.25", "qa/android-2.3.26", "polish/clear-liquid-glass", "work/android-recycling-theme" ]
     tags: [ "v*" ]
   workflow_dispatch:
     inputs:
@@ -87,7 +87,7 @@ jobs:
           retention-days: 30
 
       - name: Build and verify signed release APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-native-2.3.33' || github.ref == 'refs/heads/release/android-2.3.33'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-native-2.3.34' || github.ref == 'refs/heads/release/android-2.3.34'
         shell: bash
         env:
           DC_ANDROID_KEYSTORE_B64: ${{ secrets.DC_ANDROID_KEYSTORE_B64 }}
@@ -134,7 +134,7 @@ jobs:
           sha256sum -- "DeepCommunity.apk" > "DeepCommunity.apk.sha256"
 
       - name: Upload verified signed APK
-        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-native-2.3.33' || github.ref == 'refs/heads/release/android-2.3.33'
+        if: startsWith(github.ref, 'refs/tags/') || inputs.verify_release || github.ref == 'refs/heads/candidate/android-native-2.3.34' || github.ref == 'refs/heads/release/android-2.3.34'
         uses: actions/upload-artifact@v4
         with:
           name: DeepCommunity-Android-Release
@@ -144,7 +144,7 @@ jobs:
 
   release:
     name: Publish verified APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.33'
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release/android-2.3.34'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -169,8 +169,8 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
-          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.33 ]]; then
-            tag="v2.3.33"
+          elif [[ "$GITHUB_REF" == refs/heads/release/android-2.3.34 ]]; then
+            tag="v2.3.34"
           else
             echo "This ref is not authorized to publish."
             exit 1
@@ -186,17 +186,17 @@ jobs:
                             'User-Agent': 'DeepCommunity-Android-Release' }
           const get = path => fetch(base + path, { headers, redirect: 'error', signal: AbortSignal.timeout(12000) })
           // Tag pushes retain the normal generic release path. This narrowly scoped
-          // branch is only for the approved 2.3.33 promotion after candidate QA.
-          const oneTime = GITHUB_REF === 'refs/heads/release/android-2.3.33'
-          const candidate = 'candidate/android-native-2.3.33'
+          // branch is only for the approved 2.3.34 promotion after candidate QA.
+          const oneTime = GITHUB_REF === 'refs/heads/release/android-2.3.34'
+          const candidate = 'candidate/android-native-2.3.34'
           async function checkedJson(path) {
             const result = await get(path)
             if (result.status !== 200) throw new Error('Cannot verify release prerequisite; HTTP ' + result.status)
             return result.json()
           }
           if (oneTime) {
-            if (TAG !== 'v2.3.33') throw new Error('One-time version mismatch')
-            for (const ref of ['main', candidate, 'release/android-2.3.33']) {
+            if (TAG !== 'v2.3.34') throw new Error('One-time version mismatch')
+            for (const ref of ['main', candidate, 'release/android-2.3.34']) {
               const info = await checkedJson('/git/ref/heads/' + encodeURIComponent(ref))
               if (info.object?.sha !== GITHUB_SHA) throw new Error('Release ref is not the approved candidate commit')
             }
@@ -205,10 +205,10 @@ jobs:
               const text = Buffer.from(file.content, 'base64').toString('utf8')
               return [text.match(/^\s*versionCode = (\d+)$/m)?.[1], text.match(/^\s*versionName = "([^"]+)"$/m)?.[1]]
             }
-            const prior = await readVersion('4d37508b2bc60fca67a6705f5f17bd5f46f47e04')
+            const prior = await readVersion('ee2903d1e010b0f7df6ae1fb94c504d0cb52b176')
             const next = await readVersion(GITHUB_SHA)
-            if (prior.join('/') !== '69/2.3.32' || next.join('/') !== '70/2.3.33')
-              throw new Error('Expected version increment 69 to 70')
+            if (prior.join('/') !== '70/2.3.33' || next.join('/') !== '71/2.3.34')
+              throw new Error('Expected version increment 70 to 71')
             for (const workflow of ['android_interaction_smoke.yml','build_apk.yml']) {
               const runs = await checkedJson('/actions/workflows/' + workflow + '/runs?head_sha=' + GITHUB_SHA +
                 '&branch=' + encodeURIComponent(candidate) + '&event=push&per_page=5')
@@ -233,7 +233,7 @@ jobs:
           if (oneTime) {
             const created = await fetch(base + '/git/refs', {
               method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ref: 'refs/tags/v2.3.33', sha: GITHUB_SHA }),
+              body: JSON.stringify({ ref: 'refs/tags/v2.3.34', sha: GITHUB_SHA }),
               redirect: 'error', signal: AbortSignal.timeout(12000)
             })
             if (created.status !== 201 || (await created.json()).object?.sha !== GITHUB_SHA)
@@ -253,11 +253,11 @@ jobs:
             release_apk/*.sha256
           fail_on_unmatched_files: true
           body: |
-            ### 深度社区 Android 2.3.33
+            ### 深度社区 Android 2.3.34
 
-            - 修复群管理抽屉上下滑动时的异常抖动，保持群聊与管理列表稳定。
-            - 优化图片本地磁盘缓存与按需预加载，减少重复请求和滚动等待。
-            - 优化液态玻璃采样、透光、边缘折射与方向性高光，兼顾浅深色、文字清晰与低端设备。
+            - 统一首页和会话工具按钮的尺寸、选中状态与触感，简化菜单图标和收缩导航球的轮廓。
+            - 优化对话框按钮的玻璃边缘，限制触控高光范围，减少祝福横幅无效刷新。
+            - 适配新版菜园操作凭证与人机验证，同时兼容旧版服务。
 
             从 Assets 直接下载 DeepCommunity.apk，无需解压。
           draft: false

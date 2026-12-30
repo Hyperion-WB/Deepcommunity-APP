@@ -72,8 +72,8 @@ internal fun Modifier.glassDepthEdges(
         center = Offset.Zero, radius = spotRadius
     )
     val lip = minOf(1.05.dp.toPx(), r * .25f)
-    val seam = minOf(2.6.dp.toPx(), r * .25f)
-    val seamStyle = Stroke(.85.dp.toPx())
+    val seam = minOf(1.65.dp.toPx(), r * .25f)
+    val seamStyle = Stroke(.65.dp.toPx())
     val lipStyle = Stroke(lip)
     var lastContact: Float? = null
     onDrawWithContent {
