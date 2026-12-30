@@ -1,7 +1,7 @@
 name: Android isolated interaction QA
 on:
   push:
-    branches: [ "candidate/android-dot-polish-20261227", "candidate/android-native-2.3.30", "candidate/android-native-2.3.31", "candidate/android-native-2.3.32" ]
+    branches: [ "candidate/android-dot-polish-20261227", "candidate/android-native-2.3.30", "candidate/android-native-2.3.31", "candidate/android-native-2.3.32", "candidate/android-native-2.3.33" ]
 permissions:
   contents: read
 jobs:
@@ -52,17 +52,17 @@ jobs:
             layout: portrait
             rotation: 0
             classes: top.deepcommunity.app.ui.chat.GroupManagementPanelUiTest,top.deepcommunity.app.ui.chat.GroupActivitiesPriorityUiTest
-            count: 4
+            count: 5
           - name: Group management landscape
             layout: landscape-left
             rotation: 1
             classes: top.deepcommunity.app.ui.chat.GroupManagementPanelUiTest
-            count: 2
+            count: 3
           - name: Group management tablet
             layout: tablet
             rotation: 0
             classes: top.deepcommunity.app.ui.chat.GroupManagementPanelUiTest
-            count: 2
+            count: 3
           - name: Feedback portrait
             layout: portrait
             rotation: 0
@@ -110,7 +110,7 @@ jobs:
             count: 2
           - name: Baseline interaction and lifecycle
             classes: top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest
-            count: 9
+            count: 13
           - name: Duplicate receipt timeline
             classes: top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest
             count: 1

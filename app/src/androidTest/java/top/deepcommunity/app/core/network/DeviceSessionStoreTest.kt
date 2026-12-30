@@ -72,4 +72,21 @@ class DeviceSessionStoreTest {
         manager.saveAccessToken("fresh-fixture")
         assertEquals("fresh-fixture", TokenManager(context, DeviceSessionStore(context)).getAccessToken())
     }
+
+    @Test fun artworkNamespaceSurvivesRefreshAndRestartButNotAccountReplacement() = fixture { context ->
+        val first = TokenManager(context, DeviceSessionStore(context))
+        first.saveAccessToken("fixture-a")
+        val a = first.artworkSession()!!
+        first.setRefreshedToken("fixture-a-refreshed")
+        assertEquals(a, first.artworkSession())
+        val restarted = TokenManager(context, DeviceSessionStore(context))
+        assertEquals(a.scope, restarted.artworkSession()!!.scope)
+        restarted.saveAccessToken("fixture-b")
+        val b = restarted.artworkSession()!!
+        assertNotEquals(a.scope, b.scope)
+        restarted.clearAll()
+        assertNull(restarted.artworkSession())
+        restarted.saveAccessToken("fixture-b")
+        assertNotEquals(b.scope, restarted.artworkSession()!!.scope)
+    }
 }

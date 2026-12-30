@@ -137,6 +137,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
+import top.deepcommunity.app.core.media.sessionMedia
+import top.deepcommunity.app.core.media.WarmNearbyArtwork
+import top.deepcommunity.app.core.media.artworkThumbnailUrl
 import coil.request.repeatCount
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.designsystem.component.ImageViewerDialog
@@ -295,6 +298,13 @@ private fun PostDetailPage(
     // measure the restored list state; LazyColumn would clamp a deep index to row 1.
     val articleScroll = rememberAuthorizedReaderScroll(readingHistory, post?.id, article?.size,
         viewModel.readingPositionGeneration(), viewModel::readingPositionGeneration)
+    WarmNearbyArtwork(
+        rows = article.orEmpty(),
+        visibleIndices = { articleScroll.layoutInfo.visibleItemsInfo.map { it.index } },
+        headerCount = 1,
+        enabled = article != null,
+        photos = { block -> listOfNotNull((block.content as? ArticleContent.Picture)?.url?.let(::artworkThumbnailUrl)) }
+    )
     val comments = rememberLazyListState()
     val fontScale = LocalDensity.current.fontScale
     val discussionLayout = remember(article, post?.imageUrls, post?.pollId, fontScale) {
@@ -824,6 +834,7 @@ private fun PostDetailPage(
         ImageViewerDialog(
             imageUrl = previewImageUrl,
             media = viewerMedia,
+            cacheSessionMedia = true,
             onDismissRequest = { previewImageUrl = null }
         )
 
@@ -1321,8 +1332,12 @@ private fun PostDetailImageGallery(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 rowImages.forEach { fullUrl ->
+                    val context = LocalContext.current
+                    val model = remember(context, fullUrl) {
+                        ImageRequest.Builder(context).data(fullUrl).sessionMedia(context).crossfade(false).build()
+                    }
                     AsyncImage(
-                        model = fullUrl,
+                        model = model,
                         contentDescription = "相册配图",
                         modifier = Modifier
                             .weight(1f)
@@ -1354,6 +1369,7 @@ internal fun CommentMedia(
     val context = LocalContext.current
     val model = remember(context, url, sticker) {
         ImageRequest.Builder(context).data(url).apply {
+            if (!sticker) sessionMedia(context)
             // Decode only the actual selected/sent sticker; thumbnails, normal
             // photos and other app images retain their inexpensive static path.
             if (sticker && Build.VERSION.SDK_INT >= 28) {

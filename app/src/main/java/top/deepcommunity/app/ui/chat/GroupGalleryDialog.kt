@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import top.deepcommunity.app.core.media.sessionMedia
+import androidx.compose.ui.platform.LocalContext
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
@@ -47,7 +50,7 @@ internal fun galleryImagePath(raw: String): String? =
         !it.startsWith("/uploads/stickers/", true) && it.split('/').none { part -> part == "." || part == ".." } }
 
 internal fun galleryThumbnail(path: String): String =
-    Constants.BASE_URL.trimEnd('/') + "/api/users/avatar?path=" + URLEncoder.encode(path, "UTF-8") + "&w=320"
+    Constants.BASE_URL.trimEnd('/') + "/api/users/avatar?path=" + URLEncoder.encode(path, "UTF-8") + "&w=320&private=true"
 
 internal fun galleryLocalDate(raw: String, zone: ZoneId = ZoneId.systemDefault()): String =
     runCatching { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(Instant.parse(raw).atZone(zone)) }
@@ -198,9 +201,15 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
                                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .clickable { if (tile.path!=null) selected=tile else locate(tile.item.messageId) }) {
-                                        if (tile.path != null) AsyncImage(model=galleryThumbnail(tile.path), contentDescription=tile.item.author+" 的图片",
-                                            contentScale=ContentScale.Crop, modifier=Modifier.fillMaxSize())
-                                        else Text(galleryStatus(tile.item.status), Modifier.align(Alignment.Center), style=MaterialTheme.typography.labelMedium)
+                                        if (tile.path != null) {
+                                            val context = LocalContext.current
+                                            val model = remember(context, tile.path) {
+                                                ImageRequest.Builder(context).data(galleryThumbnail(tile.path))
+                                                    .sessionMedia(context).crossfade(false).build()
+                                            }
+                                            AsyncImage(model=model, contentDescription=tile.item.author+" 的图片",
+                                                contentScale=ContentScale.Crop, modifier=Modifier.fillMaxSize())
+                                        } else Text(galleryStatus(tile.item.status), Modifier.align(Alignment.Center), style=MaterialTheme.typography.labelMedium)
                                         if (tile.item.kind=="artist") Surface(Modifier.align(Alignment.TopStart).padding(4.dp), shape=RoundedCornerShape(6.dp),
                                             color=MaterialTheme.colorScheme.surface.copy(alpha=.88f)) {
                                             Text("AI画作", Modifier.padding(4.dp), style=MaterialTheme.typography.labelSmall)
@@ -261,6 +270,6 @@ internal fun GroupGalleryDialog(viewModel: ChatViewModel, title: String, account
             openedRecallRevision, recallRevision))
     LaunchedEffect(recalledViewer) { if (recalledViewer) selected = null }
     if (!recalledViewer) ImageViewerDialog(imageUrl=selected?.path?.let { Constants.BASE_URL.trimEnd('/') + it },
-        media=viewerMedia, initialLocateId=selected?.item?.messageId, onLocateMedia=::locate,
+        media=viewerMedia, cacheSessionMedia = true, initialLocateId=selected?.item?.messageId, onLocateMedia=::locate,
         onDismissRequest={selected=null})
 }

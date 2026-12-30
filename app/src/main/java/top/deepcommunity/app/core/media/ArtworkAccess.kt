@@ -32,7 +32,7 @@ internal class OfficialArtworkIndex(private val now: () -> Long = System::nanoTi
 }
 
 internal val officialArtworkIndex = OfficialArtworkIndex()
-internal enum class ArtworkAccess { PACKAGED, ANONYMOUS, SESSION_AVATAR, UNCACHED }
+internal enum class ArtworkAccess { PACKAGED, ANONYMOUS, SESSION_AVATAR, SESSION_MEDIA, UNCACHED }
 
 private val packageAsset = Regex("""file:///android_asset/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.[A-Za-z0-9]+""")
 private val uploadedFace = Regex("""(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:png|webp|jpe?g|gif)""", RegexOption.IGNORE_CASE)
@@ -41,7 +41,7 @@ private val uploadedFace = Regex("""(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:png|w
  * private chat/gallery/AI results and arbitrary content/file URIs must remain isolated. */
 internal fun artworkAccess(
     url: String, hasHeaders: Boolean, avatarFace: Boolean, signedIn: Boolean,
-    official: OfficialArtworkIndex = officialArtworkIndex
+    official: OfficialArtworkIndex = officialArtworkIndex, sessionMedia: Boolean = false
 ): ArtworkAccess {
     if (hasHeaders) return ArtworkAccess.UNCACHED
     if (packageAsset.matches(url)) return ArtworkAccess.PACKAGED
@@ -49,5 +49,26 @@ internal fun artworkAccess(
     val prefix = Constants.BASE_URL + "uploads/"
     if (avatarFace && signedIn && url.startsWith(prefix) && uploadedFace.matches(url.removePrefix(prefix)))
         return ArtworkAccess.SESSION_AVATAR
+    if (sessionMedia && signedIn && sessionMediaUrl(url)) return ArtworkAccess.SESSION_MEDIA
     return ArtworkAccess.UNCACHED
+}
+
+/** Only explicitly selected community uploads and the exact bounded thumbnail
+ * endpoint qualify. Raw third-party URLs, signed queries, gallery APIs, originals
+ * from the travel/artist endpoints, and arbitrary authenticated resources do not. */
+internal fun sessionMediaUrl(url: String): Boolean {
+    val origin = Constants.BASE_URL.trimEnd('/')
+    val path = url.removePrefix(origin)
+    if (path == url) return false
+    fun validUpload(value: String): Boolean =
+        value.startsWith("/uploads/") && value.length <= 512 &&
+            uploadedFace.matches(value.removePrefix("/uploads/")) &&
+            !value.startsWith("/uploads/draw/", true) &&
+            !value.startsWith("/uploads/stickers/", true)
+    if (validUpload(path)) return true
+    val size = listOf(320, 640, 960).firstOrNull { path.endsWith("&w=$it&private=true") } ?: return false
+    val encoded = path.removePrefix("/api/users/avatar?path=").removeSuffix("&w=$size&private=true")
+    if (path != "/api/users/avatar?path=" + encoded + "&w=$size&private=true") return false
+    val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrNull() ?: return false
+    return validUpload(decoded) && java.net.URLEncoder.encode(decoded, "UTF-8") == encoded
 }

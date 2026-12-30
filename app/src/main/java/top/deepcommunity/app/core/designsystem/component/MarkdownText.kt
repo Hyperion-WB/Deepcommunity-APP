@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,6 +65,11 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.CachePolicy
+import top.deepcommunity.app.core.media.sessionMedia
+import top.deepcommunity.app.core.media.artworkThumbnailUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.deepcommunity.app.core.designsystem.theme.CodeBackground
@@ -91,7 +97,7 @@ fun MarkdownContent(
         if (blocks == null) Spacer(Modifier.height(24.dp))
         else blocks.forEach { block -> ArticleBlockView(block) { preview = it } }
     }
-    if (preview != null) ImageViewerDialog(imageUrl = preview, onDismissRequest = { preview = null })
+    if (preview != null) ImageViewerDialog(imageUrl = preview, cacheSessionMedia = true, onDismissRequest = { preview = null })
 }
 
 internal data class ArticleReadingTypography(val fontSizeSp: Int, val lineSpacing: Float)
@@ -343,9 +349,19 @@ private fun MarkdownNetworkImage(
     alt: String,
     onImageClick: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val model = remember(context, url) {
+        ImageRequest.Builder(context).data(url).sessionMedia(context).crossfade(false).build()
+    }
+    val preview = remember(context, url) {
+        artworkThumbnailUrl(url)?.let {
+            ImageRequest.Builder(context).data(it).sessionMedia(context).size(320, 320)
+                .networkCachePolicy(CachePolicy.DISABLED).crossfade(false).build()
+        }
+    }
     Spacer(modifier = Modifier.height(6.dp))
     SubcomposeAsyncImage(
-        model = url,
+        model = model,
         contentDescription = alt,
         modifier = Modifier
             .fillMaxWidth()
@@ -360,7 +376,10 @@ private fun MarkdownNetworkImage(
                     .height(140.dp),
                 contentAlignment = Alignment.Center
             ) {
-                GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                var previewReady by remember(url) { mutableStateOf(false) }
+                if (preview != null) AsyncImage(preview, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                    onSuccess = { previewReady = true }, onError = { previewReady = false })
+                if (!previewReady) GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             }
         },
         error = {

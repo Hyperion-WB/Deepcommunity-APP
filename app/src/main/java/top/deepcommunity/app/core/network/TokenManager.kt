@@ -24,6 +24,16 @@ class TokenManager @Inject constructor(
 
     private var previousReadToken: String? = null
 
+    // A random, encrypted session namespace survives process restart and ordinary
+    // token refresh. Explicit replacement/logout invalidates all old artwork keys.
+    @Synchronized internal fun artworkSession(): top.deepcommunity.app.core.media.ArtworkSession? {
+        val stamp = requestSession() ?: return null
+        val scope = store.read(DeviceSessionStore.ARTWORK_SCOPE) ?: java.util.UUID.randomUUID().toString().also {
+            store.set(DeviceSessionStore.ARTWORK_SCOPE to it)
+        }
+        return top.deepcommunity.app.core.media.ArtworkSession(scope, stamp.generation)
+    }
+
     @Synchronized internal fun stampRead(method: String, bearer: String?) =
         chatReadStamp(method, bearer, requestSession(), previousReadToken)
 
@@ -32,7 +42,10 @@ class TokenManager @Inject constructor(
         val previous = getAccessToken()
         if (previous != token) store.forgetPreviousWhenMemoryOnly()
         if (previous != null && previous != token) _chatSessionGeneration.update { it + 1 }
-        store.set(Constants.KEY_ACCESS_TOKEN to token)
+        if (previous != token) {
+            store.set(Constants.KEY_ACCESS_TOKEN to token,
+                DeviceSessionStore.ARTWORK_SCOPE to java.util.UUID.randomUUID().toString())
+        } else store.set(Constants.KEY_ACCESS_TOKEN to token)
         _isLoggedIn.value = true
     }
 
@@ -62,7 +75,7 @@ class TokenManager @Inject constructor(
     @Synchronized fun clearAll() {
         previousReadToken = null
         store.forgetPreviousWhenMemoryOnly()
-        store.set(Constants.KEY_ACCESS_TOKEN to null, Constants.KEY_CURRENT_USER_JSON to null)
+        store.set(Constants.KEY_ACCESS_TOKEN to null, Constants.KEY_CURRENT_USER_JSON to null, DeviceSessionStore.ARTWORK_SCOPE to null)
         _isLoggedIn.value = false
         // StateFlow may conflate a rapid false/true account switch. The
         // monotonic generation also invalidates any in-flight batch.

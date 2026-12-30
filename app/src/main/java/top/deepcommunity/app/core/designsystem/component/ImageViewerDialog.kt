@@ -75,6 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.imageLoader
+import top.deepcommunity.app.core.media.sessionMedia
+import top.deepcommunity.app.core.media.artworkThumbnailUrl
+import top.deepcommunity.app.core.media.artworkWarmBudget
+import top.deepcommunity.app.core.media.warmArtwork
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -82,7 +86,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.CachePolicy
-import coil.memory.MemoryCache
 import coil.request.SuccessResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +113,7 @@ fun ImageViewerDialog(
     media: List<ViewerMedia> = emptyList(),
     initialLocateId: String? = null,
     onLocateMedia: ((String) -> Unit)? = null,
+    cacheSessionMedia: Boolean = false,
     onDismissRequest: () -> Unit
 ) {
     if (imageUrl.isNullOrBlank()) return
@@ -138,6 +142,7 @@ fun ImageViewerDialog(
     var source by remember(page, fullUrl) { mutableStateOf(ViewerSize(0f, 0f)) }
     var loadFailed by remember(page, fullUrl) { mutableStateOf(false) }
     var loaded by remember(page, fullUrl) { mutableStateOf(false) }
+    var previewReady by remember(page, fullUrl) { mutableStateOf(false) }
     var motionJob by remember(imageUrl) { mutableStateOf<Job?>(null) }
     var actions by remember(page, fullUrl) { mutableStateOf(MediaViewerActions()) }
     val addToStickers by rememberUpdatedState(onAddToMyStickers)
@@ -145,48 +150,29 @@ fun ImageViewerDialog(
     var closing by remember(imageUrl) { mutableStateOf(false) }
     var attempt by remember(page, fullUrl) { androidx.compose.runtime.mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
-    val lowRam = remember(context) {
-        context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice != false
+    // Previously the viewer waited for a full original and warmed just one
+    // neighboring original in RAM. Show an already cached derivative immediately,
+    // and warm only the two neighbouring derivatives; untouched originals are never fetched.
+    val derivative = remember(fullUrl, cacheSessionMedia) {
+        if (cacheSessionMedia) artworkThumbnailUrl(fullUrl) else null
     }
-    // Do not ask the public avatar endpoint for derivatives of arbitrary
-    // chat or post attachments. Prefetch at most one next photo
-    // from its original URL, small decode, session memory only.
-    val previewScope = remember(imageUrl) { java.util.UUID.randomUUID().toString() }
-    val previewKeys = remember(previewScope) { mutableSetOf<String>() }
-    fun previewKey(url: String) = "viewer:$previewScope:$url"
-    DisposableEffect(previewScope, context) {
-        onDispose {
-            previewKeys.forEach { context.imageLoader.memoryCache?.remove(MemoryCache.Key(it)) }
-            previewKeys.clear()
-        }
+    val preview = remember(context, derivative) {
+        derivative?.let { ImageRequest.Builder(context).data(it).sessionMedia(context)
+            .size(320, 320).networkCachePolicy(CachePolicy.DISABLED).crossfade(false).build() }
     }
-    val preview = remember(fullUrl, previewScope) { viewerPrefetchSource(fullUrl)?.let { previewKey(it) } }
-    val original = remember(context, fullUrl, preview, attempt) {
+    val original = remember(context, fullUrl, attempt, cacheSessionMedia) {
         ImageRequest.Builder(context).data(fullUrl).apply {
-            if (preview != null) placeholderMemoryCacheKey(preview)
-        }.build()
+            if (cacheSessionMedia) sessionMedia(context)
+        }.crossfade(false).build()
     }
-    // Wait for the active image before scheduling one small decode.
-    // Paging, backgrounding, low-memory and metered links stop prefetch.
-    LaunchedEffect(owner, pages, page, loaded, closing, paging) {
-        if (!loaded || closing || paging || lowRam || pages.size < 2) return@LaunchedEffect
+    LaunchedEffect(owner, pages, page, closing, paging, cacheSessionMedia) {
+        if (!cacheSessionMedia || closing || paging || pages.size < 2) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            delay(220)
-            val network = context.getSystemService(android.net.ConnectivityManager::class.java)
-                ?: return@repeatOnLifecycle
-            for (index in viewerNeighbors(page, pages.size).take(1)) {
-                val url = viewerPrefetchSource(pages[index].url) ?: continue
-                if (network.isActiveNetworkMetered || network.getNetworkCapabilities(network.activeNetwork)
-                        ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true) break
-                val key = previewKey(url)
-                val keep = setOfNotNull(preview, key)
-                val expired = previewKeys.filterNot { it in keep }
-                expired.forEach { context.imageLoader.memoryCache?.remove(MemoryCache.Key(it)) }
-                previewKeys.removeAll(expired.toSet())
-                previewKeys += key
-                context.imageLoader.execute(ImageRequest.Builder(context).data(url)
-                    .size(320, 320).memoryCacheKey(key)
-                    .diskCachePolicy(CachePolicy.READ_ONLY).build())
+            delay(100)
+            for (index in viewerNeighbors(page, pages.size)) {
+                if (artworkWarmBudget(context) <= 0) break
+                val thumbnail = viewerPrefetchSource(pages[index].url)?.let(::artworkThumbnailUrl) ?: continue
+                warmArtwork(context, thumbnail)
             }
         }
     }
@@ -439,6 +425,11 @@ fun ImageViewerDialog(
                     },
                 contentAlignment = Alignment.Center
             ) {
+                if (!loaded && preview != null) AsyncImage(
+                    model = preview, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuccess = { previewReady = true }, onError = { previewReady = false }
+                )
                 key(page, fullUrl, attempt) { AsyncImage(
                     model = original,
                     contentDescription = "查看大图",
@@ -454,11 +445,11 @@ fun ImageViewerDialog(
                     modifier = Modifier.fillMaxSize()
                 ) }
                 if (!loaded) {
-                    if (loadFailed) androidx.compose.material3.FilledTonalButton(onClick = {
-                        loadFailed = false
-                        attempt++
-                    }) { Text("图片加载失败 · 重新加载") }
-                    else GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(28.dp), color = Color.White)
+                    if (loadFailed) androidx.compose.material3.FilledTonalButton(
+                        onClick = { loadFailed = false; attempt++ },
+                        modifier = if (previewReady) Modifier.align(Alignment.BottomCenter).padding(12.dp) else Modifier
+                    ) { Text(if (previewReady) "原图加载失败 · 重试" else "图片加载失败 · 重新加载") }
+                    else if (!previewReady) GlassWaitingMark(strokeWidth = 2.dp, modifier = Modifier.size(28.dp), color = Color.White)
                 }
             }
 

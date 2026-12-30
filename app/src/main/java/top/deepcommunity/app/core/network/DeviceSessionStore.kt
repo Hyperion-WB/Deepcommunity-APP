@@ -24,7 +24,7 @@ class DeviceSessionStore @Inject constructor(@ApplicationContext context: Contex
             val secure = encrypted(DEVICE_PREFS)
             if (secure.getBoolean(INITIALIZED, false)) {
                 // Publish a complete snapshot, never a partially decrypted identity.
-                val current = listOf(Constants.KEY_ACCESS_TOKEN, Constants.KEY_CURRENT_USER_JSON, COOKIES)
+                val current = listOf(Constants.KEY_ACCESS_TOKEN, Constants.KEY_CURRENT_USER_JSON, COOKIES, ARTWORK_SCOPE)
                     .mapNotNull { key -> secure.getString(key, null)?.let { key to it } }.toMap()
                 values.putAll(current)
             } else {
@@ -99,6 +99,7 @@ class DeviceSessionStore @Inject constructor(@ApplicationContext context: Contex
 
     companion object {
         internal const val DEVICE_PREFS = "deep_device_session_v2"
+        internal const val ARTWORK_SCOPE = "artwork_scope_v1"
         internal const val COOKIES = "community_origin_cookies"
         private const val INITIALIZED = "initialized"
     }

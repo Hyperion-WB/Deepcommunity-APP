@@ -4,6 +4,8 @@ import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
+import coil.imageLoader
+import kotlinx.coroutines.flow.collect
 import coil.memory.MemoryCache
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +27,18 @@ class DeepCommunityApp : Application(), ImageLoaderFactory {
         super.onCreate()
         // Previous versions mixed authenticated and public images in this Coil-only
         // cache. Never reopen it; discard disposable old thumbnails off the UI thread.
-        CoroutineScope(Dispatchers.IO).launch { cacheDir.resolve("image_cache").deleteRecursively() }
+        CoroutineScope(Dispatchers.IO).launch { cacheDir.resolve("image_cache").deleteRecursively(); cacheDir.resolve("public_art_v1").deleteRecursively() }
+        // Account namespaces prevent old entries from ever being read. Also reclaim
+        // local media on logout/replacement without touching persistent user data.
+        val initialArtworkGeneration = notificationSession.chatSessionGeneration.value
+        CoroutineScope(Dispatchers.IO).launch {
+            notificationSession.chatSessionGeneration.collect { generation ->
+                if (generation != initialArtworkGeneration) {
+                    imageLoader.memoryCache?.clear()
+                    imageLoader.diskCache?.clear()
+                }
+            }
+        }
         // 初始化主题配置与原生通知渠道
         top.deepcommunity.app.core.common.ThemeManager.init(this)
         top.deepcommunity.app.core.notification.DeepNotificationHelper.createNotificationChannel(this)
@@ -37,8 +50,7 @@ class DeepCommunityApp : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .callFactory { artworkCalls(okHttpClient) }
             .components { add(ArtworkCacheInterceptor(
-                signedIn = { notificationSession.isLoggedIn.value },
-                generation = { notificationSession.chatSessionGeneration.value }
+                session = notificationSession::artworkSession
             )) }
             .memoryCache {
                 MemoryCache.Builder(this)
@@ -47,10 +59,10 @@ class DeepCommunityApp : Application(), ImageLoaderFactory {
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(cacheDir.resolve("public_art_v1"))
-                    .maxSizePercent(0.01)
-                    .minimumMaxSizeBytes(4L * 1024 * 1024)
-                    .maximumMaxSizeBytes(64L * 1024 * 1024)
+                    .directory(cacheDir.resolve("artwork_v2"))
+                    .maxSizePercent(0.02)
+                    .minimumMaxSizeBytes(16L * 1024 * 1024)
+                    .maximumMaxSizeBytes(192L * 1024 * 1024)
                     .build()
             }
             .crossfade(true)

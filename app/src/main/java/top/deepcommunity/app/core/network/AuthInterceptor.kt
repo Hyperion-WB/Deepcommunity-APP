@@ -23,6 +23,10 @@ class AuthInterceptor @Inject constructor(
         }
 
         val session = tokenManager.requestSession()
+        originalRequest.tag(top.deepcommunity.app.core.media.ArtworkEpoch::class.java)?.let {
+            if (tokenManager.artworkSession() != it.session || session?.generation != it.session.generation)
+                throw java.io.IOException("图片所属登录会话已变化")
+        }
         originalRequest.tag(EditorSession::class.java)?.let {
             if (session == null || session.generation != it.generation)
                 throw java.io.IOException("编辑器登录状态已变化，未发送请求")

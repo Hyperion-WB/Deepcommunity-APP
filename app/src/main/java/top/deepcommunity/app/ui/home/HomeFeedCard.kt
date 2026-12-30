@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.CachePolicy
+import top.deepcommunity.app.core.media.sessionMedia
+import top.deepcommunity.app.core.media.artworkThumbnailUrl
 import coil.size.Precision
 import top.deepcommunity.app.core.common.Constants
 import top.deepcommunity.app.core.common.ThemeManager
@@ -75,6 +80,7 @@ internal fun HomeFeedCard(
     onAuthor: (String?, String?) -> Unit,
     modifier: Modifier = Modifier,
     showReplyTime: Boolean = false,
+    coverPixels: Int = 640,
 ) {
     val haptic = LocalHapticFeedback.current
     val interaction = remember(post.id) { MutableInteractionSource() }
@@ -88,24 +94,28 @@ internal fun HomeFeedCard(
     val paper = palette.surfaceVariant
     val accent = palette.primary
     val context = LocalContext.current
-    val url = remember(post.coverImage, post.displayImage, post.imageUrls) {
-        val source = post.imageUrls?.firstOrNull { it.isNotBlank() }
-            ?: post.coverImage?.takeIf { it.isNotBlank() }
-            ?: post.displayImage?.takeIf { it.isNotBlank() }
-        source?.let { if (it.startsWith("https://") || it.startsWith("http://")) it
-            else Constants.BASE_URL.trimEnd('/') + "/" + it.trimStart('/') }
-    }
+    val url = remember(post.coverImage, post.displayImage, post.imageUrls) { feedCoverUrl(post) }
     val snippet = remember(post.matchSnippet, post.summary, post.contentMd, post.contentHtml) {
         (post.matchSnippet ?: post.summary ?: post.contentMd ?: post.contentHtml)?.take(500)
             ?.replace(markup, "")?.trim()?.take(145).orEmpty()
     }
     val authorName = post.authorNickname ?: post.authorUsername ?: post.author?.nickname ?: "居民"
     val albumSize = post.imageUrls?.size ?: 0
-    val thumbnail = remember(context, url) {
+    val derivative = remember(url, coverPixels) { url?.let { artworkThumbnailUrl(it, coverPixels) } }
+    var useOriginal by remember(url, coverPixels) { mutableStateOf(false) }
+    val thumbnail = remember(context, url, coverPixels, derivative, useOriginal) {
         url?.let {
-            // Same request/cache key in both layouts; the full viewer still gets the original.
-            ImageRequest.Builder(context).data(it).size(480, 300).precision(Precision.INEXACT)
+            ImageRequest.Builder(context).data(if (useOriginal) it else derivative ?: it)
+                .sessionMedia(context).size(coverPixels, coverPixels * 5 / 8).precision(Precision.INEXACT)
                 .crossfade(false).build()
+        }
+    }
+    // Only the small derivative is warmed. Wide cards upgrade to a crisp
+    // derivative on visibility, but can paint the already-local preview immediately.
+    val preview = remember(context, url, coverPixels) {
+        if (coverPixels <= 320) null else url?.let(::artworkThumbnailUrl)?.let {
+            ImageRequest.Builder(context).data(it).sessionMedia(context).size(320, 320)
+                .networkCachePolicy(CachePolicy.DISABLED).crossfade(false).build()
         }
     }
     val hero = LocalPostCardMotion.current
@@ -142,7 +152,22 @@ internal fun HomeFeedCard(
             if (thumbnail != null && url != null) {
                 Box(Modifier.clip(DeepCorners.Media).background(MaterialTheme.colorScheme.surfaceVariant)
                     .glyphClickable { if (canTap()) onImage(url) }) {
-                    AsyncImage(thumbnail, "封面图", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    var fullLoaded by remember(url, coverPixels) { mutableStateOf(false) }
+                    if (!fullLoaded && preview != null)
+                        AsyncImage(preview, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    AsyncImage(thumbnail, "封面图", Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                        onSuccess = { fullLoaded = true }, onError = { error ->
+                            fullLoaded = false
+                            // Older public post uploads can already be R2-only; this
+                            // endpoint may legitimately have no local thumbnail. Use
+                            // the original URL the same post exposed before this update.
+                            // Never substitute after access denial or general network error.
+                            if (!useOriginal && derivative != null &&
+                                generateSequence(error.result.throwable) { it.cause }
+                                    .any { it is coil.network.HttpException && it.response.code == 404 }) {
+                                useOriginal = true
+                            }
+                        })
                     if (albumSize > 1) Text(
                         "+${albumSize - 1}", color = androidx.compose.ui.graphics.Color.White,
                         fontSize = 10.sp,
@@ -243,4 +268,12 @@ internal fun HomeFeedCard(
             copy.placeRelative(0, if (compact && picture != null) picture.height + gap else 0)
         }
     }
+}
+
+internal fun feedCoverUrl(post: PostItemDto): String? {
+    val source = post.imageUrls?.firstOrNull { it.isNotBlank() }
+        ?: post.coverImage?.takeIf { it.isNotBlank() }
+        ?: post.displayImage?.takeIf { it.isNotBlank() }
+    return source?.let { if (it.startsWith("https://") || it.startsWith("http://")) it
+        else Constants.BASE_URL.trimEnd('/') + "/" + it.trimStart('/') }
 }

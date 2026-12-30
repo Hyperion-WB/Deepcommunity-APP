@@ -1,5 +1,7 @@
 package top.deepcommunity.app.core.designsystem.component
 
+import coil.imageLoader
+
 import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import android.content.Context
 import android.widget.Toast
@@ -570,4 +572,10 @@ private fun getCacheSize(context: Context): String {
 }
 
 private fun clearImageCache(context: Context): Boolean =
-    runCatching { context.cacheDir.deleteRecursively() }.getOrDefault(false)
+    runCatching {
+        context.imageLoader.memoryCache?.clear()
+        context.imageLoader.diskCache?.clear()
+        // Other disposable caches may still be removed; don't destroy the open journal.
+        context.cacheDir.listFiles().orEmpty().filter { it.name != "artwork_v2" }
+            .all { it.deleteRecursively() }
+    }.getOrDefault(false)

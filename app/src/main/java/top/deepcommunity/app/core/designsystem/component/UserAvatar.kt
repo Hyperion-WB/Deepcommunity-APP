@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.LocalContext
 import coil.request.ImageRequest
 import top.deepcommunity.app.core.media.AvatarFaceOnly
+import top.deepcommunity.app.core.media.bindArtworkOwner
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -61,7 +62,7 @@ private fun AvatarFace(avatarUrl: String?, displayName: String?, modifier: Modif
     val fullUrl = remember(avatarUrl) { fullAvatarUrl(avatarUrl) }
     val context = LocalContext.current
     val faceRequest = remember(fullUrl, context) { fullUrl?.let {
-        ImageRequest.Builder(context).data(it).tag(AvatarFaceOnly::class.java, AvatarFaceOnly).build()
+        ImageRequest.Builder(context).data(it).tag(AvatarFaceOnly::class.java, AvatarFaceOnly).bindArtworkOwner(context).crossfade(false).build()
     } }
     var loaded by remember(fullUrl) { mutableStateOf(false) }
     val initial = (displayName?.trim()?.firstOrNull() ?: 'D').uppercaseChar().toString()

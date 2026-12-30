@@ -26,6 +26,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import top.deepcommunity.app.core.designsystem.component.GlassProgress
 import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
+import top.deepcommunity.app.core.media.sessionMedia
+import top.deepcommunity.app.core.media.artworkThumbnailUrl
+import top.deepcommunity.app.core.media.artworkDerivativePixels
+import top.deepcommunity.app.core.media.WarmNearbyArtwork
 import coil.size.Precision
 import top.deepcommunity.app.core.designsystem.component.ListSkeleton
 import androidx.compose.foundation.layout.widthIn
@@ -148,6 +152,11 @@ fun HomeScreen(
     }
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val listState = rememberLazyGridState()
+    WarmNearbyArtwork(
+        rows = uiState.posts,
+        visibleIndices = { listState.layoutInfo.visibleItemsInfo.map { it.index } },
+        photos = { post -> listOfNotNull(feedCoverUrl(post)?.let(::artworkThumbnailUrl)) }
+    )
     val feedLocationKey = HomeFeedCriteria.of(uiState.feedType, uiState.selectedCategoryId,
         uiState.selectedFilter, uiState.searchQuery).toString()
     var previousFeedLocation by rememberSaveable { mutableStateOf(feedLocationKey) }
@@ -185,6 +194,12 @@ fun HomeScreen(
     var allowPaging by remember { mutableStateOf(true) }
     val allowFeedMotion = rememberThemeMotionAllowed()
     val density = LocalDensity.current
+    val cardWidthPx = with(density) {
+        ((feedWidth - (if (compactFeed) (preferredColumns - 1) * 9f + 32f else 32f)) /
+            (if (compactFeed) preferredColumns else 1)).coerceAtLeast(100f).dp.toPx()
+    }
+    val feedCoverPixels = artworkDerivativePixels(
+        FeedReflow.photo(cardWidthPx, compactFeed, false, density.density).width.toInt().coerceAtMost(960))
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { if (it) allowPaging = true }
     }
@@ -472,6 +487,7 @@ fun HomeScreen(
                                         post = post,
                                         compact = compactFeed,
                                         showReplyTime = uiState.selectedFilter == "recent_replies",
+                                        coverPixels = feedCoverPixels,
                                         onPost = { onPostClick(post.id) },
                                         onLike = { viewModel.toggleLike(post.id) },
                                         onImage = { previewImageUrl = it },
@@ -538,6 +554,7 @@ fun HomeScreen(
             // 沉浸式专业看图弹层（双指捏合缩放/双击放大/下拉退出/一键保存相册）
             ImageViewerDialog(
                 imageUrl = previewImageUrl,
+                cacheSessionMedia = true,
                 onDismissRequest = { previewImageUrl = null }
             )
 
@@ -1083,7 +1100,8 @@ private fun feedThumbnail(url: String, columns: Int): ImageRequest {
         val width = ((screen - 64).coerceAtLeast(100) * density / columns).toInt()
             .coerceIn(96, 960 / columns)
         ImageRequest.Builder(context)
-            .data(url)
+            .data(url) // Preserve existing R2-compatible full post picture behavior.
+            .sessionMedia(context)
             .size(width, if (columns == 1) width * 5 / 8 else width)
             .precision(Precision.INEXACT)
             .crossfade(false)

@@ -428,6 +428,7 @@ fun ChatScreen(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    WarmChatImages(timeline, listState, enabled = !uiState.isLoading && uiState.groupAccessNotice == null)
     // Position the authoritative initial page before mounting/revealing its rows.
     // This is state-driven: an event emitted before navigation RESUMED is not lost.
     var timelinePrepared by rememberSaveable(viewModel.convId, uiState.timelineReset) { mutableStateOf(false) }
@@ -1569,7 +1570,7 @@ fun ChatScreen(
                     }
                 }
             }
-            GlassBottomSheet(
+            GroupManagementSheet(
                 onDismissRequest = { viewModel.toggleGroupInfoSheet(false) },
                 sheetState = sheetState
             ) {
@@ -1686,6 +1687,7 @@ fun ChatScreen(
         // after a dismissal animation that could still show a recalled page.
         if (!recalledViewer) ImageViewerDialog(
             imageUrl = previewChatImageUrl,
+            cacheSessionMedia = true,
             motionAnchor = previewChatAnchor,
             onAddToMyStickers = uiState.currentUserId?.let { viewModel::collectSticker },
             media = viewerMedia,

@@ -79,4 +79,42 @@ class ArtworkAccessTest {
         assertFalse(mayShareArtworkResponse(response(code = 403)))
         assertFalse(mayShareArtworkResponse(response(code = 302)))
     }
+
+    @Test fun onlyExplicitFirstPartyImagesAndExactDerivativesHaveSessionCacheAccess() {
+        val raw = origin + "/uploads/chat/example.jpg"
+        val derivative = artworkThumbnailUrl(raw)!!
+        assertEquals(top.deepcommunity.app.ui.chat.galleryThumbnail("/uploads/chat/example.jpg"), derivative)
+        assertEquals(320, artworkDerivativePixels(319))
+        assertEquals(640, artworkDerivativePixels(480))
+        assertEquals(960, artworkDerivativePixels(900))
+        assertTrue(sessionMediaUrl(artworkThumbnailUrl(raw, 640)!!))
+        assertTrue(sessionMediaUrl(artworkThumbnailUrl(raw, 960)!!))
+        assertNull(artworkThumbnailUrl(raw, 1000))
+        assertEquals(ArtworkAccess.SESSION_MEDIA, artworkAccess(raw, false, false, true, sessionMedia = true))
+        assertEquals(ArtworkAccess.SESSION_MEDIA, artworkAccess(derivative, false, false, true, sessionMedia = true))
+        assertEquals(ArtworkAccess.UNCACHED, artworkAccess(derivative, false, false, false, sessionMedia = true))
+        for (url in listOf(raw + "?signed=1", derivative + "&private=1", derivative.replace("w=320", "w=1000"),
+            origin + "/uploads/../secret.jpg", origin + "/uploads/draw/private.jpg", "https://other.example/uploads/example.jpg"))
+            assertEquals(ArtworkAccess.UNCACHED, artworkAccess(url, false, false, true, sessionMedia = true))
+        assertNull(artworkThumbnailUrl(origin + "/uploads/abc.gif"))
+        assertNull(artworkThumbnailUrl(origin + "/uploads/stickers/abc.webp"))
+        assertEquals(listOf(5, 1, 6, 0, 7, 8), nearbyArtworkRows(listOf(2, 3, 4), 9, 4))
+        assertTrue(nearbyArtworkRows(emptyList(), 100).isEmpty())
+        assertNotEquals(sessionArtworkKey(ArtworkSession("a", 0), raw), sessionArtworkKey(ArtworkSession("b", 0), raw))
+        assertEquals(sessionArtworkKey(ArtworkSession("a", 9), raw), sessionArtworkKey(ArtworkSession("a", 0), raw))
+    }
+
+    @Test fun localCacheHonorsServerFreshnessAndNeverPersistsNoStore() {
+        fun response(cache: String, type: String = "image/webp", vary: String = "Accept-Encoding") =
+            Response.Builder().request(Request.Builder().url(origin).build())
+                .protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .header("Cache-Control", cache).header("Content-Type", type).header("Vary", vary).build()
+        assertTrue(mayStoreSessionArtworkResponse(response("private, max-age=120")))
+        assertTrue(mayStoreSessionArtworkResponse(response("public, max-age=3600")))
+        assertFalse(mayStoreSessionArtworkResponse(response("private, no-store")))
+        assertFalse(mayStoreSessionArtworkResponse(response("private, no-cache, max-age=120")))
+        assertFalse(mayStoreSessionArtworkResponse(response("private, max-age=0")))
+        assertFalse(mayStoreSessionArtworkResponse(response("private, max-age=120", "text/html")))
+        assertFalse(mayStoreSessionArtworkResponse(response("private, max-age=120", vary = "Cookie")))
+    }
 }
