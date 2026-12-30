@@ -43,22 +43,26 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - name: Baseline interaction and lifecycle
-            classes: top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest
-            count: 9
-          - name: Duplicate receipt timeline
-            classes: top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest
-            count: 1
-          - name: Feedback tablet
-            layout: tablet
-            rotation: 0
-            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
-            count: 5
           - name: Feedback portrait
             layout: portrait
             rotation: 0
             classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
             count: 5
+          - name: Native scratch batch and secrecy
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.farm.ScratchBatchUiTest
+            count: 1
+          - name: Native Geng endgame and expedition
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.geng.GengNativeExpansionUiTest
+            count: 3
+          - name: Native settings entry search
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.core.designsystem.component.SettingsEntrySearchUiTest
+            count: 1
           - name: Feedback landscape-left
             layout: landscape-left
             rotation: 1
@@ -69,6 +73,25 @@ jobs:
             rotation: 3
             classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
             count: 5
+          - name: Feedback tablet
+            layout: tablet
+            rotation: 0
+            classes: top.deepcommunity.app.ui.toolbox.FeedbackInteractionTest,top.deepcommunity.app.ui.auth.PasswordRecoveryInteractionTest
+            count: 5
+          - name: Native travel and celebration banner
+            layout: portrait
+            rotation: 0
+            classes: top.deepcommunity.app.ui.parity.LatestNativeParityUiTest
+            count: 2
+          - name: Farm human verification
+            classes: top.deepcommunity.app.ui.farm.NeighborVerificationInteractionTest
+            count: 2
+          - name: Baseline interaction and lifecycle
+            classes: top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest
+            count: 9
+          - name: Duplicate receipt timeline
+            classes: top.deepcommunity.app.ui.chat.ChatDuplicateReceiptUiTest
+            count: 1
           - name: Reader and shared controls portrait
             layout: portrait
             rotation: 0
@@ -140,19 +163,6 @@ jobs:
           - name: Native trader compact entry
             classes: top.deepcommunity.app.ui.farm.FarmTraderUiTest
             count: 1
-          - name: Farm human verification
-            classes: top.deepcommunity.app.ui.farm.NeighborVerificationInteractionTest
-            count: 2
-          - name: Native scratch batch and secrecy
-            layout: portrait
-            rotation: 0
-            classes: top.deepcommunity.app.ui.farm.ScratchBatchUiTest
-            count: 1
-          - name: Native travel and celebration banner
-            layout: portrait
-            rotation: 0
-            classes: top.deepcommunity.app.ui.parity.LatestNativeParityUiTest
-            count: 2
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -356,6 +366,38 @@ jobs:
         if: always() && contains(matrix.classes, 'LatestNativeParityUiTest')
         with:
           name: native-parity
+          path: evidence/
+          retention-days: 7
+      - name: Capture native Geng expansion
+        if: contains(matrix.classes, 'GengNativeExpansionUiTest')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          for image in geng-expedition geng-endgame; do
+            adb exec-out run-as top.deepcommunity.app cat "files/$image.png" > "evidence/$image.png"
+            file "evidence/$image.png" | grep 'PNG image data'
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(matrix.classes, 'GengNativeExpansionUiTest')
+        with:
+          name: native-geng
+          path: evidence/
+          retention-days: 7
+      - name: Capture native settings search
+        if: contains(matrix.classes, 'SettingsEntrySearchUiTest')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/device-test.txt" evidence/
+          adb exec-out run-as top.deepcommunity.app cat files/settings-search.png > evidence/settings-search.png
+          file evidence/settings-search.png | grep 'PNG image data'
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(matrix.classes, 'SettingsEntrySearchUiTest')
+        with:
+          name: native-settings-search
           path: evidence/
           retention-days: 7
       - name: Device output on failure

@@ -33,7 +33,7 @@ internal fun GengPendingMutation.isRestorable(): Boolean =
         revision in 0..MaxRevision && runCatching { UUID.fromString(uuid) }.isSuccess
 
 internal fun GengSnapshot.canRecruit(count: Int): Boolean =
-    count in setOf(1, 10) && revision in 0 until MaxRevision && revision == view.revision &&
+    count in setOf(1, 10) && !view.offlineAuto.flag("active") && revision in 0 until MaxRevision && revision == view.revision &&
         view.wallet.tickets >= count && if (count == 1) view.pity.single else view.pity.ten
 
 internal fun GengSnapshot.recruitMutation(count: Int, uuid: String = UUID.randomUUID().toString()): GengPendingMutation? =

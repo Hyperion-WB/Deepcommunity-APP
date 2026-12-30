@@ -66,6 +66,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +95,7 @@ import top.deepcommunity.app.core.common.givePulse
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
 import top.deepcommunity.app.core.designsystem.theme.rememberAccentBrush
 import top.deepcommunity.app.core.navigation.clearRememberedExternalOrigins
+import top.deepcommunity.app.ui.admin.MobileAdminScope
 import top.deepcommunity.app.ui.admin.VerifiedMobileAdmin
 import top.deepcommunity.app.ui.admin.rememberVerifiedMobileAdmin
 import top.deepcommunity.app.ui.admin.showWorkbenchInSettingsMenu
@@ -154,6 +157,7 @@ fun CommunitySettingsDrawer(
                     SettingsList(
                         modifier = Modifier.fillMaxSize(),
                         listState = settingsScroll,
+                        adminScope = adminProof?.scope,
                         onOpenColors = { choosingColor = true },
                         onOpenDiscover = { closeThen(onOpenDiscover) },
                         onNavigateRoute = { route -> closeThen { onNavigateRoute(route) } },
@@ -273,9 +277,10 @@ private fun SettingsMoreMenu(
 }
 
 @Composable
-private fun SettingsList(
+internal fun SettingsList(
     modifier: Modifier,
     listState: LazyListState,
+    adminScope: MobileAdminScope?,
     onOpenColors: () -> Unit,
     onOpenDiscover: () -> Unit,
     onNavigateRoute: (String) -> Unit,
@@ -289,11 +294,41 @@ private fun SettingsList(
     var cacheClearFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    var query by rememberSaveable { mutableStateOf("") }
+    var anchor by remember { mutableStateOf<SettingsAnchor?>(null) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(anchor, query) {
+        val target = anchor
+        if (target != null && query.isBlank()) {
+            withFrameNanos { }
+            listState.scrollToItem(target.itemIndex)
+            anchor = null
+        }
+    }
+
     // Walking a large cache on the UI thread would block the entrance animation.
     LaunchedEffect(context) {
         cacheSizeText = withContext(Dispatchers.IO) { getCacheSize(context) }
     }
-    FeatheredLazyColumn(modifier, state = listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+    Column(modifier) {
+        GlassSearchField(value = query, onValueChange = { query = it.take(120) },
+            hint = "搜索设置与社区功能",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            onClear = { query = "" }, onSearch = { focusManager.clearFocus() })
+        if (query.isNotBlank()) {
+            SettingsEntrySearchResults(query, adminScope, Modifier.weight(1f)) { target ->
+                focusManager.clearFocus()
+                query = ""
+                when (target) {
+                    is SettingsEntryTarget.Anchor -> anchor = target.anchor
+                    is SettingsEntryTarget.Route -> onNavigateRoute(target.route)
+                    SettingsEntryTarget.Colors -> onOpenColors()
+                    SettingsEntryTarget.Discover -> onOpenDiscover()
+                    SettingsEntryTarget.Update -> onCheckUpdates()
+                }
+            }
+        } else FeatheredLazyColumn(Modifier.weight(1f), state = listState,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
         item("appearance") { Column {
             // 外观与主题设置
             Text(
@@ -424,6 +459,7 @@ private fun SettingsList(
                     color = DeepTheme.extended.textTertiary
                 )
             }
+        }
         }
     }
 }

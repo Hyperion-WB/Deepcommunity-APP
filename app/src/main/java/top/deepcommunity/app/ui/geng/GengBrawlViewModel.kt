@@ -248,6 +248,13 @@ class GengBrawlViewModel @Inject constructor(
         // Recruitment always enters through its price/availability/receipt gate.
         if (type == "recruit" || type.length !in 1..36) return
         val s = ready() ?: return
+        val snapshot = mutable.value.snapshot ?: return
+        if (!snapshot.view.allowsExpansionAction(type, fields)) {
+            mutable.value = mutable.value.copy(error =
+                if (snapshot.view.offlineAuto.flag("active")) "离线推进正在执行，请先结算或停止"
+                else "远征中的伙伴需先回来领奖，再安排上阵或重铸。")
+            return
+        }
         persistAndSubmit(s, newRequest(if (summary) "action_summary" else "action", buildJsonObject {
             fields.filterKeys { it !in setOf("type", "request_id", "revision") }.forEach { (k, v) -> put(k,v) }
             put("type",type)

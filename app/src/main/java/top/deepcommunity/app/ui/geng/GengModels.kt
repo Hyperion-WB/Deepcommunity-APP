@@ -41,6 +41,10 @@ import kotlinx.serialization.json.JsonObject
     val shop: List<JsonObject> = emptyList(),
     val fish: JsonObject? = null,
     val shopRefreshSeconds: Int = 0,
+    val camp: JsonObject? = null,
+    val endgame: JsonObject? = null,
+    val offlineAuto: JsonObject? = null,
+    val tacticalSets: JsonObject? = null,
 )
 @Serializable data class GengWallet(val tickets: Int, val coins: Int = 0, val gems: Int = 0,
     val experience: Int = 0, val pearls: Int = 0, val fragments: Int = 0, val crisps: Int = 0,
@@ -66,6 +70,9 @@ import kotlinx.serialization.json.JsonObject
     val canUpgrade: Boolean = false, val canStar: Boolean = false,
     val fishSpiritId: String? = null, val signature: JsonObject? = null,
     val upgradeBatch: GengUpgradeBatch? = null,
+    val gearTactics: Map<String, String> = emptyMap(),
+    val reforgeCosts: Map<String, JsonObject> = emptyMap(),
+    val tacticSet: JsonObject? = null,
 )
 @Serializable data class GengUpgradeBatch(
     val count: Int = 0, val cost: JsonObject? = null, val targetLevel: Int = 0,
@@ -84,6 +91,12 @@ import kotlinx.serialization.json.JsonObject
     val week: Int, @SerialName("max_hp") val maxHp: Int,
     @SerialName("remaining_hp") val remainingHp: Int, val damage: Int,
     @SerialName("resets_at") val resetsAt: String,
+    @SerialName("personal_contributed") val personalContributed: Int? = null,
+    @SerialName("personal_cap") val personalCap: Int? = null,
+    @SerialName("personal_remaining") val personalRemaining: Int? = null,
+    @SerialName("day_contributed") val dayContributed: Int? = null,
+    @SerialName("active_count") val activeCount: Int? = null,
+    val frozen: Boolean? = null,
 )
 @Serializable data class GengLeaderboard(val mode: String, val items: List<GengRank> = emptyList())
 @Serializable data class GengRank(val rank: Int, @SerialName("user_id") val userId: String, val name: String, val score: Int)

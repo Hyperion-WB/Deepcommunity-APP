@@ -246,7 +246,7 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     // UpdatedState covers navigation changes even while an older delay is alive.
     val currentActive by rememberUpdatedState(active)
-    val currentEnabled by rememberUpdatedState(enabled)
+    val currentEnabled by rememberUpdatedState(enabled && !view.offlineAuto.flag("active"))
     fun stopContinuous() { runGate.stop(); continuous = null }
     DisposableEffect(lifecycle, runGate) {
         val observer = LifecycleEventObserver { _, event ->
@@ -311,7 +311,24 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
     LaunchedEffect(active, mode, ui.snapshot?.revision) {
         if (active && mode == "raid") vm.refreshRaid()
     }
-    GengChoices(gengModes, mode) { stopContinuous(); practiceStage = null; mode = it }
+    val choices = expansionBattleModes(view)
+    GengChoices(choices, mode) { stopContinuous(); practiceStage = null; mode = it }
+    if (mode !in gengModes) {
+        when (mode) {
+            "offline" -> GengOfflinePanel(view, enabled, action, { vm.refresh() })
+            else -> GengExpansionChallenge(mode, view, enabled, action)
+        }
+        LaunchedEffect(active, mode) {
+            if (active && mode == "offline") vm.refresh(force = false)
+        }
+        return
+    }
+    val battleEnabled = enabled && !view.offlineAuto.flag("active")
+    if (!battleEnabled && view.offlineAuto.flag("active")) {
+        GengCard("离线推图进行中", "服务器会保护当前阵容，不同时开启其他挑战。") {
+            GengAction("查看离线推图", { stopContinuous(); mode = "offline" }, isPrimary = false)
+        }
+    }
     val stage = m.number("stage")
     val title = when (mode) {
         "story" -> "第 $stage 关"
@@ -343,12 +360,13 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
         if (mode == "arena") GengSmall("对手为电脑，不消耗社区金币。")
         if (mode == "raid") ui.raid?.let {
             GengSmall("全站剩余生命 ${it.remainingHp} / ${it.maxHp} · 已造成 ${it.damage} 伤害")
+            GengRaidContribution(it)
             LinearProgressIndicator(progress = { (it.remainingHp.toFloat() / it.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         }
         if (view.team.none { it != null }) GengSmall("还没有上阵角色。先到「阵容」安排队伍。")
-        val raidReady = ui.raid?.remainingHp?.let { it > 0 } ?: true
+        val raidReady = mode != "raid" || ui.raid?.mayChallenge() == true
         if (continuous == null) {
-            GengAction("开始战斗", { practiceStage = null; startBattle() }, enabled = enabled && m.flag("available") && raidReady)
+            GengAction("开始战斗", { practiceStage = null; startBattle() }, enabled = battleEnabled && m.flag("available") && raidReady)
 
         } else {
             GengSmall("连续作战最多还会尝试 ${continuous?.run?.remaining ?: 0} 场，战败、离开或切到后台时停止。")
@@ -402,10 +420,10 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
                     if (startBattle(first)) continuous = first else stopContinuous()
                 }
             }
-        }, enabled = enabled && resumed && active && m.flag("available"), isPrimary = false)
+        }, enabled = battleEnabled && resumed && active && m.flag("available"), isPrimary = false)
         val sweepReady = if (mode == "tower") !view.daily.flag("towerSweep") else view.wallet.sweeps > 0
         GengAction("扫荡", { action("sweep", buildJsonObject { put("mode", mode) }) },
-            enabled = enabled && stage > 1 && sweepReady, isPrimary = false)
+            enabled = battleEnabled && stage > 1 && sweepReady, isPrimary = false)
     }
     if (mode == "story") {
         val first = if (stage <= 0) 1 else ((stage - 1) / 10) * 10 + 1
@@ -668,6 +686,7 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
         }
     }
     val members = view.teamMembers
+    val dispatched = view.dispatchedHeroes()
     val bounds = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     val freshAction by rememberUpdatedState(action)
     var dragged by remember { mutableStateOf<Int?>(null) }
@@ -680,6 +699,7 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
     val selected = view.owned.find { it.id == chosen }
     GengSectionHero("伙伴营地", "已上阵 ${view.team.count { it != null }}/5 · 队伍战力 ${members.filterNotNull().sumOf { it.power.toLong() }}", GengIcon.Team, "FORMATION")
     GengCard("我的阵容", "前排 2 位、后排 3 位。长按拖动换位，也可以点位置后选择角色。") {
+        if (view.offlineAuto.flag("active")) GengSmall("离线推图期间阵容与培养暂锁定，先到战斗页结算。")
         listOf(0..1, 2..4).forEach { range ->
             GengSmall(if (range.first == 0) "前排" else "后排")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -742,7 +762,7 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
             val args = buildJsonObject { put("slot", idx) }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 GengAction("保存", { action("preset_save", args) }, Modifier.weight(1f), enabled && view.team.any { it != null }, isPrimary = false)
-                GengAction("套用", { action("preset_load", args) }, Modifier.weight(1f), enabled && stored != null, isPrimary = false)
+                GengAction("套用", { action("preset_load", args) }, Modifier.weight(1f), enabled && stored != null && stored.none { it != null && it in dispatched }, isPrimary = false)
                 GengAction("清空", { action("preset_clear", args) }, Modifier.weight(1f), enabled && stored != null, isPrimary = false)
             }
         }
@@ -768,8 +788,8 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             row.forEach { hero ->
                                 val owned = hero.id in ownedById
-                                GengCollectionTile(hero, owned, Modifier.weight(1f), enabled && owned,
-                                    if (spot != null) "上阵" else "培养") {
+                                GengCollectionTile(hero, owned, Modifier.weight(1f), enabled && owned && (spot == null || hero.id !in dispatched),
+                                    if (hero.id in dispatched) "远征中" else if (spot != null) "上阵" else "培养") {
                                     val target = spot
                                     if (target != null) {
                                         if (view.team.getOrNull(target) != hero.id) action("team", buildJsonObject { put("slot", target); put("id", hero.id) })
@@ -885,6 +905,7 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        GengTacticalGear(hero, view, enabled, action)
         Text("鱼灵", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         if (hero.fishSpiritId != null) GengAction("卸下鱼灵", { apply("fish_equip", spirit = JsonNull) }, enabled = enabled, isPrimary = false)
         view.fish.rows("spirits").filter { it.number("available") > 0 && (!it.flag("spOnly") || hero.rarity == "SP") }.forEach { row ->
@@ -906,10 +927,13 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
     }
 }
 
-@Composable internal fun GengOperationsPage(view: GengView, enabled: Boolean, action: GengAct) {
+@Composable internal fun GengOperationsPage(view: GengView, enabled: Boolean, action: GengAct, refresh: () -> Unit = {}) {
     var page by rememberSaveable { mutableStateOf("daily") }
     fun issue(type: String, id: String) = action(type, buildJsonObject { put("id", id) })
     GengSectionHero("冒险营地", when (page) {
+        "expedition" -> "放置远征 · 闲置伙伴自动探索"
+        "newbie" -> "七日成长 · 逐步领取养成材料"
+        "cosmetics" -> "收藏与外观 · 不影响战力"
         "jars" -> "资源罐 · 已放置 ${view.jars.count { it.flag("placed") }} 个"
         "farm" -> "独立食材与战前料理"
         "fish" -> "今日剩余 ${view.fish.number("left")} 竿"
@@ -918,8 +942,13 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
     }, when (page) {
         "jars" -> GengIcon.Jar; "farm" -> GengIcon.Food; "fish" -> GengIcon.Fish; "shop" -> GengIcon.Shop; else -> GengIcon.Quest
     }, "CAMP")
-    GengChoices(linkedMapOf("daily" to "任务", "jars" to "资源罐", "farm" to "料理", "fish" to "钓鱼", "shop" to "补给"), page) { page = it }
+    val choices = expansionCampModes(view)
+    LaunchedEffect(page) { if (page == "expedition") refresh() }
+    GengChoices(choices, page) { page = it }
     when (page) {
+        "expedition" -> GengCampPanel(view, enabled, action, refresh)
+        "newbie" -> GengNewbiePanel(view, enabled, action)
+        "cosmetics" -> GengCosmeticsPanel(view, enabled, action)
         "daily" -> {
             GengCard("每日签到", "本游戏独立签到 · 已累计 ${view.daily.number("checkinCount")} 天") {
                 GengAction(if (view.daily.flag("checkedIn")) "今日已签到" else "签到", { action("checkin", buildJsonObject {}) }, enabled = enabled && !view.daily.flag("checkedIn"))
@@ -956,7 +985,7 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
                 GengAction("领取当前档", { action("weekly_claim", buildJsonObject {}) }, enabled = enabled && view.weekly.flag("ready"))
             }
             GengCard("成就") { view.achievements.forEach { row -> GengReward(row, "name", enabled) { issue("achievement_claim", row.value("id")) } } }
-            GengCard("里程碑伙伴") { view.fixed.forEach { row -> GengReward(row, "hero", enabled) { issue("claim_hero", row.value("id")) } } }
+            GengCard("里程碑伙伴") { view.fixed.forEach { row -> GengReward(row, "hero", enabled && !view.offlineAuto.flag("active")) { issue("claim_hero", row.value("id")) } } }
         }
         "jars" -> {
             view.jars.forEach { row ->
@@ -1138,7 +1167,7 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
         }
     }
     GengCard("全站首领") {
-        ui.raid?.let { GengSmall("第 ${it.week} 周 · 生命 ${it.remainingHp}/${it.maxHp} · 全站伤害 ${it.damage}") }
+        ui.raid?.let { GengSmall("第 ${it.week} 周 · 生命 ${it.remainingHp}/${it.maxHp} · 全站伤害 ${it.damage}"); GengRaidContribution(it) }
     }
 }
 
@@ -1147,8 +1176,8 @@ private data class GengContinuousLease(val run: GengNextRun, val ticket: Long)
     val pages = listOf(
         "开战" to "先在阵容排出 2 个前排、3 个后排。前排保护队伍，后排可以输出或治疗。进入主线后逐回合显示双方血量与战报；连续推图最多 20 关，可选观战或只看结果；普通胜利使用摘要，首领与战败完整展示。战败、异常或退出时停止。",
         "招募与成长" to "单抽 1 泡泡，十连 10 泡泡。重复角色变成碎片，传奇 60 抽保底，焦点角色 120 抽保底。升级消耗铜币与经验，可按云端预估连升最多 10 级；升星消耗专属碎片，装备和鱼灵改变战斗属性。手机摇一摇仅在开启并停留在招募页时生效。",
-        "塔与首领" to "古塔逐层推进，通关后可以扫荡。试炼和电脑竞技按日结算次数，首领扣除全站共享生命。已解锁的主线首领也可以演练，演练不结算任何奖励。",
-        "经营" to "挂机收益、每日任务、资源罐、补给和轮换活动分别领取。鱼灵池每次花费 1 珍珠；料理食材和社区菜园独立，下场开打才消耗。",
+        "塔与首领" to "古塔逐层推进，通关后可以扫荡。无尽梗塔每周换词缀、每周试炼限制阵容、遗迹探险随机增益；根据云端解锁条件开放。全站首领共享生命且有个人贡献上限。已解锁的主线首领也可以演练，演练不结算奖励。",
+        "经营" to "挂机收益、每日任务、资源罐、补给和轮换活动分别领取。放置远征可派未上阵、未出征的伙伴离线探险；七日目标和纪念收藏独立领取。离线自动推图每30秒积累一场，返回后结算，连续两次失败即停止。",
         "社区与存档" to "安卓与网页用同一社区账号和云存档。邮箱奖励需要主动领取，排行榜可以退出。只用局内资源，操作遇到网络错误时可核对原请求，不需要重复购买。"
     )
     val motion = rememberThemeMotionAllowed()

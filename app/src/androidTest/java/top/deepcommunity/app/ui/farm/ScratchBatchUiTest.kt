@@ -108,13 +108,24 @@ class ScratchBatchUiTest {
         compose.onNodeWithText("购买 5 张", substring = true).performScrollTo().performClick()
         compose.runOnIdle { assertEquals(0, purchases) }
         compose.onNodeWithText("确认购买").performClick()
+        compose.waitUntil(30000) {
+            compose.onAllNodesWithText("服务器已确认 0 / 12 格").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("57").assertDoesNotExist()
         compose.onNodeWithText("123456").assertDoesNotExist()
         compose.onNodeWithContentDescription("刮开第 1 格").performScrollTo().performClick()
-        compose.onNodeWithText("40000").assertExists()
+        // Real UI mutations complete asynchronously; explicitly await the authoritative
+        // server-confirmed cell count rather than assuming the tap has settled.
+        compose.waitUntil(30000) {
+            compose.onAllNodesWithText("服务器已确认 1 / 12 格").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("40000").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("服务器已确认 1 / 12 格").assertExists()
         compose.runOnIdle { assertEquals(1, cellsSent); assertEquals(100000L, current.balance); assertEquals(0, reveals) }
         compose.onNodeWithText("一键刮开本批剩余 5 张").performScrollTo().performClick()
+        compose.waitUntil(30000) {
+            compose.onAllNodesWithText("已确认入账 40,000 金币").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("已确认入账 40,000 金币").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("第 1 张").performScrollTo().performClick()
         compose.onNodeWithText("命中 1 格 · 已入账 40000 金币").performScrollTo().assertIsDisplayed()
@@ -123,6 +134,7 @@ class ScratchBatchUiTest {
         compose.onNodeWithText(hidden.name).assertDoesNotExist()
         compose.onNodeWithText(member.name).performScrollTo().performClick()
         compose.onNodeWithText("确认分享").performClick()
+        compose.waitUntil(30000) { compose.onAllNodesWithText("中奖卡片已发送").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("中奖卡片已发送").assertExists()
         compose.runOnIdle {
             assertEquals(1, purchases)

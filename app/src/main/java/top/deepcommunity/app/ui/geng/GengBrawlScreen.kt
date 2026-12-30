@@ -117,11 +117,12 @@ internal fun GengBrawlScreen(
     val view = ui.snapshot?.view
     val canAct = active && owner != null && view != null && !ui.loading && !ui.busy && !ui.pending && !ui.requiresSignIn
     LaunchedEffect(active) { if (active) vm.refresh(force = false) }
+    val offlineActive = view?.offlineAuto.flag("active")
     val sensor = rememberExpeditionShake(
-        active && page == "recruit" && armed && canAct && !consent && !insufficient && !handbook && ui.error == null
+        active && page == "recruit" && armed && canAct && !offlineActive && !consent && !insufficient && !handbook && ui.error == null
     ) {
         val now = SystemClock.elapsedRealtime()
-        when (decideGengShake(armed, active && page == "recruit", canAct, now, lastShake, view?.wallet?.tickets, view?.pity?.single == true)) {
+        when (decideGengShake(armed, active && page == "recruit", canAct && !offlineActive, now, lastShake, view?.wallet?.tickets, view?.pity?.single == true)) {
             GengShakeResult.RecruitOnce -> { lastShake = now; vm.recruit(1) }
             GengShakeResult.NotEnoughBubbles -> { lastShake = now; insufficient = true }
             GengShakeResult.Ignore -> Unit
@@ -181,10 +182,11 @@ internal fun GengBrawlScreen(
                                     onBack = onBack,
                                 )
                                 current == "campaign" -> GengCampaignPage(ui, view, active && current == page && !handbook, edit, vm)
-                                current == "team" -> GengTeamPage(view, edit, vm::action)
-                                current == "operations" -> GengOperationsPage(view, edit, vm::action)
+                                current == "team" -> GengTeamPage(view, edit && !offlineActive, vm::action)
+                                current == "operations" -> GengOperationsPage(view, edit, vm::action, refresh = { vm.refresh() })
                                 current == "community" -> GengCommunityPage(ui, edit, initialMailId, vm, active && current == page)
                                 current == "recruit" -> {
+                                    if (offlineActive) GengSmall("离线推图期间暂停招募与阵容变化，请在战斗页结算或停止。")
                                     GengPlate(Modifier.fillMaxWidth(), highlighted = true) {
                                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             GengRecruitShrine(view)
@@ -197,9 +199,9 @@ internal fun GengBrawlScreen(
                                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 GengAction("招募 1 次", { vm.recruit(1) }, Modifier.weight(1f),
-                                                    enabled = edit && view.pity.single)
+                                                    enabled = edit && !offlineActive && view.pity.single)
                                                 GengAction("招募 10 次", { vm.recruit(10) }, Modifier.weight(1f),
-                                                    enabled = edit && view.pity.ten)
+                                                    enabled = edit && !offlineActive && view.pity.ten)
                                             }
                                             if (view.wallet.tickets < 1)
                                                 Text("泡泡不足。可完成主线、每日任务或挂机领奖补充。", style = MaterialTheme.typography.bodySmall)

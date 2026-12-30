@@ -189,6 +189,7 @@ class FeedbackInteractionTest {
         compose.waitUntil(30000) {
             compose.onAllNodes(hasText("提交") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
+        awaitText("synthetic validation failure").performScrollTo().assertIsDisplayed()
         createField("title").assertTextContains(title)
         createField("content").assertTextContains(body)
         compose.onNodeWithText("提交").performClick()

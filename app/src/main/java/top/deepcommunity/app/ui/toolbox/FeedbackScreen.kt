@@ -6,6 +6,8 @@ import top.deepcommunity.app.core.designsystem.component.MicroIcon
 import top.deepcommunity.app.core.designsystem.component.GlassIconButton
 import top.deepcommunity.app.core.designsystem.component.GlassWaitingMark
 import android.widget.Toast
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -67,11 +69,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import top.deepcommunity.app.core.common.Resource
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.component.GlassBox
@@ -110,6 +116,10 @@ fun FeedbackScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var sortBy by rememberSaveable { mutableStateOf("hot") }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var feedbackNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(feedbackNotice) {
+        if (feedbackNotice != null) { delay(5000); feedbackNotice = null }
+    }
     var discussion by rememberSaveable { mutableStateOf<String?>(null) }
     val activeItem = remember(discussion) {
         discussion?.let { encoded ->
@@ -178,6 +188,10 @@ fun FeedbackScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
 
+            feedbackNotice?.let { notice ->
+                Text(notice, Modifier.padding(vertical = 5.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            }
             if (itemsList.isEmpty() && isLoading) {
                 ToolboxLoadingBox()
             } else if (itemsList.isEmpty() && error != null) {
@@ -208,7 +222,7 @@ fun FeedbackScreen(
                                         repo.upvoteFeedback(fb.id).collect { res ->
                                             when (res) {
                                                 is Resource.Success -> confirmed[fb.id] = res.data
-                                                is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                                is Resource.Error -> Handler(Looper.getMainLooper()).post { Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show() }
                                                 else -> Unit
                                             }
                                         }
@@ -235,6 +249,7 @@ fun FeedbackScreen(
         var title by rememberSaveable { mutableStateOf("") }
         var content by rememberSaveable { mutableStateOf("") }
         var submitting by remember { mutableStateOf(false) }
+        var submitError by remember { mutableStateOf<String?>(null) }
 
         GlassAlertDialog(
             onDismissRequest = { if (!submitting) showCreateDialog = false },
@@ -265,6 +280,10 @@ fun FeedbackScreen(
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("feedback-create-content")
                     )
+                    submitError?.let { message ->
+                        Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = {
@@ -277,17 +296,18 @@ fun FeedbackScreen(
                         val submittedType = fbType
                         // Lock synchronously, not after the coroutine is scheduled.
                         submitting = true
+                        submitError = null
                         scope.launch {
                             try {
                                 repo.createFeedback(submittedType, submittedTitle, submittedContent).collect { res ->
                                     when (res) {
                                         is Resource.Success -> {
                                             showCreateDialog = false
-                                            Toast.makeText(context, "感谢你的反馈！", Toast.LENGTH_SHORT).show()
+                                            feedbackNotice = "感谢你的反馈！已成功提交。"
                                             page = 1
                                             retry++
                                         }
-                                        is Resource.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                        is Resource.Error -> submitError = res.message
                                         else -> Unit
                                     }
                                 }
@@ -450,7 +470,7 @@ fun FeedbackScreen(
                                                 if (revision == sentRevision) commentInput = ""
                                                 comments = (comments + res.data).distinctBy { it.id }
                                             } else if (res is Resource.Error) {
-                                                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                                Handler(Looper.getMainLooper()).post { Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show() }
                                             }
                                         }
                                     }
