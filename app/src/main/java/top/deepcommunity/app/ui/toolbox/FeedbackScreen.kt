@@ -54,8 +54,8 @@ import androidx.compose.material3.MaterialTheme
 import top.deepcommunity.app.core.designsystem.component.GlassBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton as MaterialTextButton
 import top.deepcommunity.app.core.designsystem.component.GlyphTextButton as TextButton
+import top.deepcommunity.app.core.designsystem.component.StableGlyphTextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,12 +81,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import top.deepcommunity.app.core.common.Resource
-import top.deepcommunity.app.core.common.clickWithFeedback
-import top.deepcommunity.app.core.designsystem.component.ControlFaceStyle
-import top.deepcommunity.app.core.designsystem.component.controlFaceFeedback
-import top.deepcommunity.app.core.designsystem.component.controlMotionAllowed
-import top.deepcommunity.app.core.designsystem.component.rememberControlPressure
-import top.deepcommunity.app.core.designsystem.theme.DeepCorners
 import top.deepcommunity.app.core.common.ThemeManager
 import top.deepcommunity.app.core.designsystem.component.GlassBox
 import top.deepcommunity.app.core.designsystem.theme.DeepTheme
@@ -106,24 +100,12 @@ private fun feedbackStatusLabel(status: String): String = when (status) {
     else -> status
 }
 
-/** The two form actions become disabled together on submission and return to
- * enabled after a validation error. Keep the Material interaction source and
- * press state stable across those transitions, not conditionally remembered
- * by enabled status. Text-only actions do not need an animated glyph scope. */
+/** A stable source and paint state is supplied by the shared design system;
+ * keep short form actions from changing width when their busy label appears. */
 @Composable
 private fun FeedbackCreateAction(label: String, enabled: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val motion = controlMotionAllowed()
-    val pressure = rememberControlPressure(source, motionAllowed = motion)
-    val haptic = LocalHapticFeedback.current
-    MaterialTextButton(
-        onClick = { haptic.clickWithFeedback(onClick) },
-        modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 48.dp)
-            .controlFaceFeedback(pressure, ControlFaceStyle.Text, motion),
-        enabled = enabled,
-        shape = DeepCorners.Control,
-        interactionSource = source
-    ) { Text(label) }
+    StableGlyphTextButton(onClick = onClick, modifier = Modifier.widthIn(min = 96.dp),
+        enabled = enabled) { Text(label) }
 }
 
 /**

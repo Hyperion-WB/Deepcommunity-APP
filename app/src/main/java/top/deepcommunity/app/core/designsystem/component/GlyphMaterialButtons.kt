@@ -145,6 +145,35 @@ internal fun GlyphTextButton(
     )
 }
 
+/** Opt-in for forms that toggle two or more actions from enabled to disabled
+ * in the same frame. Material still owns disabled input/focus/ripple while
+ * our source and paint-only pressure/glyph scopes remain installed during
+ * the busy period. This prevents swapping an external source for Material's
+ * internally remembered source on every request. Ordinary buttons keep the
+ * existing lazy-disabled path above. */
+@Composable
+internal fun StableGlyphTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val motion = controlMotionAllowed()
+    val pressure = rememberControlPressure(source, motionAllowed = motion)
+    val glyph = rememberMicroIconPress(source)
+    val feedback = LocalHapticFeedback.current
+    MaterialTextButton(
+        onClick = { feedback.clickWithFeedback(onClick) },
+        modifier = modifier.heightIn(min = 48.dp)
+            .controlFaceFeedback(pressure, ControlFaceStyle.Text, motion),
+        enabled = enabled,
+        shape = DeepCorners.Control,
+        interactionSource = source,
+        content = { CompositionLocalProvider(LocalGlyphSignal provides glyph) { content() } },
+    )
+}
+
 @Composable
 internal fun GlyphOutlinedButton(
     onClick: () -> Unit,
