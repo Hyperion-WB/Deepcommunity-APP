@@ -47,8 +47,7 @@ internal fun Modifier.glassFaceLighting(
         val sheet = plane == GlassPlane.Sheet
         // Keep sheet lighting fixed at the header, independently of scroll length.
         val reach = if (sheet) minOf(h, 92.dp.toPx()) else h
-        val lowFilm = if (plane == GlassPlane.Dock || plane == GlassPlane.Composer || plane == GlassPlane.Search)
-            (if (dark) .82f else .69f) else 1f
+        val lowFilm = glassKeyStrength(plane, dark)
         val key = Brush.radialGradient(
             .0f to Color.White.copy(alpha = film.keyLight),
             .45f to Color.White.copy(alpha = film.keyLight * .27f),
@@ -62,21 +61,29 @@ internal fun Modifier.glassFaceLighting(
             // while painting only the first small strip and allocating no
             // bottom bevel, lower reflection or pigment shaders for a sheet.
             val band = sheetGlowBandPx(h, reach)
+            val cap = minOf(8.dp.toPx(), band).coerceAtLeast(1f)
+            val capLight = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (dark) .56f else .82f),
+                .20f to Color.White.copy(alpha = if (dark) .18f else .25f),
+                1f to Color.Transparent, endY = cap
+            )
             return@drawWithCache onDrawBehind {
                 val p = tension().coerceIn(0f, 1f)
                 drawRect(key, size = Size(w, band), alpha = (.57f + .31f * p) * opticalGain * lowFilm)
+                // Only an 8dp header edge, never another full-sheet overlay.
+                drawRect(capLight, size = Size(w, cap), alpha = opticalGain)
             }
         }
         val lower = Brush.radialGradient(
             listOf(Color.White.copy(alpha = film.rimLight), Color.Transparent),
-            center = Offset(w - minOf(w * .30f, h * .60f), h * 1.16f),
-            radius = h * .72f
+            center = Offset(w - minOf(w * .25f, h * .51f), h * 1.11f),
+            radius = h * .58f
         )
         val bevel = Brush.verticalGradient(
-            .0f to Color.White.copy(alpha = film.rimLight * .31f),
-            .11f to Color.Transparent,
-            .78f to Color.Transparent,
-            .91f to Color.Black.copy(alpha = film.shadowLobe * .54f),
+            .0f to Color.White.copy(alpha = film.rimLight * .46f),
+            .075f to Color.Transparent,
+            .76f to Color.Transparent,
+            .94f to Color.Black.copy(alpha = film.shadowLobe * .74f),
             1f to Color.Transparent,
             endY = h
         )
@@ -165,10 +172,10 @@ internal fun Modifier.glassPigmentedFace(
 
 /** Selected lens hints at transmission, not a solid opaque white tile. */
 internal fun glassLensFill(dark: Boolean, height: Float): Brush = Brush.verticalGradient(
-    .0f to (if (dark) Color(0xD9626265) else Color(0xE9FFFFFF)),
-    .17f to (if (dark) Color(0xB147474A) else Color(0xB0FEFEFF)),
-    .58f to (if (dark) Color(0x832C2C2F) else Color(0x58F7F8FA)),
-    .89f to (if (dark) Color(0xB4434346) else Color(0xB2EFF0F2)),
-    1f to (if (dark) Color(0xB8555558) else Color(0xDCFFFFFF)),
+    .0f to (if (dark) Color(0xD9626265) else Color(0xD9FFFFFF)),
+    .17f to (if (dark) Color(0xB147474A) else Color(0x9AFBFCFE)),
+    .58f to (if (dark) Color(0x832C2C2F) else Color(0x40F3F6F9)),
+    .89f to (if (dark) Color(0xB4434346) else Color(0x88E9EEF2)),
+    1f to (if (dark) Color(0xB8555558) else Color(0xCEFFFFFF)),
     endY = height
 )

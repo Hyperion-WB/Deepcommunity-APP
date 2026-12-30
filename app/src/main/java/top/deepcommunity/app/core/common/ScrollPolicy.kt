@@ -9,7 +9,15 @@ internal data class DockSample(val width: Int, val height: Int) {
             // never the current theme, so a day/night switch cannot resize its texture.
             val maxWidth = if (detailed) 480 else 360
             val maxHeight = if (detailed) 96 else 72
-            val scale = minOf(if (detailed) .56f else .4f, maxWidth.toFloat() / width, maxHeight.toFloat() / height)
+            // A round tool or collapsed navigation ball has little area, so retain
+            // more pixels for its visible bevel without raising the frame budget.
+            val compact = maxOf(width, height) <= 240 && maxOf(width, height) <= minOf(width, height) * 1.55f
+            val density = when {
+                detailed && compact -> .80f
+                detailed -> .60f
+                else -> .4f
+            }
+            val scale = minOf(density, maxWidth.toFloat() / width, maxHeight.toFloat() / height)
             return DockSample(
                 (width * scale).toInt().coerceIn(1, maxWidth),
                 (height * scale).toInt().coerceIn(1, maxHeight)
@@ -42,7 +50,7 @@ internal fun networkFraction(value: Float?): Float? =
  * only selected glyphs and the dock geometry animate, never the material mix.
  */
 internal fun dockSceneOpacity(sdk: Int, dark: Boolean = true): Float = when {
-    sdk >= 33 -> if (dark) .63f else .74f
+    sdk >= 33 -> if (dark) .69f else .83f
     sdk >= 31 -> if (dark) .30f else .37f
     else -> 0f
 }

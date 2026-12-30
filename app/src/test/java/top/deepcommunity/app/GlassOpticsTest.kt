@@ -12,6 +12,7 @@ import top.deepcommunity.app.core.designsystem.component.glassReadabilityOpacity
 import kotlin.math.pow
 import top.deepcommunity.app.core.designsystem.component.glassOpticProfile
 import top.deepcommunity.app.core.designsystem.component.glassSceneProfile
+import top.deepcommunity.app.core.designsystem.component.glassToolFilmOpacity
 
 class GlassOpticsTest {
     @Test fun raisedFacesStayTranslucentAndSheetsRetainReadableBacking() {
@@ -38,10 +39,10 @@ class GlassOpticsTest {
         assertEquals(0f, dockSceneOpacity(30), .0001f)
         assertEquals(.30f, dockSceneOpacity(31), .0001f)
         assertEquals(.30f, dockSceneOpacity(32), .0001f)
-        for (sdk in 33..36) assertEquals(.63f, dockSceneOpacity(sdk), .0001f)
-        assertTrue(glassSceneProfile(true).contrast * dockSceneOpacity(33) > .18f)
-        assertTrue(glassSceneProfile(false).contrast * dockSceneOpacity(33, dark = false) > .32f)
-        assertEquals(.74f, dockSceneOpacity(33, dark = false), .0001f)
+        for (sdk in 33..36) assertEquals(.69f, dockSceneOpacity(sdk), .0001f)
+        assertTrue(glassSceneProfile(true).contrast * dockSceneOpacity(33) > .24f)
+        assertTrue(glassSceneProfile(false).contrast * dockSceneOpacity(33, dark = false) >= .41f)
+        assertEquals(.83f, dockSceneOpacity(33, dark = false), .0001f)
         assertEquals(.37f, dockSceneOpacity(31, dark = false), .0001f)
         assertEquals(0f, dockSceneOpacity(30, dark = false), .0001f)
     }
@@ -56,10 +57,10 @@ class GlassOpticsTest {
         val minDay = .5f - day.contrast * .5f + day.brightness
         assertTrue(maxNight < .36f)
         val maxDay = .5f + day.contrast * .5f + day.brightness
-        assertTrue(minDay in .54f.. .56f)
-        assertTrue(maxDay <= 1.02f)
+        assertTrue(minDay in .52f.. .53f)
+        assertTrue(maxDay <= 1.026f)
         assertTrue(day.saturation > night.saturation)
-        assertEquals(.48f, night.saturation, .0001f)
+        assertEquals(.60f, night.saturation, .0001f)
     }
 
     @Test fun agslSamplingRemainsSmallSharperAndThemeIndependent() {
@@ -72,8 +73,8 @@ class GlassOpticsTest {
         }
         val dark = glassLensProfile(true)
         val light = glassLensProfile(false)
-        assertEquals(24f, dark.offsetDp, .0001f)
-        assertTrue(light.offsetDp > dark.offsetDp && light.offsetDp <= 30f)
+        assertEquals(27f, dark.offsetDp, .0001f)
+        assertTrue(light.offsetDp > dark.offsetDp && light.offsetDp <= 32f)
         assertTrue(light.shoulderDp > dark.shoulderDp)
         assertTrue(light.fallbackBlurDp < dark.fallbackBlurDp)
     }
@@ -82,8 +83,12 @@ class GlassOpticsTest {
         fun luminance(v: Double) = if (v <= .04045) v / 12.92 else ((v + .055) / 1.055).pow(2.4)
         fun contrast(ink: Double, background: Double) = (luminance(background) + .05) / (luminance(ink) + .05)
         val film = glassSceneProfile(false)
-        for (plane in listOf(GlassPlane.Dock, GlassPlane.Composer, GlassPlane.Search)) {
-            val body = if (plane == GlassPlane.Search) 244.0 / 255 else 249.0 / 255
+        for (plane in listOf(GlassPlane.Dock, GlassPlane.Composer, GlassPlane.Search, GlassPlane.Segments)) {
+            val body = when (plane) {
+                GlassPlane.Search -> 244.0 / 255
+                GlassPlane.Segments -> 222.0 / 255
+                else -> 249.0 / 255
+            }
             val backing = body * glassBackingOpacity(plane, dark = false, hasBackdrop = true)
             val sample = (.5 - film.contrast * .5 + film.brightness).coerceIn(0.0, 1.0)
             val composite = backing + (sample - backing) * dockSceneOpacity(33, dark = false)
@@ -97,6 +102,23 @@ class GlassOpticsTest {
             assertEquals(0f, glassReadabilityOpacity(plane, dark = true, sampled = true), .0001f)
             assertEquals(0f, glassReadabilityOpacity(plane, dark = false, sampled = false), .0001f)
         }
+    }
+
+    @Test fun compactLensPreservesRealDetailAndToolVeilNoLongerHidesScene() {
+        val ball = DockSample.fit(56, 56, detailed = true)
+        assertTrue(ball.width >= 44 && ball.height >= 44)
+        // At xxxhdpi these remain constrained, not a full page render buffer.
+        val highDpiBall = DockSample.fit(224, 224, detailed = true)
+        assertTrue(highDpiBall.width <= 96 && highDpiBall.height <= 96)
+        val lightTransmission = glassSceneProfile(false).contrast * dockSceneOpacity(33, false) *
+            (1f - glassToolFilmOpacity(false, prominent = false))
+        val darkTransmission = glassSceneProfile(true).contrast * dockSceneOpacity(33, true) *
+            (1f - glassToolFilmOpacity(true, prominent = false))
+        // Previous fixed toolbar response: .46*.74*.57=.194 and .31*.63*.52=.102.
+        assertTrue(lightTransmission >= .32f)
+        assertTrue(darkTransmission >= .18f)
+        assertTrue(glassToolFilmOpacity(false, prominent = true) >= .70f)
+        assertTrue(glassToolFilmOpacity(true, prominent = true) >= .75f)
     }
 
 }

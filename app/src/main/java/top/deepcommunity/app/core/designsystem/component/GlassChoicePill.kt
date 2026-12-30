@@ -104,6 +104,7 @@ internal fun GlassChoicePill(
                     }
                 }
                 .glassFaceLighting(GlassPlane.Tool, dark, tension = { maxOf(selection.value * .43f, contact.value) })
+                .glassDepthEdges(dark, false, null, tension = { contact.value }, strength = .53f)
                 .glassContactLight(dark, { point.value }, { contact.value }, hitInsetPx = { _, _ -> Offset(0f, insetPx) })
                 .padding(horizontal = if (commandStrip) 10.dp else if (compact) 8.dp else 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

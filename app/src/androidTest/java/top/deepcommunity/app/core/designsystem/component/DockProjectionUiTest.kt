@@ -302,6 +302,77 @@ class DockProjectionUiTest {
         compose.runOnIdle { assertEquals(0, navigations) }
     }
 
+    @Test fun searchAndSegmentShouldersTransmitSceneAndKeepForegroundGeometry() {
+        checkDisplay()
+        val alternate = mutableStateOf(false)
+        val selection = mutableStateOf(0)
+        var sampling = false
+        compose.setContent {
+            DeepCommunityTheme {
+                val scene = rememberDockBackdrop()
+                androidx.compose.runtime.SideEffect { sampling = scene != null }
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.matchParentSize().dockSource(scene).background(
+                        if (alternate.value) Color(0xff2644f7) else Color(0xffff8b26)
+                    ))
+                    // The real canvas is hidden. Any observed tint in these
+                    // controls must have come from their bounded lens projection.
+                    Box(Modifier.matchParentSize().background(Color(0xff777777)))
+                    androidx.compose.runtime.CompositionLocalProvider(LocalChromeScene provides scene) {
+                        Column(Modifier.align(Alignment.Center).widthIn(max = 320.dp)
+                            .fillMaxWidth().padding(horizontal = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            GlassSearchField("", {}, "查找文章", Modifier.fillMaxWidth().testTag("optics-search"))
+                            GlassTabs(listOf("全部", "热门", "关注"), selection.value, { selection.value = it },
+                                modifier = Modifier.testTag("optics-segments"))
+                        }
+                    }
+                }
+            }
+        }
+        val search = compose.onNodeWithTag("optics-search")
+        val segments = compose.onNodeWithTag("optics-segments")
+        compose.onNodeWithContentDescription("查找文章").assertIsDisplayed()
+        compose.onNodeWithText("关注").assertIsDisplayed()
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue("GPU sampling unavailable", sampling) }
+        val searchBounds = search.fetchSemanticsNode().boundsInRoot
+        val segmentBounds = segments.fetchSemanticsNode().boundsInRoot
+        val firstSearch = capture("glass-search-warm", search)
+        val firstSegments = capture("glass-segments-warm", segments)
+        compose.runOnIdle { alternate.value = true }
+        val secondSearch = capture("glass-search-cool", search)
+        val secondSegments = capture("glass-segments-cool", segments)
+        fun changedFraction(a: Bitmap, b: Bitmap): Float {
+            var changed = 0
+            var total = 0
+            // Sample upper shoulders, avoiding the central text and the outer
+            // corner's anti-aliased edge. Compare real channel deltas, not white outlines.
+            for (x in (a.width / 5)..(a.width * 4 / 5)) for (y in (a.height / 10)..(a.height / 4)) {
+                val p = a.getPixel(x, y)
+                val q = b.getPixel(x, y)
+                val red = kotlin.math.abs(android.graphics.Color.red(p) - android.graphics.Color.red(q))
+                val blue = kotlin.math.abs(android.graphics.Color.blue(p) - android.graphics.Color.blue(q))
+                if (red + blue > 12) changed++
+                total++
+            }
+            return changed.toFloat() / total.coerceAtLeast(1)
+        }
+        try {
+            val searchChange = changedFraction(firstSearch, secondSearch)
+            val segmentsChange = changedFraction(firstSegments, secondSegments)
+            stage("search shoulders=$searchChange segment shoulders=$segmentsChange")
+            assertTrue("search shoulder lost scene reflection", searchChange > .15f)
+            assertTrue("segments shoulder lost scene reflection", segmentsChange > .15f)
+        } finally {
+            firstSearch.recycle(); secondSearch.recycle(); firstSegments.recycle(); secondSegments.recycle()
+        }
+        assertEquals(searchBounds, search.fetchSemanticsNode().boundsInRoot)
+        assertEquals(segmentBounds, segments.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithText("热门").assertHasClickAction().performClick()
+        compose.runOnIdle { assertEquals(1, selection.value) }
+    }
+
     @Test fun referenceUsesSiblingHeightAndBlocksBusyTaps() {
         checkDisplay()
         var taps = 0

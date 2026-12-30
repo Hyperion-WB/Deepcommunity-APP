@@ -20,7 +20,7 @@ internal fun glassOpticProfile(plane: GlassPlane, dark: Boolean): GlassOpticProf
         GlassPlane.Tool -> if (dark) .70f else .58f
         GlassPlane.Action -> .98f
         GlassPlane.Panel -> if (dark) .66f else .52f
-        GlassPlane.Sheet -> if (dark) .955f else .965f
+        GlassPlane.Sheet -> if (dark) .94f else .93f
     }
     return GlassOpticProfile(
         bodyOpacity = opacity,
@@ -43,11 +43,11 @@ internal data class GlassSceneProfile(
 /** Parameters for Backdrop's colorControls transform. Neutralize busy photo
  * detail without tinting the stationary glass body or processing the glyphs. */
 internal fun glassSceneProfile(dark: Boolean): GlassSceneProfile = if (dark) {
-    GlassSceneProfile(brightness = -.31f, contrast = .31f, saturation = .48f)
+    GlassSceneProfile(brightness = -.33f, contrast = .36f, saturation = .60f)
 } else {
     // Keep the live image just light enough for dark ink, without clipping
     // almost every bright pixel to white (the previous milky film).
-    GlassSceneProfile(brightness = .28f, contrast = .46f, saturation = .68f)
+    GlassSceneProfile(brightness = .275f, contrast = .50f, saturation = .78f)
 }
 
 
@@ -69,15 +69,16 @@ internal fun glassBackingOpacity(plane: GlassPlane, dark: Boolean, hasBackdrop: 
 internal data class GlassLensProfile(val shoulderDp: Float, val offsetDp: Float, val fallbackBlurDp: Float)
 
 internal fun glassLensProfile(dark: Boolean): GlassLensProfile =
-    if (dark) GlassLensProfile(12f, 24f, 1f)
-    else GlassLensProfile(14f, 29f, .45f)
+    if (dark) GlassLensProfile(15f, 27f, 1f)
+    else GlassLensProfile(17f, 32f, .45f)
 
 /** Only the center of a sampled input needs a neutral supporting veil.
  * The navigation dock and glass shoulders remain clear and retain the live lens. */
 internal fun glassReadabilityOpacity(plane: GlassPlane, dark: Boolean, sampled: Boolean): Float =
     if (dark || !sampled) 0f else when (plane) {
-        GlassPlane.Composer -> .42f
-        GlassPlane.Search -> .44f
+        GlassPlane.Composer -> .45f
+        GlassPlane.Search -> .46f
+        GlassPlane.Segments -> .47f
         else -> 0f
     }
 
@@ -91,3 +92,17 @@ internal fun glassContactAxis(position: Float, inset: Float, extent: Float): Flo
     if (!extent.isFinite() || extent <= 0f) 0f
     else if (!position.isFinite() || !inset.isFinite()) extent / 2f
     else (position - inset).coerceIn(0f, extent)
+
+/** Sampled fixed tools need only a thin neutral face, not a second milky
+ * backing. Prominent buttons retain contrast for white/accent foreground ink. */
+internal fun glassToolFilmOpacity(dark: Boolean, prominent: Boolean): Float = when {
+    prominent -> if (dark) .76f else .72f
+    dark -> .27f
+    else -> .22f
+}
+
+/** The central surface remains calm; directional light stays on the shoulders. */
+internal fun glassKeyStrength(plane: GlassPlane, dark: Boolean): Float = when (plane) {
+    GlassPlane.Dock, GlassPlane.Composer, GlassPlane.Search, GlassPlane.Segments -> if (dark) .78f else .58f
+    else -> if (dark) 1f else .82f
+}

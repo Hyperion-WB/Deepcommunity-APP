@@ -48,6 +48,17 @@ internal fun Modifier.glassDepthEdges(
         .93f to Color.White.copy(alpha = material.litEdge * .66f),
         start = Offset(w * .10f, 0f), end = Offset(w * .88f, h)
     )
+    // The reverse lobe models the shadowed shoulder. A thin dark/cool
+    // seam is visible on a white page where a white rim alone disappears.
+    val seamInk = if (dark) Color(0xFFC1DBEA) else Color(0xFF536D88)
+    val opposing = Brush.linearGradient(
+        0f to Color.Transparent,
+        .26f to Color.Transparent,
+        .62f to seamInk.copy(alpha = if (dark) .10f else .21f),
+        .84f to seamInk.copy(alpha = if (dark) .27f else .37f),
+        1f to Color.Transparent,
+        start = Offset(0f, 0f), end = Offset(w, h)
+    )
     val inner = Brush.verticalGradient(
         0f to Color.White.copy(alpha = material.innerBounce),
         .24f to Color.Transparent,
@@ -67,6 +78,9 @@ internal fun Modifier.glassDepthEdges(
     var lastContact: Float? = null
     onDrawWithContent {
         drawContent()
+        drawRoundRect(opposing, topLeft = Offset(lip, lip), size = Size(w - 2 * lip, h - 2 * lip),
+            cornerRadius = CornerRadius((radius - lip).coerceAtLeast(0f)), style = lipStyle,
+            alpha = strength.coerceIn(0f, 1f))
         drawRoundRect(inner, topLeft = Offset(seam, seam), size = Size(w - 2 * seam, h - 2 * seam),
             cornerRadius = CornerRadius((radius - seam).coerceAtLeast(0f)), style = seamStyle,
             alpha = strength.coerceIn(0f, 1f))

@@ -93,7 +93,7 @@ internal fun LiquidDialog(
         val window = (view.parent as? DialogWindowProvider)?.window
         val density = LocalDensity.current
         val radius = with(density) { LiquidDialogCorner.toPx() }
-        val blurRadius = with(density) { 19.dp.roundToPx() }.coerceIn(18, 62)
+        val blurRadius = with(density) { 13.dp.roundToPx() }.coerceIn(18, 62)
         val entry = remember { Animatable(if (motion) 0f else 1f) }
         var entered by remember { mutableStateOf(!motion) }
         LaunchedEffect(motion) {
@@ -129,6 +129,8 @@ internal fun LiquidDialog(
                     .drawBehind { drawRect(face.copy(alpha = faceOpacity.value)) }
                     .glassFaceLighting(GlassPlane.Panel, dark, opticalGain = if (dark) .96f else .68f)
                     .liquidDialogRim(dark)
+                    .glassDepthEdges(dark, refracted = false, corner = LiquidDialogCorner,
+                        tension = { 0f }, strength = .67f)
                     .padding(horizontal = 19.dp, vertical = 18.dp),
                 content = content
             )

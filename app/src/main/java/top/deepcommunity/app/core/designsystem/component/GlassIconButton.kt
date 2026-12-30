@@ -65,6 +65,7 @@ internal fun GlassIconButton(
     // Only fixed navigation / floating actions opt into a bounded scene sample.
     // Repeated list tools stay on the inexpensive stateful optical face.
     val scene = if (liveGlass || floating) LocalChromeScene.current?.takeIf { it.owner === owner } else null
+    val sampled = scene != null && scene.sourceSize != IntSize.Zero
     val feedback = LocalHapticFeedback.current
     val hitSize = remember { mutableStateOf(IntSize.Zero) }
     Box(modifier.size(48.dp).onSizeChanged { hitSize.value = it }.clickable(
@@ -105,6 +106,8 @@ internal fun GlassIconButton(
                         if (hit == IntSize.Zero) Offset.Zero
                         else Offset((hit.width - w) / 2f, (hit.height - h) / 2f)
                     })
+                .glassDepthEdges(dark, refracted = sampled, corner = null,
+                    tension = { pressure.value }, strength = if (prominent) .58f else .86f)
                 .drawWithCache {
                     val line = 1.5.dp.toPx()
                     onDrawWithContent {
@@ -115,12 +118,13 @@ internal fun GlassIconButton(
                 },
             contentAlignment = Alignment.Center
         ) {
-            if (scene != null) {
+            if (sampled) {
+                val film = glassToolFilmOpacity(dark, prominent)
                 Box(Modifier.matchParentSize().dockGlass(scene, 0.dp, dark, null)
-                    .then(if (prominent) Modifier.background(accent, alpha = if (dark) .76f else .72f)
-                        else Modifier.background(themedGlassBody(GlassPlane.Tool, dark).copy(alpha = if (dark) .48f else .43f)))
+                    .then(if (prominent) Modifier.background(accent, alpha = film)
+                        else Modifier.background(themedGlassBody(GlassPlane.Tool, dark).copy(alpha = film)))
                     .glassFaceLighting(if (prominent) GlassPlane.Action else GlassPlane.Tool, dark,
-                        tension = { pressure.value }, opticalGain = .85f))
+                        tension = { pressure.value }, opticalGain = if (prominent) .74f else .56f))
             }
             CompositionLocalProvider(
                 LocalContentColor provides (if (prominent) palette.onPrimary else palette.onSurface),
