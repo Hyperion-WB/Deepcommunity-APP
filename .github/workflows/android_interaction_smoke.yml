@@ -81,8 +81,8 @@ jobs:
           - name: Native travel and celebration banner
             layout: portrait
             rotation: 0
-            classes: top.deepcommunity.app.ui.parity.LatestNativeParityUiTest
-            count: 2
+            classes: top.deepcommunity.app.ui.parity.LatestNativeParityUiTest,top.deepcommunity.app.ui.travel.TravelPassportUiTest
+            count: 3
           - name: Farm human verification
             layout: portrait
             rotation: 0
@@ -360,7 +360,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           cp "$RUNNER_TEMP/device-test.txt" evidence/
-          for image in parity-travel parity-blessing; do
+          for image in parity-travel parity-blessing travel-passport; do
             adb exec-out run-as top.deepcommunity.app cat "files/$image.png" > "evidence/$image.png"
             file "evidence/$image.png" | grep 'PNG image data'
           done

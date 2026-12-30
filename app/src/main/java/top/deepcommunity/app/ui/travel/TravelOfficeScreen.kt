@@ -1,6 +1,8 @@
 package top.deepcommunity.app.ui.travel
 
 import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -13,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,18 +58,41 @@ fun TravelOfficeScreen(onBack: () -> Unit, active: Boolean = true, vm: TravelOff
             }
         }
     }
-    TravelOfficeContent(ui, now, onBack, vm::sync, vm::action, vm::history, vm::openShare, vm::share, vm::closeShare)
+    var savingArt by rememberSaveable { mutableStateOf("") }
+    var savingGeneration by rememberSaveable { mutableLongStateOf(-1) }
+    val saveOriginal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val art = savingArt
+        val generation = savingGeneration
+        savingArt = ""; savingGeneration = -1
+        if (uri != null && art.isNotBlank()) vm.downloadOriginal(art, uri, generation)
+    }
+    TravelOfficeContent(ui, now, onBack, vm::sync, vm::action, vm::history, vm::openShare, vm::share, vm::closeShare,
+        downloadOriginal = { art ->
+            if (savingArt.isEmpty() && ui.office?.canDownload(art) == true && !ui.downloading) {
+                savingArt = art; savingGeneration = vm.downloadGeneration()
+                saveOriginal.launch("D-Travel-$art.png")
+            }
+        })
 }
 
 @Composable
 internal fun TravelOfficeContent(
     ui: TravelUi, now: Long, onBack: () -> Unit, refresh: () -> Unit,
     action: (TravelAction) -> Unit, history: (Boolean, String, Boolean) -> Unit,
-    openShare: (TravelLetter) -> Unit, share: (String) -> Unit, closeShare: () -> Unit
+    openShare: (TravelLetter) -> Unit, share: (String) -> Unit, closeShare: () -> Unit,
+    downloadOriginal: (String) -> Unit = {}
 ) {
     val office = ui.office
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var region by rememberSaveable { mutableStateOf("全部") }
+    var cityQuery by rememberSaveable { mutableStateOf("") }
+    var cityLimit by rememberSaveable { mutableIntStateOf(15) }
+    var cityUnvisited by rememberSaveable { mutableStateOf(false) }
+    var albumQuery by rememberSaveable { mutableStateOf("") }
+    var albumRegion by rememberSaveable { mutableStateOf("全部") }
+    var albumFilter by rememberSaveable { mutableStateOf("全部") }
+    var albumLimit by rememberSaveable { mutableIntStateOf(15) }
+    var companion by rememberSaveable { mutableStateOf("") }
     var chosen by rememberSaveable { mutableStateOf("") }
     var hours by rememberSaveable { mutableIntStateOf(2) }
     var gear by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -81,9 +107,10 @@ internal fun TravelOfficeContent(
     LaunchedEffect(office?.version, office?.trip?.city) {
         if (office != null) {
             if (chosen !in office.cities) chosen = office.cities.keys.firstOrNull().orEmpty()
+            if (!office.knownCompanion(companion)) companion = ""
             gear = ArrayList(gear.filter { it in office.owned || (it == "meal" && office.meals > 0) })
             queue = ArrayList(queue.filter { id -> queuedTravelCities(office).any { it.id == id } }.take(2))
-            if (office.trip != null) { depart = false; gear = arrayListOf(); queue = arrayListOf() }
+            if (office.trip != null) { depart = false; gear = arrayListOf(); queue = arrayListOf(); companion = "" }
         }
     }
     ToolboxPageScaffold("D小妹旅行邮局", office?.let { "菜园金币 ${it.balance} · 已寄 ${it.count} 封信" }, onBack, refresh) {
@@ -93,7 +120,7 @@ internal fun TravelOfficeContent(
                     tab = selected
                     if (selected == 2 && office != null) history(ui.starred, ui.city, false)
                 })
-                if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (ui.busy || ui.downloading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 ui.message?.let { Text(it, Modifier.padding(vertical = 5.dp), color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall) }
                 if (ui.needsSync) {
@@ -104,7 +131,7 @@ internal fun TravelOfficeContent(
                     else ToolboxLoadError(ui.message ?: "尚未连接邮局", refresh)
                     return@Column
                 }
-                FeatheredLazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(top = 5.dp, bottom = 22.dp),
+                FeatheredLazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("travel-office-list"), state = listState, contentPadding = PaddingValues(top = 5.dp, bottom = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (tab) {
                         0 -> {
@@ -121,9 +148,19 @@ internal fun TravelOfficeContent(
                                         Text(if (now >= trip.end) "抵达待确认，请刷新邮局" else "剩余 ${remainingTime(trip.end - now)} · 预计 ${travelDate(trip.end)}")
                                         LinearProgressIndicator(progress = { ((now - trip.start).toFloat() / (trip.end - trip.start).coerceAtLeast(1)).coerceIn(0f, 1f) },
                                             modifier = Modifier.fillMaxWidth())
+                                        trip.companion?.takeIf(String::isNotBlank)?.let { Text("同行伙伴 · $it") }
                                         if (trip.queue.isNotEmpty()) Text("后续行程 · " + trip.queue.joinToString(" → ") { office.cities[it]?.name ?: it })
                                     } ?: GlyphButton(onClick = { tab = 1 }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("规划下一趟旅行") }
                                     if (office.unread > 0) GlyphTextButton(onClick = { tab = 2; history(false, "", false) }) { Text("查看新明信片") }
+                                    if (office.passportAvailable()) office.letters.firstOrNull()?.let { letter ->
+                                        val city = office.cities[letter.city]
+                                        if (city != null) {
+                                            Text("最近来信 · ${city.name}", fontWeight = FontWeight.SemiBold)
+                                            TravelPicture(letterArt(city, letter), cardTitle(city, letterArt(city, letter)),
+                                                Modifier.fillMaxWidth().aspectRatio(1.85f))
+                                            GlyphTextButton(onClick = { tab = 2; opened = letter.number; history(false, "", false) }) { Text("阅读最近来信") }
+                                        }
+                                    }
                                 }
                             }
                             item {
@@ -155,7 +192,15 @@ internal fun TravelOfficeContent(
                             else {
                                 item {
                                     val regions = listOf("全部") + office.cities.values.map { it.region }.distinct()
-                                    TravelTabs(regions, regions.indexOf(region).coerceAtLeast(0), { region = regions[it] })
+                                    TravelTabs(regions, regions.indexOf(region).coerceAtLeast(0), { region = regions[it]; cityLimit = 15 })
+                                    if (office.passportAvailable()) GlassSearchField(cityQuery,
+                                        { cityQuery = it.take(80); cityLimit = 15 }, "搜索城市、地标、伙伴", Modifier.fillMaxWidth().padding(top = 6.dp))
+                                    if (office.passportAvailable()) Row(verticalAlignment = Alignment.CenterVertically) {
+                                        GlassChoicePill(cityUnvisited, cityUnvisited, { cityUnvisited = !cityUnvisited; cityLimit = 15 }, compact = true) { Text("仅未到访") }
+                                        GlyphTextButton(onClick = {
+                                            nextTravelCandidates(office).randomOrNull()?.let { chosen = it.id; region = "全部"; cityQuery = ""; cityUnvisited = false; cityLimit = 15 }
+                                        }, enabled = enabled && nextTravelCandidates(office).isNotEmpty()) { Text("邮局帮我选") }
+                                    }
                                 }
                                 item {
                                     TravelPanel {
@@ -167,6 +212,19 @@ internal fun TravelOfficeContent(
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                 Text(travelShop[key]?.first.orEmpty(), Modifier.weight(1f))
                                                 Checkbox(key in gear, onCheckedChange = { check -> gear = ArrayList(if (check) (gear + key).distinct() else gear - key) }, enabled = available && enabled)
+                                            }
+                                        }
+                                        if (office.passportAvailable()) {
+                                            Text("同行伙伴", fontWeight = FontWeight.Bold)
+                                            val friends = listOf("") + office.companions()
+                                            if (friends.size == 1) Text("抵达一座城后，认识新的旅伴。", style = MaterialTheme.typography.bodySmall)
+                                            else LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                items(friends, key = { it }) { friend ->
+                                                    GlassChoicePill(companion == friend, companion == friend,
+                                                        { companion = friend }, compact = true) {
+                                                        Text(if (friend.isEmpty()) "独自旅行" else friend)
+                                                    }
+                                                }
                                             }
                                         }
                                         Text("连续行程 · 最多再选 2 站（同样时长，不额外携带装备）", style = MaterialTheme.typography.bodySmall)
@@ -184,8 +242,11 @@ internal fun TravelOfficeContent(
                                             modifier = Modifier.fillMaxWidth()) { Text("确认行程") }
                                     }
                                 }
-                                val cities = office.cities.values.filter { region == "全部" || it.region == region }
-                                items(cities, key = { it.id }) { city ->
+                                val cities = passportSearch(office.cities.values, cityQuery, region).filter {
+                                    !cityUnvisited || (office.stamps[it.id]?.visits ?: 0) == 0
+                                }
+                                if (cities.isEmpty()) item { ToolboxEmptyBox("未找到符合条件的城市") }
+                                items(cities.take(cityLimit), key = { it.id }) { city ->
                                     val reason = office.routes[city.id].orEmpty()
                                     TravelPanel {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -202,6 +263,9 @@ internal fun TravelOfficeContent(
                                             }
                                         }
                                     }
+                                }
+                                if (cities.size > cityLimit) item {
+                                    GlyphButton(onClick = { cityLimit += 15 }, modifier = Modifier.fillMaxWidth()) { Text("展开更多城市 · ${cities.size - cityLimit}") }
                                 }
                             }
                         }
@@ -228,8 +292,14 @@ internal fun TravelOfficeContent(
                             if (ui.letters.isEmpty()) item { ToolboxEmptyBox("还没有明信片，出发去旅行吧") }
                             items(ui.letters, key = { it.number }) { letter ->
                                 val city = office.cities[letter.city]
+                                val art = city?.let { letterArt(it, letter) } ?: letter.city
                                 TravelPanel {
-                                    TravelPicture(letter.city, city?.title ?: letter.city, modifier = Modifier.fillMaxWidth().aspectRatio(2.2f))
+                                    TravelPicture(art, city?.let { cardTitle(it, art) } ?: letter.city,
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(if (opened == letter.number) 1.5f else 2.2f),
+                                        preview = office.passportAvailable() && opened == letter.number)
+                                    if (city != null && office.passportAvailable()) Text(cardTitle(city, art), fontWeight = FontWeight.Medium)
+                                    listOfNotNull(letter.postmark, letter.weather?.let { "故事天气 · $it" }, letter.companion?.takeIf(String::isNotBlank)?.let { "同行 · $it" })
+                                        .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text(city?.name.orEmpty() + " · " + travelDate(letter.end), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                                         GlyphTextButton(onClick = { action(TravelAction("star", item = letter.number.toString())) }, enabled = enabled) {
@@ -245,15 +315,63 @@ internal fun TravelOfficeContent(
                                         }
                                         GlyphTextButton(onClick = { openShare(letter) }, enabled = enabled && !ui.shareUncertain) { Text("寄到群聊") }
                                     }
+                                    if (opened == letter.number && office.canDownload(art)) {
+                                        GlyphTextButton(onClick = { downloadOriginal(art) }, enabled = enabled && !ui.downloading,
+                                            modifier = Modifier.fillMaxWidth()) { Text("下载已收藏原图 PNG") }
+                                    }
                                 }
                             }
                             if (ui.hasMore) item { GlyphButton(onClick = { history(ui.starred, ui.city, true) },
                                 enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text("加载更多明信片") } }
                         }
                         3 -> {
-                            item { Text("已收集 ${office.stamps.size} / ${office.cities.size} 枚不同邮戳",
-                                style = MaterialTheme.typography.titleMedium) }
-                            items(office.cities.values.toList(), key = { it.id }) { city ->
+                            val passport = office.passportAvailable()
+                            item {
+                                TravelPanel {
+                                    Text("已收集 ${office.stamps.size} / ${office.cities.size} 枚不同邮戳",
+                                        style = MaterialTheme.typography.titleMedium)
+                                    if (passport) {
+                                        Text("旅行护照 · ${passportTitle(office.stamps.size)}", color = MaterialTheme.colorScheme.primary)
+                                        Text("${collectedCards(office)} / ${passportCards(office)} 张明信片 · 双卡城市重游解锁第二幅")
+                                        Text("四季邮戳 ${office.stamps.values.sumOf { it.marks.distinct().size }} / ${office.cities.size * 8} · 北京时间抵达季节及昼夜", style = MaterialTheme.typography.bodySmall)
+                                        Text("城市勋章 · " + listOf(5, 20, 50, 100).joinToString("  ") { if (office.stamps.size >= it) "✓ ${it}城" else "○ ${it}城" }, style = MaterialTheme.typography.bodySmall)
+                                        val levels = listOf(5, 20, 50, 100)
+                                        val next = levels.firstOrNull { it > office.stamps.size }
+                                        Text(if (next != null) "下一阶段：$next 城 · 还差 ${next - office.stamps.size} 城" else "已完成百城收藏")
+                                        LinearProgressIndicator(progress = { (office.stamps.size / (next ?: 100).toFloat()).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth())
+                                        if (office.companions().isNotEmpty()) {
+                                            Text("旅行伙伴 · 相遇 ${office.companions().size} 种", fontWeight = FontWeight.SemiBold)
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                items(office.companions(), key = { it }) { name ->
+                                                    val count = office.bonds[name] ?: 0
+                                                    Column {
+                                                        Text(name, fontWeight = FontWeight.Medium)
+                                                        Text("${if (count >= 10) "挚友" else if (count >= 3) "好友" else "初识"} · 同行 $count 次", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    GlassSearchField(albumQuery, { albumQuery = it.take(80); albumLimit = 15 },
+                                        "搜索城市、地标、旅伴、卡名", Modifier.fillMaxWidth())
+                                    val regions = listOf("全部") + office.cities.values.map { it.region }.distinct()
+                                    TravelTabs(regions, regions.indexOf(albumRegion).coerceAtLeast(0), { albumRegion = regions[it]; albumLimit = 15 })
+                                    val filters = listOf("全部", "已到访", "未到访") + if (passport) listOf("重游卡") else emptyList()
+                                    TravelTabs(filters, filters.indexOf(albumFilter).coerceAtLeast(0), { albumFilter = filters[it]; albumLimit = 15 })
+                                }
+                            }
+                            val catalog = passportSearch(office.cities.values, albumQuery, albumRegion).filter { city ->
+                                val visited = (office.stamps[city.id]?.visits ?: 0) > 0
+                                when (albumFilter) {
+                                    "已到访" -> visited
+                                    "未到访" -> !visited
+                                    "重游卡" -> !city.second.isNullOrBlank()
+                                    else -> true
+                                }
+                            }
+                            if (catalog.isEmpty()) item { ToolboxEmptyBox("未找到符合条件的邮戳") }
+                            items(catalog.take(albumLimit), key = { it.id }) { city ->
                                 val stamp = office.stamps[city.id]
                                 TravelPanel {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -261,10 +379,22 @@ internal fun TravelOfficeContent(
                                         TravelPicture(city.id, city.name, Modifier.size(98.dp, 72.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(city.name + " · " + city.region, fontWeight = FontWeight.Medium)
+                                            Text(city.title + " · " + city.animal, style = MaterialTheme.typography.bodySmall)
                                             Text(if (stamp != null) "到访 ${stamp.visits} 次 · 特产 ${stamp.gift} · 珍藏 ${stamp.rare}" else "尚未到访")
                                         }
                                     }
+                                    if (passport && !city.second.isNullOrBlank()) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            if (stamp?.second == true) TravelPicture("${city.id}-return", city.second, Modifier.size(98.dp, 72.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(city.second, fontWeight = FontWeight.Medium)
+                                                Text(if (stamp?.second == true) "重游卡已收集" else "重游后可收集", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
                                     if (stamp != null) {
+                                        if (stamp.marks.isNotEmpty()) Text("季节邮戳 · " + stamp.marks.joinToString("、"), style = MaterialTheme.typography.bodySmall)
                                         if (stamp.gift > 0) GlyphTextButton(onClick = { action(TravelAction("display", item = "${city.id}-gift")) }, enabled = enabled) {
                                             Text(if ("${city.id}-gift" in office.display) "收起 ${city.gift}" else "展示 ${city.gift}")
                                         }
@@ -272,8 +402,13 @@ internal fun TravelOfficeContent(
                                             Text(if ("${city.id}-rare" in office.display) "收起 ${city.rare}" else "展示 ${city.rare}")
                                         }
                                         GlyphTextButton(onClick = { tab = 2; history(false, city.id, false) }, enabled = !ui.busy) { Text("查看来信") }
+                                        if (office.canDownload(city.id)) GlyphTextButton(onClick = { downloadOriginal(city.id) }, enabled = enabled && !ui.downloading) { Text("下载城市卡原图") }
+                                        if (office.canDownload("${city.id}-return")) GlyphTextButton(onClick = { downloadOriginal("${city.id}-return") }, enabled = enabled && !ui.downloading) { Text("下载重游卡原图") }
                                     }
                                 }
+                            }
+                            if (catalog.size > albumLimit) item {
+                                GlyphButton(onClick = { albumLimit += 15 }, modifier = Modifier.fillMaxWidth()) { Text("展开更多图鉴 · ${catalog.size - albumLimit}") }
                             }
                         }
                         else -> {
@@ -310,11 +445,12 @@ internal fun TravelOfficeContent(
     if (office != null && depart) GlassAlertDialog(
         onDismissRequest = { depart = false }, title = { Text("出发去 ${office.cities[chosen]?.name.orEmpty()}？") },
         text = { Text("旅行 ${hours} 小时" + (if (queue.isNotEmpty()) "，连续 ${queue.size + 1} 站" else "") +
-            (if (office.routes[chosen] == "重游券") "，使用 1 张重游券" else "") + "。离线也会按时完成。") },
+            (if (office.routes[chosen] == "重游券") "，使用 1 张重游券" else "") +
+            (if (office.knownCompanion(companion)) "，同行伙伴：$companion" else "") + "。离线也会按时完成。") },
         confirmButton = { GlyphTextButton(onClick = {
             depart = false; tab = 0
             action(TravelAction("go", item = chosen, hours = hours, gear = gear.toSet(), queue = queue,
-                ticket = office.routes[chosen] == "重游券"))
+                ticket = office.routes[chosen] == "重游券", companion = companion.takeIf(office::knownCompanion).orEmpty()))
         }, enabled = enabled && canTravel(office, chosen)) { Text("开始旅行") } },
         dismissButton = { GlyphTextButton(onClick = { depart = false }) { Text("取消") } }
     )
@@ -355,8 +491,8 @@ private fun TravelTabs(labels: List<String>, selected: Int, onSelect: (Int) -> U
     }
 }
 
-@Composable private fun TravelPicture(key: String, label: String, modifier: Modifier = Modifier) {
-    AsyncImage(model = travelArt(key), contentDescription = label,
+@Composable private fun TravelPicture(key: String, label: String, modifier: Modifier = Modifier, preview: Boolean = false) {
+    AsyncImage(model = if (preview) travelPreview(key) else travelArt(key), contentDescription = label,
         modifier = modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         contentScale = ContentScale.Crop)
 }

@@ -1,6 +1,10 @@
 package top.deepcommunity.app.ui.travel
 
 import android.os.SystemClock
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,13 +31,14 @@ data class TravelUi(
     val starred: Boolean = false, val city: String = "", val hasMore: Boolean = false,
     val rooms: List<TravelShareRoom>? = null, val shareLetter: TravelLetter? = null,
     val shareUncertain: Boolean = false, val observedAt: Long = 0L,
+    val downloading: Boolean = false,
 ) {
     fun serverNow(elapsed: Long = SystemClock.elapsedRealtime()): Long =
         (office?.now ?: 0) + ((elapsed - observedAt).coerceAtLeast(0) / 1000)
 }
 
 @HiltViewModel
-class TravelOfficeViewModel @Inject constructor(retrofit: Retrofit, private val tokens: TokenManager) : ViewModel() {
+class TravelOfficeViewModel @Inject constructor(retrofit: Retrofit, private val tokens: TokenManager, @ApplicationContext private val context: Context) : ViewModel() {
     private val api = retrofit.create(TravelApi::class.java)
     private val state = MutableStateFlow(TravelUi())
     val ui = state.asStateFlow()
@@ -85,13 +90,21 @@ class TravelOfficeViewModel @Inject constructor(retrofit: Retrofit, private val 
         val before = state.value
         if (action.op != "sync" && (before.needsSync || before.office == null)) return
         if (state.value.busy) return
-        val payload = action.copy(version = before.office?.version ?: -1)
+        val payload = before.office?.payload(action) ?: action.copy(version = -1, hasCatalog = false, companion = "")
+        if (action.companion.isNotEmpty() && payload.companion != action.companion) return
         // Version checks and a refresh after an uncertain write prevent accidental
         // repeat spending/departures. No blind retries of a mutation.
         if (action.op != "sync") state.value = before.copy(needsSync = true)
         start { owner ->
             try {
-                val office = value(api.office(owner, payload))
+                var office = value(api.office(owner, payload)).withCatalog(before.office)
+                // An updated server may change route IDs after our cached catalog. A read-only
+                // sync fetches the missing catalog once, never replays the original mutation.
+                if (office.cities.isEmpty() && office.routes.isNotEmpty()) {
+                    if (!valid(owner)) return@start
+                    office = value(api.office(owner, TravelAction("sync")))
+                }
+                require(office.cities.isNotEmpty() || office.routes.isEmpty())
                 if (!valid(owner)) return@start
                 val current = state.value
                 val filtered = current.starred || current.city.isNotEmpty()
@@ -130,6 +143,72 @@ class TravelOfficeViewModel @Inject constructor(retrofit: Retrofit, private val 
             catch (e: Exception) { if (valid(owner)) state.value = state.value.copy(message = e.message ?: "信件加载失败") }
         }
     }
+    fun downloadOriginal(art: String, uri: Uri, expectedGeneration: Long) {
+        // The picker can outlive the account or race a resume-triggered sync.
+        // Download is an independent read-only operation, not another game mutation.
+        if (expectedGeneration != tokens.chatSessionGeneration.value ||
+            state.value.office?.canDownload(art) != true || state.value.downloading || !tokens.isLoggedIn.value) {
+            viewModelScope.launch(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+            return
+        }
+        val owner = session()
+        state.value = state.value.copy(downloading = true)
+        viewModelScope.launch {
+            var saved = false
+            var temporary: java.io.File? = null
+            try {
+                val response = value(api.original(owner, art))
+                withContext(Dispatchers.IO) {
+                    val file = java.io.File.createTempFile("travel-card-", ".part", context.cacheDir)
+                    temporary = file
+                    response.use { body ->
+                        require(body.contentType()?.type == "image" && body.contentType()?.subtype == "png")
+                        file.outputStream().use { output ->
+                            val stream = body.byteStream()
+                            val header = ByteArray(8)
+                            java.io.DataInputStream(stream).readFully(header)
+                            require(isTravelPng(header))
+                            output.write(header)
+                            val buffer = ByteArray(32768)
+                            var size = header.size
+                            while (true) {
+                                val n = stream.read(buffer)
+                                if (n < 0) break
+                                require(valid(owner) && size + n <= 24 * 1024 * 1024)
+                                output.write(buffer, 0, n)
+                                size += n
+                            }
+                        }
+                    }
+                    require(valid(owner))
+                    context.contentResolver.openOutputStream(uri, "w")?.use { stream ->
+                        file.inputStream().use { input ->
+                            val buffer = ByteArray(32768)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                require(valid(owner))
+                                stream.write(buffer, 0, n)
+                            }
+                        }
+                    } ?: error("无法保存此文件")
+                    require(valid(owner))
+                    saved = true
+                }
+                if (valid(owner)) state.value = state.value.copy(message = "明信片原图已保存")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (valid(owner)) state.value = state.value.copy(message = (e as? TravelFailure)?.message ?: "原图保存失败，请重试")
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    temporary?.delete()
+                    if (!saved) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                }
+                if (valid(owner)) state.value = state.value.copy(downloading = false)
+            }
+        }
+    }
+    fun downloadGeneration(): Long = tokens.chatSessionGeneration.value
     fun openShare(letter: TravelLetter) {
         if (state.value.shareUncertain) return
         start { owner ->
@@ -155,7 +234,8 @@ class TravelOfficeViewModel @Inject constructor(retrofit: Retrofit, private val 
         start { owner ->
             try {
                 val url = uploaded?.takeIf { it.first == letter.number }?.second ?: run {
-                    val response = value(api.artwork(owner, city.id))
+                    val art = letterArt(city, letter)
+                    val response = value(if (before.office?.passportAvailable() == true) api.preview(owner, art) else api.artwork(owner, city.id))
                     val bytes = withContext(Dispatchers.IO) {
                         response.use { body ->
                             val stream = body.byteStream()
@@ -171,7 +251,7 @@ class TravelOfficeViewModel @Inject constructor(retrofit: Retrofit, private val 
                         }
                     }
                     if (!valid(owner)) return@start
-                    val part = MultipartBody.Part.createFormData("file", "${city.id}.webp", bytes.toRequestBody("image/webp".toMediaType()))
+                    val part = MultipartBody.Part.createFormData("file", "${letterArt(city, letter)}.webp", bytes.toRequestBody("image/webp".toMediaType()))
                     val link = value(api.upload(owner, part)).url?.takeIf { it.isNotBlank() } ?: error("未返回图片")
                     uploaded = letter.number to link
                     link
