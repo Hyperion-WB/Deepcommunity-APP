@@ -107,7 +107,7 @@ jobs:
             layout: portrait
             rotation: 0
             classes: top.deepcommunity.app.ui.farm.NeighborVerificationInteractionTest
-            count: 2
+            count: 5
           - name: Baseline interaction and lifecycle
             classes: top.deepcommunity.app.ui.chat.ChatSendReceiptUiTest,top.deepcommunity.app.ui.navigation.TabletWorkspaceInteractionTest,top.deepcommunity.app.core.network.DeviceSessionStoreTest,top.deepcommunity.app.ui.chat.ChatGestureGeometryTest,top.deepcommunity.app.ui.post.ArticleReaderRestoreTest,top.deepcommunity.app.core.media.ArtworkLoaderEntryTest,top.deepcommunity.app.ui.profile.AnnualReportPagerTest
             count: 14

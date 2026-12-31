@@ -14,6 +14,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -22,11 +25,13 @@ import top.deepcommunity.app.core.designsystem.theme.DeepCommunityTheme
 
 class NeighborVerificationInteractionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val tickets = AtomicInteger()
     private val thefts = AtomicInteger()
+    private val proof = "1745555555." + "a".repeat(32) + "." + "b".repeat(64)
     private val challenges = AtomicInteger()
     private val verifications = AtomicInteger()
 
-    private fun arrange(challengeRequired: Boolean) {
+    private fun arrange(challengeRequired: Boolean, oldServer: Boolean = false, challengeAtTicket: Boolean = false) {
         val mime = "application/json".toMediaType()
         val json = Json { ignoreUnknownKeys = true }
         val image = Bitmap.createBitmap(128, 42, Bitmap.Config.ARGB_8888).let { bitmap ->
@@ -45,9 +50,27 @@ class NeighborVerificationInteractionTest {
             val body = when {
                 path.endsWith("/neighbors") -> """{"neighbors":[$garden]}"""
                 path.endsWith("/open") -> garden
+                path.endsWith("/ticket") && request.method == "POST" -> {
+                    val count = tickets.incrementAndGet()
+                    val payload = json.parseToJsonElement(Buffer().apply { request.body!!.writeTo(this) }.readUtf8()).jsonObject
+                    assertEquals("steal", payload["action"]?.jsonPrimitive?.content)
+                    assertEquals("0", payload["plot_id"]?.jsonPrimitive?.content)
+                    assertEquals(null, payload["ticket"])
+                    when {
+                        oldServer -> { status = 404; """{"detail":"Not found"}""" }
+                        challengeAtTicket && count == 1 -> {
+                            status = 429
+                            verificationHeader = challengeRequired
+                            """{"detail":"${if (challengeRequired) "请验证" else "普通限流，请稍后重试"}"}"""
+                        }
+                        else -> """{"ticket":"$proof"}"""
+                    }
+                }
                 path.endsWith("/interact") -> {
+                    val payload = json.parseToJsonElement(Buffer().apply { request.body!!.writeTo(this) }.readUtf8()).jsonObject
+                    assertEquals(if (oldServer) null else proof, payload["ticket"]?.jsonPrimitive?.content)
                     val count = thefts.incrementAndGet()
-                    if (count == 1) {
+                    if (!challengeAtTicket && count == 1) {
                         status = 429
                         verificationHeader = challengeRequired
                         """{"detail":"${if (challengeRequired) "请验证" else "普通限流，请稍后重试"}"}"""
@@ -61,7 +84,7 @@ class NeighborVerificationInteractionTest {
                     verifications.incrementAndGet()
                     """{"verified":true}"""
                 }
-                else -> error("Unexpected mock request")
+                else -> error("Unexpected mock request: ${request.method} $path")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Fixture").code(status)
                 .apply { if (verificationHeader) header("X-Farm-Challenge-Required", "1") }
@@ -90,20 +113,59 @@ class NeighborVerificationInteractionTest {
         compose.onNode(hasSetTextAction()).performTextInput("ABCDE") // synthetic fixture only
         await("验证").performClick()
         await("验证成功，请手动重新尝试偷菜。")
+        assertEquals(1, tickets.get())
         assertEquals(1, thefts.get())
         assertEquals(1, challenges.get())
         assertEquals(1, verifications.get())
         await("偷菜").performClick()
         await("确认").performClick()
         compose.waitUntil(30000) { thefts.get() == 2 }
+        assertEquals(2, tickets.get())
     }
 
     @Test fun ordinaryRateLimitDoesNotOpenVerification() {
         arrange(false)
         await("普通限流，请稍后重试")
         compose.onNodeWithText("菜园防脚本验证").assertDoesNotExist()
+        assertEquals(1, tickets.get())
         assertEquals(1, thefts.get())
         assertEquals(0, challenges.get())
+        assertEquals(0, verifications.get())
+    }
+    @Test fun ticketChallengeDoesNotSubmitOrReplayUntilManualRetry() {
+        arrange(true, challengeAtTicket = true)
+        await("菜园防脚本验证")
+        compose.waitUntil(30000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).performTextInput("ABCDE")
+        await("验证").performClick()
+        await("验证成功，请手动重新尝试偷菜。")
+        assertEquals(1, tickets.get())
+        assertEquals(0, thefts.get())
+        assertEquals(1, challenges.get())
+        assertEquals(1, verifications.get())
+        await("偷菜").performClick()
+        await("确认").performClick()
+        compose.waitUntil(30000) { thefts.get() == 1 }
+        assertEquals(2, tickets.get())
+    }
+
+    @Test fun ticketOrdinaryRateLimitDoesNotSubmitOrChallenge() {
+        arrange(false, challengeAtTicket = true)
+        await("普通限流，请稍后重试")
+        compose.onNodeWithText("菜园防脚本验证").assertDoesNotExist()
+        assertEquals(1, tickets.get())
+        assertEquals(0, thefts.get())
+        assertEquals(0, challenges.get())
+        assertEquals(0, verifications.get())
+    }
+
+    @Test fun oldServerFallbackKeepsManualVerification() {
+        arrange(true, oldServer = true)
+        await("菜园防脚本验证")
+        compose.waitUntil(30000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, tickets.get())
+        assertEquals(1, thefts.get())
+        assertEquals(1, challenges.get())
         assertEquals(0, verifications.get())
     }
 }
